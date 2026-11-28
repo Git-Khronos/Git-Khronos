@@ -1399,15 +1399,27 @@ def performance(driver, fixtures, report):
         start = time.monotonic()
         restore_ui(driver, repository)
         loaded_ms = (time.monotonic() - start) * 1000
+        driver.wait("""
+          return document.querySelector('.wip-nav small')?.textContent.trim() === '2 changed files'
+            && !!document.querySelector('#unstaged-files-list, #staged-files-list');
+        """)
+        file_list_ms = (time.monotonic() - start) * 1000
         wait_for_line_recaps(driver, (2, 1), (1, 0), changed_files=2)
         status_ready_ms = (time.monotonic() - start) * 1000
         # Acquire the session ID only after timing what a user sees. This
         # additional open call belongs to the harness, not the UI flow.
+        start = time.monotonic()
         repo_id = driver.invoke("open_repository", path=str(repository))["id"]
+        repeated_open_ms = (time.monotonic() - start) * 1000
         start = time.monotonic()
         status = driver.invoke("refresh_repository_status", repoId=repo_id)
         refresh_ms = (time.monotonic() - start) * 1000
         assert status["staged"] == 1 and status["unstaged"] == 1, status
+        start = time.monotonic()
+        recaps = driver.invoke("working_tree_change_summary", repoId=repo_id)
+        recap_ms = (time.monotonic() - start) * 1000
+        assert (recaps["staged"]["additions"], recaps["staged"]["deletions"]) == (1, 0), recaps
+        assert (recaps["unstaged"]["additions"], recaps["unstaged"]["deletions"]) == (2, 1), recaps
         driver.script("window.__nativeHeartbeat = {last: performance.now(), max: 0}; window.__nativeTimer = setInterval(() => { const h = window.__nativeHeartbeat; const now = performance.now(); h.max = Math.max(h.max, now - h.last); h.last = now; }, 50);")
         probes = []
         for offset in (400, 1600, 3200, 0, 2000, 0):
@@ -1424,8 +1436,10 @@ def performance(driver, fixtures, report):
         assert maximum < 2000, f"UI heartbeat stalled {maximum}ms"
         assert checkout_footprint(fixtures, repository, dirty_files) == before
         report["performance"].append({"commits": count, "branches": 64, "linkedWorktrees": 36,
-                                      "firstGraphMs": loaded_ms, "workingTreeReadyMs": status_ready_ms,
-                                      "statusRefreshIpcMs": refresh_ms, "historyPageIpcMs": history_ms,
+                                      "firstGraphMs": loaded_ms, "firstFileListMs": file_list_ms,
+                                      "workingTreeReadyMs": status_ready_ms,
+                                      "repeatOpenIpcMs": repeated_open_ms, "statusRefreshIpcMs": refresh_ms,
+                                      "lineRecapIpcMs": recap_ms, "historyPageIpcMs": history_ms,
                                       "maxHeartbeatGapMs": maximum,
                                       "maxRenderedRows": max(probe["rows"] for probe in probes)})
     report["scenarios"].append("large-history-responsiveness")

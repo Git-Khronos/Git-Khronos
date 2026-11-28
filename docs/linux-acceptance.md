@@ -4202,10 +4202,13 @@ hook is explicitly retried without dismissing its error. Commit Undo/Redo is
 also exercised through the real toolbar, with Git HEAD, index, and working-file
 assertions. `native-performance` uses 20,000- and
 100,000-commit histories with 64 branches and 36 linked worktrees.
-The report records milliseconds to the first graph rows and to both
-working-tree recaps, followed by standalone status refresh and history
-pagination IPC round trips. The open and recap timers exclude the harness's
-extra native open call for obtaining the repository ID. The 50 ms heartbeat
+The report records milliseconds until the harness observes graph rows,
+then the file lists, then both working-tree recaps. These sequential DOM
+probes are upper bounds, not timestamps from the paint engine. The harness
+then measures warm IPC round trips for repeated repository open, status
+refresh, line counting and history pagination separately. The extra native
+open call retrieves the repository ID only after timing the visible UI.
+The 50 ms heartbeat
 reports event-loop gaps during scroll and pagination, not input-to-paint
 latency. Record the package SHA-256 and run comparisons on the same host.
 
