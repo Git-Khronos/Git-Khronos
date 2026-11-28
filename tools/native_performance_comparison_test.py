@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import runpy
 import tempfile
@@ -59,3 +60,11 @@ class NativePerformanceComparisonTest(unittest.TestCase):
             COMPARE([first], [first])
         with self.assertRaisesRegex(ValueError, "invalid timing"):
             COMPARE([first], [self.report("nan.json", value=float("nan"))])
+
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "requires a platform with FIFOs")
+    def test_fifo_cannot_stall_comparison(self):
+        fifo = self.root / "receipt.json"
+        os.mkfifo(fifo)
+        with self.assertRaisesRegex(ValueError, "regular file"):
+            COMPARE([self.report("before.json")], [fifo])

@@ -3,8 +3,10 @@
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import re
+import stat
 from statistics import median
 
 
@@ -25,7 +27,10 @@ def cohort(paths):
     if len(set(path.resolve() for path in paths)) != len(paths):
         raise ValueError("the same receipt was provided more than once")
     for path in paths:
-        with path.open("rb") as report:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as report:
+            if not stat.S_ISREG(os.fstat(report.fileno()).st_mode):
+                raise ValueError("receipt must be a regular file")
             raw = report.read(1_048_577)
         if len(raw) > 1_048_576:
             raise ValueError("receipt exceeds 1 MiB")
