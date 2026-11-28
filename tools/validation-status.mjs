@@ -114,6 +114,7 @@ function rendererProgress(directory) {
       reportedPercent: record.totalTests > 0 ? Math.floor(1000 * (record.testsReported / record.totalTests)) / 10 : null,
       latestOutcomes: Object.fromEntries(counts.map(key => [key, record.latestOutcomes[key]])),
       playwrightStatus: record.playwrightStatus, updatedAt: record.updatedAt,
+      ...(integer(record.beforeFirstTestMs) ? { beforeFirstTestMs: record.beforeFirstTestMs } : {}),
       ...(integer(record.testPhaseElapsedMs) ? { testPhaseElapsedMs: record.testPhaseElapsedMs } : {}),
       ...(integer(record.totalAttemptDurationMs) ? { totalAttemptDurationMs: record.totalAttemptDurationMs } : {}),
       ...(validActive ? { activeAttempts: record.activeAttempts,

@@ -1,5 +1,6 @@
 import { defineConfig, devices, type ReporterDescription } from '@playwright/test';
 
+const rendererConfigLoadedAt = performance.now();
 const defaultPort = 4201;
 const port = Number(process.env['PLAYWRIGHT_PORT'] ?? defaultPort);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid PLAYWRIGHT_PORT');
@@ -10,7 +11,7 @@ if (!Number.isInteger(serverTimeout) || serverTimeout < 1 || serverTimeout > 2_1
 const reporters: ReporterDescription[] = [['line']];
 if (process.env['CI']) reporters.push(['html', { open: 'never', outputFolder: process.env['GIT_KHRONOS_RENDERER_REPORT_DIR'] ?? 'playwright-report' }]);
 const rendererProgress = process.env['GIT_KHRONOS_RENDERER_PROGRESS_FILE'];
-if (rendererProgress) reporters.push(['./tools/renderer-progress-reporter.cjs', { path: rendererProgress }]);
+if (rendererProgress) reporters.push(['./tools/renderer-progress-reporter.cjs', { path: rendererProgress, configLoadedAt: rendererConfigLoadedAt }]);
 
 const titlePattern = process.env['GIT_KHRONOS_RENDERER_TITLE_PATTERN'];
 

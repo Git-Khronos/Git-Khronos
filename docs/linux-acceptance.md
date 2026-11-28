@@ -3455,6 +3455,12 @@ cases by spec basename and line. A successful retry removes its previous
 failure from this list. Use it to locate cases without opening traces
 for every test; the field does not contain error messages or test titles.
 
+For startup overhead, compare `beforeFirstTestMs` between comparable
+runs. It measures from loading the Playwright configuration to the first
+test attempt, including test discovery, dev-server startup or reuse, and
+worker setup; it is not a server-only timer. If no test starts, this field
+is absent.
+
 To investigate slow runs, inspect `slowestSpecsByAttemptTime` in
 `renderer-progress.json`. It lists up to five spec files ranked by the
 sum of their completed test-attempt durations, including retries. These

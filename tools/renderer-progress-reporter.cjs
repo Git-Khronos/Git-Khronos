@@ -11,7 +11,7 @@ function displaySpec(test) {
 }
 
 class RendererProgress {
-  constructor({ path }) {
+  constructor({ path, configLoadedAt }) {
     this.path = path;
     this.total = null;
     this.counts = { passed: 0, failed: 0, timedOut: 0, skipped: 0, interrupted: 0 };
@@ -19,6 +19,8 @@ class RendererProgress {
     this.failureLocations = new Map();
     this.attempts = 0;
     this.testPhaseStart = 0;
+    this.configLoadedAt = Number.isFinite(configLoadedAt) && configLoadedAt >= 0 ? configLoadedAt : null;
+    this.beforeFirstTestMs = null;
     this.attemptDurationMs = 0;
     this.durationBySpec = new Map();
     this.durationByCase = new Map();
@@ -38,6 +40,9 @@ class RendererProgress {
   onTestBegin(test) {
     const spec = displaySpec(test);
     if (this.total === null || !spec) return;
+    if (this.beforeFirstTestMs === null && this.configLoadedAt !== null) {
+      this.beforeFirstTestMs = Math.max(0, Math.round(performance.now() - this.configLoadedAt));
+    }
     const line = test.location.line;
     this.active.set(test.id, {
       spec, startedAt: new Date().toISOString(),
@@ -137,6 +142,7 @@ class RendererProgress {
         version: 1, totalTests: this.total, testsReported: this.observed.size,
         attemptsReported: this.attempts, latestOutcomes: this.counts, playwrightStatus,
         testPhaseElapsedMs: Math.round(performance.now() - this.testPhaseStart),
+        ...(this.beforeFirstTestMs === null ? {} : { beforeFirstTestMs: this.beforeFirstTestMs }),
         totalAttemptDurationMs: this.attemptDurationMs,
         activeAttempts: this.active.size,
         oldestActiveAttempts: [...this.active.values()].slice(0, 5),

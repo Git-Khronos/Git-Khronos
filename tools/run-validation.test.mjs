@@ -377,7 +377,7 @@ test('renderer progress updates retry outcomes without deciding the validation r
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const runner = { runnerPid: process.pid, runnerStart: processStart(process.pid) };
   writeFileSync(join(root, 'started.json'), JSON.stringify(runner));
-  const reporter = new RendererProgress({ path: join(root, 'renderer-progress.json') });
+  const reporter = new RendererProgress({ path: join(root, 'renderer-progress.json'), configLoadedAt: performance.now() });
   const first = { id: 'owned-first', location: { file: join(root, 'first.spec.ts'), line: 42 } };
   const second = { id: 'owned-second', location: { file: join(root, 'second.spec.ts'), line: -5 } };
   reporter.onBegin(undefined, { allTests: () => [first, second] });
@@ -390,9 +390,11 @@ test('renderer progress updates retry outcomes without deciding the validation r
   assert.equal(started.rendererProgress.activeAttempts, 0);
   assert.ok(Number.isSafeInteger(started.rendererProgress.testPhaseElapsedMs));
   assert.equal(started.rendererProgress.totalAttemptDurationMs, 0);
+  assert.equal(started.rendererProgress.beforeFirstTestMs, undefined);
   reporter.onTestBegin(first);
   reporter.publish(null);
   const active = readStatus(root).rendererProgress;
+  assert.ok(Number.isSafeInteger(active.beforeFirstTestMs));
   assert.equal(active.activeAttempts, 1);
   assert.equal(active.oldestActiveAttempts[0].spec, 'first.spec.ts');
   assert.equal(active.oldestActiveAttempts[0].line, 42);
@@ -422,6 +424,7 @@ test('renderer progress updates retry outcomes without deciding the validation r
   assert.equal(final.rendererProgress.attemptsReported, 3);
   assert.ok(final.rendererProgress.testPhaseElapsedMs >= started.rendererProgress.testPhaseElapsedMs);
   assert.equal(final.rendererProgress.totalAttemptDurationMs, 500);
+  assert.equal(final.rendererProgress.beforeFirstTestMs, active.beforeFirstTestMs);
   assert.equal(final.rendererProgress.activeAttempts, 0);
   assert.deepEqual(final.rendererProgress.oldestActiveAttempts, []);
   assert.deepEqual(final.rendererProgress.recentFailureLocations, []);
@@ -450,6 +453,7 @@ test('renderer progress updates retry outcomes without deciding the validation r
   progress.slowestSpecsByAttemptTime = [{ spec: '/untrusted/path', durationMs: -1 }];
   progress.activeAttempts = 1;
   progress.testPhaseElapsedMs = -1;
+  progress.beforeFirstTestMs = -1;
   progress.totalAttemptDurationMs = '500';
   progress.oldestActiveAttempts = [{ spec: '/untrusted/path', startedAt: progress.updatedAt }];
   writeFileSync(progressPath, JSON.stringify(progress));
@@ -457,6 +461,7 @@ test('renderer progress updates retry outcomes without deciding the validation r
   assert.equal(ignored.rendererProgress.slowestSpecsByAttemptTime, undefined);
   assert.equal(ignored.rendererProgress.activeAttempts, undefined);
   assert.equal(ignored.rendererProgress.testPhaseElapsedMs, undefined);
+  assert.equal(ignored.rendererProgress.beforeFirstTestMs, undefined);
   assert.equal(ignored.rendererProgress.totalAttemptDurationMs, undefined);
   assert.equal(ignored.rendererProgress.testsReported, 2);
   progress.totalTests = 10_000;
