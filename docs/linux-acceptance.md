@@ -3633,6 +3633,13 @@ Keep the normal Nx gate on the workspace compiler: Angular 22
 
 ## Nx targets
 
+Production builds bound both sets of startup assets. The initial renderer
+uses the Angular warning limit; initial assets plus the immediate workspace
+import, authentication listener, and their static dependencies must stay
+at or below 1.40 MB. Optional
+dialogs are excluded. The build writes the breakdown to
+`dist/apps/desktop/initial-renderer.json` even if either limit is exceeded.
+
 ```text
 pnpm nx run desktop:package-deb
 pnpm nx run desktop:native-smoke

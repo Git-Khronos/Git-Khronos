@@ -130,6 +130,39 @@ test('the production gate accepts its warning boundary but records and fails one
   }
 });
 
+test('the workspace gate bounds initial and immediate workspace assets together', t => {
+  const root = mkdtempSync(join(tmpdir(), 'khronos-workspace-budget-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const browser = join(root, 'browser');
+  const cli = fileURLToPath(new URL('./report-initial-renderer.mjs', import.meta.url));
+  mkdirSync(browser);
+  writeFileSync(join(browser, 'index.html'), '<script src="main.js"></script>');
+  writeFileSync(join(browser, 'main.js'), Buffer.alloc(300_000));
+  const stats = join(root, 'browser-stats.json');
+  const metadata = { outputs: {
+    'main.js': { bytes: 300_000, imports: [{ kind: 'dynamic-import', path: 'workspace.js' }] },
+    'workspace.js': { entryPoint: 'apps/desktop/src/app/app.component.ts', bytes: 0, imports: [] },
+  } };
+  const args = [cli, root, '--record', '--enforce-warning', '--enforce-workspace'];
+  for (const bytes of [1_100_000, 1_100_001]) {
+    metadata.outputs['workspace.js'].bytes = bytes;
+    writeFileSync(stats, JSON.stringify(metadata));
+    writeFileSync(join(browser, 'workspace.js'), Buffer.alloc(bytes));
+    const result = spawnSync(process.execPath, args, { encoding: 'utf8' });
+    assert.equal(result.status, Number(bytes > 1_100_000), result.stderr);
+    if (result.status) assert.match(result.stderr, /Workspace startup exceeds.*by 1 bytes/);
+    const report = JSON.parse(readFileSync(join(root, 'initial-renderer.json'), 'utf8'));
+    assert.equal(report.initialBytes, 300_000);
+    assert.equal(report.workspaceStartup.totalBytes, 300_000 + bytes);
+  }
+  delete metadata.outputs['workspace.js'];
+  metadata.outputs['main.js'].imports = [];
+  writeFileSync(stats, JSON.stringify(metadata));
+  const missing = spawnSync(process.execPath, args, { encoding: 'utf8' });
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /workspace import was not found/);
+});
+
 test('compares two emitted builds without counting lazy files or rewriting reports', () => {
   const root = mkdtempSync(join(tmpdir(), 'khronos-renderer-compare-'));
   try {
@@ -202,6 +235,28 @@ test('counts the immediate workspace import separately without counting optional
   });
   delete metadata.outputs['workspace-helper.js'];
   assert.throws(() => initialRendererReport(index, metadata, budget), /workspace-helper.js/);
+});
+
+test('startup includes the immediately loaded authentication listener and excludes optional workspace dialogs', () => {
+  const metadata = structuredClone(metagraph);
+  metadata.outputs['main.js'].imports.push({ kind: 'dynamic-import', path: 'workspace.js' });
+  metadata.outputs['workspace.js'] = {
+    entryPoint: 'apps/desktop/src/app/app.component.ts', bytes: 50, imports: [
+      { kind: 'dynamic-import', path: 'authentication.js' },
+      { kind: 'dynamic-import', path: 'dialog.js' },
+    ],
+  };
+  metadata.outputs['authentication.js'] = {
+    entryPoint: 'apps/desktop/src/app/authentication.component.ts', bytes: 20, imports: [
+      { kind: 'import-statement', path: 'core.js' },
+    ],
+  };
+  const startup = initialRendererReport(index, metadata, budget).workspaceStartup;
+  assert.equal(startup.totalBytes, 214);
+  assert.deepEqual(startup.additionalAssets, [
+    { path: 'authentication.js', bytes: 20 },
+    { path: 'workspace.js', bytes: 50 },
+  ]);
 });
 
 test('also verifies on-disk bytes for the workspace startup chunks', t => {

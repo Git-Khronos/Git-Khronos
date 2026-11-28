@@ -33,6 +33,9 @@ export function budgetBytes(value) {
 }
 
 const workspaceEntryPoint = 'apps/desktop/src/app/app.component.ts';
+const authenticationEntryPoint = 'apps/desktop/src/app/authentication.component.ts';
+// A smaller shell should not hide growth in code immediately loaded after it.
+const workspaceStartupLimitBytes = 1_400_000;
 
 function buildOutput(metadata, output) {
   const entry = Object.hasOwn(metadata.outputs ?? {}, output) ? metadata.outputs[output] : null;
@@ -75,8 +78,9 @@ function rankInputs(metadata, paths) {
 
 function workspaceStartupReport(metadata, initial) {
   // StartupComponent loads AppComponent immediately via a dynamic import.
-  // Follow that one known boundary and then static edges only. Do not count
-  // optional feature chunks or describe these offline bytes as paint timing.
+  // AppComponent in turn unconditionally loads its authentication listener.
+  // Follow those known startup boundaries and static edges, not dialogs that
+  // defer until the user opens one. These offline bytes are not paint timing.
   const roots = new Set();
   for (const output of initial.keys()) {
     for (const dependency of buildOutput(metadata, output).imports) {
@@ -96,6 +100,11 @@ function workspaceStartupReport(metadata, initial) {
     const output = buildOutput(metadata, path);
     additional.set(path, output.bytes);
     pending.push(...staticImports(output));
+    for (const dependency of output.imports) {
+      if (dependency.external || dependency.kind !== 'dynamic-import') continue;
+      const lazyPath = localOutputPath(dependency.path);
+      if (metadata.outputs[lazyPath]?.entryPoint === authenticationEntryPoint) pending.push(lazyPath);
+    }
   }
   const additionalAssets = [...additional].sort(([a], [b]) => a.localeCompare(b))
     .map(([path, bytes]) => ({ path, bytes }));
@@ -191,10 +200,13 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   try {
     const args = process.argv.slice(2);
     const compare = args.length === 3 && args[0] === '--compare' && args.slice(1).every(arg => !arg.startsWith('--'));
-    const enforceWarning = args.length === 3 && args[1] === '--record' && args[2] === '--enforce-warning';
-    const record = enforceWarning || (args.length === 2 && args[1] === '--record');
+    const record = args[1] === '--record' && args.length <= 4
+      && args.slice(2).every(option => ['--enforce-warning', '--enforce-workspace'].includes(option))
+      && new Set(args.slice(2)).size === args.length - 2;
+    const enforceWarning = record && args.includes('--enforce-warning');
+    const enforceWorkspace = record && args.includes('--enforce-workspace');
     if (!compare && ((!record && args.length !== 1) || args[0].startsWith('--'))) {
-      throw new Error('Usage: node tools/report-initial-renderer.mjs BUILD-OUTPUT-DIRECTORY [--record [--enforce-warning]]\n'
+      throw new Error('Usage: node tools/report-initial-renderer.mjs BUILD-OUTPUT-DIRECTORY [--record [--enforce-warning] [--enforce-workspace]]\n'
         + '   or: node tools/report-initial-renderer.mjs --compare BASELINE-DIRECTORY CANDIDATE-DIRECTORY');
     }
     const angular = JSON.parse(readFileSync(new URL('../angular.json', import.meta.url), 'utf8'));
@@ -220,6 +232,13 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
       else recordRendererReport(directory, report, json);
       if (enforceWarning && report.warningOverageBytes > 0) {
         throw new Error(`Initial renderer exceeds its warning budget by ${report.warningOverageBytes} bytes. See initial-renderer.json for the eager assets.`);
+      }
+      if (enforceWorkspace) {
+        if (!report.workspaceStartup) throw new Error('Cannot enforce startup asset budget: the workspace import was not found.');
+        const excess = report.workspaceStartup.totalBytes - workspaceStartupLimitBytes;
+        if (excess > 0) {
+          throw new Error(`Workspace startup exceeds its ${workspaceStartupLimitBytes}-byte budget by ${excess} bytes. See initial-renderer.json for the startup assets.`);
+        }
       }
     }
   } catch (error) {
