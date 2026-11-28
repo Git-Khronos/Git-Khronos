@@ -835,6 +835,7 @@ esac
 `,
     'apt-get': '#!/bin/sh\nprintf "%s\\n" "$*" >> "$COMMAND_LOG"\n',
     install: '#!/bin/sh\nprintf "install %s\\n" "$*" >> "$COMMAND_LOG"\n',
+    useradd: '#!/bin/sh\nprintf "useradd %s\\n" "$*" >> "$COMMAND_LOG"\n',
     dpkg: '#!/bin/sh\n[ "$1" = --print-architecture ] && printf "amd64\\n"\n',
     cargo: '#!/bin/sh\nprintf "cargo %s\\n" "$*" >> "$COMMAND_LOG"\n',
     rustup: '#!/bin/sh\nprintf "rustup %s\\n" "$*" >> "$COMMAND_LOG"\n',
@@ -921,11 +922,14 @@ esac
   assert.ok(buildScript, 'Missing Jammy build prerequisite commands');
   const buildLog = join(root, 'build');
   const build = spawnSync('bash', ['-c', buildScript], { encoding: 'utf8',
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, COMMAND_LOG: buildLog } });
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, COMMAND_LOG: buildLog,
+      GIT_KHRONOS_CI_NATIVE_USER: 'gk-native-ci' } });
   assert.equal(build.status, 0, build.stderr);
   const buildCalls = await readFile(buildLog, 'utf8');
   assert.match(buildCalls, / webkit2gtk-driver /);
   assert.match(buildCalls, / dbus\s/);
+  assert.match(buildCalls, /^useradd --create-home --password  gk-native-ci$/m);
+  assert.match(buildCalls, /^install -d -o gk-native-ci -g gk-native-ci test-results\/native$/m);
   assert.doesNotMatch(buildCalls, / dbus-(?:daemon|bin)(?:\s|$)/);
   for (const tool of ['WebKitWebDriver', 'dbus-daemon', 'dbus-send', 'dbus-run-session']) {
     assert.ok(build.stdout.includes(join(bin, tool)), `Missing Jammy discovery check for ${tool}`);
