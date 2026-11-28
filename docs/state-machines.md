@@ -907,6 +907,25 @@ Standalone mail-patch Skip and Abort also check the reset against the
 current index. Skip checks HEAD; Abort checks Git's effective `ORIG_HEAD`,
 not the separate metadata used by Rebase Abort. Refusals keep the series
 paused. The check does not predict subsequent patches after Skip.
+Mail-patch submission preparation is separate from applying mail. Selecting
+a base or count resolves to an ordered set of consecutive committed OIDs.
+The renderer can retire the review on selection or checkout changes, even
+while the save picker is open. The native request binds the exact regenerated
+bytes, including version, cover letter, To/Cc and reply headers. Mailbox and
+individual-message exports never replace a pre-existing destination or move
+Git refs. Review and export run on a worker while retaining the repository
+operation lock. Preview, clipboard, and local export do not send mail.
+Unix delivery is a separate native prepare/confirm flow: offline review binds
+the exact message bytes, envelope and transport to a short-lived token scoped
+to the repository. Closing or editing the review retires its approval. Explicit
+confirmation consumes the token before invoking the transport. SMTP credentials
+belong to the active operation and are not staged with the messages. A failed,
+cancelled or interrupted send may have been partly accepted and is never
+retried automatically.
+Kernel diagnostics require fresh explicit checkout trust for each action.
+They use the reviewed patch messages rather than the mutable working diff,
+skip the cover letter and do not apply any suggested recipients. The checkout
+scripts run as the user; a timeout or output cap is not a security sandbox.
 Bisect Reset checks the recorded start against the live local branch or
 detached commit and leaves the session active on an ignored-file collision.
 A Git-managed `--no-checkout` session requires no restore and keeps its
@@ -1824,7 +1843,7 @@ coverage, not proof of all transitions.
 | F18 Discard/reset/recovery | `AppComponent`, core `operation_recovery.rs` | Prepare -> review -> preserve -> apply -> refreshed/failed/unknown; saved capture -> restore/reverse/forget. | `discard-recovery.spec.ts`, `operation-recovery.spec.ts` |
 | F19 Reference/remote confirmations | `AppComponent`, `reference-action-dialog.component.ts` | Select -> inspect expected refs -> review -> applied/stale/error; dismiss retires review. Single `refs/original/*` deletion captures repository ID, full name and direct commit OID; an atomic non-dereferencing lease rejects changed or symbolic refs. | `reference-actions.spec.ts`, `push-sync.spec.ts`, `original-references.spec.ts`, native `original_reference_*` tests |
 | F20 Branch workflows | `branch-workflow-dialog.component.ts`, core finish journal | Settings -> prepare -> review -> apply -> durable ready/conflicted/complete/aborted; explicit retry/acknowledge. | `branch-workflows.spec.ts`, core `branch_workflow_finish.rs` tests |
-| F21 Mail patch | `mail-patch-panel.component.ts`, core `mail_patch.rs` | Choose -> import/export review -> execute -> stopped/conflict/completed; continue/skip/abort rediscovered from Git. | `mail-patch.spec.ts` |
+| F21 Mail patch | `mail-patch-panel.component.ts`, core `mail_patch.rs` | Choose -> import/export review -> execute -> stopped/conflict/completed; continue/skip/abort rediscovered from Git. Submission settings lead to an exact-byte review, optional trusted diagnostics and local export, or a separate one-time confirmation for Unix mail delivery. | `mail-patch.spec.ts`, native `kernel-submission`, packaged SMTP and system sendmail |
 | F22 Patch/bundle exchange | `patch-exchange-panel.component.ts`, `bundle-exchange-panel.component.ts` | Select -> verify/review -> ready -> import/export -> success/error. Imports bind a fingerprint; incremental export binds the repository visit, branch tip and prerequisite commit. Input or context changes invalidate the review. | `patch-exchange.spec.ts`, `bundle-exchange.spec.ts` |
 | F22a Committed source ZIP | `graph-action-menu.component.html`, `source_zip.rs` | Single commit -> save picker -> bounded, cancellable generation -> exclusive file write. The picker belongs to a checkout visit; it cannot dispatch after that visit ends. A cancellation during the final exclusive write does not erase the result. | `source-zip.spec.ts` and real-Git archive tests |
 | F23 Worktrees | Worktree move/registration dialogs, `AppComponent` | Inspect location/registration -> review -> create/move/repair/prune -> actual result/error. Registration removal requires the current reviewed entry and the original checkout visit. | `worktree-move.spec.ts`, `worktree-registration.spec.ts`, `worktree-repair.spec.ts` |
