@@ -4225,6 +4225,8 @@ open call retrieves the repository ID only after timing the visible UI.
 `graphScrollFrameMs` samples from a programmatic scroll jump to the first
 animation frame with a different commit row at the viewport center. It
 verifies the new offset, but is not hardware input-to-paint latency.
+The fixed jumps fit within the initial graph page; the receipt records
+their offsets so comparisons do not mix different scroll workloads.
 `graphScrollPhases` separates the offset write, captured scroll event,
 first animation frame and destination row so a late first frame is not
 mistaken for slow row replacement. The same sample records document

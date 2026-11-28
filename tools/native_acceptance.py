@@ -1380,6 +1380,9 @@ def smoke(driver, fixtures, report, *, hold_packed_status=False):
     return repository, repo_id
 
 
+PERFORMANCE_SCROLL_OFFSETS = (400, 1_200, 1_800, 0, 1_600, 0)
+
+
 def performance(driver, fixtures, report):
     from native_worktree_scenarios import checkout_footprint
     from native_working_tree_recaps import wait_for_line_recaps
@@ -1410,7 +1413,7 @@ def performance(driver, fixtures, report):
         probes = []
         scroll_updates = []
         scroll_phases = []
-        for offset in (400, 1600, 3200, 0, 2000, 0):
+        for offset in PERFORMANCE_SCROLL_OFFSETS:
             driver.script("""
               const list = document.querySelector('.commit-list');
               const offset = arguments[0];
@@ -1775,6 +1778,7 @@ def main():
                     "backend": application_env.get("GDK_BACKEND"),
                     "webkitCompositingDisabled": application_env.get("WEBKIT_DISABLE_COMPOSITING_MODE"),
                     "mesaSoftware": application_env.get("LIBGL_ALWAYS_SOFTWARE"),
+                    "scrollOffsetsPx": PERFORMANCE_SCROLL_OFFSETS,
                 }
             if args.suite == "integrity-ui":
                 from native_integrity_scenarios import integrity_cancellation_environment
