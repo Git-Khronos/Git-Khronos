@@ -490,7 +490,7 @@ def bisect_start_rejects_a_stale_checkout(driver, fixtures, report):
     report['scenarios'].append('native-bisect-start-refuses-a-stale-branch-at-the-same-tip')
 
 
-def bisect_can_start_without_switching_dirty_checkout(driver, fixtures, report):
+def bisect_can_start_without_switching_dirty_checkout(driver, fixtures, report, *, verify_dialog_focus=False):
     repository = fixtures.repository('owned-bisect-keep-checkout', commits=7)
     bad = fixtures.git(repository, 'rev-parse', 'HEAD')
     good = fixtures.git(repository, 'rev-parse', 'HEAD~6')
@@ -506,6 +506,14 @@ def bisect_can_start_without_switching_dirty_checkout(driver, fixtures, report):
     driver.click_scrolled_text('[role="menuitem"]', 'Start bisect from here…', wait_for_ready=True)
     dialog = '[role="alertdialog"][aria-labelledby="bisect-dialog-title"]'
     driver.wait("return document.querySelector(" + json.dumps(dialog + ' .confirm-action') + ")?.disabled")
+    if verify_dialog_focus:
+        driver.wait("return document.activeElement?.closest(" + json.dumps(dialog) + ") && document.activeElement.textContent.trim() === 'Cancel'")
+        driver.key('\ue00c')  # Escape
+        driver.wait("return !document.querySelector(" + json.dumps(dialog) + ") && document.activeElement?.dataset.commitOid === " + json.dumps(good))
+        assert checkout_footprint(fixtures, repository, files) == before
+        report['scenarios'].append('native-bisect-review-escape-returns-focus-to-the-original-commit')
+        driver.context_click(f'.commit-row[data-commit-oid="{good}"]')
+        driver.click_scrolled_text('[role="menuitem"]', 'Start bisect from here…', wait_for_ready=True)
     driver.click_visible(dialog + ' input[aria-describedby="bisect-checkout-note"]')
     driver.click_scrolled_text(dialog + ' button', 'Start Bisect', wait_for_ready=True)
     banner = '[aria-label="Git bisect in progress"]'
@@ -524,6 +532,7 @@ def bisect_can_start_without_switching_dirty_checkout(driver, fixtures, report):
     assert not (repository / '.git/BISECT_START').exists()
     assert checkout_footprint(fixtures, repository, files) == before
     report['scenarios'].append('native-bisect-start-keeps-dirty-checkout-unchanged-through-vote-and-reset')
+    return repository, repo_id
 
 
 def bisect_vote_binds_the_test_candidate(driver, fixtures, report):

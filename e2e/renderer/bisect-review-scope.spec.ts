@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { lazyChunkForExport, requestIsChunk } from './lazy-chunk-routing';
 
 async function openReview(page: import('@playwright/test').Page, dirty = false) {
   await page.goto(dirty ? '/' : '/?clean-preview');
@@ -54,9 +55,92 @@ for (const change of ['head', 'same-tip branch', 'tab revisit'] as const) {
 
 test('start bisect sends exactly the two reviewed commits and checkout branch', async ({ page }) => {
   const { dialog, start, expected } = await openReview(page);
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(dialog.locator('.bisect-endpoints')).toHaveCSS('display', 'grid');
+  await expect(dialog.getByRole('checkbox', { name: 'Keep current checkout' })).toHaveCSS('accent-color', 'rgb(105, 210, 189)');
   await start.click();
   await expect(dialog).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__bisectReview.calls)).toEqual([expected]);
+});
+
+test('bisect review loads only on demand and Escape cancels the pending review', async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let chunk: string | null = null;
+  let requested = 0;
+  await page.route('**/chunk-*.js', async route => {
+    const response = await route.fetch();
+    const body = await response.text();
+    chunk = lazyChunkForExport(body, 'BisectStartDialogComponent') ?? chunk;
+    if (requestIsChunk(route.request().url(), chunk)) {
+      requested++;
+      await gate;
+    }
+    await route.fulfill({ response, body });
+  });
+  try {
+    await page.goto('/?clean-preview');
+    const knownGood = page.locator('[data-commit-oid="7c17b9d37d6a36dc9477e611109136f86477041a"]');
+    await expect(knownGood).toBeVisible();
+    expect(requested).toBe(0);
+    await knownGood.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Start bisect from here…' }).click();
+    await expect.poll(() => requested).toBe(1);
+    const loading = page.getByRole('dialog', { name: 'Loading bisect review' });
+    await expect(loading.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(loading).toHaveCount(0);
+    await expect(knownGood).toBeFocused();
+    release();
+    await expect(page.getByRole('alertdialog', { name: 'Find the commit that introduced a problem' })).toHaveCount(0);
+    await knownGood.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Start bisect from here…' }).click();
+    await expect(page.getByRole('alertdialog', { name: 'Find the commit that introduced a problem' })).toBeVisible();
+    expect(requested).toBe(1);
+  } finally {
+    release();
+  }
+});
+
+test('a missing bisect dialog chunk leaves a focused close action and starts no Git operation', async ({ page }) => {
+  let chunk: string | null = null;
+  await page.route('**/chunk-*.js', async route => {
+    const response = await route.fetch();
+    const body = await response.text();
+    chunk = lazyChunkForExport(body, 'BisectStartDialogComponent') ?? chunk;
+    if (requestIsChunk(route.request().url(), chunk)) await route.abort();
+    else await route.fulfill({ response, body });
+  });
+  await page.goto('/?clean-preview');
+  const knownGood = page.locator('[data-commit-oid="7c17b9d37d6a36dc9477e611109136f86477041a"]');
+  await expect(knownGood).toBeVisible();
+  await page.evaluate(() => {
+    (window as any).__ownedBisectRuns = 0;
+    (window as any).__TAURI_INTERNALS__ = { invoke: (command: string) => {
+      if (command === 'start_bisect') (window as any).__ownedBisectRuns++;
+      return Promise.resolve(null);
+    } };
+  });
+  await knownGood.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Start bisect from here…' }).click();
+  const unavailable = page.getByRole('dialog', { name: 'Bisect review unavailable' });
+  await expect(unavailable.getByRole('alert')).toContainText('No Git operation has started.');
+  await expect(unavailable.getByRole('button', { name: 'Close' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(unavailable.getByRole('button', { name: 'Close' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(unavailable).toHaveCount(0);
+  await expect(knownGood).toBeFocused();
+  expect(await page.evaluate(() => (window as any).__ownedBisectRuns)).toBe(0);
+});
+
+test('closing a loaded bisect review returns focus to the original commit', async ({ page }) => {
+  const { dialog } = await openReview(page);
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('[data-commit-oid="7c17b9d37d6a36dc9477e611109136f86477041a"]')).toBeFocused();
+  expect(await page.evaluate(() => (window as any).__bisectReview.calls)).toEqual([]);
 });
 
 test('start bisect on a dirty checkout requires an explicit no-checkout choice', async ({ page }) => {

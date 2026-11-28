@@ -232,6 +232,16 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite working-tree-recaps --headless" }
     },
+    "native-bisect-voting": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite bisect-voting --headless" }
+    },
+    "native-bisect-start": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite bisect-start --headless" }
+    },
     "native-diff-line-selection": {
       "executor": "nx:run-commands",
       "cache": false,

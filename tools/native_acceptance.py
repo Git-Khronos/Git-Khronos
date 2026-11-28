@@ -1427,13 +1427,13 @@ def main():
         "smoke", "full", "environment", "performance", "recovery", "integrity-ui", "gitlab", "gitlab-connect", "gitlab-connect-after-smoke",
         "gitlab-connect-refused", "gitlab-fork-ui", "file-tools", "configured-tools", "git-documentation", "file-manager-launch",
         "worktrees", "setup-keyboard", "remote-reviews", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
-        "lfs-counts", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "workspace-restore", "editor-close", "working-file-editor",
+        "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "workspace-restore", "editor-close", "working-file-editor",
         "workspace-batch", "workspace-clone", "workspace-clone-recipe", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
         "workspace-locate-nearby", "workspace-reopen", "feature-rebase", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "sparse-checkout",
         "stash-review", "stash-selection", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering",
         "watcher-checkout", "watcher-reftable", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "first-status", "repository-creation-scope",
-        "repository-open-scope", "detached-checkout", "merge-abort", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
+        "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
         "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-fork-ui", "hosted-fork-remote", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy",
         "commit-responsiveness", "history-control-responsiveness", "local-mutation-responsiveness", "ignore-responsiveness", "conflict-navigation", "conflict-draft-copy", "revision-comparison", "comparison-patch", "branch-picker-exact", "previous-branch", "tag-preview", "history-depth",
     )
@@ -1993,6 +1993,16 @@ def main():
             elif args.suite == "bisect-voting":
                 from native_detached_checkout_scenarios import bisect_voting_and_results
                 repository, repo_id = bisect_voting_and_results(driver, fixtures, report)
+            elif args.suite == "bisect-start":
+                from native_detached_checkout_scenarios import (
+                    bisect_first_parent_keeps_the_search_on_the_primary_line,
+                    bisect_start_rejects_a_stale_checkout,
+                    bisect_can_start_without_switching_dirty_checkout,
+                )
+                bisect_first_parent_keeps_the_search_on_the_primary_line(driver, fixtures, report)
+                bisect_start_rejects_a_stale_checkout(driver, fixtures, report)
+                repository, repo_id = bisect_can_start_without_switching_dirty_checkout(
+                    driver, fixtures, report, verify_dialog_focus=True)
             elif args.suite == "diff-rendering":
                 from native_diff_line_selection_scenarios import wrapped_diff_rendering
                 repository, repo_id = wrapped_diff_rendering(driver, fixtures, report)

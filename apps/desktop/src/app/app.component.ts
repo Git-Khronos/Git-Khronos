@@ -1,3 +1,4 @@
+import { BisectStartDialogComponent } from './bisect-start-dialog.component';
 import { DIALOG_FALLBACKS, DialogFallbackFocusDirective, type DialogFallbackCopy, type DialogFallbackKind } from './dialog-fallback';
 import { RepositorySetupDialogComponent, type RepositoryEditorOwner, type RepositorySetupRequest, type RepositorySetupView, type RemoteDialogMode, type RemoteLocationIcon } from './repository-setup-dialog.component';
 import { WorkspaceEditDialogsComponent } from './workspace-edit-dialogs.component';
@@ -487,6 +488,7 @@ interface PendingBisectStart {
   goodLabel: string;
   badOid: string;
   badLabel: string;
+  returnFocus: HTMLElement | null;
 }
 
 type BranchAction = { kind: 'rebase'; branch: string; integration: ContextBranchIntegration } | {
@@ -738,7 +740,7 @@ function stableAuthorColor(identity: string): string {
 
 @Component({
   selector: 'gk-app',
-  imports: [ToolbarOptionsComponent, GraphSettingsContentComponent, DialogFallbackFocusDirective, WorkspaceEditDialogsComponent, RepositorySetupDialogComponent, BranchDropMenuComponent, ConflictEditorComponent, ApplicationUpdatesDialogComponent, MainMenuContentComponent, CompactRepositoryActionsComponent, FileToolsDialogComponent, SavedDiscardListComponent, FileConfirmationDetailsComponent, EditorDraftRecoveryComponent, WindowsLauncherComponent, RepositoryLinkDialogComponent, FileContentDialogComponent, DiffWorkspaceComponent, RevisionInspectorComponent, BackgroundOperationWarningsComponent, BranchWorkflowDialogComponent, WorkspaceCenterComponent, MergePreviewDialogComponent, RecoveryHistoryDialogComponent, IntegrateBranchDialogComponent, StashDeleteDialogComponent, StashClearDialogComponent,
+  imports: [BisectStartDialogComponent, ToolbarOptionsComponent, GraphSettingsContentComponent, DialogFallbackFocusDirective, WorkspaceEditDialogsComponent, RepositorySetupDialogComponent, BranchDropMenuComponent, ConflictEditorComponent, ApplicationUpdatesDialogComponent, MainMenuContentComponent, CompactRepositoryActionsComponent, FileToolsDialogComponent, SavedDiscardListComponent, FileConfirmationDetailsComponent, EditorDraftRecoveryComponent, WindowsLauncherComponent, RepositoryLinkDialogComponent, FileContentDialogComponent, DiffWorkspaceComponent, RevisionInspectorComponent, BackgroundOperationWarningsComponent, BranchWorkflowDialogComponent, WorkspaceCenterComponent, MergePreviewDialogComponent, RecoveryHistoryDialogComponent, IntegrateBranchDialogComponent, StashDeleteDialogComponent, StashClearDialogComponent,
     GraphActionMenuComponent, SidebarItemActionsComponent, StashActionMenuComponent, RepositoryTabMenuContentComponent, FileActionMenuComponent, TagCreationDialogComponent, BranchUpstreamDialogComponent, CheckoutWorktreeDialogComponent, DatePipe, TextValueDirective, NgTemplateOutlet, IconComponent, TerminalPanelComponent, GraphViewportComponent, ViewportSizeDirective, WorkingTreeViewportComponent, WorkingTreeSummaryComponent, WorkingTreeSummariesDirective, WorktreeGraphRowComponent, AuthenticationComponent, HistorySearchComponent, ReferenceActionDialogComponent, StashOptionsDialogComponent, FetchOptionsDialogComponent, WorktreeMoveDialogComponent, WorktreeLockDialogComponent, LfsTrackingDialogComponent, KeyboardShortcutsDialogComponent, RepositoryDialogComponent, WorktreeRegistrationDialogComponent, GitDocumentationDialogComponent, CommitPolicyFieldsComponent, CoauthorPickerComponent, CommitTemplateBannerComponent, InteractiveRebaseEditorComponent, HistoryReviewDialogComponent, MergeRebaseDialogComponent, PreferencesDialogComponent, CommandPaletteComponent, ActivityLogDrawerComponent, WelcomeLauncherComponent, LfsPruneDialogComponent, RepositoryConfirmationsComponent, ErrorToastComponent],
   templateUrl: './app.component.html',
   styleUrl: './app.component.scss',
@@ -4619,6 +4621,11 @@ export class AppComponent implements OnInit, OnDestroy {
 
   protected dismissDialogFallback(kind: DialogFallbackKind, owner: object | null): void {
     switch (kind) {
+      case 'bisectStart': {
+        const review = this.pendingBisectStart();
+        if (review && review === owner) this.dismissBisectStart(review);
+        break;
+      }
       case 'repositoryLink': if (owner && this.repositoryLinkDialog() === owner) this.closeRepositoryLink(); break;
       case 'fileTools': if (owner && this.fileToolsDialog() === owner) this.closeFileTools(); break;
       case 'fileContent': if (owner && this.fileContentDialog() === owner) this.closeFileContentDialog(); break;
@@ -4910,7 +4917,7 @@ export class AppComponent implements OnInit, OnDestroy {
     }
     if (event.key === 'Escape' && this.pendingBisectStart()) {
       event.preventDefault();
-      this.pendingBisectStart.set(null);
+      this.dismissBisectStart(this.pendingBisectStart()!);
       return;
     }
     if (event.key === 'Escape' && this.pendingForcePush()) {
@@ -12411,7 +12418,7 @@ export class AppComponent implements OnInit, OnDestroy {
       case 'history-operation-skip': await this.controlHistoryOperation('skip'); break;
       case 'history-operation-abort': await this.controlHistoryOperation('abort'); break;
       case 'history-operation-quit': await this.controlHistoryOperation('quit'); break;
-      case 'bisect-start': this.requestBisectFromSelection(); break;
+      case 'bisect-start': this.requestBisectFromSelection(paletteReturnFocus); break;
       case 'bisect-good': await this.markBisect('good', action.bisectTarget ?? null); break;
       case 'bisect-bad': await this.markBisect('bad', action.bisectTarget ?? null); break;
       case 'bisect-skip': await this.markBisect('skip', action.bisectTarget ?? null); break;
@@ -15141,13 +15148,13 @@ export class AppComponent implements OnInit, OnDestroy {
     this.openBisectConfirmation(menu.oid, menu.label);
   }
 
-  protected requestBisectFromSelection(): void {
+  protected requestBisectFromSelection(returnFocus: HTMLElement | null = null): void {
     const commit = this.selectedCommitData();
     if (!commit || !this.canStartBisectAt(commit.oid)) return;
-    this.openBisectConfirmation(commit.oid, commit.subject || shortLabel(commit.oid));
+    this.openBisectConfirmation(commit.oid, commit.subject || shortLabel(commit.oid), returnFocus);
   }
 
-  private openBisectConfirmation(goodOid: string, goodLabel: string): void {
+  private openBisectConfirmation(goodOid: string, goodLabel: string, returnFocus: HTMLElement | null = null): void {
     const repository = this.git.repository();
     if (!repository?.headOid) return;
     const head = repository.commits.find((commit) => commit.oid === repository.headOid);
@@ -15162,6 +15169,7 @@ export class AppComponent implements OnInit, OnDestroy {
       goodLabel,
       badOid: repository.headOid,
       badLabel: head?.subject || this.currentBranch()?.name || shortLabel(repository.headOid),
+      returnFocus,
     });
   }
 
@@ -15172,8 +15180,22 @@ export class AppComponent implements OnInit, OnDestroy {
       && repository.headOid === review.badOid && repository.status.branch === review.branch;
   }
 
-  protected dismissBisectStart(review: PendingBisectStart): void {
-    if (this.pendingBisectStart() === review) this.pendingBisectStart.set(null);
+  protected dismissBisectStart(review: PendingBisectStart, restoreFocus = true): void {
+    if (this.pendingBisectStart() !== review) return;
+    this.pendingBisectStart.set(null);
+    if (!restoreFocus) return;
+    setTimeout(() => {
+      if (this.pendingBisectStart() || document.activeElement !== document.body || !this.bisectStartReviewCurrent(review)) return;
+      const opener = review.returnFocus;
+      if (opener?.isConnected && opener.getClientRects().length && !opener.closest('[inert]')) {
+        opener.focus();
+        return;
+      }
+      // Resolve the OID at restoration time: a recycled row is not a stable opener.
+      this.commitList()?.nativeElement.querySelector<HTMLElement>(
+        `[data-graph-row][data-commit-oid="${CSS.escape(review.goodOid)}"]`,
+      )?.focus({ preventScroll: true });
+    });
   }
 
   protected async confirmBisectStart(review: PendingBisectStart): Promise<void> {
@@ -15181,7 +15203,7 @@ export class AppComponent implements OnInit, OnDestroy {
     const firstParent = this.bisectFirstParent();
     if (this.pendingBisectStart() !== review || this.git.busy() || !this.bisectStartReviewCurrent(review)
       || (!noCheckout && this.bisectCheckoutNeedsCleanFiles())) return;
-    this.dismissBisectStart(review);
+    this.dismissBisectStart(review, false);
     await this.git.startBisect({
       badOid: review.badOid, goodOid: review.goodOid, branch: review.branch, noCheckout, firstParent,
     });

@@ -11,6 +11,10 @@ export interface DialogFallbackCopy {
 
 /** Eager, inert copy for dialogs whose actual controls are loaded on demand. */
 export const DIALOG_FALLBACKS = {
+  bisectStart: {
+    loading: ['Loading bisect review', 'Loading the selected bisect range. No Git operation has started.'],
+    unavailable: ['Bisect review unavailable', 'The bisect review could not load. No Git operation has started. Close and restart to try again.'],
+  },
   repositoryLink: {
     loading: ['Opening repository link controls', 'Opening link controls…'],
     unavailable: ['Repository link controls unavailable', 'Link controls could not open. Preserve drafts and restart to try again.'],
