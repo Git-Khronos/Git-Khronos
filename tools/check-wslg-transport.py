@@ -58,7 +58,7 @@ def socket_presence(path):
         return "local socket could not be inspected"
 
 
-def read_transport_status(path):
+def bounded_log_lines(path):
     """Inspect one bounded window of a regular log without waiting on a pipe."""
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as log:
@@ -76,19 +76,50 @@ def read_transport_status(path):
         data = data.partition(b"\n")[2]
     # Weston might be appending a line. Only use complete observations.
     data = data.rpartition(b"\n")[0]
-    return transport_status(data.decode("utf-8", errors="replace").split("\n"))
+    return data.decode("utf-8", errors="replace").split("\n")
+
+
+def read_transport_status(path):
+    return transport_status(bounded_log_lines(path))
+
+
+def app_graphics_messages(lines):
+    found = set()
+    for line in lines:
+        if line.startswith("libEGL warning: DRI3 error:"):
+            found.add("DRI3 acceleration unavailable")
+        if line.startswith(("libEGL warning: failed to get driver name",
+                            "libEGL warning: MESA-LOADER: failed to retrieve device information",
+                            "libEGL warning: egl: failed to create dri2 screen")):
+            found.add("EGL could not initialize a graphics driver")
+        if line.startswith("MESA: error: ZINK: failed to choose pdev"):
+            found.add("Mesa Zink could not select a Vulkan device")
+    return sorted(found)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--log", type=Path, default=Path("/mnt/wslg/weston.log"), help="WSLg Weston log path")
     parser.add_argument("--endpoints", action="store_true", help="Check whether this shell can see the local display sockets")
+    parser.add_argument("--app-log", type=Path, help="Classify graphics warnings from a captured app log without printing its contents")
     args = parser.parse_args()
     if args.endpoints:
         wayland, x11 = display_endpoints(os.environ)
         print(f"Wayland: {wayland}.")
         print(f"X11: {x11}.")
         print("Socket presence does not establish display access or prove that a window renders.")
+    if args.app_log:
+        try:
+            messages = app_graphics_messages(bounded_log_lines(args.app_log))
+        except ValueError as error:
+            parser.exit(2, f"{error}\n")
+        except OSError as error:
+            parser.exit(2, f"Cannot read the app log: {error.strerror}.\n")
+        if messages:
+            print("App log: " + "; ".join(messages) + ".")
+            print("These warnings describe acceleration or driver initialization; they do not establish whether the app painted a window.")
+        else:
+            print("App log: no recognized graphics warnings in the recent complete lines.")
     try:
         status = read_transport_status(args.log)
     except ValueError as error:

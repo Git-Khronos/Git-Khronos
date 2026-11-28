@@ -492,6 +492,9 @@ window. Run
 Add `--endpoints` when diagnosing the current shell to check the local Wayland
 and X11 sockets. This does not connect to the display or verify that a window
 can render.
+Add `--app-log "$captured_stderr"` to classify DRI3, EGL and Zink warnings
+without printing the app log. These warnings are not on their own evidence of
+a blank window and do not trigger the WSL restart recommendation.
 
 If the window is actually blank or missing, quit the existing instance and
 run `LIBGL_ALWAYS_SOFTWARE=true git-khronos` as a one-launch comparison.

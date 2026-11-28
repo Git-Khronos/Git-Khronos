@@ -16,6 +16,25 @@ ENABLED = "RDP backend: use_gfxredir = 1\n"
 
 
 class WslgTransportTest(unittest.TestCase):
+    def test_app_log_reports_driver_warnings_without_exposing_content_or_recommending_restart(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "app.log"
+            log.write_text(
+                "libEGL warning: DRI3 error: Could not get DRI3 device\n"
+                "libEGL warning: failed to get driver name for fd -1\n"
+                "MESA: error: ZINK: failed to choose pdev\n"
+                "private working directory: /owned/do-not-echo\n",
+                encoding="utf-8",
+            )
+            result = self.diagnostic(ENABLED, "--app-log", str(log))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("DRI3 acceleration unavailable", result.stdout)
+            self.assertIn("EGL could not initialize a graphics driver", result.stdout)
+            self.assertIn("Mesa Zink could not select a Vulkan device", result.stdout)
+            self.assertIn("do not establish whether the app painted", result.stdout)
+            self.assertNotIn("/owned/do-not-echo", result.stdout)
+            self.assertNotIn("wsl --shutdown", result.stdout)
+
     def diagnostic(self, contents, *options, environment=None):
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / "weston.log"
