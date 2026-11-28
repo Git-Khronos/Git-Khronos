@@ -3711,19 +3711,18 @@ pnpm test:changed                           # Preview staged, unstaged and untra
 pnpm test:changed --base origin/dev         # Compare with the local tracking ref; does not fetch
 pnpm test:changed --staged                  # Select from the index; execution still uses working files
 pnpm test:changed --run                     # Run the selected local checks
-pnpm test:changed --run --batch-renderer    # Share one browser server across plain renderer profiles
+pnpm test:changed --run --no-batch-renderer # Debug profiles with separate browser servers
 pnpm test:changed --run --renderer-grep "copies the searched path"
 pnpm test:changed --run --webkit --workers=4 # Opt into WebKit and override browser workers
 pnpm test:changed --run --native-package "$archive" # Also run mapped packaged scenarios
 ```
 
 Recognized renderer components select their profile. Changed browser and
-renderer unit specs run directly unless already covered. With
-`--batch-renderer`, compatible Playwright path selections share one server
+renderer unit specs run directly unless already covered. By default,
+compatible Playwright path selections share one server
 startup; profiles with their own flags or environment and broad plans are
 not merged. Use `--renderer-grep` for a single test-title pattern. It
-automatically shares one browser invocation across compatible paths, and
-refuses plans requiring multiple incompatible invocations. It leaves selected non-browser
+refuses plans requiring multiple browser invocations. It leaves selected non-browser
 checks unchanged and does not replace the full profile before release.
 Native harness edits
 select the harness unit tests, and edits to registered package-tooling specs
@@ -3732,6 +3731,12 @@ mapped GitLab, remote review, worktree, keyboard, recap, sparse-checkout,
 submodule, and discard scenario files, use
 `--native-package` to run the affected suites against an explicit Debian archive.
 These are representative focused suites, not a transitive dependency analysis.
+Use `--native-parallel 2` (up to 4) to run multiple selected packaged suites
+concurrently against the same pinned archive. Use the default sequential mode
+when diagnosing timing-sensitive failures or working on a constrained machine.
+Source and browser checks remain separate. With `--native-output "$evidence_dir"`,
+each packaged suite writes a separate report under the same evidence directory.
+Place it next to the archive and checksum when retaining a qualification run.
 The opt-in `desktop:native-kernel-submission` profile needs Git 2.43+ and Perl.
 It exercises reviewed v2 mail output and trusted helper invocation on an
 owned checkout, and checks that HEAD and the index do not change. It never
@@ -3769,10 +3774,15 @@ Shared or unmapped files fall back to broader validation; use
 release gate or a complete dependency analysis.
 
 Edits to named Git core Rust unit-test modules run their module filters
-together in one Cargo invocation, without Playwright. Rust implementation
-edits, removed files, and unmapped modules still use the broader fallback.
-The focused run does not opt into ignored signing or LFS cases; use their
-dedicated targets when the change affects those capabilities. Edits to the
+together in one Cargo invocation, without Playwright. The mail-patch
+core and panel select their own native or browser checks without pulling
+in the unrelated patch and bundle exchange features. Changes to the native
+LFS object and tracking diagnostics select the LFS core tests, including
+cases requiring a JSON-capable Git LFS installation. This focused check
+does not cover authenticated transport or a packaged installation. Other
+unmapped Rust implementation edits and removed files still use the broader
+fallback. Ordinary module-filter runs do not opt into ignored cases; use the
+dedicated targets for signing and LFS qualification. Edits to the
 desktop authentication transport test or its local HTTPS fixture select
 `desktop:test-authentication`. This does not enable the separate OpenSSH
 or ignored Git LFS qualification cases. The selector can read a caller's

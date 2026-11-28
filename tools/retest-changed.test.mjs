@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, delimiter, join } from 'node:path';
 import test from 'node:test';
@@ -28,6 +28,125 @@ function fixture(t) {
   return { cwd, git, write, commit, run };
 }
 
+test('roadmap and contributor guide edits do not schedule product checks', t => {
+  const f = fixture(t);
+  f.write('ROADMAP.md', 'Plan');
+  f.write('CONTRIBUTING.md', 'Guide');
+  const plan = f.run();
+  assert.match(plan, /"ROADMAP[.]md": documentation only/);
+  assert.match(plan, /"CONTRIBUTING[.]md": documentation only/);
+  assert.doesNotMatch(plan, /pnpm nx run/);
+  f.write('AGENTS.md', 'Machine instructions are treated conservatively.');
+  assert.match(f.run(), /desktop:check/);
+});
+
+test('contract tests are focused but changes to the shared IPC boundary add the drift check before broader validation', t => {
+  const f = fixture(t);
+  f.write('tools/generate-ipc.test.mjs');
+  f.write('libs/contracts/src/contract-typecheck.ts');
+  const focused = f.run();
+  assert.equal([...focused.matchAll(/"contracts:check"/g)].length, 1);
+  assert.doesNotMatch(focused, /desktop:check|desktop:e2e/);
+  for (const boundary of ['libs/contracts/src/native.ts', 'tools/generate-ipc.mjs', 'apps/desktop/src-tauri/src/lib.rs']) {
+    f.write(boundary);
+    const plan = f.run('--path', boundary);
+    assert.match(plan, /"contracts:check"[\s\S]*"desktop:check"[\s\S]*"desktop:e2e"/);
+  }
+  const combined = f.run();
+  assert.equal([...combined.matchAll(/"contracts:check"/g)].length, 1);
+});
+
+test('standalone Git mail fixture edits select only owned transport tests', t => {
+  const f = fixture(t);
+  const smtp = 'tools/check-send-email-smtp.py';
+  const local = 'tools/check-send-email-transport.py';
+  const shared = 'tools/send_email_fixture_tool.py';
+  for (const file of [smtp, local, shared]) f.write(file);
+  const smtpOnly = f.run('--path', smtp);
+  assert.match(smtpOnly, /desktop:send-email-smtp-test/);
+  assert.match(smtpOnly, /separate and opt-in: desktop:native-kernel-smtp/);
+  assert.doesNotMatch(smtpOnly, /pnpm nx run "desktop:native-kernel-smtp"/);
+  assert.doesNotMatch(smtpOnly, /desktop:send-email-transport-test|desktop:check|desktop:e2e/);
+  const all = f.run();
+  assert.equal([...all.matchAll(/"desktop:send-email-smtp-test"/g)].length, 1);
+  assert.equal([...all.matchAll(/"desktop:send-email-transport-test"/g)].length, 1);
+  assert.doesNotMatch(all, /desktop:check|desktop:e2e|--native-package/);
+});
+
+test('the native SMTP journey explains its separate isolated profile without selecting generic delivery', t => {
+  const f = fixture(t);
+  f.write('tools/native_smtp_journey.py');
+  const plan = f.run();
+  assert.match(plan, /pnpm nx run "desktop:native-harness-test"/);
+  assert.match(plan, /separate and opt-in: desktop:native-kernel-smtp/);
+  assert.doesNotMatch(plan, /pnpm nx run "desktop:native-kernel-(?:smtp|submission)"|desktop:check|desktop:e2e/);
+});
+
+test('release staging example edits run the Rust example tests without browser tests or publishing', t => {
+  const f = fixture(t);
+  f.write('apps/desktop/src-tauri/examples/stage-debian-update.rs');
+  const plan = f.run();
+  assert.match(plan, /pnpm nx run "desktop:release-staging-test"/);
+  assert.doesNotMatch(plan, /desktop:check|desktop:e2e|"desktop:test"|publish-signed-debian/);
+});
+
+test('update shortcut edits select the presenter unit test and updater browser profile', t => {
+  const f = fixture(t);
+  f.write('apps/desktop/src/app/application-update-shortcut.ts');
+  f.write('apps/desktop/src/app/application-update-shortcut.spec.ts');
+  const plan = f.run();
+  assert.match(plan, /"desktop:renderer-unit-test:focused".*"apps\/desktop\/src\/app\/application-update-shortcut[.]spec[.]ts"/);
+  assert.match(plan, /"desktop:e2e:updates"/);
+  assert.doesNotMatch(plan, /desktop:check|"desktop:e2e"/);
+});
+
+test('mail wrapper edits select native guard tests and name the relevant opt-in profile', t => {
+  const f = fixture(t);
+  for (const transport of ['smtp', 'system-sendmail']) {
+    const path = 'tools/test-packaged-' + transport + '.sh';
+    f.write(path);
+    const plan = f.run('--path', path);
+    assert.match(plan, /pnpm nx run "desktop:native-harness-test"/);
+    assert.ok(plan.includes('separate and opt-in: desktop:native-kernel-' + transport));
+    assert.doesNotMatch(plan, /pnpm nx run "desktop:native-kernel-|desktop:check|desktop:e2e/);
+  }
+});
+
+test('an explicit changed-path subset excludes unrelated broad checks and deduplicates paths', t => {
+  const f = fixture(t);
+  const panel = 'apps/desktop/src/app/mail-patch-panel.component.ts';
+  f.write('e2e/renderer/mail-patch.spec.ts');
+  f.commit();
+  f.write(panel);
+  f.write('AGENTS.md');
+  assert.match(f.run(), /desktop:check/);
+  const plan = f.run('--path', panel, '--path', panel);
+  assert.match(plan, /Scoped plan: 1 other changed file/);
+  assert.equal([...plan.matchAll(/"apps\/desktop\/src\/app\/mail-patch-panel\.component\.ts":/g)].length, 1);
+  assert.match(plan, /mail-patch\[\.\]spec/);
+  assert.doesNotMatch(plan, /AGENTS[.]md|desktop:check/);
+  assert.match(f.run('--path=AGENTS.md'), /desktop:check/);
+});
+
+test('path scope matches literal deleted files and respects the staged boundary', t => {
+  const f = fixture(t);
+  const removed = 'docs/old [note].md';
+  f.write(removed);
+  f.commit();
+  f.git('rm', removed);
+  f.write('docs/new.md');
+  assert.ok(f.run('--staged', '--path', removed).includes(JSON.stringify(removed) + ': documentation only'));
+  for (const path of ['docs/*.md', 'docs/new.md', 'docs/unchanged.md']) {
+    const result = spawnSync(process.execPath, ['tools/retest-changed.mjs', '--staged', '--path', path], {
+      cwd: f.cwd, encoding: 'utf8',
+    });
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /not in the selected changes/);
+    assert.ok(result.stderr.includes(JSON.stringify(path)));
+    assert.doesNotMatch(result.stdout, /pnpm nx run/);
+  }
+});
+
 test('renderer budget tooling changes verify emitted production assets without running UI E2E', t => {
   const f = fixture(t);
   f.write('tools/report-initial-renderer.mjs', 'baseline');
@@ -40,6 +159,30 @@ test('renderer budget tooling changes verify emitted production assets without r
   assert.doesNotMatch(plan, /desktop:check|desktop:e2e/);
   f.git('rm', 'tools/report-initial-renderer.test.mjs');
   assert.match(f.run(), /desktop:check/, 'do not select a narrow plan without its test');
+});
+
+test('only production budget edits get focused production retests; shared Angular edits stay broad', t => {
+  const f = fixture(t);
+  function config(budget, template = 'src/index.html') {
+    return JSON.stringify({ projects: { desktop: { architect: { build: {
+      options: { index: template },
+      configurations: { production: { budgets: [{ type: 'initial', maximumWarning: budget }] } },
+    } } } } });
+  }
+  f.write('angular.json', config('900kB'));
+  f.write('tools/report-initial-renderer.test.mjs');
+  f.commit();
+  f.write('angular.json', config('350kB'));
+  const budgets = f.run();
+  assert.match(budgets, /"desktop:package-test:focused".*"tools\/report-initial-renderer[.]test[.]mjs"/);
+  assert.match(budgets, /"desktop:build:production"/);
+  assert.doesNotMatch(budgets, /"desktop:check"|"desktop:e2e"/);
+  f.git('add', 'angular.json');
+  f.write('angular.json', config('350kB', 'different.html'));
+  const masked = f.run('--staged');
+  assert.match(masked, /"desktop:check"[\s\S]*"desktop:build:production"[\s\S]*"desktop:e2e"/);
+  f.write('angular.json', 'not JSON');
+  assert.match(f.run(), /"desktop:check"[\s\S]*"desktop:build:production"/);
 });
 
 test('read-only hosted release preflight changes select only its package fixture', t => {
@@ -91,7 +234,7 @@ test('selects an untracked renderer spec and a staged feature edit', t => {
   f.write('apps/desktop/src/app/worktree-lock-dialog.component.ts', 'baseline');
   f.write('e2e/renderer/application-updates.spec.ts');
   const plan = f.run();
-  assert.match(plan, /desktop:e2e:worktrees/);
+  assert.match(plan, /"desktop:e2e".*worktree-\|branch-checkout-worktree/);
   assert.ok(plan.includes('e2e/renderer/application-updates[.]spec[.]ts$'));
   assert.doesNotMatch(plan, /desktop:check/);
 });
@@ -183,7 +326,7 @@ test('repository confirmation edits select the scoped profile and deduplicate a 
   f.write('e2e/renderer/repository-confirmation-scope.spec.ts');
   f.write('e2e/renderer/application-updates.spec.ts');
   const plan = f.run();
-  assert.match(plan, /desktop:e2e:repository-confirmations/);
+  assert.match(plan, /"desktop:e2e".*repository-\(confirmation\|setup\)-scope/);
   assert.ok(plan.includes('e2e/renderer/application-updates[.]spec[.]ts$'));
   assert.ok(!plan.includes('e2e/renderer/repository-confirmation-scope[.]spec[.]ts$'));
   assert.doesNotMatch(plan, /desktop:check/);
@@ -196,7 +339,7 @@ test('history review edits keep reset, replay and checkout coverage without runn
   f.write('e2e/renderer/no-commit-replay.spec.ts');
   f.write('e2e/renderer/application-updates.spec.ts');
   const plan = f.run();
-  assert.match(plan, /desktop:e2e:history-confirmations/);
+  assert.match(plan, /"desktop:e2e".*no-commit-replay\|operation-recovery/);
   assert.ok(plan.includes('e2e/renderer/application-updates[.]spec[.]ts$'));
   assert.ok(!plan.includes('e2e/renderer/operation-recovery[.]spec[.]ts$'));
   assert.ok(!plan.includes('e2e/renderer/no-commit-replay[.]spec[.]ts$'));
@@ -231,15 +374,24 @@ test('workflow dialog edits select the Gitflow review suite without duplicate ca
   assert.doesNotMatch(plan, /desktop:check/);
 });
 
-test('LFS dialog edits select the focused LFS profile without duplicate specs', t => {
+test('LFS dialog edits select only direct browser consumers and do not duplicate specs', t => {
   const f = fixture(t);
-  f.write('apps/desktop/src/app/lfs-tracking-dialog.component.ts');
-  f.write('apps/desktop/src/app/lfs-prune-dialog.component.html');
-  f.write('e2e/renderer/lfs-locks.spec.ts');
-  const plan = f.run();
-  assert.match(plan, /desktop:e2e:lfs/);
-  assert.ok(!plan.includes('e2e/renderer/lfs-locks[.]spec[.]ts$'));
-  assert.doesNotMatch(plan, /desktop:check/);
+  const tracking = 'apps/desktop/src/app/lfs-tracking-dialog.component.ts';
+  const prune = 'apps/desktop/src/app/lfs-prune-dialog.component.html';
+  const locks = 'e2e/renderer/lfs-locks.spec.ts';
+  f.write(tracking);
+  f.write(prune);
+  f.write(locks);
+  const trackingPlan = f.run('--path', tracking);
+  assert.match(trackingPlan, /lfs-tracking\[\.\]spec/);
+  assert.match(trackingPlan, /lfs-locks\[\.\]spec/);
+  assert.doesNotMatch(trackingPlan, /lfs-prune\[\.\]spec|desktop:check/);
+  const prunePlan = f.run('--path', prune);
+  assert.match(prunePlan, /lfs-prune\[\.\]spec/);
+  assert.doesNotMatch(prunePlan, /lfs-(?:locks|tracking)\[\.\]spec|desktop:check/);
+  const combined = f.run().split('\n').find(line => line.startsWith('pnpm nx run'));
+  assert.equal([...combined.matchAll(/lfs-(?:locks|prune|tracking)\[\.\]spec/g)].length, 3);
+  assert.equal([...combined.matchAll(/lfs-locks\[\.\]spec/g)].length, 1);
 });
 
 test('file and repository history panels share one focused search retest', t => {
@@ -296,6 +448,78 @@ test('an edited LFS lock fixture selects its packaged suite with an explicit arc
   const plan = f.run('--native-package', 'artifacts/check.deb');
   assert.match(plan, /"desktop:native-lfs-lock-actions" "--output-style=stream" "--" "--package"/);
   assert.doesNotMatch(plan, /desktop:e2e|--installed/);
+});
+
+test('kernel submission and LFS diagnostics validate the same explicit archive without unrelated suites', t => {
+  const f = fixture(t);
+  f.write('.gitignore', 'artifacts/\n');
+  f.commit();
+  f.write('artifacts/check.deb', 'owned local archive');
+  f.write('tools/native_kernel_submission_scenarios.py');
+  f.write('tools/native_lfs_diagnostics_scenarios.py');
+
+  const automatic = f.run();
+  assert.match(automatic, /"desktop:native-harness-test"/);
+  assert.doesNotMatch(automatic, /"desktop:native-(?:kernel-submission|lfs-diagnostics|lfs-diagnostic-deadlines)"/);
+  const pinned = f.run('--native-package', 'artifacts/check.deb');
+  const commands = pinned.split('\n').filter(line => line.includes('"--expect-package-sha256"'));
+  assert.equal(commands.length, 3);
+  assert.ok(commands.some(line => line.includes('"desktop:native-kernel-submission"')));
+  assert.ok(commands.some(line => line.includes('"desktop:native-lfs-diagnostics"')));
+  assert.ok(commands.some(line => line.includes('"desktop:native-lfs-diagnostic-deadlines"')));
+  const signatures = commands.map(line => line.match(/"--expect-package-sha256" "([a-f0-9]{64})"/)?.[1]);
+  assert.ok(signatures[0]);
+  assert.deepEqual(new Set(signatures), new Set([signatures[0]]));
+  assert.doesNotMatch(pinned, /desktop:e2e|--installed|desktop:native-lfs-lock-actions/);
+});
+
+test('optionally batches only packaged suites with one pinned archive and bounded parallelism', t => {
+  const f = fixture(t);
+  f.write('.gitignore', 'artifacts/\n');
+  f.commit();
+  f.write('artifacts/check.deb', 'fixture archive');
+  f.write('tools/native_kernel_submission_scenarios.py');
+  f.write('tools/native_lfs_diagnostics_scenarios.py');
+  const plan = f.run('--native-package', 'artifacts/check.deb', '--native-parallel', '2');
+  assert.match(plan, /pnpm nx run "desktop:native-harness-test"/);
+  const lines = plan.split('\n').filter(line => line.startsWith('pnpm nx run-many '));
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /"--projects=desktop" "--targets=native-kernel-submission,native-lfs-diagnostics,native-lfs-diagnostic-deadlines"/);
+  assert.match(lines[0], /"--parallel=2" "--output-style=stream" "--" "--package".*"--expect-package-sha256" "[a-f0-9]{64}"/);
+  const single = f.run('--path', 'tools/native_kernel_submission_scenarios.py',
+    '--native-package', 'artifacts/check.deb', '--native-parallel', '2', '--native-only');
+  assert.match(single, /pnpm nx run "desktop:native-kernel-submission"/);
+  assert.doesNotMatch(single, /run-many|native-harness-test/);
+  for (const args of [
+    ['--native-parallel', '2'],
+    ['--native-package', 'artifacts/check.deb', '--native-parallel', '8'],
+  ]) {
+    const result = spawnSync(process.execPath, ['tools/retest-changed.mjs', ...args], { cwd: f.cwd, encoding: 'utf8' });
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /--native-parallel requires/);
+  }
+});
+
+test('packaged evidence paths are planned consistently without writing directories', t => {
+  const f = fixture(t);
+  f.write('.gitignore', 'artifacts/\n');
+  f.commit();
+  f.write('artifacts/check.deb');
+  f.write('tools/native_kernel_submission_scenarios.py');
+  f.write('tools/native_lfs_diagnostics_scenarios.py');
+  const pkg = ['--native-package', 'artifacts/check.deb', '--native-only'];
+  const output = ['--native-output', 'artifacts/test evidence'];
+  for (const mode of [[], ['--native-parallel', '2']]) {
+    const commands = f.run(...pkg, ...output, ...mode).split('\n').filter(line => line.startsWith('pnpm nx run'));
+    assert.equal(commands.length, mode.length ? 1 : 3);
+    for (const command of commands) assert.match(command, /"--output" "[^"]*\/artifacts\/test evidence"/);
+  }
+  assert.equal(existsSync(join(f.cwd, 'artifacts/test evidence')), false);
+  for (const args of [output, [...pkg, '--native-output', 'artifacts/check.deb'], [...pkg, '--native-output', '']]) {
+    const result = spawnSync(process.execPath, ['tools/retest-changed.mjs', ...args], { cwd: f.cwd, encoding: 'utf8' });
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /--native-output/);
+  }
 });
 
 test('changing preview startup selects every direct consumer of that fixture', t => {
@@ -415,7 +639,8 @@ test('does not schedule a second browser run for a spec covered by the selected 
   f.write('e2e/renderer/worktree-move.spec.ts');
   f.write('e2e/renderer/application-updates.spec.ts');
   const plan = f.run();
-  assert.match(plan, /"desktop:e2e:worktrees"/);
+  assert.equal([...plan.matchAll(/"desktop:e2e"/g)].length, 1);
+  assert.match(plan, /worktree-\|branch-checkout-worktree/);
   assert.ok(plan.includes('application-updates[.]spec[.]ts$'));
   assert.ok(!plan.includes('worktree-move[.]spec[.]ts$'));
 });
@@ -482,8 +707,8 @@ test('updater service and submodule findings select their unit and browser check
   const unit = plan.split('\n').find(line => line.includes('desktop:renderer-unit-test:focused'));
   assert.equal(unit.match(/application-updates\.service\.spec\.ts/g)?.length, 1);
   assert.match(unit, /submodule-findings\.spec\.ts/);
-  assert.match(plan, /desktop:e2e:updates/);
-  assert.match(plan, /desktop:e2e:submodules/);
+  assert.match(plan, /"desktop:e2e".*submodule-review/);
+  assert.match(plan, /"desktop:e2e".*application-updates/);
   assert.doesNotMatch(plan, /desktop:check/);
 });
 
@@ -505,6 +730,25 @@ test('working-tree recap edits select the staged and unstaged summary cases once
   const plan = f.run();
   assert.match(plan, /desktop:e2e:recaps/);
   assert.equal(plan.match(/pnpm nx run/g)?.length, 1);
+});
+
+test('working-tree viewport and status edits batch direct browser coverage without a broad run', t => {
+  const f = fixture(t);
+  const viewport = 'apps/desktop/src/app/working-tree-viewport.component.ts';
+  const status = 'apps/desktop/src/app/working-tree-status.ts';
+  for (const path of [viewport, status, 'candidate.deb']) f.write(path);
+  const viewOnly = f.run('--path', viewport);
+  assert.match(viewOnly, /working-tree-virtualization/);
+  assert.match(viewOnly, /discard-recovery\|working-tree-lifecycle/);
+  assert.doesNotMatch(viewOnly, /desktop:check|renderer-unit-test|graph-test-typecheck|working-tree-rename/);
+  const combined = f.run('--path', status, '--path', viewport, '--native-package', 'candidate.deb');
+  assert.match(combined, /renderer-unit-test:focused.*working-tree-status[.]spec[.]ts/);
+  assert.match(combined, /working-tree-rename/);
+  assert.match(combined, /unstaged-summary/);
+  assert.match(combined, /desktop:native-working-tree-recaps/);
+  assert.equal([...combined.matchAll(/working-tree-virtualization/g)].length, 1);
+  assert.equal([...combined.matchAll(/"desktop:e2e"/g)].length, 1);
+  assert.doesNotMatch(combined, /desktop:check|graph-test-typecheck|desktop:e2e:(?:discard|recaps)/);
 });
 
 test('occupied-checkout dialog selects branch checkout alone unless broader worktree changes also need it', t => {
@@ -546,6 +790,62 @@ test('graph fixture changes retain exhaustive columns coverage and graph type ch
   assert.doesNotMatch(plan, /desktop:check|grep-invert/);
 });
 
+test('workspace scrollbar styles select only directly affected browser specs', t => {
+  const f = fixture(t);
+  f.write('apps/desktop/src/app/_workspace-scrollbar.scss');
+  f.write('e2e/renderer/graph-scrollbar.spec.ts');
+  const plan = f.run();
+  const command = plan.split('\n').find(line => line.includes('"desktop:e2e"'));
+  assert.equal(command.match(/graph-scrollbar/g)?.length, 1);
+  assert.match(command, /working-tree-virtualization/);
+  assert.doesNotMatch(plan, /desktop:check|workspace[.]spec/);
+});
+
+test('a changed graph spec is typechecked before Playwright runs it', t => {
+  const f = fixture(t);
+  const spec = 'e2e/renderer/graph-scrollbar.spec.ts';
+  f.write(spec);
+  f.write('e2e/renderer/working-tree-virtualization.spec.ts');
+  const commands = f.run('--path', spec).split('\n').filter(line => line.includes('pnpm nx run'));
+  assert.equal(commands.length, 2);
+  assert.match(commands[0], /"desktop:graph-test-typecheck"/);
+  assert.match(commands[1], /"desktop:e2e".*graph-scrollbar/);
+  assert.doesNotMatch(f.run('--path', 'e2e/renderer/working-tree-virtualization.spec.ts'), /desktop:graph-test-typecheck/);
+});
+
+test('bisect dialog changes select the bisect review spec without a full renderer suite', t => {
+  const f = fixture(t);
+  const dialog = 'apps/desktop/src/app/bisect-start-dialog.component.ts';
+  f.write('.gitignore', 'candidate.deb\n');
+  f.commit();
+  f.write('candidate.deb');
+  f.write(dialog);
+  const plan = f.run('--path', dialog);
+  assert.match(plan, /"desktop:e2e".*bisect-review-scope/);
+  assert.doesNotMatch(plan, /desktop:check/);
+  assert.match(f.run('--path', dialog, '--native-package', 'candidate.deb'), /"desktop:native-bisect-start"/);
+  const style = dialog.replace(/\.ts$/, '.scss');
+  f.write(style);
+  assert.match(f.run('--path', style), /"desktop:e2e".*bisect-review-scope/);
+});
+
+test('credential prompt edits select renderer lifecycle coverage or a pinned native prompt check', t => {
+  const f = fixture(t);
+  f.write('.gitignore', 'candidate.deb\n');
+  f.commit();
+  f.write('candidate.deb');
+  const component = 'apps/desktop/src/app/authentication.component.ts';
+  f.write(component);
+  const renderer = f.run('--path', component);
+  const browser = renderer.split('\n').find(line => line.includes('"desktop:e2e"'));
+  assert.ok(browser.includes('"e2e/renderer/authentication[.]spec[.]ts$"'));
+  assert.ok(browser.includes('"e2e/renderer/authentication-lifecycle[.]spec[.]ts$"'));
+  assert.doesNotMatch(renderer, /"desktop:check"/);
+  const native = f.run('--path', component, '--native-package', 'candidate.deb', '--native-only');
+  assert.match(native, /"desktop:native-authentication-prompt".*"--expect-package-sha256"/);
+  assert.doesNotMatch(native, /"desktop:e2e"/);
+});
+
 test('graph viewport edits select the representative graph profile', t => {
   const f = fixture(t);
   f.write('apps/desktop/src/app/graph-viewport.component.ts');
@@ -554,12 +854,13 @@ test('graph viewport edits select the representative graph profile', t => {
   assert.doesNotMatch(plan, /desktop:check/);
 });
 
-test('lazy-chunk fixture changes select all six dependent browser suites', t => {
+test('lazy-chunk fixture changes select all seven dependent browser suites', t => {
   const f = fixture(t);
   f.write('e2e/renderer/lazy-chunk-routing.ts');
   const plan = f.run();
   const command = plan.split('\n').find(line => line.includes('"desktop:e2e"'));
-  assert.equal(command.match(/\[\.\]spec\[\.\]ts\$/g)?.length, 6);
+  assert.equal(command.match(/\[\.\]spec\[\.\]ts\$/g)?.length, 7);
+  assert.match(command, /bisect-review-scope/);
   assert.match(command, /startup-failures/);
   assert.doesNotMatch(plan, /desktop:check/);
 });
@@ -872,6 +1173,39 @@ test('workspace batch changes select the real-Git package scenario without unrel
   assert.doesNotMatch(plan, /"desktop:native-(?:workspace-bulk-locate|worktrees)"|desktop:e2e|desktop:check/);
 });
 
+test('mail-patch implementation and panel select only their direct native and browser checks', t => {
+  const f = fixture(t);
+  f.write('crates/git-core/src/mail_patch/kernel_tools.rs');
+  const nativeOnly = f.run('--webkit');
+  assert.match(nativeOnly, /"desktop:git-core-unit-test"[^\n]*"--" "mail_patch::"/);
+  assert.doesNotMatch(nativeOnly, /desktop:check|desktop:e2e/);
+
+  f.write('crates/git-core/src/mail_patch.rs');
+  f.write('apps/desktop/src/app/mail-patch-panel.component.ts');
+  f.write('e2e/renderer/mail-patch.spec.ts');
+  const mixed = f.run('--webkit');
+  assert.equal([...mixed.matchAll(/pnpm nx run/g)].length, 2);
+  const browserCommand = mixed.split('\n').find(line => line.includes('"desktop:e2e"'));
+  assert.ok(browserCommand.includes('"e2e/renderer/mail-patch[.]spec[.]ts$" "--project=webkit"'));
+  assert.doesNotMatch(mixed, /desktop:check|patch-exchange[.]spec/);
+});
+
+test('native LFS inspection changes select both regular and Git LFS-dependent core cases', t => {
+  const f = fixture(t);
+  f.write('crates/git-core/src/lfs_objects.rs');
+  f.write('crates/git-core/src/lfs_tracking.rs');
+  const lfsCommand = /"desktop:git-core-unit-test"[^\n]*"--" "lfs_" "--include-ignored"/;
+  const focused = f.run('--webkit');
+  assert.match(focused, lfsCommand);
+  assert.equal([...focused.matchAll(/pnpm nx run/g)].length, 1);
+  assert.doesNotMatch(focused, /desktop:e2e|desktop:check|project=webkit/);
+
+  f.write('crates/git-core/src/lib.rs');
+  const broad = f.run();
+  assert.match(broad, /desktop:check/);
+  assert.match(broad, lfsCommand, 'the broad plan alone does not run the LFS-dependent cases');
+});
+
 test('changed Git core unit modules share one Cargo run without Playwright or browser flags', t => {
   const f = fixture(t);
   f.write('crates/git-core/src/branch_comparison_tests.rs');
@@ -927,6 +1261,85 @@ test('workspace relocation changes select the owned native folder chooser with a
   const plan = f.run('--native-package', 'candidate.deb');
   assert.match(plan, /"desktop:native-workspace-bulk-locate"/);
   assert.doesNotMatch(plan, /desktop:e2e|desktop:check/);
+  assert.doesNotMatch(plan, /the supplied archive will not be tested/);
+});
+
+test('an explicit archive with an unrelated path scope is visibly not tested', t => {
+  const f = fixture(t);
+  f.write('.gitignore', 'candidate.deb\n');
+  f.commit();
+  f.write('candidate.deb');
+  f.write('tools/native_workspace_locate_scenarios.py');
+  f.write('README.md', 'Documentation');
+  const plan = f.run('--path', 'README.md', '--native-package', 'candidate.deb', '--run');
+  assert.match(plan, /the supplied archive will not be tested/);
+  assert.doesNotMatch(plan, /pnpm nx run/);
+});
+
+test('packaged-only selection skips browser and broad source checks explicitly', t => {
+  const f = fixture(t);
+  f.write('.gitignore', 'candidate.deb\n');
+  f.commit();
+  f.write('candidate.deb');
+  f.write('apps/desktop/src/app/mail-patch-panel.component.ts');
+  f.write('unmapped.ts');
+  const plan = f.run('--native-package', 'candidate.deb', '--native-only');
+  assert.match(plan, /Source, browser and broad fallback checks are omitted/);
+  assert.match(plan, /"desktop:native-kernel-submission".*"--expect-package-sha256"/);
+  assert.doesNotMatch(plan, /"desktop:(e2e|check|test)"/);
+  for (const args of [
+    ['--native-only'],
+    ['--native-only', '--native-package', 'candidate.deb', '--webkit'],
+    ['--native-only', '--native-package', 'candidate.deb', '--path', 'unmapped.ts'],
+  ]) {
+    const refused = spawnSync(process.execPath, ['tools/retest-changed.mjs', ...args], { cwd: f.cwd, encoding: 'utf8' });
+    assert.equal(refused.status, 2);
+    assert.match(refused.stderr, /--native-only requires/);
+  }
+});
+
+test('LFS and mail-patch source-only scopes select their appropriate packaged profiles', t => {
+  const f = fixture(t);
+  f.write('.gitignore', 'candidate.deb\n');
+  f.commit();
+  f.write('candidate.deb');
+  const lfs = 'apps/desktop/src/app/lfs-tracking-dialog.component.ts';
+  const mail = 'apps/desktop/src/app/mail-patch-panel.component.ts';
+  f.write(lfs);
+  f.write(mail);
+  const options = ['--native-package', 'candidate.deb'];
+  const panel = f.run('--path', lfs, ...options);
+  assert.match(panel, /"desktop:native-lfs-diagnostics"/);
+  assert.doesNotMatch(panel, /desktop:native-lfs-diagnostic-deadlines/);
+  const scenario = 'tools/native_lfs_diagnostics_scenarios.py';
+  f.write(scenario);
+  const scenarioPlan = f.run('--path', scenario, ...options);
+  assert.match(scenarioPlan, /"desktop:native-lfs-diagnostics"/);
+  assert.match(scenarioPlan, /"desktop:native-lfs-diagnostic-deadlines"/);
+  const plan = f.run('--path', mail, ...options);
+  assert.match(plan, /"desktop:native-kernel-submission"/);
+  assert.doesNotMatch(plan, /desktop:native-lfs-diagnostics|the supplied archive will not be tested/);
+});
+
+test('Updates dialog and shared clipboard edits select their packaged consumers', t => {
+  const f = fixture(t);
+  f.write('.gitignore', 'candidate.deb\n');
+  f.commit();
+  f.write('candidate.deb');
+  const dialog = 'apps/desktop/src/app/application-updates-dialog.component.ts';
+  const clipboard = 'tools/native_clipboard_fixture.py';
+  f.write(dialog);
+  f.write(clipboard);
+  const args = ['--native-package', 'candidate.deb'];
+  const dialogPlan = f.run('--path', dialog, ...args);
+  assert.match(dialogPlan, /"desktop:e2e:updates"/);
+  assert.match(dialogPlan, /"desktop:native-application-updates"/);
+  assert.match(dialogPlan, /"desktop:native-application-update-release-link"/);
+  assert.doesNotMatch(dialogPlan, /desktop:native-kernel-submission/);
+  const clipboardPlan = f.run('--path', clipboard, ...args);
+  assert.match(clipboardPlan, /"desktop:native-application-updates"/);
+  assert.match(clipboardPlan, /"desktop:native-kernel-submission"/);
+  assert.doesNotMatch(clipboardPlan, /desktop:native-application-update-release-link/);
 });
 
 test('archive cleaner edits run the cleanup safety tests without browser validation', t => {
@@ -945,10 +1358,11 @@ test('batching renderer checks shares one exact file-filter run and keeps flagge
   f.write('apps/desktop/src/app/graph-viewport.component.ts');
   f.write('e2e/renderer/application-updates.spec.ts');
   f.write('e2e/renderer/keyboard-shortcuts.spec.ts');
-  const normal = f.run();
+  const normal = f.run('--no-batch-renderer');
   assert.match(normal, /"desktop:e2e:worktrees"/);
   assert.match(normal, /"desktop:e2e:updates"/);
-  const batched = f.run('--batch-renderer', '--webkit', '--workers', '2');
+  const batched = f.run('--webkit', '--workers', '2');
+  assert.equal(batched, f.run('--batch-renderer', '--webkit', '--workers', '2'));
   const invocations = batched.split('\n').filter(line => line.includes('pnpm nx run'));
   assert.equal(invocations.length, 2);
   assert.match(invocations[0], /"desktop:e2e:graph"[^\n]*"--project=webkit"/);

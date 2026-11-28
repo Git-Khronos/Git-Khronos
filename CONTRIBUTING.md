@@ -31,10 +31,25 @@ exercise those local fixtures alone, without signing or publishing.
 For a change-specific local plan, run `pnpm test:changed`. It shows which
 checks cover your staged, unstaged, and untracked edits; add `--run` to
 execute them. Use `--base origin/dev` to include commits ahead of that
-local ref, or `--staged` to select only staged paths. Tests still execute
-the working files. Supply `--native-package /path/to/candidate.deb` to run
-mapped packaged scenarios against an archive you already built. Shared
-or unmapped changes may need a broader run, which requires `--allow-full`.
+local ref, or `--staged` to select only staged paths. When separate changes
+share a checkout, repeat `--path <repo-relative file>` to plan for just the
+files you want to validate. Paths match literally, not as globs. The plan
+does not cover excluded changes, and tests still execute the working files.
+Compatible browser profiles share one test server by default. Use
+`--no-batch-renderer` to run those profiles separately when debugging.
+Supply `--native-package /path/to/candidate.deb` to run
+mapped packaged scenarios against an archive you already built. The plan
+explicitly says if no packaged scenario matches your selected files.
+Use `--native-only` with an archive to rerun just those packaged checks,
+without repeating source or browser checks. Shared or unmapped changes may
+need a broader run, which requires `--allow-full`. IPC contract-test-only changes
+run `contracts:check` without desktop or browser tests. Edits to the shared
+IPC boundary check generated bindings before broader app validation. Edits to
+the standalone Git mail fixtures select the local transport checks. They need
+`git-send-email` but never contact a real mail server.
+Edits confined to Angular's production bundle budgets run the budget tests
+and a production build, without starting browsers. Other Angular workspace
+configuration changes still require broad validation and a production build.
 This plan never replaces hosted CI or exact-artifact release qualification.
 
 On Debian or Ubuntu, changes that affect the packaged application should

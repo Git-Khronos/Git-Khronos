@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
 
 const cwd = fileURLToPath(new URL('../', import.meta.url));
 const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
@@ -14,7 +14,6 @@ const profiles = [
   [/^worktree-(?:lock|move|registration)-dialog\.component\.(?:ts|html|scss)$/, 'worktrees'],
   [/^checkout-worktree-dialog\.component\.(?:ts|html|scss)$/, 'branch-checkout'],
   [/^submodule-state-review\.component\.(?:ts|html|scss)$/, 'submodules'],
-  [/^lfs-(?:tracking|prune)-dialog\.component\.(?:ts|html|scss)$/, 'lfs'],
   [/^repository-confirmations\.component\.(?:ts|html|scss)$/, 'repository-confirmations'],
   [/^history-review-dialog\.component\.(?:ts|html|scss)$/, 'history-confirmations'],
   [/^(?:reference-action-dialog|reference-edit-dialogs|tag-creation-dialog|branch-upstream-dialog)\.component\.(?:ts|html|scss)$/, 'reference-actions'],
@@ -35,6 +34,7 @@ const prefix = 'apps/desktop/src/app/';
 const rendererSourceChecks = [
   [/^markdown-preview(?:\.component|\.worker)?\.ts$/, 'editor', 'markdown-preview.spec.ts'],
   [/^application-updates\.service\.ts$/, 'updates', 'application-updates.service.spec.ts'],
+  [/^application-update-shortcut\.ts$/, 'updates', 'application-update-shortcut.spec.ts'],
   [/^submodule-findings\.ts$/, 'submodules', 'submodule-findings.spec.ts'],
   [/^git-documentation-topics\.ts$/, 'git-documentation', 'git-documentation-topics.spec.ts'],
 ];
@@ -46,13 +46,20 @@ const rendererFixtureSpecs = new Map([
   ]],
   ['e2e/renderer/graph-layout-test-helpers.ts', ['graph-columns', 'graph-layout-readiness']],
   ['e2e/renderer/lazy-chunk-routing.ts', [
-    'deferred-compact-toolbar', 'deferred-graph-settings', 'deferred-main-menu',
+    'bisect-review-scope', 'deferred-compact-toolbar', 'deferred-graph-settings', 'deferred-main-menu',
     'deferred-toolbar-options', 'revision-inspector-loading', 'startup-failures',
   ]],
 ]);
 // Representative focused suites; this is not a transitive Python dependency graph.
+const mailFixtureTargets = new Map([
+  ['tools/check-send-email-transport.py', ['send-email-transport-test']],
+  ['tools/check-send-email-smtp.py', ['send-email-smtp-test']],
+  ['tools/send_email_fixture_tool.py', ['send-email-transport-test', 'send-email-smtp-test']],
+]);
 const packagedScenarios = new Map([
+  ['tools/native_authentication_scenarios.py', ['native-authentication-prompt']],
   ['tools/native_application_updates_scenarios.py', ['native-application-updates', 'native-application-update-release-link']],
+  ['tools/native_clipboard_fixture.py', ['native-application-updates', 'native-kernel-submission']],
   ['tools/native_desktop_launcher_fixture.py', ['native-git-documentation', 'native-application-update-release-link', 'native-file-manager-launch']],
   ['tools/native_file_manager_scenarios.py', ['native-file-manager-launch']],
   ['tools/native_setup_keyboard_scenarios.py', ['native-setup-keyboard']],
@@ -65,6 +72,8 @@ const packagedScenarios = new Map([
   ['tools/native_commit_signing_scenarios.py', ['native-signed-commit']],
   ['tools/native_signed_tag_scenarios.py', ['native-signed-tag']],
   ['tools/native_x509_signing_fixture.py', ['native-signed-commit', 'native-signed-tag']],
+  ['tools/native_kernel_submission_scenarios.py', ['native-kernel-submission']],
+  ['tools/native_lfs_diagnostics_scenarios.py', ['native-lfs-diagnostics', 'native-lfs-diagnostic-deadlines']],
   ['tools/native_lfs_lock_ui_scenarios.py', ['native-lfs-lock-actions']],
   ['tools/native_feature_rebase_scenarios.py', ['native-feature-rebase', 'native-merge-rebase-review']],
   ['tools/native_gitlab_fork_scenarios.py', ['native-gitlab-fork-ui']],
@@ -123,32 +132,40 @@ const gitCoreTestModules = new Set([
   'selected_rebase_tests', 'stash_file_restore_tests',
   ...(process.platform === 'win32' ? [] : ['literal_file_tests', 'transport_stderr_tests']),
 ]);
-const { values } = parseArgs({ options: {
+const { values } = parseArgs({ allowNegative: true, options: {
   help: { type: 'boolean', short: 'h' },
   base: { type: 'string', default: 'HEAD' },
   staged: { type: 'boolean' },
+  path: { type: 'string', multiple: true },
   workers: { type: 'string' },
   webkit: { type: 'boolean' },
   'renderer-grep': { type: 'string' },
-  'batch-renderer': { type: 'boolean' },
+  'batch-renderer': { type: 'boolean', default: true },
   run: { type: 'boolean' },
   'native-package': { type: 'string' },
   'native-package-sha256': { type: 'string' },
+  'native-output': { type: 'string' },
+  'native-only': { type: 'boolean' },
+  'native-parallel': { type: 'string' },
   'allow-full': { type: 'boolean' },
 } });
 
 if (values.help) {
-  console.log(`Usage: pnpm test:changed [--base <local Git ref>] [--staged] [--workers <count>] [--webkit] [--batch-renderer] [--renderer-grep <pattern>] [--native-package <archive.deb> [--native-package-sha256 <sha256>]] [--run [--allow-full]]
+  console.log(`Usage: pnpm test:changed [--base <local Git ref>] [--staged] [--path <repo-relative file> ...] [--workers <count>] [--webkit] [--no-batch-renderer] [--renderer-grep <pattern>] [--native-package <archive.deb> [--native-package-sha256 <sha256>] [--native-output <directory>] [--native-only] [--native-parallel <2–4>]] [--run [--allow-full]]
 
 Preview checks for staged, unstaged and untracked changes against HEAD by default.
 Use --base to compare against another local commit, for example origin/dev.
 Use --staged to select only changes in the index relative to the base.
+Repeat --path to plan for an exact subset of changed files; other changes are not covered.
 Tests still run against your working files, not an isolated staged snapshot.
 Use --workers to override the browser worker count and --webkit to select WebKit.
-Use --batch-renderer to share one browser server across plain profile filters.
+Plain profile filters share one browser server by default; use --no-batch-renderer for separate runs.
 Use --renderer-grep for a title filter. Compatible browser profiles share one run; other checks are unchanged.
 Use --native-package to include mapped native scenario suites with an explicit Debian archive.
 Packaged suites pin the selected archive checksum. Use --native-package-sha256 to require a previously reviewed checksum.
+Use --native-output to group packaged evidence under a chosen directory.
+Use --native-only to plan only mapped packaged suites; source and browser checks are omitted.
+Use --native-parallel 2–4 to run multiple packaged profiles concurrently; other checks stay sequential.
 Use --run for focused checks; add --allow-full to execute a broad fallback.
 This command does not fetch or replace the release test suite.`);
   process.exit(0);
@@ -161,6 +178,29 @@ if (values.workers !== undefined && !/^[1-9][0-9]{0,2}$/.test(values.workers)) {
 
 let nativePackage;
 const nativeChecksum = values['native-package-sha256'];
+const nativeOnly = values['native-only'];
+const nativeParallel = values['native-parallel'];
+const outputValue = values['native-output'];
+const nativeOutput = outputValue ? resolve(outputValue) : undefined;
+if (outputValue !== undefined) {
+  if (!nativeOutput || !values['native-package'] || /[^-\w./ ]/.test(nativeOutput)) {
+    console.error('--native-output requires --native-package and a plain directory path (letters, digits, spaces, dots, hyphens and underscores).');
+    process.exit(2);
+  }
+  const existing = statSync(nativeOutput, { throwIfNoEntry: false });
+  if (existing && !existing.isDirectory()) {
+    console.error('--native-output must name a directory, not an existing file.');
+    process.exit(2);
+  }
+}
+if (nativeParallel !== undefined && (!values['native-package'] || !/^[234]$/.test(nativeParallel))) {
+  console.error('--native-parallel requires --native-package and an integer from 2 to 4.');
+  process.exit(2);
+}
+if (nativeOnly && (!values['native-package'] || values.webkit || values.workers !== undefined || values['renderer-grep'] !== undefined)) {
+  console.error('--native-only requires --native-package and cannot be combined with browser selection options.');
+  process.exit(2);
+}
 if (nativeChecksum !== undefined
     && (!values['native-package'] || !/^[0-9a-fA-F]{64}$/.test(nativeChecksum))) {
   console.error('--native-package-sha256 requires --native-package and a 64-character hexadecimal checksum.');
@@ -190,13 +230,24 @@ if (revision.status !== 0) {
 }
 const base = revision.stdout.trim();
 // --no-renames ensures removal of an old name is visible even after a rename.
-const changed = [...new Set([
+const detectedChanges = new Set([
   ...split(git('diff', '--cached', '--no-ext-diff', '--name-only', '--no-renames', '-z', base, '--')),
   ...(values.staged ? [] : [
     ...split(git('diff', '--no-ext-diff', '--name-only', '--no-renames', '-z', base, '--')),
     ...split(git('ls-files', '--others', '--exclude-standard', '-z')),
   ]),
-])].sort();
+]);
+const requestedPaths = new Set(values.path);
+const unavailablePaths = [...requestedPaths].filter(path => !detectedChanges.has(path));
+if (unavailablePaths.length) {
+  console.error('These exact repo-relative paths are not in the selected changes: '
+    + unavailablePaths.map(path => JSON.stringify(path)).join(', '));
+  process.exit(2);
+}
+const changed = [...(requestedPaths.size ? requestedPaths : detectedChanges)].sort();
+if (requestedPaths.size && changed.length < detectedChanges.size) {
+  console.log(`Scoped plan: ${detectedChanges.size - changed.length} other changed file(s) are not covered.`);
+}
 
 let desktopTargets;
 function targets() {
@@ -210,28 +261,66 @@ function isPackageTest(path) {
     && command.split(' ').includes(path);
 }
 
+function changesOnlyProductionBudgets() {
+  function withoutBudgets(content) {
+    const config = JSON.parse(content);
+    const production = config?.projects?.desktop?.architect?.build?.configurations?.production;
+    if (!Array.isArray(production?.budgets)) throw new Error('Unexpected Angular production configuration');
+    delete production.budgets;
+    return config;
+  }
+  try {
+    const original = withoutBudgets(git('show', base + ':angular.json'));
+    // A staged config change may be masked by worktree edits, and tests
+    // always run the worktree. A narrow plan must be safe for both versions.
+    return [git('show', ':angular.json'), readFileSync(join(cwd, 'angular.json'), 'utf8')]
+      .every(content => isDeepStrictEqual(withoutBudgets(content), original));
+  } catch {
+    return false;
+  }
+}
+
 const selected = new Set();
 const specs = new Set();
 const unitSpecs = new Set();
 const gitCoreModules = new Set();
 const nativeSuites = new Set();
+const mailFixtureChecks = new Set();
+const isolatedMailTargets = new Set();
 let retestTools = false;
 const packageSpecs = new Set();
 let authenticationTests = false;
 let updateUnitTests = false;
+let releaseStagingTests = false;
+let lfsCoreTests = false;
 let nativeHarnessTests = false;
 let archiveCacheTests = false;
 let unmappedNativeSource = false;
 let graphTypecheck = false;
 let productionRendererBuild = false;
+let contractChecks = false;
 let broad = false;
 for (const path of changed) {
   let plan;
   const gitCoreModule = /^crates\/git-core\/src\/([a-z_]+)\.rs$/.exec(path)?.[1];
   const sourceCheck = path.startsWith(prefix)
     ? rendererSourceChecks.find(([test]) => test.test(path.slice(prefix.length))) : undefined;
-  if (/^(README\.md|docs\/.*\.md)$/.test(path)) {
+  if (/^((?:README|ROADMAP|CONTRIBUTING)\.md|docs\/.*\.md)$/.test(path)) {
     plan = 'documentation only';
+  } else if (mailFixtureTargets.has(path) && existsSync(join(cwd, path))) {
+    for (const target of mailFixtureTargets.get(path)) mailFixtureChecks.add(target);
+    if (path === 'tools/check-send-email-smtp.py' || path === 'tools/send_email_fixture_tool.py') {
+      isolatedMailTargets.add('native-kernel-smtp');
+    }
+    plan = 'owned Git mail transport tests (requires git-send-email; no public mail)';
+  } else if (path === 'tools/generate-ipc.test.mjs' || path === 'libs/contracts/src/contract-typecheck.ts') {
+    contractChecks = true;
+    plan = 'IPC contract verification only';
+  } else if (path === 'tools/generate-ipc.mjs' || path === 'apps/desktop/src-tauri/src/lib.rs'
+    || path.startsWith('libs/contracts/')) {
+    contractChecks = true;
+    broad = true;
+    plan = 'IPC contract verification and broader checks (shared native boundary)';
   } else if (/^apps\/desktop\/src-tauri\/tests\/(?:authentication_transport\.rs|fixtures\/https_git_server\.py)$/.test(path)
     && existsSync(join(cwd, path))) {
     authenticationTests = true;
@@ -241,6 +330,23 @@ for (const path of changed) {
     && targets()['update-unit-test']?.options?.command === 'cargo test --locked -p git-khronos-desktop --lib application_update') {
     updateUnitTests = true;
     plan = 'focused native updater unit tests';
+  } else if (path === 'apps/desktop/src-tauri/examples/stage-debian-update.rs' && existsSync(join(cwd, path))
+    && targets()['release-staging-test']?.options?.command === 'cargo test --locked -p git-khronos-desktop --example stage-debian-update') {
+    releaseStagingTests = true;
+    plan = 'focused signed Debian release staging tests (local only)';
+  } else if ((gitCoreModule === 'mail_patch' || /^crates\/git-core\/src\/mail_patch\/(?:delivery|kernel_tools)\.rs$/.test(path))
+    && existsSync(join(cwd, path))
+    && targets()['git-core-unit-test']?.options?.command === 'cargo test --locked -p git-khronos-git-core --lib --') {
+    gitCoreModules.add('mail_patch::');
+    nativeSuites.add('native-kernel-submission');
+    isolatedMailTargets.add('native-kernel-smtp').add('native-kernel-system-sendmail');
+    plan = 'native mail-patch export/import and recovery checks';
+  } else if (['lfs_objects', 'lfs_tracking'].includes(gitCoreModule) && existsSync(join(cwd, path))
+    && targets()['git-core-unit-test']?.options?.command === 'cargo test --locked -p git-khronos-git-core --lib --') {
+    lfsCoreTests = true;
+    nativeSuites.add('native-lfs-diagnostics');
+    nativeSuites.add('native-lfs-diagnostic-deadlines');
+    plan = 'Git LFS core checks, including scenarios requiring Git LFS';
   } else if (gitCoreTestModules.has(gitCoreModule) && existsSync(join(cwd, path))) {
     gitCoreModules.add(gitCoreModule + '::');
     plan = 'focused Git core Rust test module';
@@ -251,6 +357,10 @@ for (const path of changed) {
   } else if (/^tools\/prune_local_build_caches(?:_test)?\.py$/.test(path) && existsSync(join(cwd, path))) {
     archiveCacheTests = true;
     plan = 'archive cache cleanup safety tests';
+  } else if (/^tools\/test-packaged-(?:smtp|system-sendmail)\.sh$/.test(path) && existsSync(join(cwd, path))) {
+    nativeHarnessTests = true;
+    isolatedMailTargets.add(path.endsWith('-smtp.sh') ? 'native-kernel-smtp' : 'native-kernel-system-sendmail');
+    plan = 'mail fixture wrapper input guards; isolated delivery validation is separate';
   } else if ((/^tools\/native_[a-z0-9_]+_test\.py$/.test(path) || ['tools/check-wslg-transport.py', 'tools/update-auth-agent.py'].includes(path))
     && existsSync(join(cwd, path))) {
     nativeHarnessTests = true;
@@ -264,8 +374,13 @@ for (const path of changed) {
       for (const suite of suites) nativeSuites.add(suite);
       plan = 'native harness unit tests and packaged suites: ' + suites.join(', ');
     } else {
-      unmappedNativeSource = true;
-      plan = 'native harness unit tests; packaged scenario validation is separate';
+      if (path === 'tools/native_smtp_journey.py') {
+        isolatedMailTargets.add('native-kernel-smtp');
+        plan = 'native harness unit tests; isolated SMTP validation is separate';
+      } else {
+        unmappedNativeSource = true;
+        plan = 'native harness unit tests; packaged scenario validation is separate';
+      }
     }
   } else if (/^apps\/desktop\/src\/app\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.spec\.ts$/.test(path) && existsSync(join(cwd, path))) {
     unitSpecs.add(path);
@@ -278,6 +393,53 @@ for (const path of changed) {
   } else if (path === 'e2e/renderer/editor-protocol-fixture.ts' && existsSync(join(cwd, path))) {
     selected.add('editor');
     plan = 'editor renderer profile (shared editor fixture)';
+  } else if (/^apps\/desktop\/src\/app\/bisect-start-dialog\.component\.(?:ts|scss)$/.test(path) && existsSync(join(cwd, path))) {
+    specs.add('e2e/renderer/bisect-review-scope.spec.ts');
+    nativeSuites.add('native-bisect-start');
+    plan = 'bisect review, stale checkout refusal and deferred dialog checks';
+  } else if (path === prefix + 'mail-patch-panel.component.ts' && existsSync(join(cwd, path))) {
+    specs.add('e2e/renderer/mail-patch.spec.ts');
+    nativeSuites.add('native-kernel-submission');
+    isolatedMailTargets.add('native-kernel-smtp').add('native-kernel-system-sendmail');
+    plan = 'mail-patch preparation, export and recovery browser checks';
+  } else if (path === prefix + 'application-updates-dialog.component.ts' && existsSync(join(cwd, path))) {
+    selected.add('updates');
+    nativeSuites.add('native-application-updates');
+    nativeSuites.add('native-application-update-release-link');
+    plan = 'updates renderer and optional packaged dialog checks';
+  } else if (path === prefix + 'authentication.component.ts' && existsSync(join(cwd, path))) {
+    specs.add('e2e/renderer/authentication.spec.ts');
+    specs.add('e2e/renderer/authentication-lifecycle.spec.ts');
+    nativeSuites.add('native-authentication-prompt');
+    plan = 'credential prompt and lifecycle browser checks';
+  } else if (/^lfs-(?:tracking|prune)-dialog\.component\.(?:ts|html|scss)$/.test(path.slice(prefix.length))
+    && path.startsWith(prefix) && existsSync(join(cwd, path))) {
+    if (path.startsWith(prefix + 'lfs-tracking-')) {
+      specs.add('e2e/renderer/lfs-tracking.spec.ts');
+      specs.add('e2e/renderer/lfs-locks.spec.ts');
+      nativeSuites.add('native-lfs-diagnostics');
+      plan = 'LFS tracking and lock browser checks with optional packaged diagnostics';
+    } else {
+      specs.add('e2e/renderer/lfs-prune.spec.ts');
+      plan = 'LFS prune browser checks';
+    }
+  } else if (path === prefix + '_workspace-scrollbar.scss' && existsSync(join(cwd, path))) {
+    specs.add('e2e/renderer/graph-scrollbar.spec.ts');
+    specs.add('e2e/renderer/working-tree-virtualization.spec.ts');
+    plan = 'history and working-tree scrollbar contrast, drag and layout checks';
+  } else if (path === prefix + 'working-tree-viewport.component.ts' && existsSync(join(cwd, path))) {
+    specs.add('e2e/renderer/working-tree-virtualization.spec.ts');
+    selected.add('discard');
+    nativeSuites.add('native-working-tree-recaps');
+    plan = 'staged and unstaged viewport rendering, keyboard navigation and discard selection';
+  } else if (path === prefix + 'working-tree-status.ts' && existsSync(join(cwd, path))) {
+    unitSpecs.add(prefix + 'working-tree-status.spec.ts');
+    specs.add('e2e/renderer/working-tree-rename.spec.ts');
+    specs.add('e2e/renderer/working-tree-virtualization.spec.ts');
+    selected.add('discard');
+    selected.add('recaps');
+    nativeSuites.add('native-working-tree-recaps');
+    plan = 'working-tree status predictions, accessibility labels, staged and unstaged recaps';
   } else if (rendererFixtureSpecs.has(path) && existsSync(join(cwd, path))) {
     for (const spec of rendererFixtureSpecs.get(path)) specs.add(`e2e/renderer/${spec}.spec.ts`);
     if (path === 'e2e/renderer/graph-layout-test-helpers.ts') graphTypecheck = true;
@@ -290,6 +452,15 @@ for (const path of changed) {
       plan = 'package tooling and broader checks (shared or removed file)';
     } else {
       plan = 'Debian package workflow tests (local only; hosted qualification is separate)';
+    }
+  } else if (path === 'angular.json') {
+    productionRendererBuild = true;
+    if (isPackageTest('tools/report-initial-renderer.test.mjs') && changesOnlyProductionBudgets()) {
+      packageSpecs.add('tools/report-initial-renderer.test.mjs');
+      plan = 'production-only renderer budget changes: budget tests and a production build';
+    } else {
+      broad = true;
+      plan = 'shared Angular configuration: broader checks and a production build';
     }
   } else if (path === 'tools/report-initial-renderer.mjs' && existsSync(join(cwd, path))
     && isPackageTest('tools/report-initial-renderer.test.mjs')) {
@@ -309,7 +480,11 @@ for (const path of changed) {
     plan = 'individual package tooling spec';
   } else if (/^e2e\/renderer\/[a-z0-9-]+\.spec\.ts$/.test(path) && existsSync(join(cwd, path))) {
     specs.add(path);
-    plan = 'individual renderer spec';
+    // Playwright transpiles specs without checking types. Keep this paired
+    // with the graph*.ts include in tsconfig.graph-tests.json.
+    const graphSpec = path.startsWith('e2e/renderer/graph');
+    if (graphSpec) graphTypecheck = true;
+    plan = graphSpec ? 'individual renderer spec and graph test typecheck' : 'individual renderer spec';
   } else {
     const profile = path.startsWith(prefix) && profiles.find(([test]) => test.test(path.slice(prefix.length)))?.[1];
     if (profile && existsSync(join(cwd, path))) {
@@ -322,6 +497,10 @@ for (const path of changed) {
     }
   }
   console.log(JSON.stringify(path) + ': ' + plan);
+}
+if (nativeOnly && !nativeSuites.size) {
+  console.error('--native-only requires a mapped packaged suite for the selected changes.');
+  process.exit(2);
 }
 
 function plainProfilePattern(profile) {
@@ -358,7 +537,7 @@ const selectedProfiles = [...selected].sort();
 const patterns = broad ? [] : filtersFor(selectedProfiles);
 const directSpecs = [...specs].filter(path => !patterns.some(({ filter }) => filter.test(path)));
 const unbatched = selectedProfiles.filter(profile => !plainProfilePattern(profile));
-const canBatchRenderer = !broad && (values['batch-renderer'] || values['renderer-grep'] !== undefined)
+const canBatchRenderer = !broad && values['batch-renderer']
   && targets().e2e?.executor === 'nx:run-commands'
   && targets().e2e.options?.command === 'playwright test'
   && Object.keys(targets().e2e.options).length === 1
@@ -389,24 +568,39 @@ if (nativePackage && nativeSuites.size && (!pinnedNativeChecksum || values.run))
     process.exit(2);
   }
 }
+const packageArgs = ['--', '--package', nativePackage, '--expect-package-sha256', pinnedNativeChecksum,
+  ...(nativeOutput ? ['--output', nativeOutput] : [])];
+// Only packaged profiles batch: each owns a private display, profile and fixture
+// directory, and the same explicitly pinned archive is passed to every target.
+const packagedBatch = nativePackage && nativeParallel && nativeSuites.size > 1
+  ? ['--projects=desktop', '--targets=' + [...nativeSuites].join(','),
+     '--parallel=' + nativeParallel, '--output-style=stream', ...packageArgs]
+  : null;
+const packagedCommands = packagedBatch ? [packagedBatch] : nativePackage
+  ? [...nativeSuites].map(suite => ['desktop:' + suite, ...packageArgs]) : [];
+const nxVerb = command => command === packagedBatch ? 'run-many' : 'run';
 const extraChecks = [
+  ...[...mailFixtureChecks].map(target => ['desktop:' + target]),
+  ...(lfsCoreTests ? [['desktop:git-core-unit-test', '--', 'lfs_', '--include-ignored']] : []),
   ...(packageSpecs.size ? [broad ? ['desktop:package-test'] : ['desktop:package-test:focused', '--', ...packageSpecs]] : []),
   ...(productionRendererBuild ? [['desktop:build:production']] : []),
   ...(nativeHarnessTests ? [['desktop:native-harness-test']] : []),
   ...(archiveCacheTests ? [['desktop:archive-cache-test']] : []),
-  ...(nativePackage ? [...nativeSuites].map(suite => ['desktop:' + suite, '--', '--package', nativePackage,
-    '--expect-package-sha256', pinnedNativeChecksum]) : []),
+  ...packagedCommands,
 ];
-const commands = broad
+const commands = nativeOnly ? packagedCommands : broad
   ? [['desktop:check'], ['desktop:test'], ...extraChecks, ['desktop:e2e']]
   : [...(retestTools ? [['desktop:owned-process-test']] : []),
      ...(graphTypecheck ? [['desktop:graph-test-typecheck']] : []),
      ...extraChecks,
      ...(authenticationTests ? [['desktop:test-authentication']] : []),
      ...(updateUnitTests ? [['desktop:update-unit-test']] : []),
+     ...(releaseStagingTests ? [['desktop:release-staging-test']] : []),
      ...(gitCoreModules.size ? [['desktop:git-core-unit-test', '--', ...gitCoreModules]] : []),
      ...(unitSpecs.size ? [['desktop:renderer-unit-test:focused', '--', ...unitSpecs]] : []),
      ...rendererCommands];
+// Check for stale generated bindings before running any broader consumers.
+if (contractChecks && !nativeOnly) commands.unshift(['contracts:check']);
 const isBrowser = command => command[0] === 'desktop:e2e' || command[0].startsWith('desktop:e2e:');
 const browserCommands = commands.filter(isBrowser);
 const rendererGrep = values['renderer-grep'];
@@ -432,31 +626,41 @@ for (const command of browserCommands) {
 // Browser and packaged suites can run for minutes. Stream their progress
 // rather than waiting for Nx to print the entire task log on exit.
 for (const command of commands) {
+  if (command === packagedBatch) continue;
   const stream = isBrowser(command) || command[0].startsWith('desktop:native-')
     && command[0] !== 'desktop:native-harness-test';
   command.splice(1, 0, '--output-style=' + (stream ? 'stream' : 'static'));
 }
 const shellLiteral = value => "'" + value.replaceAll("'", "'\"'\"'") + "'";
+if (nativeOnly) console.log('Packaged checks only. Source, browser and broad fallback checks are omitted.');
 for (const command of commands) {
   let envPrefix = values.webkit && isBrowser(command) ? 'GIT_KHRONOS_RENDERER_WEBKIT=1 ' : '';
   if (rendererGrep && isBrowser(command)) {
     envPrefix += rendererGrepEnv + "=" + shellLiteral(rendererGrep) + " ";
   }
-  console.log(envPrefix + 'pnpm nx run ' + command.map(arg => JSON.stringify(arg)).join(' '));
+  console.log(envPrefix + 'pnpm nx ' + nxVerb(command) + ' ' + command.map(arg => JSON.stringify(arg)).join(' '));
 }
 if (nativeSuites.size && !nativePackage) {
   console.log('Add --native-package <archive.deb> to include the mapped packaged suites.');
 }
+if (nativePackage && !nativeSuites.size) {
+  console.log('No packaged suite is mapped to these selected changes; the supplied archive will not be tested.');
+}
 if (unmappedNativeSource) {
   console.log('For packaged acceptance, run the affected native suite against an explicit Debian archive.');
 }
+if (isolatedMailTargets.size) {
+  console.log('Packaged mail delivery is separate and opt-in: ' +
+    [...isolatedMailTargets].map(target => 'desktop:' + target).join(', ') +
+    '. See docs/specifications/mail-patch-delivery.md for checksum, evidence directory and Git mail tool arguments.');
+}
 if (!commands.length) console.log('No test-relevant changes selected.');
 else if (!values.run) console.log('Plan only. Add --run to execute.');
-else if (broad && !values['allow-full']) {
+else if (!nativeOnly && broad && !values['allow-full']) {
   console.error('Broad validation requires --run --allow-full. Review the plan above first.');
   process.exitCode = 2;
 } else {
-  // Use the workspace package manager; each target must succeed before the next.
+  // Each command (including any packaged batch) must succeed before the next.
   if (values.webkit && commands.some(isBrowser)) {
     const check = spawnSync(process.execPath, ['tools/check-renderer-browser.mjs', 'webkit'], { cwd, stdio: 'inherit' });
     if (check.error) throw check.error;
@@ -473,7 +677,7 @@ else if (broad && !values['allow-full']) {
       if (values.webkit) env.GIT_KHRONOS_RENDERER_WEBKIT = '1';
       if (rendererGrep) env[rendererGrepEnv] = rendererGrep;
     }
-    const result = spawnSync('pnpm', ['nx', 'run', ...args], { cwd, env, stdio: 'inherit' });
+    const result = spawnSync('pnpm', ['nx', nxVerb(args), ...args], { cwd, env, stdio: 'inherit' });
     if (result.error) throw result.error;
     if (result.status !== 0) process.exit(result.status ?? 1);
   }
