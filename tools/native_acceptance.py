@@ -1406,23 +1406,10 @@ def performance(driver, fixtures, report):
         file_list_ms = (time.monotonic() - start) * 1000
         wait_for_line_recaps(driver, (2, 1), (1, 0), changed_files=2)
         status_ready_ms = (time.monotonic() - start) * 1000
-        # Acquire the session ID only after timing what a user sees. This
-        # additional open call belongs to the harness, not the UI flow.
-        start = time.monotonic()
-        repo_id = driver.invoke("open_repository", path=str(repository))["id"]
-        repeated_open_ms = (time.monotonic() - start) * 1000
-        start = time.monotonic()
-        status = driver.invoke("refresh_repository_status", repoId=repo_id)
-        refresh_ms = (time.monotonic() - start) * 1000
-        assert status["staged"] == 1 and status["unstaged"] == 1, status
-        start = time.monotonic()
-        recaps = driver.invoke("working_tree_change_summary", repoId=repo_id)
-        recap_ms = (time.monotonic() - start) * 1000
-        assert (recaps["staged"]["additions"], recaps["staged"]["deletions"]) == (1, 0), recaps
-        assert (recaps["unstaged"]["additions"], recaps["unstaged"]["deletions"]) == (2, 1), recaps
         driver.script("window.__nativeHeartbeat = {last: performance.now(), max: 0}; window.__nativeTimer = setInterval(() => { const h = window.__nativeHeartbeat; const now = performance.now(); h.max = Math.max(h.max, now - h.last); h.last = now; }, 50);")
         probes = []
         scroll_updates = []
+        scroll_phases = []
         for offset in (400, 1600, 3200, 0, 2000, 0):
             driver.script("""
               const list = document.querySelector('.commit-list');
@@ -1436,11 +1423,17 @@ def performance(driver, fixtures, report):
                 })?.dataset.commitOid;
               };
               const previous = visibleAnchor();
-              const sample = window.__nativeGraphScroll = { elapsed: null, previous: previous ?? null };
+              const sample = window.__nativeGraphScroll = {
+                elapsed: null, event: null, frame: null, written: null, previous: previous ?? null,
+              };
               const start = performance.now();
+              list.addEventListener('scroll', () => { sample.event = performance.now() - start; },
+                { capture: true, once: true });
               list.scrollTop = offset;
+              sample.written = performance.now() - start;
               const observe = () => {
                 if (window.__nativeGraphScroll !== sample || !list.isConnected) return;
+                sample.frame ??= performance.now() - start;
                 const current = visibleAnchor();
                 if (Math.abs(list.scrollTop - offset) <= 1 && current && current !== previous) {
                   sample.elapsed = performance.now() - start;
@@ -1455,14 +1448,33 @@ def performance(driver, fixtures, report):
               return sample?.previous && sample.elapsed !== null ? sample : null;
             """, timeout=4)
             scroll_updates.append(update["elapsed"])
+            scroll_phases.append({
+                "offsetWriteMs": update["written"], "scrollEventMs": update["event"],
+                "firstAnimationFrameMs": update["frame"],
+                "destinationRowMs": update["elapsed"],
+            })
             probe = driver.script(RENDER_PROBE)
             assert 0 < probe["rows"] < 100 and probe["absolute"] and probe["bounded"], probe
             assert len(set(probe["ids"])) == probe["rows"], probe
             probes.append(probe)
+        maximum = driver.script("clearInterval(window.__nativeTimer); return window.__nativeHeartbeat.max")
+        # Only now obtain the session ID: a second open can reset the
+        # native history cursor and should not precede the user's scroll.
+        start = time.monotonic()
+        repo_id = driver.invoke("open_repository", path=str(repository))["id"]
+        repeated_open_ms = (time.monotonic() - start) * 1000
+        start = time.monotonic()
+        status = driver.invoke("refresh_repository_status", repoId=repo_id)
+        refresh_ms = (time.monotonic() - start) * 1000
+        assert status["staged"] == 1 and status["unstaged"] == 1, status
+        start = time.monotonic()
+        recaps = driver.invoke("working_tree_change_summary", repoId=repo_id)
+        recap_ms = (time.monotonic() - start) * 1000
+        assert (recaps["staged"]["additions"], recaps["staged"]["deletions"]) == (1, 0), recaps
+        assert (recaps["unstaged"]["additions"], recaps["unstaged"]["deletions"]) == (2, 1), recaps
         start = time.monotonic()
         driver.invoke("load_more_commits", repoId=repo_id)
         history_ms = (time.monotonic() - start) * 1000
-        maximum = driver.script("clearInterval(window.__nativeTimer); return window.__nativeHeartbeat.max")
         assert maximum < 2000, f"UI heartbeat stalled {maximum}ms"
         assert checkout_footprint(fixtures, repository, dirty_files) == before
         report["performance"].append({"commits": count, "branches": 64, "linkedWorktrees": 36,
@@ -1472,6 +1484,7 @@ def performance(driver, fixtures, report):
                                       "lineRecapIpcMs": recap_ms, "historyPageIpcMs": history_ms,
                                       "maxHeartbeatGapMs": maximum,
                                       "graphScrollFrameMs": scroll_updates,
+                                      "graphScrollPhases": scroll_phases,
                                       "maxRenderedRows": max(probe["rows"] for probe in probes)})
     report["scenarios"].append("large-history-responsiveness")
     report["scenarios"].append("large-history-working-tree-recaps-ready-without-writes")

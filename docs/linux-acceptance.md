@@ -4204,15 +4204,19 @@ assertions. `native-performance` uses 20,000- and
 100,000-commit histories with 64 branches and 36 linked worktrees.
 The report records milliseconds until the harness observes graph rows,
 then the file lists, then both working-tree recaps. These sequential DOM
-probes are upper bounds, not timestamps from the paint engine. The harness
-then measures warm IPC round trips for repeated repository open, status
+probes are upper bounds, not timestamps from the paint engine. After
+measuring scrolling without an extra native reopen, the harness measures
+warm IPC round trips for repeated repository open, status
 refresh, line counting and history pagination separately. The extra native
 open call retrieves the repository ID only after timing the visible UI.
 `graphScrollFrameMs` samples from a programmatic scroll jump to the first
 animation frame with a different commit row at the viewport center. It
-verifies the new offset, but is not hardware input-to-paint latency. The
-50 ms heartbeat independently samples event-loop gaps while scrolling and
-paginating. Record the package SHA-256 and run comparisons on the same host.
+verifies the new offset, but is not hardware input-to-paint latency.
+`graphScrollPhases` separates the offset write, captured scroll event,
+first animation frame and destination row so a late first frame is not
+mistaken for slow row replacement. The 50 ms heartbeat independently
+samples event-loop gaps while scrolling. Record the package SHA-256 and
+run comparisons on the same host.
 
 Initial local targets are 500 ms to graph rows, 750 ms to line totals, and
 200 ms for standalone status refresh. The goal for visible interaction
