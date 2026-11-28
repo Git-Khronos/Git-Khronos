@@ -1398,6 +1398,11 @@ builds can have the same version, and the default selects the workspace bundle,
 not the reviewed copy. Add `--expect-package-sha256 "$sha256"` to refuse a
 different archive before extraction or launch. Use the checksum from the
 reviewed evidence, not a new checksum calculated from a possibly replaced file.
+The profile distinguishes the two builds: an unconfigured archive must explain
+manual installation and refuse update checks; a trusted archive must explain
+automatic-update consent while leaving it off by default. Use
+`GIT_KHRONOS_NATIVE_EXPECT_UPDATE_TRUST=1` for the latter. This option alone
+does not contact the public feed or start an installer.
 
 The local Debian build from `0455ecb` passed the focused suite with and without
 an independently derived expected **Running build ID** (`d78ec63e86a0`).
