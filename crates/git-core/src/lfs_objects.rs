@@ -39,17 +39,22 @@ fn deserialize_files<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 }
 
 pub fn lfs_objects(path: &Path) -> Result<LfsObjects, AppError> {
-    git_cancellation::inspect_within(LFS_DIAGNOSTIC_BUDGET, || inspect_objects(path))
-        .map_err(|error| lfs_preflight_error(
-            error,
-            "The local LFS object scan exceeded its time limit.",
-            "Retry the scan, or inspect the repository with local git lfs ls-files. No partial list was presented.",
-        ))
+    git_cancellation::inspect_within(LFS_DIAGNOSTIC_BUDGET, || {
+        git_cancellation::inspection_checkpoint().map_err(object_scan_error)?;
+        ensure_lfs_available(path)?;
+        inspect_objects(path).map_err(object_scan_error)
+    })
+}
+
+fn object_scan_error(error: AppError) -> AppError {
+    lfs_preflight_error(
+        error,
+        "The local LFS object scan exceeded its time limit.",
+        "Retry the scan, or inspect the repository with local git lfs ls-files. No partial list was presented.",
+    )
 }
 
 fn inspect_objects(path: &Path) -> Result<LfsObjects, AppError> {
-    git_cancellation::inspection_checkpoint()?;
-    ensure_lfs_available(path)?;
     // Git LFS can ask Git to read missing promisor blobs while listing pointers.
     // Diagnostics must never contact a remote or populate Git's object store.
     let (output, truncated) = without_lazy_fetch(|| {

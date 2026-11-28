@@ -448,7 +448,7 @@
         @if (repo.lfs.enabled) {
           @let lfsCountsKnown = repo.lfs.trackedFiles !== null && repo.lfs.pointerFiles !== null;
           @let lfsStatus = !repo.lfs.available ? 'Git LFS is not installed or unavailable'
-            : !lfsCountsKnown ? 'LFS file counts unavailable'
+            : !lfsCountsKnown ? (git.repositoryMetadataState() === 'loading' ? 'Loading LFS file counts' : 'LFS file counts unavailable')
             : repo.lfs.pointerFiles === 0 ? 'No LFS files to materialize'
             : repo.lfs.pointerFiles + (repo.lfs.pointerFiles === 1 ? ' LFS file not materialized' : ' LFS files not materialized');
           <div class="toolbar-split toolbar-secondary-direct" (click)="$event.stopPropagation()">

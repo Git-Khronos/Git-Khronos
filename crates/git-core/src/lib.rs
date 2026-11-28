@@ -1565,7 +1565,7 @@ fn snapshot_with_status(
     commit_limit: usize,
     include_linked_worktree_status: bool,
     include_all_branch_tracking: bool,
-    include_tags: bool,
+    hydrate_deferred_metadata: bool,
     show_checkpoints: bool,
     mut status: RepositoryStatus,
 ) -> Result<RepositoryData, AppError> {
@@ -1579,7 +1579,7 @@ fn snapshot_with_status(
         let remotes = read_remotes(path)?;
         let branches = read_branches(path, &status, include_all_branch_tracking)?;
         // Tag peeling is deferred for the first usable desktop frame.
-        let tags = if include_tags {
+        let tags = if hydrate_deferred_metadata {
             read_tags(path)?
         } else {
             Vec::new()
@@ -1593,7 +1593,7 @@ fn snapshot_with_status(
         } else {
             read_submodules(path)?
         };
-        let lfs = read_lfs_info(path);
+        let lfs = read_lfs_info(path, hydrate_deferred_metadata);
         let sparse_checkout = read_sparse_checkout_info(path);
         let (commit_template, commit_template_error) = match commit_template::read(path) {
             Ok(template) => (template, None),
@@ -9931,18 +9931,18 @@ fn lfs_enabled(path: &Path) -> bool {
 const LFS_SNAPSHOT_BUDGET: Duration = Duration::from_secs(2);
 const LFS_DIAGNOSTIC_BUDGET: Duration = Duration::from_secs(15);
 
-fn read_lfs_info(path: &Path) -> LfsInfo {
+fn read_lfs_info(path: &Path, include_counts: bool) -> LfsInfo {
     without_lazy_fetch(|| {
         git_cancellation::inspect_within(LFS_SNAPSHOT_BUDGET, || {
             // Recognize explicit repository intent first, but keep attribute
             // discovery and helper calls under the same snapshot deadline.
             let enabled = lfs_enabled(path);
-            read_bounded_lfs_info(path, enabled)
+            read_bounded_lfs_info(path, enabled, include_counts)
         })
     })
 }
 
-fn read_bounded_lfs_info(path: &Path, enabled: bool) -> LfsInfo {
+fn read_bounded_lfs_info(path: &Path, enabled: bool, include_counts: bool) -> LfsInfo {
     let version_output = run_git_with_stdout_limit(path, &["lfs", "version"], 4 * 1024);
     let available = version_output
         .as_ref()
@@ -9952,7 +9952,7 @@ fn read_bounded_lfs_info(path: &Path, enabled: bool) -> LfsInfo {
         .filter(|(output, truncated)| !truncated && output.status.success())
         .map(|(output, _)| String::from_utf8_lossy(&output.stdout).trim().to_owned())
         .filter(|value| !value.is_empty());
-    let counts = if enabled && available {
+    let counts = if include_counts && enabled && available {
         lfs_objects::checkout_counts(path)
     } else {
         None
@@ -11798,8 +11798,28 @@ mod tests {
             let repository = TestRepository::new();
             repository.git(&["config", "filter.lfs.process", "git-lfs filter-process"]);
             let started = std::time::Instant::now();
+            if mode == "startup" {
+                let info = snapshot_with_limits_startup(&repository.path, 80, 100)
+                    .unwrap()
+                    .lfs;
+                assert!(info.enabled && info.available);
+                assert!(
+                    info.version
+                        .as_deref()
+                        .is_some_and(|value| value.starts_with("git-lfs/"))
+                );
+                assert_eq!((info.tracked_files, info.pointer_files), (None, None));
+                assert!(!Path::new(&std::env::var_os(MARKER).unwrap()).exists());
+                return;
+            }
             let deadline = |mode: &str| match mode {
-                "objects" => Some(("object scan", lfs_objects(&repository.path).map(|_| ()))),
+                "objects" => Some((
+                    "object scan exceeded",
+                    lfs_objects(&repository.path).map(|_| ()),
+                )),
+                "objects-version" => {
+                    Some(("version check", lfs_objects(&repository.path).map(|_| ())))
+                }
                 "attributes" => Some((
                     "attribute inspection",
                     lfs_file_attributes(&repository.path, "fixture.bin").map(|_| ()),
@@ -11815,17 +11835,29 @@ mod tests {
             {
                 let error = result.expect_err("a held diagnostic cannot publish partial results");
                 assert_eq!(error.kind, "gitInspectionTimeout");
-                assert!(error.message.contains(&format!("{operation} exceeded")));
+                assert!(error.message.contains(operation));
                 assert!(started.elapsed() < Duration::from_secs(4));
                 let pid = fs::read_to_string(std::env::var_os(MARKER).unwrap()).unwrap();
                 let pid = pid.trim().parse::<u32>().expect("owned Git LFS helper PID");
                 #[cfg(target_os = "linux")]
-                assert!(!Path::new("/proc").join(pid.to_string()).exists());
+                {
+                    // A killed helper can briefly remain a zombie while its
+                    // parent (Git) is also being terminated.
+                    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok();
+                    let state = stat
+                        .as_deref()
+                        .and_then(|stat| stat.rsplit_once(") "))
+                        .and_then(|(_, tail)| tail.split_whitespace().next());
+                    assert!(
+                        matches!(state, None | Some("Z" | "X")),
+                        "helper still running: {state:?}"
+                    );
+                }
                 #[cfg(not(target_os = "linux"))]
                 assert!(pid > 1);
                 return;
             }
-            let info = read_lfs_info(&repository.path);
+            let info = read_lfs_info(&repository.path, true);
             assert!(started.elapsed() < Duration::from_secs(6));
             assert!(info.enabled);
             assert_eq!(info.available, mode == "listing");
@@ -11846,6 +11878,10 @@ mod tests {
             r#"#!/bin/sh
 case "$1" in
   version)
+    if [ "$GIT_KHRONOS_OWNED_SLOW_LFS_MODE" = objects-version ]; then
+        printf '%s\n' "$$" >"$GIT_KHRONOS_OWNED_SLOW_LFS_MARKER"
+        exec sleep 8
+    fi
     if [ "$GIT_KHRONOS_OWNED_SLOW_LFS_MODE" = version ]; then
         printf 'version\n' >"$GIT_KHRONOS_OWNED_SLOW_LFS_MARKER"
         sleep 8
@@ -11895,7 +11931,16 @@ exec "$GIT_KHRONOS_OWNED_SLOW_LFS_REAL_GIT" "$@"
         let path =
             std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&original_path)))
                 .unwrap();
-        let children = ["version", "listing", "objects", "attributes", "tracking"].map(|mode| {
+        let children = [
+            "version",
+            "listing",
+            "startup",
+            "objects",
+            "objects-version",
+            "attributes",
+            "tracking",
+        ]
+        .map(|mode| {
             let child = Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
@@ -11943,7 +11988,7 @@ exec "$GIT_KHRONOS_OWNED_SLOW_LFS_REAL_GIT" "$@"
         repository.write("ordinary.bin", &pointer);
         repository.git(&["config", "lfs.fetchinclude", "nonexistent.bin"]);
         let index = fs::read(repository.path.join(".git/index")).unwrap();
-        let info = read_lfs_info(&repository.path);
+        let info = read_lfs_info(&repository.path, true);
         assert!(info.enabled && info.available);
         assert_eq!(info.tracked_files, Some(2));
         assert_eq!(info.pointer_files, Some(1));

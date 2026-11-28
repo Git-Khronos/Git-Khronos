@@ -78,10 +78,19 @@ def lfs_snapshot_timeout(driver, fixtures, report):
     snapshot = driver.invoke('open_repository', path=str(repository))
     seconds = time.monotonic() - started
     info = snapshot['lfs']
-    helper_pid = int((fixtures.root / STARTED).read_text().strip())
-    assert seconds < 10, f'Optional LFS checkout listing delayed repository opening for {seconds:.2f}s'
     assert info['enabled'] and info['available'], info
     assert info['trackedFiles'] is None and info['pointerFiles'] is None, info
+    assert not (fixtures.root / STARTED).exists(), 'The first snapshot started the optional LFS inventory'
+    report['lfsStartupWithoutInventoryMs'] = round(seconds * 1000, 1)
+    report['scenarios'].append('native-lfs-first-snapshot-keeps-inventory-off-the-startup-path')
+
+    started = time.monotonic()
+    refreshed = driver.invoke('refresh_repository', repoId=snapshot['id'])
+    seconds = time.monotonic() - started
+    helper_pid = int((fixtures.root / STARTED).read_text().strip())
+    assert seconds < 10, f'Optional LFS checkout listing delayed repository refresh for {seconds:.2f}s'
+    assert refreshed['lfs']['enabled'] and refreshed['lfs']['available'], refreshed['lfs']
+    assert refreshed['lfs']['trackedFiles'] is None and refreshed['lfs']['pointerFiles'] is None, refreshed['lfs']
     assert not (fixtures.root / FINISHED).exists(), 'The blocked listing was allowed to finish'
     try:
         state = (Path('/proc') / str(helper_pid) / 'stat').read_text().rsplit(')', 1)[1].split()[0]
@@ -91,7 +100,7 @@ def lfs_snapshot_timeout(driver, fixtures, report):
     assert checkout_footprint(fixtures, repository) == before
     report['lfsSnapshotTimeout'] = {'elapsedSeconds': round(seconds, 3), 'available': True,
                                     'countsKnown': False, 'helperExited': True, 'unchanged': True}
-    report['scenarios'].append('native-lfs-stalled-listing-does-not-block-opening-or-invent-counts')
+    report['scenarios'].append('native-lfs-background-inventory-remains-bounded-and-does-not-invent-counts')
 
     open_ui(driver, repository)
     driver.wait("""const pull = document.querySelector('[aria-label="Pull Git LFS objects"]');
