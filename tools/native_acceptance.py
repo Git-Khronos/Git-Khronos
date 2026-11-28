@@ -1424,9 +1424,11 @@ def performance(driver, fixtures, report):
               };
               const previous = visibleAnchor();
               const sample = window.__nativeGraphScroll = {
-                elapsed: null, event: null, frame: null, written: null, previous: previous ?? null,
+                elapsed: null, event: null, frame: null, written: null, timer: null,
+                visibility: document.visibilityState, previous: previous ?? null,
               };
               const start = performance.now();
+              setTimeout(() => { sample.timer = performance.now() - start; }, 0);
               list.addEventListener('scroll', () => { sample.event = performance.now() - start; },
                 { capture: true, once: true });
               list.scrollTop = offset;
@@ -1445,13 +1447,14 @@ def performance(driver, fixtures, report):
             """, offset)
             update = driver.wait("""
               const sample = window.__nativeGraphScroll;
-              return sample?.previous && sample.elapsed !== null ? sample : null;
+              return sample?.previous && sample.elapsed !== null && sample.timer !== null ? sample : null;
             """, timeout=4)
             scroll_updates.append(update["elapsed"])
             scroll_phases.append({
                 "offsetWriteMs": update["written"], "scrollEventMs": update["event"],
                 "firstAnimationFrameMs": update["frame"],
-                "destinationRowMs": update["elapsed"],
+                "destinationRowMs": update["elapsed"], "nextTimerMs": update["timer"],
+                "visibility": update["visibility"],
             })
             probe = driver.script(RENDER_PROBE)
             assert 0 < probe["rows"] < 100 and probe["absolute"] and probe["bounded"], probe

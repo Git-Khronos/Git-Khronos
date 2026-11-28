@@ -4214,8 +4214,11 @@ animation frame with a different commit row at the viewport center. It
 verifies the new offset, but is not hardware input-to-paint latency.
 `graphScrollPhases` separates the offset write, captured scroll event,
 first animation frame and destination row so a late first frame is not
-mistaken for slow row replacement. The 50 ms heartbeat independently
-samples event-loop gaps while scrolling. Record the package SHA-256 and
+mistaken for slow row replacement. The same sample records document
+visibility and the next zero-delay timer: a late frame paired with a
+prompt timer is evidence against a general JavaScript event-loop freeze,
+not proof of a particular compositor cause. The 50 ms heartbeat
+independently samples event-loop gaps while scrolling. Record the package SHA-256 and
 run comparisons on the same host.
 
 Initial local targets are 500 ms to graph rows, 750 ms to line totals, and
