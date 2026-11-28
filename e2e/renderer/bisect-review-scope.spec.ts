@@ -225,7 +225,11 @@ test('no-checkout bisect preview keeps HEAD and files unchanged through voting a
 
 async function openVote(page: import('@playwright/test').Page, noCheckout = false) {
   await page.goto('/?clean-preview');
-  await expect(page.locator('.commit-row').first()).toBeVisible();
+  // These banner tests need the repository snapshot, not the deferred graph.
+  await expect.poll(() => page.evaluate(() => {
+    const root = document.querySelector('gk-app');
+    return root ? Boolean((window as any).ng?.getComponent(root)?.git.repository()?.headOid) : false;
+  }), { timeout: 15_000, message: 'browser preview repository is ready' }).toBe(true);
   const expected = await page.evaluate(noCheckout => {
     const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
     const git = app.git;
