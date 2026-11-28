@@ -1639,8 +1639,9 @@ Open the workspace menu (or command palette) and choose **Repository overview**,
 **Identity profiles**, or **Reviews and checks**.
 
 - The overview summarizes open repositories in the current workspace. **Refresh
-  local state** reads Git status and metadata without fetching. Ahead/behind
-  counts use existing tracking refs. Failed reads retain visibly cached state.
+  local state** reads Git status and metadata without fetching, up to two open
+  checkouts at a time. Ahead/behind counts use existing tracking refs. Failed
+  reads retain visibly cached state.
 - Identity profiles save reusable commit names/emails on this device. **Use…**
   displays the repository path and requires **Apply to this repository** before
   updating local Git settings, which are shared by linked worktrees. Selecting

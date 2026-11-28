@@ -212,3 +212,58 @@ test('keeps repository identities when status and current worktree already agree
   });
   expect(unchanged).toBe(true);
 });
+
+test('workspace overview overlaps at most two checkouts and ignores an obsolete read', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.commit-row').first()).toBeVisible();
+  await page.evaluate(() => {
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    const root = git.repository();
+    const snapshots = [root, ...[2, 3].map(index => ({
+      ...root, id: `overview-${index}`, path: `/owned/overview-${index}`,
+    }))];
+    git.repositories.set(snapshots);
+    git.systemInfo.update((info: any) => ({ ...info, appVersion: 'overview fixture' }));
+    const pending = new Map<string, () => void>();
+    const statusReads: string[] = [];
+    const first = root.id;
+    const fixture = {
+      git, pending, statusReads, first, outcome: null as any,
+      replaceSecond: () => git.repositories.update((items: any[]) => items.map(item => item.id === 'overview-2'
+        ? { ...item, path: '/owned/replacement' } : item)),
+    };
+    (window as any).__parallelOverview = fixture;
+    (window as any).__TAURI_INTERNALS__ = { invoke: (command: string, args: { repoId: string }) => {
+      const snapshot = snapshots.find(item => item.id === args.repoId);
+      if (command === 'refresh_repository') {
+        return new Promise(resolve => pending.set(args.repoId, () => {
+          pending.delete(args.repoId);
+          resolve(snapshot);
+        }));
+      }
+      if (command === 'refresh_repository_status') {
+        statusReads.push(args.repoId);
+        return Promise.resolve({ ...snapshot.status, entryCount: 7 });
+      }
+      return Promise.resolve(null);
+    } };
+    void git.refreshWorkspaceOverview().then((result: any) => { fixture.outcome = result; });
+  });
+  const pending = () => page.evaluate(() => [...(window as any).__parallelOverview.pending.keys()]);
+  await expect.poll(pending).toEqual(['browser-preview', 'overview-2']);
+  await page.evaluate(() => {
+    const fixture = (window as any).__parallelOverview;
+    fixture.replaceSecond();
+    fixture.pending.get('overview-2')();
+  });
+  await expect.poll(pending).toEqual(['browser-preview', 'overview-3']);
+  await page.evaluate(() => {
+    const fixture = (window as any).__parallelOverview;
+    fixture.pending.get('overview-3')();
+    fixture.pending.get(fixture.first)();
+  });
+  await expect.poll(() => page.evaluate(() => {
+    const { outcome, statusReads } = (window as any).__parallelOverview;
+    return outcome ? { published: Object.keys(outcome).sort(), statusReads: [...statusReads].sort() } : null;
+  })).toEqual({ published: ['browser-preview', 'overview-3'], statusReads: ['browser-preview', 'overview-3'] });
+});

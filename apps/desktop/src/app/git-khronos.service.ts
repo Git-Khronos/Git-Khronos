@@ -962,31 +962,45 @@ export class GitKhronosService implements OnDestroy {
     const results: Record<string, { at: number | null; error: string | null }> = {};
     if (this.busy() || this.browserPreview()) return results;
     const workspaceId = this.activeWorkspaceId();
+    const visit = this.workspaceVisit;
     const repositories = [...this.repositories()];
+    const currentWorkspace = () => this.workspaceVisit === visit && this.activeWorkspaceId() === workspaceId;
     await this.run('Refreshing workspace overview…', async report => {
-      for (const repository of repositories) {
-        if (this.activeWorkspaceId() !== workspaceId) break;
-        if (!this.repositories().some(item => item.id === repository.id && item.path === repository.path)) continue;
-        const generation = this.statusGeneration(repository.id);
-        try {
-          const snapshot = await ipc.refresh_repository({ repoId: repository.id });
-          const status = await ipc.refresh_repository_status({ repoId: repository.id });
-          if (this.activeWorkspaceId() !== workspaceId || generation !== this.statusGeneration(repository.id)) continue;
-          if (snapshot.id !== repository.id || snapshot.path !== repository.path || snapshot.status.branch !== status.branch) {
-            results[repository.id] = { at: null, error: 'Repository context changed during refresh; retry to read a consistent checkout' };
-            continue;
+      let next = 0;
+      const refresh = async () => {
+        while (currentWorkspace() && next < repositories.length) {
+          const repository = repositories[next++];
+          const current = () => currentWorkspace()
+            && this.repositories().some(item => item.id === repository.id && item.path === repository.path);
+          if (!current()) continue;
+          const generation = this.statusGeneration(repository.id);
+          const ownsRead = () => current() && generation === this.statusGeneration(repository.id);
+          try {
+            // Keep metadata and the authoritative file scan ordered within a
+            // checkout. Only independent repository jobs can overlap.
+            const snapshot = await ipc.refresh_repository({ repoId: repository.id });
+            if (!ownsRead()) continue;
+            const status = await ipc.refresh_repository_status({ repoId: repository.id });
+            if (!ownsRead()) continue;
+            if (snapshot.id !== repository.id || snapshot.path !== repository.path || snapshot.status.branch !== status.branch) {
+              results[repository.id] = { at: null, error: 'Repository context changed during refresh; retry to read a consistent checkout' };
+              continue;
+            }
+            this.storeSnapshot({ ...snapshot, status });
+            this.setDeferredMetadataState(repository.id, undefined);
+            results[repository.id] = { at: Date.now(), error: null };
+          } catch (error: unknown) {
+            if (ownsRead()) results[repository.id] = { at: null, error: this.formatError(error) };
           }
-          this.storeSnapshot({ ...snapshot, status });
-          this.setDeferredMetadataState(repository.id, undefined);
-          results[repository.id] = { at: Date.now(), error: null };
-        } catch (error: unknown) {
-          results[repository.id] = { at: null, error: this.formatError(error) };
         }
-      }
+      };
+      // Bound contention on disks shared by several checkouts.
+      await Promise.all(Array.from({ length: Math.min(repositories.length, 2) }, refresh));
+      if (!currentWorkspace()) return;
       const failed = Object.values(results).filter(result => result.error).length;
       report(failed ? `Workspace refreshed with ${failed} unavailable repositories` : 'Workspace overview refreshed');
     });
-    return results;
+    return currentWorkspace() ? results : {};
   }
 
   queueRepositoryChangeRefresh(repositoryId: string): void {
