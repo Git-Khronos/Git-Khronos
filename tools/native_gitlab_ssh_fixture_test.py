@@ -112,6 +112,21 @@ class GitLabSshFixtureTests(unittest.TestCase):
                 self.assertNotIn("SSH_AUTH_SOCK", environment)
             self.assertEqual(journal.read_text(), '{"uploadPack": true}\n')
 
+    def test_private_server_libraries_do_not_modify_fixture_environment(self):
+        from native_gitlab_ssh_fixture import sshd_environment
+
+        caller = {"PATH": "/usr/bin", "LD_LIBRARY_PATH": "/app/fixture-libraries"}
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.dict(os.environ, {"GIT_KHRONOS_SSHD_LIBRARY_DIR": directory}, clear=True):
+                self.assertEqual(sshd_environment(caller), caller | {"LD_LIBRARY_PATH": directory})
+                self.assertEqual(caller["LD_LIBRARY_PATH"], "/app/fixture-libraries")
+            for invalid in ("relative", directory + "/missing", directory + ":/alternate"):
+                with patch.dict(os.environ, {"GIT_KHRONOS_SSHD_LIBRARY_DIR": invalid}, clear=True):
+                    with self.assertRaisesRegex(RuntimeError, "one existing absolute library directory"):
+                        sshd_environment(caller)
+            with patch.dict(os.environ, {}, clear=True):
+                self.assertEqual(sshd_environment(caller), caller)
+
     def test_preflight_reports_incomplete_prefix_or_unloadable_helper(self):
         from native_gitlab_ssh_fixture import preflight_sshd
 
@@ -124,7 +139,7 @@ class GitLabSshFixtureTests(unittest.TestCase):
                 binary.parent.mkdir(parents=True, exist_ok=True)
                 binary.touch(mode=0o700)
             env = {"LD_LIBRARY_PATH": "/owned/test-libraries"}
-            with patch.dict(os.environ, {"GIT_KHRONOS_SSHD": str(sshd)}):
+            with patch.dict(os.environ, {"GIT_KHRONOS_SSHD": str(sshd)}, clear=True):
                 with patch("subprocess.run", return_value=Mock(returncode=0)) as run:
                     with self.assertRaisesRegex(RuntimeError, "sshd-auth.*missing"):
                         preflight_sshd(env)

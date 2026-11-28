@@ -3879,7 +3879,9 @@ set `GIT_KHRONOS_SSHD` to an absolute private server path when it is not install
 at `/usr/sbin/sshd`. For OpenSSH builds with separate `sshd-session` and
 `sshd-auth` executables, keep both under the same extracted prefix's
 `usr/lib/openssh`; the fixture selects them automatically. The server
-and both helpers must be able to load their distribution libraries. The
+and both helpers must be able to load their distribution libraries. Point
+`GIT_KHRONOS_SSHD_LIBRARY_DIR` at a private library directory to apply it
+only to the fixture server, not the app or the Git client. The
 catalogue target checks for missing private helpers and loader errors during
 package preflight, before starting the app. To reproduce only the
 fork catalogue UI and its HTTPS fixture without SSH, use `--suite gitlab-fork-ui`.
@@ -3903,7 +3905,7 @@ sshd_dir=$(mktemp -d)
   dpkg-deb -x ./libwrap0_*.deb extracted &&
   cd "$repo" &&
   GIT_KHRONOS_SSHD="$sshd_dir/extracted/usr/sbin/sshd" \
-    LD_LIBRARY_PATH="$sshd_dir/extracted/usr/lib/x86_64-linux-gnu" \
+    GIT_KHRONOS_SSHD_LIBRARY_DIR="$sshd_dir/extracted/usr/lib/x86_64-linux-gnu" \
     pnpm nx run desktop:native-gitlab --output-style=stream -- --package "$package"
 )
 ```

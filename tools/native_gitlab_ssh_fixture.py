@@ -56,11 +56,23 @@ def resolve_sshd():
     return sshd
 
 
+def sshd_environment(env):
+    """Keep extracted server libraries out of the app and Git client environment."""
+    value = os.environ.get("GIT_KHRONOS_SSHD_LIBRARY_DIR")
+    if value is None:
+        return env
+    directory = Path(value)
+    if not directory.is_absolute() or any(separator in value for separator in ":;") or not directory.is_dir():
+        raise RuntimeError("GIT_KHRONOS_SSHD_LIBRARY_DIR must be one existing absolute library directory.")
+    return env | {"LD_LIBRARY_PATH": str(directory)}
+
+
 def preflight_sshd(env):
     """Detect incomplete private prefixes before spending time in the webview."""
     sshd = resolve_sshd()
     helpers = sshd_helpers(sshd)
     selected = helpers if any(path.exists() for path in helpers) else ()
+    probe_env = sshd_environment(env) | {"LC_ALL": "C"}
     for executable in (sshd, *selected):
         if not executable.is_file() or not os.access(executable, os.X_OK):
             raise RuntimeError(
@@ -70,7 +82,7 @@ def preflight_sshd(env):
         try:
             probe = subprocess.run([str(executable), "-V"], stdin=subprocess.DEVNULL,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                                   env=env | {"LC_ALL": "C"}, timeout=5, check=False)
+                                   env=probe_env, timeout=5, check=False)
         except (OSError, subprocess.TimeoutExpired) as error:
             raise RuntimeError(f"Could not start OpenSSH fixture executable {executable.name}.") from error
         # Some OpenSSH releases reject -V. Only diagnose a loader error here;
@@ -78,7 +90,7 @@ def preflight_sshd(env):
         if probe.returncode and b"error while loading shared libraries:" in probe.stderr:
             raise RuntimeError(
                 f"OpenSSH fixture executable {executable.name} could not load its shared libraries. "
-                "Use a prepared test image or supply the extracted package dependencies. "
+                "Use a prepared test image or set GIT_KHRONOS_SSHD_LIBRARY_DIR to the extracted dependency directory. "
                 "For HTTPS-only fork UI coverage, use gitlab-fork-ui."
             )
 
@@ -111,11 +123,12 @@ def start_gitlab_ssh(fixtures, gate, children, report):
               "PermitUserEnvironment no\nAcceptEnv GIT_PROTOCOL\n" + f"ForceCommand {forced}\n"
               + sshd_helper_config(sshd))
     (directory / "sshd_config").write_text(config)
+    server_env = sshd_environment(fixtures.env)
     subprocess.run([str(sshd), "-t", "-f", str(directory / "sshd_config")],
-                   env=fixtures.env, stdin=subprocess.DEVNULL, check=True)
+                   env=server_env, stdin=subprocess.DEVNULL, check=True)
     with (directory / "server.log").open("wb") as log:
         process = subprocess.Popen([str(sshd), "-D", "-e", "-f", str(directory / "sshd_config")],
-                                   env=fixtures.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   env=server_env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                    stderr=log, start_new_session=True)
     children.append(process)
     deadline = time.monotonic() + 10
