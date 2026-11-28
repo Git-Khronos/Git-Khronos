@@ -472,10 +472,9 @@
           "node --test tools/report-renderer-css-tokens.test.mjs && node tools/report-renderer-css-tokens.mjs --check",
           "cargo fmt --all -- --check",
           "ng build desktop --configuration development --output-path=dist/checks/desktop",
-          "cargo check --workspace --all-targets",
-          "cargo clippy --workspace --all-targets -- -D warnings"
+          "cargo clippy --locked --workspace --all-targets -- -D warnings"
         ],
-        "parallel": false
+        "parallel": true
       }
     },
     "test-authentication": {
@@ -493,6 +492,11 @@
       "executor": "nx:run-commands",
       "options": { "command": "cargo test --locked -p git-khronos-desktop --lib application_update" }
     },
+    "release-staging-test": {
+      "cache": false,
+      "executor": "nx:run-commands",
+      "options": { "command": "cargo test --locked -p git-khronos-desktop --example stage-debian-update" }
+    },
     "renderer-unit-test": {
       "cache": true,
       "inputs": ["default", "^production", "{workspaceRoot}/vitest.config.mts", "{workspaceRoot}/tsconfig*.json", "{workspaceRoot}/pnpm-lock.yaml", "{workspaceRoot}/tools/check-production-renderer.mjs"],
@@ -506,13 +510,7 @@
       "dependsOn": ["graph-test-typecheck", "owned-process-test", "editor-recovery-test", "renderer-unit-test"],
       "inputs": ["default", "^production", "rust", "{workspaceRoot}/angular.json", "{workspaceRoot}/vitest.config.mts", "{workspaceRoot}/tsconfig*.json", "{workspaceRoot}/pnpm-lock.yaml", "{workspaceRoot}/tools/check-production-renderer.mjs"],
       "executor": "nx:run-commands",
-      "options": {
-        "commands": [
-          "cargo test --workspace",
-          "cargo test --locked -p git-khronos-desktop --example stage-debian-update"
-        ],
-        "parallel": false
-      }
+      "options": { "command": "cargo test --locked --workspace" }
     }
   },
   "tags": ["type:app", "platform:desktop"]

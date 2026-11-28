@@ -14,6 +14,10 @@ repository = "https://github.com/Git-Khronos/Git-Khronos.git"
 name = "git-khronos"
 path = "src/main.rs"
 
+[[example]]
+name = "stage-debian-update"
+test = true
+
 [lib]
 name = "git_khronos_desktop"
 # Desktop entry points link this crate from Rust; no foreign-language library is shipped.
