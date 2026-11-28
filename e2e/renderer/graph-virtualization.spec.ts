@@ -431,3 +431,31 @@ test('frame-coordinated wheel input preserves distance, delta modes, and zoom ge
   expect(result.horizontalPrevented).toBe(false);
   expect(await renderedRowProblems(page)).toEqual([]);
 });
+
+test('short initial history does not prefetch at the top but loads before the viewport reaches the end', async ({ page }) => {
+  await loadLongHistory(page, 80);
+  await page.evaluate(() => {
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    const repository = git.repository();
+    const observation = { historyReads: 0 };
+    (window as any).__initialHistoryPrefetch = observation;
+    (window as any).__TAURI_INTERNALS__ = { invoke: (command: string) => {
+      if (command === 'load_more_commits') {
+        observation.historyReads++;
+        return Promise.resolve({ commits: [], historyTruncated: false });
+      }
+      return Promise.resolve(null);
+    } };
+    git.repositories.set([{ ...repository, historyTruncated: true }]);
+  });
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const reads = () => page.evaluate(() => (window as any).__initialHistoryPrefetch.historyReads);
+  expect(await reads()).toBe(0);
+  await page.locator('.commit-list').evaluate(list => {
+    list.scrollTop = (list.scrollHeight - list.clientHeight) * 0.75;
+  });
+  await expect.poll(reads).toBe(1);
+  const remaining = await page.locator('.commit-list').evaluate(list => list.scrollHeight - list.clientHeight - list.scrollTop);
+  expect(remaining).toBeGreaterThan(0);
+});
