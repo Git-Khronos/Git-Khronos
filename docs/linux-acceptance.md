@@ -36,8 +36,16 @@ That is **3 min 49 s earlier** for Jammy acceptance on this pair of runs.
 It is not a whole-workflow timing or a guaranteed saving; the two lanes
 each provision their own runner.
 
-The Jammy package regression fixtures can run on a separate Jammy runner
-while the Debian archive builds. The existing aggregate gate still requires
+The Debian package regression fixtures run on an Ubuntu 24.04 runner while
+the CI and signed-release Debian archives build in a digest-pinned Jammy
+container on an Ubuntu 24.04 host. Both builds still gate the emitted Jammy
+ABI. The extracted-package native lanes also use that Jammy container and
+drop to a dedicated unprivileged user before running the Python harness
+against the pinned package checksum. They do not install JavaScript
+workspace dependencies. The separately installed runtime matrix retains
+its own provisioning and acceptance gates.
+The aggregate gate also runs on Ubuntu
+24.04; it does not build or execute the package. It still requires
 the build, both runtime lanes, and the fixtures to succeed. In run
 46067064552 the fixture action took 52 seconds on the build's critical path;
 that time is now overlapped, not removed from validation. Measure the

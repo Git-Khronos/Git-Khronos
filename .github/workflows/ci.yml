@@ -236,12 +236,19 @@ jobs:
           test "$CHECKS_RESULT" = success && test "$RENDERER_RESULT" = success
 
   packaged-regressions:
-    name: Jammy package regression fixtures
-    runs-on: ubuntu-22.04
+    name: Debian package regression fixtures
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
-      - uses: ./.github/actions/jammy-git
+      - name: Install package fixture prerequisites
+        run: |
+          set -euo pipefail
+          sources=/etc/apt/sources.list.d/ubuntu.sources
+          test -s "$sources"
+          apt_sources=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-)
+          sudo apt-get "${apt_sources[@]}" -o APT::Update::Error-Mode=any update
+          sudo apt-get "${apt_sources[@]}" install --yes fakeroot desktop-file-utils libglib2.0-bin openssl binutils curl file dbus dpkg-dev build-essential jq libatomic1
       - uses: pnpm/action-setup@v6
         with:
           version: 12.23.0
@@ -256,19 +263,27 @@ jobs:
         with:
           toolchain: 1.100.1
       - uses: go-task/setup-task@v2
-      - name: Install package fixture prerequisites
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install --yes fakeroot desktop-file-utils libglib2.0-bin openssl binutils curl file dbus dpkg-dev
       - run: pnpm install --frozen-lockfile
       - uses: ./.github/actions/debian-package-regressions
 
   packaged-build:
     name: Build and verify Jammy package
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 60
     steps:
+      - name: Bootstrap the Jammy build container
+        run: |
+          set -euo pipefail
+          . /etc/os-release
+          test "$ID:$VERSION_ID:$(dpkg --print-architecture)" = ubuntu:22.04:amd64
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get -o APT::Update::Error-Mode=any update
+          apt-get install --yes --no-install-recommends ca-certificates git sudo software-properties-common gnupg curl unzip xz-utils zstd libatomic1 build-essential
       - uses: actions/checkout@v6
       - uses: ./.github/actions/jammy-git
       - uses: pnpm/action-setup@v6
@@ -286,13 +301,13 @@ jobs:
           toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
-          prefix-key: packaged-jammy-v1
+          prefix-key: packaged-jammy-container-v1
       - uses: go-task/setup-task@v2
       - name: Install Linux package prerequisites
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install --yes libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf git-lfs openssh-client gnupg gpgsm fakeroot desktop-file-utils libglib2.0-bin openssl libssl-dev pkg-config dbus
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get install --yes libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf git-lfs openssh-client gnupg gpgsm fakeroot desktop-file-utils libglib2.0-bin openssl libssl-dev pkg-config dbus
       - run: pnpm install --frozen-lockfile
       - name: Prefetch locked Cargo metadata for offline package notices
         run: cargo metadata --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu > /dev/null
@@ -316,7 +331,12 @@ jobs:
     name: Jammy native acceptance (${{ matrix.lane }})
     needs: packaged-build
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -324,6 +344,7 @@ jobs:
         lane: [primary, supplemental]
     env:
       NATIVE_SUITE: ${{ github.event_name == 'pull_request' && 'smoke' || (github.event_name == 'workflow_dispatch' && inputs['native-suite'] || 'full') }}
+      GIT_KHRONOS_CI_NATIVE_USER: gk-native-ci
     steps:
       - name: Require a successful package build
         env:
@@ -333,15 +354,18 @@ jobs:
             echo "::error::The Jammy package build did not succeed ($BUILD_RESULT)."
             exit 1
           fi
+      - name: Bootstrap the Jammy native container
+        run: |
+          set -euo pipefail
+          . /etc/os-release
+          test "$ID:$VERSION_ID:$(dpkg --print-architecture)" = ubuntu:22.04:amd64
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get -o APT::Update::Error-Mode=any update
+          apt-get install --yes --no-install-recommends ca-certificates git sudo software-properties-common gnupg curl unzip xz-utils zstd libatomic1 build-essential
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/jammy-git
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 12.23.0
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -351,14 +375,19 @@ jobs:
       - name: Install WebDriver and native acceptance prerequisites
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install --yes webkit2gtk-driver xvfb xauth libxtst6 git-lfs openssh-client openssh-server gnupg gpgsm fakeroot desktop-file-utils libglib2.0-bin libayatana-appindicator3-1 librsvg2-2 openssl libssl-dev pkg-config dbus
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get install --yes webkit2gtk-driver xvfb xauth libxtst6 git-lfs openssh-client openssh-server gnupg gpgsm fakeroot desktop-file-utils libglib2.0-bin libayatana-appindicator3-1 librsvg2-2 openssl libssl-dev pkg-config dbus
+          useradd --create-home --password '' "$GIT_KHRONOS_CI_NATIVE_USER"
+          install -d -m 1777 /tmp/.X11-unix
+          install -d -m 0755 /run/sshd
+          install -d -o "$GIT_KHRONOS_CI_NATIVE_USER" -g "$GIT_KHRONOS_CI_NATIVE_USER" test-results/native
           for tool in WebKitWebDriver dbus-daemon dbus-send dbus-run-session; do
             command -v "$tool"
           done
-      - run: pnpm install --frozen-lockfile
       - name: Install pinned Tauri WebDriver bridge
-        run: cargo install tauri-driver --locked --version 2.0.6
+        run: |
+          cargo install tauri-driver --locked --version 2.0.6
+          install -m 0755 "$(command -v tauri-driver)" /usr/local/bin/tauri-driver
       - uses: actions/download-artifact@v7
         with:
           name: ubuntu-package
@@ -380,40 +409,38 @@ jobs:
           # The required supplemental lane runs file-tools against this same package.
           args=()
           if [[ "$NATIVE_SUITE" == full ]]; then args+=(--delegate-file-tools); fi
-          pnpm nx run "desktop:native-${NATIVE_SUITE}" --output-style=stream -- "${args[@]}" --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
+          bash tools/run-packaged-ci-native.sh "$NATIVE_SUITE" "$PACKAGE" "$PACKAGE_SHA256" "${args[@]}"
       - name: Verify packaged browser and file manager handoffs
         if: matrix.lane == 'supplemental'
         run: |
-          pnpm nx run desktop:native-git-documentation --output-style=stream -- --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
-          pnpm nx run desktop:native-application-update-release-link --output-style=stream -- --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
-          pnpm nx run desktop:native-file-manager-launch --output-style=stream -- --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
+          bash tools/run-packaged-ci-native.sh git-documentation "$PACKAGE" "$PACKAGE_SHA256"
+          bash tools/run-packaged-ci-native.sh application-update-release-link "$PACKAGE" "$PACKAGE_SHA256"
+          bash tools/run-packaged-ci-native.sh file-manager-launch "$PACKAGE" "$PACKAGE_SHA256"
       - name: Run required packaged file tools acceptance
         if: matrix.lane == 'supplemental'
-        run: pnpm nx run desktop:native-file-tools --output-style=stream -- --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
+        run: bash tools/run-packaged-ci-native.sh file-tools "$PACKAGE" "$PACKAGE_SHA256"
       - name: Run focused packaged signing and tag-navigation acceptance
         if: matrix.lane == 'supplemental'
         run: |
-          pnpm nx run desktop:native-signed-commit --output-style=stream -- --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
-          pnpm nx run desktop:native-empty-commit --output-style=stream -- --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
-          pnpm nx run desktop:native-merge-preview --output-style=stream -- --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
-          pnpm nx run desktop:native-signed-tag --output-style=stream -- --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
-          pnpm nx run desktop:native-lfs-lock-actions --output-style=stream -- --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
-          pnpm nx run desktop:native-tag-preview --output-style=stream -- --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
-          pnpm nx run desktop:native-file-history --output-style=stream -- --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
-          pnpm nx run desktop:native-conflict-draft-copy --output-style=stream -- --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
-          pnpm nx run desktop:native-working-tree-recaps --output-style=stream -- --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
-          pnpm nx run desktop:native-discard-busy --output-style=stream -- --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
-          pnpm nx run desktop:native-integrity-ui --output-style=stream -- --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
+          bash tools/run-packaged-ci-native.sh signed-commit "$PACKAGE" "$PACKAGE_SHA256"
+          bash tools/run-packaged-ci-native.sh empty-commit "$PACKAGE" "$PACKAGE_SHA256"
+          bash tools/run-packaged-ci-native.sh merge-preview "$PACKAGE" "$PACKAGE_SHA256"
+          bash tools/run-packaged-ci-native.sh signed-tag "$PACKAGE" "$PACKAGE_SHA256"
+          bash tools/run-packaged-ci-native.sh lfs-lock-actions "$PACKAGE" "$PACKAGE_SHA256"
+          bash tools/run-packaged-ci-native.sh tag-preview "$PACKAGE" "$PACKAGE_SHA256"
+          bash tools/run-packaged-ci-native.sh file-history "$PACKAGE" "$PACKAGE_SHA256"
+          bash tools/run-packaged-ci-native.sh conflict-draft-copy "$PACKAGE" "$PACKAGE_SHA256"
+          bash tools/run-packaged-ci-native.sh working-tree-recaps "$PACKAGE" "$PACKAGE_SHA256"
+          bash tools/run-packaged-ci-native.sh discard-busy "$PACKAGE" "$PACKAGE_SHA256"
+          bash tools/run-packaged-ci-native.sh integrity-ui "$PACKAGE" "$PACKAGE_SHA256"
       - name: Run focused packaged GitLab fork navigation acceptance
         if: matrix.lane == 'supplemental'
         run: |
-          pnpm nx exec -p desktop --excludeTaskDependencies -- \
-            python3 "$PWD/tools/native_acceptance.py" --suite gitlab-fork-ui --headless --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
+          bash tools/run-packaged-ci-native.sh gitlab-fork-ui "$PACKAGE" "$PACKAGE_SHA256"
       - name: Run packaged GitLab catalogue acceptance
         if: matrix.lane == 'supplemental'
         run: |
-          pnpm nx exec -p desktop --excludeTaskDependencies -- \
-            python3 "$PWD/tools/native_acceptance.py" --suite gitlab --headless --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
+          bash tools/run-packaged-ci-native.sh gitlab "$PACKAGE" "$PACKAGE_SHA256"
       - name: Upload packaged acceptance diagnostics
         uses: actions/upload-artifact@v6
         if: ${{ !cancelled() && steps.verify-native-package.outcome == 'success' }}
@@ -428,7 +455,7 @@ jobs:
     name: Jammy package and native acceptance
     needs: [packaged-build, packaged-native-lanes, packaged-regressions]
     if: always()
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
     steps:

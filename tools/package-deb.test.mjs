@@ -291,16 +291,46 @@ test('packaged CI gates both runtime lanes on one verified archive, not on each 
   assert.match(ci, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
   const regressionJob = ci.split('\n  packaged-regressions:\n')[1]?.split('\n  packaged-build:\n')[0];
   assert.ok(regressionJob);
-  assert.match(regressionJob, /runs-on: ubuntu-22\.04/);
+  assert.match(regressionJob, /runs-on: ubuntu-24\.04/);
+  assert.doesNotMatch(regressionJob, /jammy-git/);
   assert.match(regressionJob, /actions\/setup-python@v6\n\s+with:\n\s+python-version: "3\.12"/);
-  assert.match(regressionJob, /sudo apt-get install --yes[^\n]*\bfile\b[^\n]*\bdbus\b[^\n]*\bdpkg-dev\b/);
+  assert.match(regressionJob, /sources=\/etc\/apt\/sources\.list\.d\/ubuntu\.sources/);
+  assert.match(regressionJob, /sudo apt-get "\$\{apt_sources\[@\]\}" install --yes[^\n]*\bfile\b[^\n]*\bdbus\b[^\n]*\bdpkg-dev\b[^\n]*\bbuild-essential\b[^\n]*\bjq\b[^\n]*\blibatomic1\b/);
+  assert.ok(regressionJob.indexOf('Install package fixture prerequisites') < regressionJob.indexOf('actions/setup-node@v6'));
   assert.match(regressionJob, /uses: \.\/\.github\/actions\/debian-package-regressions/);
   assert.doesNotMatch(producer, /debian-package-regressions|needs: packaged-regressions/);
+  assert.match(producer, /runs-on: ubuntu-24\.04\n\s+container:\n\s+image: ubuntu:22\.04@sha256:[a-f0-9]{64}/);
+  assert.match(producer, /defaults:\n\s+run:\n\s+shell: bash/);
+  assert.match(producer, /test "\$ID:\$VERSION_ID:\$\(dpkg --print-architecture\)" = ubuntu:22\.04:amd64/);
+  assert.ok(producer.indexOf('Bootstrap the Jammy build container') < producer.indexOf('actions/checkout@v6'));
+  assert.match(producer, /prefix-key: packaged-jammy-container-v1/);
+  for (const lane of [producer, native]) {
+    assert.match(lane, /apt-get install --yes --no-install-recommends[^\n]*\bgnupg\b[\s\S]*uses: \.\/\.github\/actions\/jammy-git/);
+  }
+  const runtimeImage = native.match(/image: (ubuntu:22\.04@sha256:[a-f0-9]{64})/)?.[1];
+  assert.ok(runtimeImage && producer.includes(`image: ${runtimeImage}`));
+  assert.match(native, /runs-on: ubuntu-24\.04\n\s+container:/);
+  assert.match(native, /GIT_KHRONOS_CI_NATIVE_USER: gk-native-ci/);
+  assert.match(native, /install -d -o "\$GIT_KHRONOS_CI_NATIVE_USER" -g "\$GIT_KHRONOS_CI_NATIVE_USER" test-results\/native/);
+  assert.match(native, /persist-credentials: false/);
   assert.match(producer, /node tools\/check-linux-abi\.mjs[\s\S]*?sha256sum --check SHA256SUMS\)[\s\S]*?name: ubuntu-package\n\s+path: ubuntu-package\/\*/);
   assert.match(native, /needs: packaged-build\n\s+if: \$\{\{ !cancelled\(\) \}\}/);
   assert.match(native, /fail-fast: false\n\s+matrix:\n\s+lane: \[primary, supplemental\]/);
   assert.match(native, /Run packaged WebKitGTK acceptance\n\s+if: matrix\.lane == 'primary'/);
   assert.match(native, /if \[\[ "\$NATIVE_SUITE" == full \]\]; then args\+=\(--delegate-file-tools\); fi/);
+  assert.doesNotMatch(native, /pnpm|actions\/setup-node/);
+  const dispatched = [...native.matchAll(/bash tools\/run-packaged-ci-native\.sh ([a-z-]+) "\$PACKAGE" "\$PACKAGE_SHA256"/g)]
+    .map(([, suite]) => suite);
+  assert.deepEqual(dispatched, [
+    'git-documentation', 'application-update-release-link', 'file-manager-launch', 'file-tools',
+    'signed-commit', 'empty-commit', 'merge-preview', 'signed-tag', 'lfs-lock-actions', 'tag-preview',
+    'file-history', 'conflict-draft-copy', 'working-tree-recaps', 'discard-busy', 'integrity-ui', 'gitlab-fork-ui', 'gitlab',
+  ]);
+  const dispatch = await readFile(join(repositoryRoot, 'tools/run-packaged-ci-native.sh'), 'utf8');
+  assert.match(dispatch, /EUID == 0/);
+  assert.match(dispatch, /command=\(python3 "\$root\/tools\/native_acceptance\.py" --suite "\$suite" --headless/);
+  assert.match(dispatch, /exec runuser -u "\$worker"/);
+  assert.match(dispatch, /--package "\$package" --expect-package-sha256 "\$checksum"/);
   for (const title of [
     'Verify packaged browser and file manager handoffs',
     'Run focused packaged signing and tag-navigation acceptance',
@@ -311,6 +341,7 @@ test('packaged CI gates both runtime lanes on one verified archive, not on each 
   }
   assert.match(native, /name: packaged-native-[^\n]+-attempt-\$\{\{ github\.run_attempt \}\}-\$\{\{ matrix\.lane \}\}/);
   assert.match(aggregate, /name: Jammy package and native acceptance\n\s+needs: \[packaged-build, packaged-native-lanes, packaged-regressions\]\n\s+if: always\(\)/);
+  assert.match(aggregate, /runs-on: ubuntu-24\.04/);
   const gate = aggregate.match(/run: \|\n([\s\S]*)/)?.[1].replace(/^          /gm, '');
   assert.ok(gate);
   for (const build of ['success', 'failure', 'cancelled', 'skipped']) {
@@ -333,14 +364,7 @@ test('packaged CI gates both runtime lanes on one verified archive, not on each 
   assert.match(ci, /WORKERS: \$\{\{ inputs\.renderer-workers \|\| '1' \}\}/);
   assert.match(ci, /\[\[ "\$WORKERS" == 1 \|\| "\$WORKERS" == 2 \]\]/);
   assert.match(ci, /--test-list "\$plan\/selected" --workers="\$WORKERS" --retries=0/);
-  const conflictRuns = native.split('\n').filter(line => /desktop:native-conflict-(?:navigation|draft-copy)\b/.test(line));
-  assert.deepEqual(conflictRuns.map(line => line.trim()), [
-    'pnpm nx run desktop:native-conflict-draft-copy --output-style=stream -- --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"',
-  ]);
-  const bufferedNativeCommands = native.split('\n').filter(line => line.includes('pnpm nx run') && line.includes('--output-style=static'));
-  assert.deepEqual(bufferedNativeCommands, []);
-  assert.match(native, /- name: Run required packaged file tools acceptance\n\s+if: matrix\.lane == 'supplemental'\n\s+run: pnpm nx run desktop:native-file-tools --output-style=stream -- --package "\$PACKAGE" --expect-package-sha256 "\$PACKAGE_SHA256"\n/);
-  assert.equal(native.match(/pnpm nx run desktop:native-file-tools /g)?.length, 1);
+  assert.match(native, /- name: Run required packaged file tools acceptance\n\s+if: matrix\.lane == 'supplemental'\n\s+run: bash tools\/run-packaged-ci-native\.sh file-tools "\$PACKAGE" "\$PACKAGE_SHA256"\n/);
   for (const line of native.split('\n').filter(line => /pnpm nx run .*desktop:native-|--suite gitlab/.test(line))) {
     assert.ok(line.endsWith('--package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"'), line);
   }
@@ -408,6 +432,15 @@ test('publisher-enabled Jammy acceptance uses independent runtime and publisher 
 
 test('release qualification refuses installer and native version drift before building', async t => {
   const workflow = (await readFile(join(repositoryRoot, '.github/workflows/release.yml'), 'utf8')).replaceAll('\r\n', '\n');
+  const ci = (await readFile(join(repositoryRoot, '.github/workflows/ci.yml'), 'utf8')).replaceAll('\r\n', '\n');
+  const producer = ci.split('\n  packaged-build:\n')[1].split('\n  packaged-native-lanes:\n')[0];
+  const image = producer.match(/image: (ubuntu:22\.04@sha256:[a-f0-9]{64})/)?.[1];
+  assert.ok(image);
+  assert.ok(workflow.includes(`runs-on: ubuntu-24.04\n    container:\n      image: ${image}`));
+  assert.match(workflow, /test "\$ID:\$VERSION_ID:\$\(dpkg --print-architecture\)" = ubuntu:22\.04:amd64/);
+  assert.match(workflow, /apt-get install --yes --no-install-recommends[^\n]*\bjq\b/);
+  assert.match(workflow, /apt-get install --yes --no-install-recommends[^\n]*\bgnupg\b[\s\S]*uses: \.\/\.github\/actions\/jammy-git/);
+  assert.match(workflow, /pnpm nx run desktop:package-ubuntu[\s\S]*node tools\/check-linux-abi\.mjs[\s\S]*name: debian-candidate-/);
   assert.match(workflow, /- name: Check release tag matches installer and runtime versions\n\s+run: bash tools\/check-debian-release-version\.sh "\$RELEASE_TAG"\n\s+- name: Install Linux build prerequisites/);
   const root = await mkdtemp(join(tmpdir(), 'git-khronos-release-version-gate-'));
   t.after(() => rm(root, { recursive: true, force: true }));

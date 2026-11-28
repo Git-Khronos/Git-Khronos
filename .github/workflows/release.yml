@@ -24,7 +24,12 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.repository == 'Git-Khronos/Git-Khronos'
     outputs:
       commit: ${{ steps.tag.outputs.commit }}
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 90
     steps:
       - name: Check release publisher configuration
@@ -35,6 +40,14 @@ jobs:
             echo "::error::Set the GIT_KHRONOS_UPDATER_PUBLIC_KEY Actions variable to the production public key before qualifying a release."
             exit 1
           fi
+      - name: Bootstrap the Jammy build container
+        run: |
+          set -euo pipefail
+          . /etc/os-release
+          test "$ID:$VERSION_ID:$(dpkg --print-architecture)" = ubuntu:22.04:amd64
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get -o APT::Update::Error-Mode=any update
+          apt-get install --yes --no-install-recommends ca-certificates git sudo software-properties-common gnupg curl unzip xz-utils zstd libatomic1 build-essential jq
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
@@ -71,8 +84,9 @@ jobs:
         run: bash tools/check-debian-release-version.sh "$RELEASE_TAG"
       - name: Install Linux build prerequisites
         run: |
-          sudo apt-get update
-          sudo apt-get install --yes libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf git-lfs openssh-client gnupg gpgsm openssl libssl-dev pkg-config fakeroot dbus
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get install --yes libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf git-lfs openssh-client gnupg gpgsm fakeroot desktop-file-utils libglib2.0-bin openssl libssl-dev pkg-config dbus file
       - run: pnpm install --frozen-lockfile
       - uses: ./.github/actions/debian-package-regressions
       - name: Prefetch locked Cargo metadata for offline package notices
