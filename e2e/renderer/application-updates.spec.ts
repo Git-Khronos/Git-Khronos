@@ -394,7 +394,7 @@ test('stale status disables new update actions but still permits disabling autom
   }));
   const dialog = await open(page);
   const indicator = page.locator('.status-update');
-  await expect(indicator).toHaveAttribute('aria-label', 'Review available update v0.2.0');
+  await expect(indicator).toHaveAttribute('aria-label', 'Verified update ready to install v0.2.0');
   const refresh = dialog.getByRole('button', { name: 'Refresh status', exact: true });
   await page.evaluate(() => { (window as any).__updates.rejectStatus = true; });
   await refresh.click();
@@ -419,7 +419,7 @@ test('stale status disables new update actions but still permits disabling autom
   await page.evaluate(() => { (window as any).__updates.rejectStatus = false; });
   await refresh.click();
   await expect(error).toHaveCount(0);
-  await expect(indicator).toHaveAttribute('aria-label', 'Review available update v0.2.0');
+  await expect(indicator).toHaveAttribute('aria-label', 'Verified update ready to install v0.2.0');
   await expect(dialog.getByRole('button', { name: 'Install verified update', exact: true })).toBeEnabled();
 });
 
@@ -617,9 +617,30 @@ test('the version bar advertises a native offer and opens Updates without starti
   await page.setViewportSize({ width: 480, height: 750 });
   await expect(page.locator('.status-version')).toBeHidden();
   await page.evaluate(() => (window as any).__updates.replace({
-    phase: 'ready', verified: true, canDownload: false, canInstall: true,
+    phase: 'downloading', canDownload: false, canInstall: false,
   }));
-  await indicator.click();
+  const downloadingIndicator = page.getByRole('button', { name: 'Downloading update v0.2.0' });
+  await expect(downloadingIndicator).toBeVisible();
+  await downloadingIndicator.focus();
+  await page.evaluate(() => (window as any).__updates.replace({
+    phase: 'ready', verified: true, canDownload: false, canInstall: false,
+    installBlocker: 'Owned authorization unavailable',
+  }));
+  const blockedIndicator = page.getByRole('button', { name: 'Review update installation blocker for v0.2.0' });
+  await expect(blockedIndicator).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Verified update ready to install v0.2.0' })).toHaveCount(0);
+  await blockedIndicator.press('Enter');
+  await expect(dialog.getByText('Owned authorization unavailable')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Install verified update', exact: true })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(blockedIndicator).toBeFocused();
+  await page.evaluate(() => (window as any).__updates.replace({
+    phase: 'ready', verified: true, canDownload: false, canInstall: true,
+    installBlocker: null,
+  }));
+  const readyIndicator = page.getByRole('button', { name: 'Verified update ready to install v0.2.0' });
+  await expect(readyIndicator).toBeFocused();
+  await readyIndicator.click();
   await expect(dialog.getByRole('button', { name: 'Install verified update', exact: true })).toBeEnabled();
   expect(await page.evaluate(() => (window as any).__updates.calls
     .filter((call: any) => /^(check_|download_|install_|set_automatic_)/.test(call.command)))).toEqual([]);

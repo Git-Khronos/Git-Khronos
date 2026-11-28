@@ -24,6 +24,7 @@ import { EditorDraftRecoveryComponent } from './editor-draft-recovery.component'
 import { WindowsLauncherComponent } from './windows-launcher.component';
 import { ApplicationUpdatesDialogComponent, type ApplicationUpdatesRequest } from './application-updates-dialog.component';
 import { ApplicationUpdatesService } from './application-updates.service';
+import { applicationUpdateShortcut } from './application-update-shortcut';
 import { isTabKey } from './tab-key';
 import type { EditorDraftOpenRequest } from './editor-draft-recovery';
 import type { FileMediaSelection } from './file-media.component';
@@ -905,16 +906,9 @@ export class AppComponent implements OnInit, OnDestroy {
 
   protected readonly git = inject(GitKhronosService);
   private readonly applicationUpdates = inject(ApplicationUpdatesService);
-  protected readonly applicationUpdateShortcut = computed(() => {
-    const state = this.applicationUpdates.state();
-    if (!this.applicationUpdates.native() || !state?.configured || this.applicationUpdates.statusError()) return null;
-    if (state.phase === 'installed') {
-      return state.installedVersion && state.installedVersion !== state.runningVersion
-        ? { version: state.installedVersion, restartPending: true } : null;
-    }
-    return state.offerId && state.offeredVersion
-      ? { version: state.offeredVersion, restartPending: false } : null;
-  });
+  protected readonly applicationUpdateShortcut = computed(() => applicationUpdateShortcut(
+    this.applicationUpdates.state(), this.applicationUpdates.native(), !!this.applicationUpdates.statusError(),
+  ));
   private focusedUpdateShortcut: HTMLElement | null = null;
   private readonly restoreRemovedUpdateShortcutFocus = afterRenderEffect(() => {
     if (this.applicationUpdateShortcut()) return;

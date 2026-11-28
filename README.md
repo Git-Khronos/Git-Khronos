@@ -103,6 +103,9 @@ installed, authenticated GitHub CLI (`gh`) when requested.
 
 Open **Updates** from the main menu or the welcome screen to check manually.
 Automatic updates are off by default and can be enabled or disabled there.
+When an update is offered, the button beside the running version shows
+whether it is available, downloading, blocked, ready to install, or waiting
+for a restart. The button opens **Updates**; it never installs by itself.
 The updater needs a build that contains the publisher's verification key and a
 signed update manifest in the official GitHub release. The controls alone do
 not mean a signed update is available. If your installed build has no publisher
