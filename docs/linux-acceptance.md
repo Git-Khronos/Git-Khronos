@@ -3552,9 +3552,19 @@ Use `task clean:archives -- --inventory` to see which historical archive
 groups actually occupy the most disk space. It reports allocated space,
 not a list of files safe to remove. Unreadable paths are reported as an
 incomplete inventory; the command never deletes files.
+To inspect one group without scanning unrelated runs, use
+`task clean:archives -- --inventory --group updater/jammy-builder`.
+Archive cleanup skips caches backed by or containing a mount below the
+checkout and refuses to remove anything if it cannot read the mount table.
 
-To reclaim the main checkout's regenerable Rust debug output, stop active
-builds and run `task clean:debug`; release bundles and reports are retained.
+For a smaller cleanup, use `task clean:incremental` to preview just the
+local Rust incremental cache. After stopping Rust builds and tests, run
+`task clean:incremental -- --apply`. This keeps compiled dependencies,
+release bundles and reports.
+
+To reclaim all of the main checkout's regenerable Rust debug output, stop
+active builds and run `task clean:debug`; release bundles and reports are retained.
+The task refuses a redirected debug path or a mount inside that cache.
 Avoid the broader `task clean` when keeping packages or local evidence.
 
 Local Linux packaging refuses to start with less than 12 GiB available on the
@@ -3565,6 +3575,8 @@ folder is also checked for 2 GiB of headroom. The temporary directory
 intermediate caches from
 its known isolated qualification layouts on completion or ordinary failure;
 a normal checkout or explicitly configured shared Cargo target is left alone.
+Mounted directories below an isolated checkout are also left alone, including
+bind mounts nested within otherwise disposable caches.
 Package files, verification receipts and reports are kept. An abrupt host stop
 can still leave temporary caches behind.
 
@@ -3579,7 +3591,11 @@ task clean:archives                        # Preview eligible caches (seven days
 task clean:archives -- --apply             # Remove only the listed regenerable caches
 task clean:archives -- --older-days 1      # Preview a shorter retention window
 task clean:archives -- --explain          # Show why known runs are retained
+task clean:archives -- --sizes            # Measure only caches eligible for cleanup
 ```
+
+`--sizes` is a read-only preview of allocated cache usage, not a guarantee of
+how much free space deletion will recover when files are shared.
 
 The cleanup skips a held package build lock, symlinked paths, and paths with
 mounted directories. For older archives without a Cargo cache tag, it requires

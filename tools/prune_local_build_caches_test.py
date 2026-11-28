@@ -14,6 +14,57 @@ from prune_local_build_caches import inventory, prune
 
 
 class PruneTest(unittest.TestCase):
+    def test_dry_run_sizes_only_measures_eligible_caches_and_leaves_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            run = root / "target/local-review/jammy-preview"
+            source = run / "work/source"
+            cache = source / "target/debug"
+            cache.mkdir(parents=True)
+            (source / "Cargo.toml").touch()
+            (source / "target/CACHEDIR.TAG").touch()
+            lock = source / "target/.git-khronos-linux-package.lock"
+            lock.touch()
+            evidence = run / "verified-package.deb"
+            evidence.write_bytes(b"qualification evidence")
+            recent = source / ".nx/cache"
+            recent.mkdir(parents=True)
+            old = time.time() - 8 * 86400
+            for path in (run, source, cache, lock):
+                os.utime(path, (old, old))
+            report = io.StringIO()
+            with patch("prune_local_build_caches.subprocess.run") as command, contextlib.redirect_stdout(report):
+                command.return_value.returncode = 0
+                command.return_value.stdout = b"1048576\t" + os.fsencode(cache) + b"\0"
+                self.assertEqual(prune(root, 7, False, sizes=True), 0)
+                command.assert_called_once()
+                self.assertEqual(command.call_args.args[0][-1], str(cache))
+            self.assertIn("(1.0 MiB allocated)", report.getvalue())
+            self.assertIn("Measured eligible cache usage: 1.0 MiB", report.getvalue())
+            self.assertTrue(cache.is_dir())
+            self.assertTrue(recent.is_dir())
+            self.assertEqual(evidence.read_bytes(), b"qualification evidence")
+
+    def test_scoped_inventory_does_not_walk_sibling_runs_or_follow_symlinks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            review = root / "target/local-review"
+            scope = review / "updater/jammy-builder"
+            scope.mkdir(parents=True)
+            (scope / "local evidence").mkdir()
+            (review / "unrelated").mkdir()
+            (review / "linked").symlink_to(scope, target_is_directory=True)
+            report = io.StringIO()
+            with contextlib.redirect_stdout(report):
+                self.assertEqual(inventory(root, "updater/jammy-builder"), 0)
+            self.assertIn("updater/jammy-builder/local evidence", report.getvalue())
+            self.assertNotIn("unrelated", report.getvalue())
+            with patch("prune_local_build_caches.subprocess.run") as run, contextlib.redirect_stdout(io.StringIO()):
+                for invalid in ("/tmp", "../local-review", "updater/../linked", "linked", "missing", ""):
+                    with self.subTest(invalid=invalid):
+                        self.assertEqual(inventory(root, invalid), 1)
+                run.assert_not_called()
+
     def test_inventory_ranks_archives_and_keeps_unusual_names_readable(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
@@ -124,7 +175,20 @@ class PruneTest(unittest.TestCase):
             self.assertIn("was updated within 7 day(s)", log.getvalue())
             self.assertTrue(cache.exists())
             os.utime(run, (old, old))
-            with contextlib.redirect_stdout(io.StringIO()):
+            for mount in (root / "target", cache.parent, cache, cache / "mounted"):
+                with self.subTest(mount=mount), patch(
+                    "prune_local_build_caches.package_mount_points", return_value=[mount]
+                ), contextlib.redirect_stdout(io.StringIO()) as log:
+                    self.assertEqual(prune(root, 7, True, explain=True), 0)
+                    self.assertIn("mount below the checkout", log.getvalue())
+                    self.assertTrue(cache.exists())
+            with patch("prune_local_build_caches.package_mount_points", side_effect=ValueError("invalid")), \
+                    contextlib.redirect_stdout(io.StringIO()) as log:
+                self.assertEqual(prune(root, 7, True), 1)
+                self.assertIn("no files changed", log.getvalue())
+                self.assertTrue(cache.exists())
+            with patch("prune_local_build_caches.package_mount_points", return_value=[root]), \
+                    contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(prune(root, 7, True), 0)
             self.assertFalse(cache.exists())
             self.assertEqual(artifact.read_text(), "retained")

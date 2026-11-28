@@ -323,7 +323,13 @@ tasks:
   clean:debug:
     desc: Reclaim local Rust debug artifacts without removing release packages or test reports
     cmds:
+      - node tools/finish-linux-package-cache.mjs --preflight-debug-clean
       - cargo clean --profile dev --target-dir "{{.ROOT_DIR}}/target"
+
+  clean:incremental:
+    desc: Preview cleanup of the local Rust incremental cache; add --apply after stopping Rust builds
+    cmds:
+      - node tools/finish-linux-package-cache.mjs --clean-debug-incremental {{.CLI_ARGS}}
 
   clean:
     desc: Remove generated Nx, Angular, Rust, and distribution artifacts

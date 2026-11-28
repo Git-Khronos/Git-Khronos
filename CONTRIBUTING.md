@@ -97,6 +97,8 @@ from the opt-in cleanup for interrupted runs.
 
 For old local Linux qualification runs, preview `task clean:archives`.
 After confirming the builders are stopped, use `task clean:archives -- --apply`.
+Rust development and test builds retain full debug info for workspace crates
+and only file/line information for dependencies. Release settings are unchanged.
 It preserves installer archives, source and reports. Legacy per-run copies
 of pnpm and Node's compile cache are eligible only when the retained
 Debian archive matches its recorded checksum. New isolated package builds
