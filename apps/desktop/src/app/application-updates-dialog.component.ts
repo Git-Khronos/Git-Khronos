@@ -77,6 +77,17 @@ export interface ApplicationUpdatesRequest { readonly id: number; readonly retur
           @if (state.storageError) { <p role="alert">{{ state.storageError }} The saved preference or installer receipt may be unconfirmed.</p> }
         } @else if (!updates.statusError()) { <p role="status">Reading native update status…</p> }
         @if (updates.native()) {
+          @if (status) {
+            <details class="update-diagnostics">
+              <summary>Update diagnostics</summary>
+              <p class="help">Review this summary before sharing it. It omits repository paths, release notes, and raw errors.</p>
+              <label>Update status summary
+                <textarea #diagnostics rows="6" readonly [value]="diagnosticSummary(status)" spellcheck="false"></textarea>
+              </label>
+              <button type="button" [disabled]="copyingDiagnostics()" (click)="copyDiagnostics(target, diagnostics)">Copy update diagnostics</button>
+              <p role="status">{{ diagnosticFeedback() }}</p>
+            </details>
+          }
           <footer>
             @if (updates.state(); as state) {
               <button type="button" [disabled]="!state.canCheck || !!updates.statusError() || updates.actionPending()" (click)="check(target)">Check for updates</button>
@@ -114,11 +125,14 @@ export interface ApplicationUpdatesRequest { readonly id: number; readonly retur
     h2 { margin: 0; font-size: 19px; } h3 { font-size: 13px; } p { line-height: 1.5; }
     dl { margin: 0 0 14px; font-size: 13px; } dl > div { justify-content: space-between; padding: 4px 0; } dd { margin: 0; font-family: monospace; }
     button { padding: 8px 12px; border: 1px solid var(--overlay-border); border-radius: 5px; background: var(--inspector-row); color: var(--text); }
-    button:disabled, button[aria-disabled=true] { opacity: .5; cursor: not-allowed; } button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    button:disabled, button[aria-disabled=true] { opacity: .5; cursor: not-allowed; } button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .primary { color: var(--accent); } .automatic { display: flex; gap: 9px; align-items: center; font-size: 14px; margin-top: 16px; }
     .help { color: var(--muted); font-size: 12px; } .feedback { padding: 12px; border: 1px solid var(--overlay-border); border-radius: 5px; }
     .verified { color: var(--accent); font-size: 13px; } [role=alert] { color: var(--danger); } .notes p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
     footer { flex-wrap: wrap; margin-top: 16px; } progress { width: 100%; accent-color: var(--accent); }
+    .update-diagnostics { margin-top: 16px; }
+    .update-diagnostics label { display: grid; gap: 6px; margin-bottom: 8px; font-size: 12px; }
+    .update-diagnostics textarea { box-sizing: border-box; width: 100%; resize: vertical; background: var(--inspector-row); color: var(--text); font-family: monospace; }
     .release-address { display: grid; gap: 6px; }
     .release-address input { width: 100%; min-width: 0; box-sizing: border-box; padding: 8px; border: 1px solid var(--overlay-border); border-radius: 5px; background: var(--inspector-row); color: var(--text); font-family: monospace; }
   `],
@@ -132,6 +146,8 @@ export class ApplicationUpdatesDialogComponent {
   protected readonly officialReleasesUrl = 'https://github.com/Git-Khronos/Git-Khronos/releases';
   protected readonly openingReleases = signal(false);
   protected readonly releaseError = signal(false);
+  protected readonly copyingDiagnostics = signal(false);
+  protected readonly diagnosticFeedback = signal('');
   private readonly dialog = viewChild<ElementRef<HTMLElement>>('dialog');
   private readonly closeButton = viewChild<ElementRef<HTMLButtonElement>>('closeButton');
   constructor() {
@@ -160,6 +176,45 @@ export class ApplicationUpdatesDialogComponent {
     catch { if (this.owns(target)) this.releaseError.set(true); }
     finally { this.openingReleases.set(false); }
   }
+  protected diagnosticSummary(state: ApplicationUpdateStatus): string {
+    const yes = (value: boolean) => value ? 'yes' : 'no';
+    return [
+      'Git Khronos update diagnostics',
+      'Running version: ' + state.runningVersion,
+      'Build ID: ' + (state.buildInputId ?? 'not available'),
+      'Installed version: ' + (state.installedVersion ?? 'unknown'),
+      'Offered version: ' + (state.offeredVersion ?? 'none'),
+      'Package format: ' + (state.packageFormat ?? 'unknown'),
+      'Update phase: ' + state.phase,
+      'Publisher trust configured: ' + yes(state.configured),
+      'Automatic updates: ' + yes(state.automatic),
+      'Verified package: ' + yes(state.verified),
+      'Install available: ' + yes(state.canInstall),
+      'Install blocker reported: ' + yes(!!state.installBlocker),
+      'Storage error reported: ' + yes(!!state.storageError),
+      'Status is stale: ' + yes(!!this.updates.statusError()),
+      'WSL: ' + (this.git.systemInfo() ? yes(!!this.git.systemInfo()?.windowsSubsystemForLinux) : 'unknown'),
+    ].join('\n');
+  }
+
+  protected async copyDiagnostics(target: ApplicationUpdatesRequest, field: HTMLTextAreaElement): Promise<void> {
+    if (!this.owns(target) || !field.isConnected || this.copyingDiagnostics()) return;
+    this.copyingDiagnostics.set(true);
+    this.diagnosticFeedback.set('');
+    try {
+      await navigator.clipboard.writeText(field.value);
+      if (this.owns(target)) this.diagnosticFeedback.set('Copied update diagnostics.');
+    } catch {
+      if (this.owns(target) && field.isConnected) {
+        field.focus();
+        field.select();
+        this.diagnosticFeedback.set('Could not copy automatically. The summary is selected so you can copy it.');
+      }
+    } finally {
+      this.copyingDiagnostics.set(false);
+    }
+  }
+
   automatic(event: Event, target: ApplicationUpdatesRequest): void {
     const input = event.target as HTMLInputElement;
     const enabled = input.checked;
@@ -176,7 +231,7 @@ export class ApplicationUpdatesDialogComponent {
   }
 
   private keyboardControls(): HTMLElement[] {
-    return [...(this.dialog()?.nativeElement.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled)') ?? [])]
+    return [...(this.dialog()?.nativeElement.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea,summary') ?? [])]
       .filter(element => element.getClientRects().length);
   }
 

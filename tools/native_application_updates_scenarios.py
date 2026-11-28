@@ -152,19 +152,19 @@ def application_updates_workflow(driver, fixtures, report):
         browseEnabled: !!browse && !browse.disabled && browse.getAttribute('aria-disabled') !== 'true',
         installButtons: [...dialog.querySelectorAll('button')].filter(b => b.textContent.includes('Install verified')).length};''', modal)
     consent_help = state['consentHelp']
-    for fragment in (
-        'Off by default.',
-        'downloads and verifies packages from the trusted publisher',
-        'when no Git operation, terminal session or editor is active',
-        'does not stop an installer that has already started',
-    ):
-        assert fragment in consent_help, consent_help
     manual_help = ('This build cannot check for or install updates in the app. '
                    'Use Browse official releases to find a package and install it manually.')
     assert state['browseEnabled'], state
-    report['scenarios'].append('native-updates-automatic-setting-describes-download-and-install-consent')
     if expect_trust:
+        for fragment in (
+            'Off by default.',
+            'downloads and verifies packages from the trusted publisher',
+            'when no Git operation, terminal session or editor is active',
+            'does not stop an installer that has already started',
+        ):
+            assert fragment in consent_help, consent_help
         assert manual_help not in consent_help, consent_help
+        report['scenarios'].append('native-updates-automatic-setting-describes-download-and-install-consent')
         status = driver.request('POST', driver.path('execute/async'), {'script': """
           const done = arguments[arguments.length - 1];
           window.__TAURI_INTERNALS__.invoke('application_update_status')
@@ -230,10 +230,23 @@ def application_updates_workflow(driver, fixtures, report):
 
     assert state['automatic'] is False and state['automaticDisabled']
     assert state['checkDisabled'] and state['installButtons'] == 0
-    assert consent_help.startswith(manual_help), consent_help
+    assert consent_help == manual_help, consent_help
     assert 'Running version' in state['text'] and 'not configured' in state['text']
     report['applicationUpdates'] = {'source': str(repository), 'missingTrustUi': state}
     report['scenarios'].append('native-updates-menu-discloses-missing-publisher-trust-and-default-off-automatic-mode')
+
+    from native_clipboard_fixture import assert_private_clipboard
+    driver.click_scrolled_text(modal + ' details > summary', 'Update diagnostics', wait_for_ready=True)
+    diagnostics = driver.wait(f"return document.querySelector({modal!r} + ' .update-diagnostics textarea')?.value")
+    assert 'Publisher trust configured: no' in diagnostics
+    assert 'Automatic updates: no' in diagnostics and str(repository) not in diagnostics
+    assert 'Running version: ' + driver.invoke('application_update_status')['runningVersion'] in diagnostics
+    driver.click_scrolled_text(modal + ' .update-diagnostics button', 'Copy update diagnostics', wait_for_ready=True)
+    driver.wait(f"""return [...document.querySelectorAll({modal!r} + ' .update-diagnostics [role=status]')]
+      .some(item => item.textContent.trim() === 'Copied update diagnostics.')""")
+    assert_private_clipboard(driver, diagnostics, modal)
+    assert checkout_footprint(fixtures, repository, ('fixture.txt', 'update-note.txt')) == before
+    report['scenarios'].append('native-update-diagnostics-copy-exact-summary-without-changing-repository')
 
     # Exercise native refusal, not a replaced bridge or a renderer-only mock.
     outcomes = driver.request('POST', driver.path('execute/async'), {'script': '''

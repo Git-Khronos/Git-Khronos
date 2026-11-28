@@ -535,6 +535,11 @@ The published 0.1.6 archive automatically fetched and verified the
 Native status reported automatic mode on, version 0.1.7 verified, and no
 installed update. This establishes the live scheduler, feed, download, and
 signature path, not system authorization or installation.
+The published 0.1.7 archive also automatically fetched and verified all
+8,133,598 bytes of the signed public 0.1.8 installer in an Ubuntu 24.04
+container without `pkexec`. Native status showed the verified offer and
+no installed update. The local run is retained in
+`target/local-review/public-auto-download-noble.Ga7gqm/`.
 
 Use a disposable supported Debian or Ubuntu desktop with working polkit.
 Install the first official signed Debian release once from its GitHub release
@@ -651,3 +656,13 @@ Separately, a read-only verification matched the installed 0.1.8 executable
 and desktop entry to the public signed Debian archive and validated the
 publisher signature and release checksums again. Neither check installed
 anything or qualified an upgrade to a later public version.
+
+
+### Sharing update diagnostics
+
+In **Updates → Update diagnostics**, review the summary and choose **Copy update
+diagnostics**. It includes the running build and version, installed/offered
+versions, update phase, verification, authorization availability indicators,
+and WSL status. Raw errors, release notes, and repository paths are left out.
+Nothing is uploaded. If clipboard access fails, the summary is selected for
+manual copying.

@@ -94,6 +94,42 @@ test('Updates distinguishes a packaged build from its version without enabling u
   await expect(dialog.getByRole('checkbox', { name: 'Enable automatic updates' })).not.toBeChecked();
 });
 
+test('update diagnostics copy only the reviewed support summary and handle clipboard refusal', async ({ page }) => {
+  const dialog = await open(page);
+  await page.evaluate(() => {
+    const state = (window as any).__updates;
+    state.replace({ phase: 'refused', verified: true, offeredVersion: '0.2.0',
+      offerId: 'private-offer', notes: 'remote text', installBlocker: '/private/installer',
+      message: '/private/home', storageError: '/private/storage' });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async (value: string) => {
+        if (state.denyClipboard) throw new Error('denied');
+        state.diagnostics = value;
+      },
+    } });
+  });
+  const disclosure = dialog.getByText('Update diagnostics', { exact: true });
+  await disclosure.focus();
+  await disclosure.press('Enter');
+  const summary = dialog.getByLabel('Update status summary');
+  const copy = dialog.getByRole('button', { name: 'Copy update diagnostics' });
+  await expect(summary).toHaveValue(/Update phase: refused/);
+  await page.keyboard.press('Tab');
+  await expect(summary).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(copy).toBeFocused();
+  await copy.press('Enter');
+  await expect(dialog.getByText('Copied update diagnostics.', { exact: true })).toBeVisible();
+  const text = await page.evaluate(() => (window as any).__updates.diagnostics);
+  expect(text).toBe(await summary.inputValue());
+  expect(text).toContain('Install blocker reported: yes');
+  expect(text).not.toMatch(/private|remote text/);
+  await page.evaluate(() => { (window as any).__updates.denyClipboard = true; });
+  await copy.click();
+  await expect(summary).toBeFocused();
+  await expect(dialog.getByText(/Could not copy automatically/)).toBeVisible();
+});
+
 test('command palette opens Updates without checking or changing consent', async ({ page }) => {
   const origin = page.getByRole('searchbox', { name: 'Filter changed files' });
   await origin.focus();
