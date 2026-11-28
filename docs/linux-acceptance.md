@@ -4217,7 +4217,11 @@ assertions. `native-performance` uses 20,000- and
 100,000-commit histories with 64 branches and 36 linked worktrees.
 The report records milliseconds until the harness observes graph rows,
 then the file lists, then both working-tree recaps. These sequential DOM
-probes are upper bounds, not timestamps from the paint engine. After
+probes are upper bounds, not timestamps from the paint engine. The
+`restoreObservationPhases` breakdown reports persisted-tab seeding,
+the WebDriver reload command, and the subsequent graph probe separately.
+These command intervals can include work that overlaps app startup; they
+are not exclusive renderer or Git timings. After
 measuring scrolling without an extra native reopen, the harness measures
 warm IPC round trips for repeated repository open, status
 refresh, line counting and history pagination separately. The extra native

@@ -876,16 +876,26 @@ RENDER_PROBE = """return (() => {
 })()"""
 
 
-def restore_ui(driver, repository):
+def restore_ui(driver, repository, *, measure=False):
     # Bootstrap via existing persisted tabs, then exercise the real renderer.
     # No Angular debug API, injected component state, or production test endpoint.
+    started = time.monotonic() if measure else None
     driver.script("""
       localStorage.clear();
       localStorage.setItem('git-khronos.open-repositories.v1', JSON.stringify([arguments[0]]));
       localStorage.setItem('git-khronos.active-repository.v1', arguments[0]);
     """, str(repository))
+    seeded = time.monotonic() if measure else None
     driver.reload()
+    reloaded = time.monotonic() if measure else None
     driver.wait("return document.querySelectorAll('.commit-row[data-commit-oid]').length > 0", 60)
+    if measure:
+        observed = time.monotonic()
+        return {
+            "seedPersistedTabsMs": (seeded - started) * 1000,
+            "reloadCommandMs": (reloaded - seeded) * 1000,
+            "graphProbeMs": (observed - reloaded) * 1000,
+        }
 
 
 def open_ui(driver, repository):
@@ -1400,7 +1410,7 @@ def performance(driver, fixtures, report):
         (repository / "fixture.txt").write_text("replacement line\nsecond line\n")
         before = checkout_footprint(fixtures, repository, dirty_files)
         start = time.monotonic()
-        restore_ui(driver, repository)
+        restore_phases = restore_ui(driver, repository, measure=True)
         loaded_ms = (time.monotonic() - start) * 1000
         driver.wait("""
           return document.querySelector('.wip-nav small')?.textContent.trim() === '2 changed files'
@@ -1486,6 +1496,7 @@ def performance(driver, fixtures, report):
         report["performance"].append({"commits": count, "branches": 64, "linkedWorktrees": 36,
                                       "firstGraphMs": loaded_ms, "firstFileListMs": file_list_ms,
                                       "workingTreeReadyMs": status_ready_ms,
+                                      "restoreObservationPhases": restore_phases,
                                       "repeatOpenIpcMs": repeated_open_ms, "statusRefreshIpcMs": refresh_ms,
                                       "lineRecapIpcMs": recap_ms, "historyPageIpcMs": history_ms,
                                       "maxHeartbeatGapMs": maximum,
