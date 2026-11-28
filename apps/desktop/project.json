@@ -357,6 +357,11 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite performance --headless" }
     },
+    "native-large-repo-performance": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite large-repo-performance --headless" }
+    },
     "e2e": {
       "executor": "nx:run-commands",
       "cache": false,

@@ -4202,6 +4202,17 @@ hook is explicitly retried without dismissing its error. Commit Undo/Redo is
 also exercised through the real toolbar, with Git HEAD, index, and working-file
 assertions. `native-performance` uses 20,000- and
 100,000-commit histories with 64 branches and 36 linked worktrees.
+The report records milliseconds to the first graph rows and to both
+working-tree recaps, followed by standalone status refresh and history
+pagination IPC round trips. The open and recap timers exclude the harness's
+extra native open call for obtaining the repository ID. The 50 ms heartbeat
+reports event-loop gaps during scroll and pagination, not input-to-paint
+latency. Record the package SHA-256 and run comparisons on the same host.
+
+Initial local targets are 500 ms to graph rows, 750 ms to line totals, and
+200 ms for standalone status refresh. The goal for visible interaction
+response during background work is 100 ms; heartbeat is a proxy, not proof.
+These are optimization targets, not CI thresholds.
 
 Shared-reference fixtures create local branches, remote-tracking branches, and
 tags with matching names. Under both `core.warnAmbiguousRefs` settings, native

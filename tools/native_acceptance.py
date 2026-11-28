@@ -876,7 +876,7 @@ RENDER_PROBE = """return (() => {
 })()"""
 
 
-def open_ui(driver, repository):
+def restore_ui(driver, repository):
     # Bootstrap via existing persisted tabs, then exercise the real renderer.
     # No Angular debug API, injected component state, or production test endpoint.
     driver.script("""
@@ -886,6 +886,10 @@ def open_ui(driver, repository):
     """, str(repository))
     driver.reload()
     driver.wait("return document.querySelectorAll('.commit-row[data-commit-oid]').length > 0", 60)
+
+
+def open_ui(driver, repository):
+    restore_ui(driver, repository)
     return driver.invoke("open_repository", path=str(repository))["id"]
 
 
@@ -1393,10 +1397,17 @@ def performance(driver, fixtures, report):
         (repository / "fixture.txt").write_text("replacement line\nsecond line\n")
         before = checkout_footprint(fixtures, repository, dirty_files)
         start = time.monotonic()
-        repo_id = open_ui(driver, repository)
+        restore_ui(driver, repository)
         loaded_ms = (time.monotonic() - start) * 1000
         wait_for_line_recaps(driver, (2, 1), (1, 0), changed_files=2)
         status_ready_ms = (time.monotonic() - start) * 1000
+        # Acquire the session ID only after timing what a user sees. This
+        # additional open call belongs to the harness, not the UI flow.
+        repo_id = driver.invoke("open_repository", path=str(repository))["id"]
+        start = time.monotonic()
+        status = driver.invoke("refresh_repository_status", repoId=repo_id)
+        refresh_ms = (time.monotonic() - start) * 1000
+        assert status["staged"] == 1 and status["unstaged"] == 1, status
         driver.script("window.__nativeHeartbeat = {last: performance.now(), max: 0}; window.__nativeTimer = setInterval(() => { const h = window.__nativeHeartbeat; const now = performance.now(); h.max = Math.max(h.max, now - h.last); h.last = now; }, 50);")
         probes = []
         for offset in (400, 1600, 3200, 0, 2000, 0):
@@ -1406,16 +1417,20 @@ def performance(driver, fixtures, report):
             assert 0 < probe["rows"] < 100 and probe["absolute"] and probe["bounded"], probe
             assert len(set(probe["ids"])) == probe["rows"], probe
             probes.append(probe)
+        start = time.monotonic()
         driver.invoke("load_more_commits", repoId=repo_id)
+        history_ms = (time.monotonic() - start) * 1000
         maximum = driver.script("clearInterval(window.__nativeTimer); return window.__nativeHeartbeat.max")
         assert maximum < 2000, f"UI heartbeat stalled {maximum}ms"
         assert checkout_footprint(fixtures, repository, dirty_files) == before
         report["performance"].append({"commits": count, "branches": 64, "linkedWorktrees": 36,
-                                      "openMs": loaded_ms, "workingTreeReadyMs": status_ready_ms,
+                                      "firstGraphMs": loaded_ms, "workingTreeReadyMs": status_ready_ms,
+                                      "statusRefreshIpcMs": refresh_ms, "historyPageIpcMs": history_ms,
                                       "maxHeartbeatGapMs": maximum,
                                       "maxRenderedRows": max(probe["rows"] for probe in probes)})
     report["scenarios"].append("large-history-responsiveness")
     report["scenarios"].append("large-history-working-tree-recaps-ready-without-writes")
+    return repository, repo_id
 
 
 def main():
@@ -1424,7 +1439,7 @@ def main():
               file=sys.stderr)
         return 2
     suites = (
-        "smoke", "full", "environment", "performance", "recovery", "integrity-ui", "gitlab", "gitlab-connect", "gitlab-connect-after-smoke",
+        "smoke", "full", "environment", "performance", "large-repo-performance", "recovery", "integrity-ui", "gitlab", "gitlab-connect", "gitlab-connect-after-smoke",
         "gitlab-connect-refused", "gitlab-fork-ui", "file-tools", "configured-tools", "git-documentation", "file-manager-launch",
         "worktrees", "setup-keyboard", "remote-reviews", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
         "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "workspace-restore", "editor-close", "working-file-editor",
@@ -2077,6 +2092,9 @@ def main():
                 repository = fixtures.repository("reference-hover-home", commits=1)
                 reference_hover_stability(driver, fixtures, repository, report)
                 repo_id = driver.invoke("open_repository", path=str(repository))["id"]
+            elif args.suite == "large-repo-performance":
+                progress.enter_phase("performance")
+                repository, repo_id = performance(driver, fixtures, report)
             elif args.suite == "configured-tools":
                 repository = fixtures.repository("configured-tools-home")
                 repo_id = open_ui(driver, repository)
