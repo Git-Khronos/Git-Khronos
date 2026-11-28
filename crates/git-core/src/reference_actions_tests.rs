@@ -9558,6 +9558,114 @@ fn lfs_fetch_does_not_search_other_remotes_when_selected_remote_lacks_object() {
     );
 }
 
+#[cfg(unix)]
+fn remove_local_promisor_blob(path: &Path, revision: &str) -> (String, PathBuf, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let blob = String::from_utf8(run_git(path, &["rev-parse", revision]).unwrap().stdout).unwrap();
+    let blob = blob.trim().to_owned();
+    let loose = path.join(".git/objects").join(&blob[..2]).join(&blob[2..]);
+    fs::remove_file(&loose).unwrap();
+    let remote = path.join("owned-promisor.git");
+    ensure_success(
+        "initialize local promisor fixture",
+        &run_git(path, &["init", "--bare", remote.to_str().unwrap()]).unwrap(),
+    )
+    .unwrap();
+    let marker = path.join("unexpected-lazy-fetch");
+    let helper = path.join("owned-upload-pack");
+    fs::write(
+        &helper,
+        format!(
+            "#!/bin/sh\nprintf attempted > '{}'\nexit 1\n",
+            marker.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
+    for (key, value) in [
+        ("remote.owned.promisor", "true"),
+        ("remote.owned.url", remote.to_str().unwrap()),
+        ("remote.owned.uploadpack", helper.to_str().unwrap()),
+        ("protocol.file.allow", "always"),
+    ] {
+        run_mutation(
+            path,
+            &["config", key, value],
+            "configure local promisor fixture",
+        )
+        .unwrap();
+    }
+
+    (blob, loose, marker)
+}
+
+#[test]
+#[cfg(unix)]
+fn lfs_attributes_refuse_missing_promisor_blobs_without_fetch() {
+    let repository = Repository::new();
+    let path = &repository.0;
+    fs::write(path.join(".gitattributes"), b"*.bin filter=lfs\n").unwrap();
+    stage_path(path, ".gitattributes").unwrap();
+    let attributes = lfs_file_attributes(path, "asset.bin").unwrap();
+    assert_eq!(attributes.attributes[0].index, "lfs");
+    let (blob, loose, marker) = remove_local_promisor_blob(path, ":.gitattributes");
+
+    let index = fs::read(path.join(".git/index")).unwrap();
+    let error = lfs_file_attributes(path, "asset.bin").unwrap_err();
+    assert_eq!(error.kind, "indexAttributeBlobUnavailable");
+    assert!(!marker.exists());
+    assert!(!loose.exists());
+    assert_eq!(fs::read(path.join(".git/index")).unwrap(), index);
+
+    // A plain Git read must attempt the local upload-pack so this fixture
+    // cannot pass merely because the blob isn't eligible to be fetched.
+    let control = git_in(path)
+        .args(["cat-file", "-t", &blob])
+        .env_remove("GIT_NO_LAZY_FETCH")
+        .env_remove("GIT_ALLOW_PROTOCOL")
+        .output()
+        .unwrap();
+    assert!(!control.status.success());
+    assert_eq!(fs::read(marker).unwrap(), b"attempted");
+}
+
+#[test]
+#[cfg(unix)]
+#[ignore = "requires Git LFS with ls-files --json; run with --ignored"]
+fn lfs_objects_never_fetches_missing_promisor_blobs() {
+    let repository = Repository::new();
+    let path = &repository.0;
+    let pointer = format!(
+        "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 7\n",
+        "1".repeat(64)
+    );
+    fs::write(path.join("asset.bin"), pointer).unwrap();
+    stage_path(path, "asset.bin").unwrap();
+    commit(path, "Commit a pointer").unwrap();
+    assert_eq!(lfs_objects(path).unwrap().files.len(), 1);
+
+    let (blob, loose, marker) = remove_local_promisor_blob(path, "HEAD:asset.bin");
+    let index = fs::read(path.join(".git/index")).unwrap();
+    let head = repository.oid();
+    // LFS may report an error or omit the unreadable pointer depending on its version.
+    let _ = lfs_objects(path);
+    assert!(!marker.exists());
+    assert!(!loose.exists());
+    assert_eq!(fs::read(path.join(".git/index")).unwrap(), index);
+    assert_eq!(repository.oid(), head);
+
+    // A plain Git read proves this missing blob really is eligible for a fetch.
+    let control = git_in(path)
+        .args(["cat-file", "-t", &blob])
+        .env_remove("GIT_NO_LAZY_FETCH")
+        .env_remove("GIT_ALLOW_PROTOCOL")
+        .output()
+        .unwrap();
+    assert!(!control.status.success());
+    assert_eq!(fs::read(marker).unwrap(), b"attempted");
+}
+
 #[test]
 #[ignore = "requires Git LFS with ls-files --json; run with --ignored"]
 fn lfs_objects_empty_unborn_scope_keeps_configured_hooks_untouched() {

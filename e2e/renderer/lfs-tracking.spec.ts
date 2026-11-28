@@ -13,7 +13,7 @@ async function setup(page: Page): Promise<void> {
       lfs: { available: true, enabled: true, version: 'git-lfs/3.7.1', trackedFiles: 2 } })));
     const fixture = { calls: [] as any[], fail: false, loadFail: false, empty: false, hold: false, finish: null as any, removed: false, attributeFail: false, attributeHold: false, objectsFail: false, objectsHold: false, objectsEmpty: false,
       fetchPreviewFail: false, fetchFail: false, fetchHold: false, fetchCancelled: false, fetched: false,
-      checkoutPreviewFail: false, checkoutFail: false, checkoutHold: false, checkoutCancelled: false, hydrated: false };
+      checkoutPreviewFail: false, checkoutFail: false, checkoutHold: false, checkoutCancelled: false, hydrated: false, extraObjects: 0 };
     (window as any).__lfsTracking = fixture;
     (window as any).__TAURI_INTERNALS__ = { invoke: (command: string, args: any) => {
       fixture.calls.push({ command, args });
@@ -58,6 +58,9 @@ async function setup(page: Page): Promise<void> {
           { ...file, name: 'assets/pointer.bin', workingState: fixture.hydrated ? 'contentSizeMatches' : 'pointer', downloaded: true },
           { ...file, name: 'assets/missing.bin', workingState: 'missing', downloaded: fixture.fetched },
           { ...file, name: 'assets/modified.bin', workingState: 'contentSizeMatches', checkout: true },
+          ...Array.from({ length: fixture.extraObjects }, (_, index) => ({
+            ...file, name: `bulk/file-${index}.bin`, workingState: 'missing',
+          })),
         ] };
         if (fixture.objectsHold) return new Promise((resolve) => { fixture.finish = () => resolve(result); });
         return Promise.resolve(result);
@@ -293,6 +296,32 @@ test('effective attributes compare working and index rules for a literal missing
   expect(await page.evaluate(() => (window as any).__lfsTracking.calls.some((entry: any) => entry.command === 'lfs_untrack_pattern'))).toBe(false);
 });
 
+test('inspects effective attributes for a reported LFS path and returns to its row', async ({ page }) => {
+  await setup(page);
+  await open(page);
+  const dialog = page.getByRole('dialog', { name: 'LFS tracking patterns' });
+  await dialog.getByText('Local LFS object diagnostics', { exact: true }).click();
+  await dialog.getByRole('button', { name: 'Inspect local objects', exact: true }).click();
+  const search = dialog.getByRole('searchbox', { name: 'Search reported paths' });
+  await search.fill('missing.bin');
+  const inspect = dialog.getByRole('button', { name: 'Inspect attributes for assets/missing.bin', exact: true });
+  await inspect.click();
+  const result = dialog.locator('.attribute-result');
+  await expect(result).toBeFocused();
+  await expect(result).toContainText('Attributes for assets/missing.bin');
+  await expect(dialog.getByLabel('Repository-relative file path')).toHaveValue('assets/missing.bin');
+  await result.getByRole('button', { name: 'Return to LFS object' }).click();
+  await expect(inspect).toBeFocused();
+  await expect(search).toHaveValue('missing.bin');
+  await search.fill('modified.bin');
+  await result.getByRole('button', { name: 'Return to LFS object' }).click();
+  await expect(search).toBeFocused();
+  const commands = await page.evaluate(() => (window as any).__lfsTracking.calls);
+  expect(commands.filter((entry: any) => entry.command === 'lfs_objects')).toHaveLength(1);
+  expect(commands.filter((entry: any) => entry.command === 'lfs_file_attributes').map((entry: any) => entry.args.file))
+    .toEqual(['assets/missing.bin']);
+});
+
 test('effective attributes remain available when LFS is missing, and inspection failures retain path', async ({ page }) => {
   await setup(page);
   await page.evaluate(() => {
@@ -403,6 +432,7 @@ test('LFS object scan explains pointer, missing cache and size-only content evid
   const result = dialog.locator('.object-result');
   await expect(result).toBeFocused();
   await expect(result).toContainText('3 paths reported');
+  await expect(dialog).toContainText('missing Git blobs are not fetched');
   await expect(result).toContainText('canonical pointer to this object; not hydrated');
   await expect(result).toContainText('content size matches; bytes are not verified');
   await expect(result).toContainText('missing or wrong size');
@@ -414,6 +444,99 @@ test('LFS object scan explains pointer, missing cache and size-only content evid
   expect(calls.some((entry: any) => ['lfs_pull', 'lfs_prune', 'lfs_untrack_pattern'].includes(entry.command))).toBe(false);
   await page.setViewportSize({ width: 900, height: 640 });
   expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+});
+
+test('filters LFS diagnostics by cache availability or working pointers without running Git again', async ({ page }) => {
+  await setup(page);
+  await open(page);
+  const dialog = page.getByRole('dialog', { name: 'LFS tracking patterns' });
+  await dialog.getByText('Local LFS object diagnostics', { exact: true }).click();
+  await dialog.getByRole('button', { name: 'Inspect local objects', exact: true }).click();
+  const filter = dialog.getByLabel('Show LFS paths');
+  const search = dialog.getByRole('searchbox', { name: 'Search reported paths' });
+  const rows = dialog.getByRole('list', { name: 'Local LFS objects' }).getByRole('listitem');
+  const calls = () => page.evaluate(() => (window as any).__lfsTracking.calls
+    .filter((entry: { command: string }) => entry.command.startsWith('lfs_')).length);
+  await expect(rows).toHaveCount(3);
+  const before = await calls();
+
+  await filter.focus();
+  await filter.selectOption('cache');
+  await expect(dialog).toContainText('Showing 2 of 3 reported paths.');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('assets/missing.bin');
+  await expect(rows.last()).toContainText('assets/modified.bin');
+  await search.fill('MODIFIED.BIN');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('assets/modified.bin');
+  await search.fill('pointer.bin');
+  await expect(rows).toHaveCount(0);
+
+  await filter.selectOption('pointer');
+  await expect(dialog).toContainText('Showing 1 of 3 reported paths.');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('assets/pointer.bin');
+  await search.fill('*.bin');
+  await expect(rows).toHaveCount(0);
+  await search.clear();
+  await expect(rows).toHaveCount(1);
+
+  await filter.selectOption('all');
+  await expect(rows).toHaveCount(3);
+  expect(await calls()).toBe(before);
+
+  await filter.selectOption('pointer');
+  await search.fill('assets/');
+  await page.evaluate(() => { (window as any).__lfsTracking.hydrated = true; });
+  await dialog.getByRole('button', { name: 'Inspect local objects', exact: true }).click();
+  await expect(filter).toHaveValue('pointer');
+  await expect(search).toHaveValue('assets/');
+  await expect(dialog).toContainText('Showing 0 of 3 reported paths.');
+  await expect(dialog).toContainText('No reported paths match this filter.');
+  await expect(rows).toHaveCount(0);
+});
+
+test('pages large LFS object results without rescanning and searches across pages', async ({ page }) => {
+  await setup(page);
+  await open(page);
+  const dialog = page.getByRole('dialog', { name: 'LFS tracking patterns' });
+  await dialog.getByText('Local LFS object diagnostics', { exact: true }).click();
+  await page.evaluate(() => { (window as any).__lfsTracking.extraObjects = 55; });
+  await dialog.getByRole('button', { name: 'Inspect local objects', exact: true }).click();
+  const rows = dialog.getByRole('list', { name: 'Local LFS objects' }).getByRole('listitem');
+  await expect(rows).toHaveCount(50);
+  const next = dialog.getByRole('button', { name: 'Next paths' });
+  await next.press('Enter');
+  await expect(dialog).toContainText('Page 2 of 2');
+  await expect(next).toBeFocused();
+  await expect(next).toBeDisabled();
+  await expect(rows).toHaveCount(8);
+  await dialog.getByRole('button', { name: 'Previous paths' }).click();
+  await expect(dialog).toContainText('Page 1 of 2');
+  await next.click();
+  const search = dialog.getByRole('searchbox', { name: 'Search reported paths' });
+  await search.fill('bulk/file-54.bin');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('bulk/file-54.bin');
+  await search.clear();
+  await expect(dialog).toContainText('Page 1 of 2');
+  await expect(rows).toHaveCount(50);
+  expect(await page.evaluate(() => (window as any).__lfsTracking.calls
+    .filter((entry: { command: string }) => entry.command === 'lfs_objects'))).toHaveLength(1);
+
+  const inspect = dialog.getByRole('button', { name: 'Inspect local objects', exact: true });
+  await next.click();
+  await inspect.click();
+  await expect(dialog).toContainText('Page 2 of 2');
+  await expect(rows).toHaveCount(8);
+  await page.evaluate(() => { (window as any).__lfsTracking.extraObjects = 40; });
+  await inspect.click();
+  await expect(rows).toHaveCount(43);
+  await expect(next).toHaveCount(0);
+  await page.evaluate(() => { (window as any).__lfsTracking.extraObjects = 55; });
+  await inspect.click();
+  await expect(dialog).toContainText('Page 1 of 2');
+  await expect(rows).toHaveCount(50);
 });
 
 test('LFS object scan failures remain errors and empty scope never implies hydration', async ({ page }) => {

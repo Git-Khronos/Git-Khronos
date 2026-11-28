@@ -39,12 +39,26 @@ fn deserialize_files<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 }
 
 pub fn lfs_objects(path: &Path) -> Result<LfsObjects, AppError> {
+    git_cancellation::inspect_within(LFS_DIAGNOSTIC_BUDGET, || inspect_objects(path))
+        .map_err(|error| lfs_preflight_error(
+            error,
+            "The local LFS object scan exceeded its time limit.",
+            "Retry the scan, or inspect the repository with local git lfs ls-files. No partial list was presented.",
+        ))
+}
+
+fn inspect_objects(path: &Path) -> Result<LfsObjects, AppError> {
+    git_cancellation::inspection_checkpoint()?;
     ensure_lfs_available(path)?;
-    let (output, truncated) = run_git_with_stdout_limit(
-        path,
-        &["lfs", "ls-files", "--json", "--include=", "--exclude="],
-        MAX_LFS_LIST_BYTES,
-    )?;
+    // Git LFS can ask Git to read missing promisor blobs while listing pointers.
+    // Diagnostics must never contact a remote or populate Git's object store.
+    let (output, truncated) = without_lazy_fetch(|| {
+        run_git_with_stdout_limit(
+            path,
+            &["lfs", "ls-files", "--json", "--include=", "--exclude="],
+            MAX_LFS_LIST_BYTES,
+        )
+    })?;
     ensure_success(
         "inspect Git LFS objects (requires JSON-capable Git LFS)",
         &output,
@@ -60,8 +74,10 @@ pub fn lfs_objects(path: &Path) -> Result<LfsObjects, AppError> {
     }
     let mut objects = parse_objects(&output.stdout)?;
     for file in &mut objects.files {
+        git_cancellation::inspection_checkpoint()?;
         file.working_state = working_state(path, file)?;
     }
+    git_cancellation::inspection_checkpoint()?;
     Ok(objects)
 }
 
@@ -201,6 +217,15 @@ fn object_read_error(error: std::io::Error) -> AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_object_scan_respects_an_already_expired_budget() {
+        let error =
+            git_cancellation::inspect(Duration::ZERO, || lfs_objects(Path::new("."))).unwrap_err();
+        assert_eq!(error.kind, "gitInspectionTimeout");
+        assert!(error.message.contains("local LFS object scan"));
+        assert!(error.hint.as_deref().unwrap().contains("No partial list"));
+    }
 
     #[test]
     fn checkout_counts_accept_empty_and_literal_newline_names_but_not_partial_lists() {

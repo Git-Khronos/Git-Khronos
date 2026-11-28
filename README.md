@@ -917,6 +917,15 @@ are distinguished from missing paths, symlinks, pointer-like content and matchin
 differing content sizes. Matching size is **not** hash verification or proof of
 hydration: modified/corrupt same-sized contents can match. Configured LFS storage
 is respected through Git LFS, not guessed by the app.
+Search reported paths by case-insensitive literal text, and combine the search
+with the missing-cache or working-pointer filter. Results are shown 50 per
+page; search covers every reported path, not just the current page. Neither
+searching nor changing pages rescans the repository. Choose **Inspect attributes** on a result
+to compare its working and staged rules without typing the path. **Return to LFS
+object** restores focus to the row without changing your search or page.
+Local object, tracking-rule, and attribute diagnostics use a 15-second
+inspection budget for Git commands. Object scans also check it between file
+inspections. A timed-out diagnostic shows no partial results.
 The diagnostic does not download, hydrate, prune or repair anything; it retains
 sparse exclusion and the index. Missing-cache feedback explains remote/credential/
 object-availability checks and retry without promising recovery. Filesystem/Git

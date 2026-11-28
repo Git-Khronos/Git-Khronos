@@ -58,6 +58,18 @@ pub fn lfs_file_attributes(path: &Path, file: &str) -> Result<LfsFileAttributes,
             None,
         ));
     }
+    git_cancellation::inspect_within(LFS_DIAGNOSTIC_BUDGET, || {
+        git_cancellation::inspection_checkpoint()?;
+        without_lazy_fetch(|| read_lfs_file_attributes(path, file))
+    })
+    .map_err(|error| lfs_preflight_error(
+        error,
+        "The local LFS attribute inspection exceeded its time limit.",
+        "Retry the inspection, or inspect this path with local git check-attr. No partial rules were presented.",
+    ))
+}
+
+fn read_lfs_file_attributes(path: &Path, file: &str) -> Result<LfsFileAttributes, AppError> {
     let read = |cached: bool| -> Result<Vec<String>, AppError> {
         let mut args = vec!["check-attr", "-z"];
         if cached {
@@ -76,9 +88,10 @@ pub fn lfs_file_attributes(path: &Path, file: &str) -> Result<LfsFileAttributes,
         }
         parse_attributes(&output.stdout, file)
     };
-    ensure_sparse_attributes_readable(path, file)?;
+    ensure_index_attributes_available(path, file)?;
     let working = read(false)?;
     let index = read(true)?;
+    git_cancellation::inspection_checkpoint()?;
     Ok(LfsFileAttributes {
         path: file.into(),
         attributes: LFS_ATTRIBUTES
@@ -93,16 +106,13 @@ pub fn lfs_file_attributes(path: &Path, file: &str) -> Result<LfsFileAttributes,
     })
 }
 
-/// Git before 2.43 ignores attribute files that sparse checkout excludes, which
-/// would make inherited rules look unspecified.
-fn ensure_sparse_attributes_readable(path: &Path, file: &str) -> Result<(), AppError> {
-    if detect_git()
-        .version
-        .is_some_and(|version| version_at_least(&version, "2.43.0"))
-    {
-        return Ok(());
-    }
-    let parts: Vec<&str> = file.split('/').collect();
+// check-attr exits successfully and reports "unspecified" even if a relevant
+// index blob is missing. Distinguish missing local data from an absent rule.
+fn ensure_index_attributes_available(path: &Path, file: &str) -> Result<(), AppError> {
+    let parts: Vec<&str> = file
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect();
     let candidates: Vec<String> = (0..parts.len())
         .map(|depth| {
             let mut candidate = parts[..depth].join("/");
@@ -112,27 +122,100 @@ fn ensure_sparse_attributes_readable(path: &Path, file: &str) -> Result<(), AppE
             candidate + ".gitattributes"
         })
         .collect();
-    let mut args = vec!["--literal-pathspecs", "ls-files", "-t", "-z", "--"];
+    let mut args = vec![
+        "--literal-pathspecs",
+        "ls-files",
+        "--stage",
+        "-t",
+        "-z",
+        "--",
+    ];
     args.extend(candidates.iter().map(String::as_str));
-    let output = run_git(path, &args)?;
-    ensure_success("check sparse attribute files", &output)?;
-    let excluded = output
+    let (output, truncated) = run_git_with_stdout_limit(path, &args, 10 * 1024 * 1024)?;
+    ensure_success("check indexed attribute files", &output)?;
+    let invalid = || {
+        AppError::new(
+            "invalidAttributeOutput",
+            "Git returned an unsupported attribute index entry.",
+            None,
+        )
+    };
+    if truncated {
+        return Err(invalid());
+    }
+    let mut requests = String::new();
+    let mut expected = String::new();
+    for record in output
         .stdout
         .split(|byte| *byte == 0)
-        .find(|entry| entry.starts_with(b"S "))
-        .map(|entry| String::from_utf8_lossy(&entry[2..]).into_owned());
-    match excluded {
-        Some(attributes) => Err(AppError::new(
-            "sparseAttributesUnreadable",
-            format!(
-                "{attributes} is outside the sparse checkout, and this Git version ignores it when resolving attributes."
-            ),
-            Some(
-                "Upgrade to Git 2.43 or newer, or include that folder in the sparse selection, then inspect again. Nothing was changed.",
-            ),
-        )),
-        None => Ok(()),
+        .filter(|record| !record.is_empty())
+    {
+        let tab = record
+            .iter()
+            .position(|byte| *byte == b'\t')
+            .ok_or_else(invalid)?;
+        let (header, name) = (&record[..tab], &record[tab + 1..]);
+        if !candidates
+            .iter()
+            .any(|candidate| candidate.as_bytes() == name)
+        {
+            continue;
+        }
+        if header.starts_with(b"S ")
+            && !detect_git()
+                .version
+                .is_some_and(|version| version_at_least(&version, "2.43.0"))
+        {
+            let attributes = String::from_utf8_lossy(name);
+            return Err(AppError::new(
+                "sparseAttributesUnreadable",
+                format!(
+                    "{attributes} is outside the sparse checkout, and this Git version ignores it when resolving attributes."
+                ),
+                Some(
+                    "Upgrade to Git 2.43 or newer, or include that folder in the sparse selection, then inspect again. Nothing was changed.",
+                ),
+            ));
+        }
+        let mut fields = std::str::from_utf8(header)
+            .map_err(|_| invalid())?
+            .split(' ');
+        let [tag, mode, oid, stage] = [fields.next(), fields.next(), fields.next(), fields.next()]
+            .map(|field| field.unwrap_or(""));
+        if tag.len() != 1
+            || mode.is_empty()
+            || oid.is_empty()
+            || !matches!(stage, "0" | "1" | "2" | "3")
+            || fields.next().is_some()
+        {
+            return Err(invalid());
+        }
+        if matches!(mode, "100644" | "100755") {
+            if !matches!(oid.len(), 40 | 64) || !oid.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                return Err(invalid());
+            }
+            requests.push_str(&format!("{oid}\n"));
+            expected.push_str(&format!("{oid} blob\n"));
+        }
     }
+    if !requests.is_empty() {
+        let output = run_git_with_input_output(
+            path,
+            &["cat-file", "--batch-check=%(objectname) %(objecttype)"],
+            requests.as_bytes(),
+        )?;
+        ensure_success("check local attribute blobs", &output)?;
+        if output.stdout != expected.as_bytes() {
+            return Err(AppError::new(
+                "indexAttributeBlobUnavailable",
+                "An indexed .gitattributes blob is unavailable locally. Effective attributes cannot be determined.",
+                Some(
+                    "Make the relevant Git objects available locally, then inspect again. No fetch was attempted.",
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn parse_attributes(bytes: &[u8], file: &str) -> Result<Vec<String>, AppError> {
@@ -167,6 +250,18 @@ fn parse_attributes(bytes: &[u8], file: &str) -> Result<Vec<String>, AppError> {
 }
 
 pub fn lfs_tracking_rules(path: &Path) -> Result<LfsTrackingRules, AppError> {
+    git_cancellation::inspect_within(LFS_DIAGNOSTIC_BUDGET, || {
+        git_cancellation::inspection_checkpoint()?;
+        without_lazy_fetch(|| read_lfs_tracking_rules(path))
+    })
+    .map_err(|error| lfs_preflight_error(
+        error,
+        "Listing local LFS tracking rules exceeded its time limit.",
+        "Retry the inspection, or review tracking patterns with local Git LFS. No partial list was presented.",
+    ))
+}
+
+fn read_lfs_tracking_rules(path: &Path) -> Result<LfsTrackingRules, AppError> {
     ensure_lfs_available(path)?;
     let (state, root_attributes) = attributes_state(path)?;
     let (output, truncated) = run_pattern_command(path, &["track", "--json"])?;
@@ -187,6 +282,7 @@ pub fn lfs_tracking_rules(path: &Path) -> Result<LfsTrackingRules, AppError> {
     if attributes_state(path)?.0 != state {
         return Err(stale_attributes());
     }
+    git_cancellation::inspection_checkpoint()?;
     Ok(LfsTrackingRules {
         patterns: patterns.patterns,
         state,
@@ -475,6 +571,20 @@ fn run_pattern_command(path: &Path, args: &[&str]) -> Result<(Output, bool), App
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tracking_and_attributes_respect_an_earlier_inspection_deadline() {
+        let path = Path::new(".");
+        let rules =
+            git_cancellation::inspect(Duration::ZERO, || lfs_tracking_rules(path)).unwrap_err();
+        assert_eq!(rules.kind, "gitInspectionTimeout");
+        assert!(rules.message.contains("tracking rules exceeded"));
+        let attrs =
+            git_cancellation::inspect(Duration::ZERO, || lfs_file_attributes(path, "fixture.bin"))
+                .unwrap_err();
+        assert_eq!(attrs.kind, "gitInspectionTimeout");
+        assert!(attrs.message.contains("attribute inspection exceeded"));
+    }
 
     #[test]
     fn tracking_list_has_the_flat_camel_case_renderer_contract() {

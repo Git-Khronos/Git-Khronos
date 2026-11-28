@@ -3745,6 +3745,14 @@ For packaged delivery use
 [`desktop:native-kernel-smtp` or `desktop:native-kernel-system-sendmail`](specifications/mail-patch-delivery.md#direct-smtp-acceptance-criteria).
 These use a private network namespace and never contact a real mail service.
 
+The opt-in `desktop:native-lfs-diagnostics` profile needs Git LFS with
+JSON-capable `ls-files` and `track`. It exercises paging, cross-page search
+and read-only attribute inspection against real pointers, and verifies that a
+missing indexed attribute blob is reported without contacting a promisor.
+`desktop:native-lfs-diagnostic-deadlines` checks timeout and retry with three
+intentionally stalled reads; allow at least 45 seconds for this separate
+profile. These targets do not extend the Jammy baseline requirements.
+
 The opt-in `desktop:native-authentication-prompt` profile needs OpenSSL and
 Git's HTTP backend. It verifies cancellation and keyboard-only credential
 submission on a private loopback HTTPS fetch, with no real credentials or

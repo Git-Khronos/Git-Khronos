@@ -9929,6 +9929,7 @@ fn lfs_enabled(path: &Path) -> bool {
 // LFS counts are optional snapshot data. A slow helper must not hold up the
 // repository refresh indefinitely, especially during the first usable view.
 const LFS_SNAPSHOT_BUDGET: Duration = Duration::from_secs(2);
+const LFS_DIAGNOSTIC_BUDGET: Duration = Duration::from_secs(15);
 
 fn read_lfs_info(path: &Path) -> LfsInfo {
     without_lazy_fetch(|| {

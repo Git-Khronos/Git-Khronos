@@ -1,10 +1,12 @@
-import { ChangeDetectionStrategy, Component, ElementRef, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, ElementRef, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ipc } from '@git-khronos/contracts';
 import { invokeCommand, type CommandArgs } from '@git-khronos/contracts';
 import type { LfsCheckoutPreview, LfsLock, LfsLocks, LfsFetchPreview, LfsFileAttributes, LfsObjects, LfsTrackingPattern, LfsTrackingRules } from '@git-khronos/contracts';
 import { GitKhronosService } from './git-khronos.service';
 import { GitHelpComponent } from './git-help.component';
+
+const OBJECT_PAGE_SIZE = 50;
 
 export interface LfsTrackingRequest {
   repositoryId: string;
@@ -31,10 +33,10 @@ export interface LfsTrackingRequest {
           @if (ownsRequest(target) && git.error()) { <p role="alert" tabindex="-1">{{ git.error() }}</p> }
           @if (loading()) { <p role="status">Reading repository diagnostics…</p> }
           <details class="form-disclosure">
-            <summary [attr.aria-disabled]="unavailable()" (click)="guardDisclosure($event)">Local LFS object diagnostics</summary>
+            <summary id="lfs-object-diagnostics-toggle" [attr.aria-disabled]="unavailable()" (click)="guardDisclosure($event)">Local LFS object diagnostics</summary>
             <p>Scan Git LFS pointers reported for the current index and HEAD, not all history or untracked files.
               Index entries take precedence for the same path; the CLI can still report HEAD paths deleted from the index.
-              Zero-size objects are omitted by Git LFS.</p>
+              Zero-size objects are omitted by Git LFS. In partial clones, missing Git blobs are not fetched, so some pointers may not be listed.</p>
             <p>No download, checkout, prune or integrity check runs.</p>
             <button type="button" [disabled]="unavailable()" (click)="inspectObjects()">Inspect local objects</button>
             @if (objects(); as listing) {
@@ -57,8 +59,32 @@ export interface LfsTrackingRequest {
                   endpoint, which can differ from the Git remote URL. Staged-only objects cannot be fetched here.</p>
                 <gk-git-help topic="lfs-fetch" [disabled]="git.busy() || loading()" label="Learn about LFS fetching…" />
                 @if (!listing.files.length) { <p>No nonempty LFS pointers were reported in this scope. This does not prove all files are hydrated.</p> }
+                @if (listing.files.length) {
+                  <label for="lfs-object-filter">Show LFS paths</label>
+                  <select id="lfs-object-filter" [disabled]="unavailable()" [ngModel]="objectFilter()" (ngModelChange)="objectFilter.set($event); objectPage.set(0)">
+                    <option value="all">All reported paths</option>
+                    <option value="cache">Missing or wrong-size local cache</option>
+                    <option value="pointer">Working file is still a pointer</option>
+                  </select>
+                  <label for="lfs-object-search">Search reported paths</label>
+                  <input id="lfs-object-search" type="search" maxlength="4096" [disabled]="unavailable()"
+                    [ngModel]="objectSearch()" (ngModelChange)="objectSearch.set($event); objectPage.set(0)" />
+                  @if (objectFilter() !== 'all' || objectSearch()) {
+                    <p aria-live="polite">{{ pageCount() > 1 ? 'Matching' : 'Showing' }} {{ visibleObjects().length }} of {{ listing.files.length }} reported paths.</p>
+                    @if (!visibleObjects().length) { <p>No reported paths match this filter.</p> }
+                  }
+                }
+                @if (pageCount() > 1) {
+                  <div role="group" aria-label="Reported LFS path pages">
+                    <p aria-live="polite">Page {{ objectPage() + 1 }} of {{ pageCount() }}</p>
+                    <button type="button" [disabled]="unavailable()" [attr.aria-disabled]="objectPage() === 0"
+                      (click)="turnObjectPage(-1)">Previous paths</button>
+                    <button type="button" [disabled]="unavailable()" [attr.aria-disabled]="objectPage() + 1 >= pageCount()"
+                      (click)="turnObjectPage(1)">Next paths</button>
+                  </div>
+                }
                 <ul aria-label="Local LFS objects">
-                  @for (file of listing.files; track file.name) {
+                  @for (file of pagedObjects(); track file.name) {
                     <li><div><code>{{ file.name }}</code>
                       <span>{{ file.size }} bytes · {{ file.oidType }}</span>
                       <code>{{ file.oid }}</code>
@@ -73,6 +99,9 @@ export interface LfsTrackingRequest {
                         <p>The object is locally available by size, but the working file is still a pointer.
                           Use a reviewed checkout workflow; this diagnostic does not overwrite files.</p>
                       }
+                      <button #attributeOpener type="button" [disabled]="unavailable()"
+                        [attr.aria-label]="'Inspect attributes for ' + file.name"
+                        (click)="inspectObjectAttributes(file, attributeOpener)">Inspect attributes</button>
                       <button type="button" [disabled]="unavailable() || !fetchRemote()"
                         [attr.aria-label]="'Review fetch of ' + file.name" (click)="reviewFetch(file)">Review fetch…</button>
                       @if (file.workingState === 'pointer' && file.downloaded) {
@@ -181,6 +210,9 @@ export interface LfsTrackingRequest {
                 }</tbody></table>
               <p><code>filter=lfs</code> assigns the LFS filter. It does not prove LFS is installed or file contents are hydrated.
                 Git reports set, unset, unspecified, or a custom value; literal values can use the same words.</p>
+              @if (attributeOpener()) {
+                <button type="button" [disabled]="unavailable()" (click)="returnToObject()">Return to LFS object</button>
+              }
             </div>
           }
           @if (rules(); as listing) {
@@ -256,8 +288,26 @@ export class LfsTrackingDialogComponent {
   readonly notice = signal('');
   readonly loading = signal(false);
   readonly attributePath = signal('');
+  readonly attributeOpener = signal<HTMLButtonElement | null>(null);
   readonly fileAttributes = signal<LfsFileAttributes | null>(null);
   readonly objects = signal<LfsObjects | null>(null);
+  readonly objectFilter = signal<'all' | 'cache' | 'pointer'>('all');
+  readonly objectSearch = signal('');
+  readonly objectPage = signal(0);
+  readonly visibleObjects = computed(() => {
+    const files = this.objects()?.files ?? [];
+    const filter = this.objectFilter();
+    const query = this.objectSearch().toLowerCase();
+    if (filter === 'all' && !query) return files;
+    return files.filter(file =>
+      (filter === 'all' || (filter === 'cache' ? !file.downloaded : file.workingState === 'pointer'))
+      && (!query || file.name.toLowerCase().includes(query)));
+  });
+  readonly pageCount = computed(() => Math.ceil(this.visibleObjects().length / OBJECT_PAGE_SIZE));
+  readonly pagedObjects = computed(() => {
+    const start = this.objectPage() * OBJECT_PAGE_SIZE;
+    return this.visibleObjects().slice(start, start + OBJECT_PAGE_SIZE);
+  });
   readonly fetchRemote = signal('');
   readonly fetchPreview = signal<LfsFetchPreview | null>(null);
   readonly fetching = signal(false);
@@ -271,7 +321,14 @@ export class LfsTrackingDialogComponent {
 
   constructor() {
     effect(() => {
-      if (this.request()) untracked(() => { this.attributePath.set(''); void this.reload(); });
+      if (this.request()) untracked(() => {
+        this.attributePath.set('');
+        this.attributeOpener.set(null);
+        this.objectFilter.set('all');
+        this.objectSearch.set('');
+        this.objectPage.set(0);
+        void this.reload();
+      });
     });
   }
 
@@ -285,6 +342,12 @@ export class LfsTrackingDialogComponent {
 
   guardDisclosure(event: MouseEvent): void {
     if (this.unavailable()) event.preventDefault();
+  }
+
+  turnObjectPage(offset: -1 | 1): void {
+    if (this.unavailable()) return;
+    const next = this.objectPage() + offset;
+    if (next >= 0 && next < this.pageCount()) this.objectPage.set(next);
   }
 
   async reload(): Promise<void> {
@@ -317,8 +380,27 @@ export class LfsTrackingDialogComponent {
   }
 
   changeAttributePath(value: string): void {
+    this.attributeOpener.set(null);
     this.attributePath.set(value);
     this.fileAttributes.set(null);
+  }
+
+  inspectObjectAttributes(file: LfsObjects['files'][number], opener: HTMLButtonElement): void {
+    if (this.unavailable() || !this.pagedObjects().includes(file)) return;
+    this.changeAttributePath(file.name);
+    this.attributeOpener.set(opener);
+    void this.inspectAttributes();
+  }
+
+  returnToObject(): void {
+    if (this.unavailable()) return;
+    const opener = this.attributeOpener();
+    if (opener && this.dialog()?.nativeElement.contains(opener) && opener.getClientRects().length) {
+      opener.focus();
+    } else {
+      const search = this.dialog()?.nativeElement.querySelector('#lfs-object-search');
+      this.focus(search?.getClientRects().length ? '#lfs-object-search' : '#lfs-object-diagnostics-toggle');
+    }
   }
 
   async inspectAttributes(): Promise<void> {
@@ -338,6 +420,7 @@ export class LfsTrackingDialogComponent {
   async inspectObjects(): Promise<void> {
     const target = this.request();
     if (!target || this.unavailable()) return;
+    const previousPage = this.objectPage();
     this.objects.set(null);
     this.fetchPreview.set(null);
     this.checkoutPreview.set(null);
@@ -345,7 +428,10 @@ export class LfsTrackingDialogComponent {
     this.loading.set(true);
     try {
       const objects = await this.git.inspectLfsObjects(target.repositoryId);
-      if (this.ownsRequest(target)) this.objects.set(objects);
+      if (this.ownsRequest(target)) {
+        this.objects.set(objects);
+        this.objectPage.set(Math.min(previousPage, Math.max(0, this.pageCount() - 1)));
+      }
     } finally { this.loading.set(false); }
     this.focus(this.git.error() ? '[role=alert]' : '.object-result');
   }

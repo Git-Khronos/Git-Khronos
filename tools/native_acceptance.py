@@ -1562,7 +1562,7 @@ def main():
             required_tools += ("readelf",)
         if args.suite == "authentication-prompt":
             required_tools += ("openssl",)
-        if args.suite in ("full", "environment", "lfs-counts", "lfs-snapshot-timeout"):
+        if args.suite in ("full", "environment", "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-snapshot-timeout"):
             required_tools += ("git-lfs",)
         for name in required_tools:
             if not shutil.which(name):
@@ -1717,7 +1717,8 @@ def main():
                 application_env.update(fixtures.hosting_environment(application_env.get("PATH")))
             if args.suite in ("repository-open-scope", "checkout-snapshot", "checkout-responsiveness", "comparison-responsiveness", "merge-rebase-review",
                               "stash-responsiveness", "commit-responsiveness", "history-control-responsiveness",
-                              "local-mutation-responsiveness", "ignore-responsiveness", "discard-busy", "kernel-submission"):
+                              "local-mutation-responsiveness", "ignore-responsiveness", "discard-busy", "kernel-submission",
+                              "lfs-diagnostic-deadlines"):
                 application_env.update(fixtures.history_environment())
             if args.suite in ("file-history", "file-history-search-copy"):
                 application_env.update(fixtures.history_environment())
@@ -1919,6 +1920,11 @@ def main():
                 tracked_file_search_during_merge(driver, fixtures, report)
                 progress.enter_phase("deleted-file-history")
                 repository, repo_id = deleted_file_history_from_exact_path(driver, fixtures, report)
+            elif args.suite in ("lfs-diagnostics", "lfs-diagnostic-deadlines"):
+                from native_lfs_diagnostics_scenarios import lfs_diagnostics
+                repository, repo_id = lfs_diagnostics(
+                    driver, fixtures, report, verify_timeouts=args.suite == "lfs-diagnostic-deadlines",
+                )
             elif args.suite == "kernel-submission":
                 from native_kernel_submission_scenarios import kernel_submission
                 repository, repo_id = kernel_submission(driver, fixtures, report)
