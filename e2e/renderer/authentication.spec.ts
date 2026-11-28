@@ -75,6 +75,16 @@ test('dismissal clears secrets and queued repository prompts remain separate', a
   await expect(page.getByRole('dialog')).not.toBeVisible();
 });
 
+test('submits a credential provider value even without an input event', async ({ page }) => {
+  const username = page.getByLabel('Username', { exact: true });
+  await username.evaluate(element => { (element as HTMLInputElement).value = 'fixture-autofill'; });
+  await username.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Git authentication' })).not.toBeVisible();
+  expect(await page.evaluate(() => (window as any).__authAnswers)).toEqual([
+    { requestId: 'auth-1', answer: 'fixture-autofill' },
+  ]);
+});
+
 test('shows bounded submission feedback and actionable errors without retaining an answer', async ({ page }) => {
   await page.evaluate(() => {
     (window as any).__TAURI_INTERNALS__.invoke = () => new Promise((_, reject) => {

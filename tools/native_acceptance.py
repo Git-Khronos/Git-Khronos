@@ -1426,7 +1426,7 @@ def main():
     suites = (
         "smoke", "full", "environment", "performance", "recovery", "integrity-ui", "gitlab", "gitlab-connect", "gitlab-connect-after-smoke",
         "gitlab-connect-refused", "gitlab-fork-ui", "file-tools", "configured-tools", "git-documentation", "file-manager-launch",
-        "worktrees", "setup-keyboard", "remote-reviews", "transport-error-guidance", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
+        "worktrees", "setup-keyboard", "remote-reviews", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
         "lfs-counts", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "workspace-restore", "editor-close", "working-file-editor",
         "workspace-batch", "workspace-clone", "workspace-clone-recipe", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
@@ -1560,6 +1560,8 @@ def main():
             required_tools += ("Xvfb",)
         if args.suite in ("gitlab", "gitlab-fork-ui"):
             required_tools += ("readelf",)
+        if args.suite == "authentication-prompt":
+            required_tools += ("openssl",)
         if args.suite in ("full", "environment", "lfs-counts", "lfs-snapshot-timeout"):
             required_tools += ("git-lfs",)
         for name in required_tools:
@@ -1920,6 +1922,13 @@ def main():
             elif args.suite == "kernel-submission":
                 from native_kernel_submission_scenarios import kernel_submission
                 repository, repo_id = kernel_submission(driver, fixtures, report)
+            elif args.suite == "authentication-prompt":
+                from native_authentication_scenarios import https_prompt_fetch
+                from native_scenarios import authentication_prompt_recovery
+                repository = fixtures.repository("native-authentication-prompt", commits=2)
+                repo_id = open_ui(driver, repository)
+                authentication_prompt_recovery(driver, repo_id, report, without_input_event=True)
+                repository, repo_id = https_prompt_fetch(driver, fixtures, report)
             elif args.suite == "patch-export":
                 from native_patch_export_scenarios import patch_export_scope
                 repository, repo_id = patch_export_scope(driver, fixtures, report)

@@ -2,20 +2,18 @@ import {
   ChangeDetectionStrategy, Component, ElementRef, OnDestroy, afterRenderEffect,
   computed, inject, signal, viewChild,
 } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { ipc, events, type GitAuthenticationPrompt as AuthenticationPrompt } from '@git-khronos/contracts';
 import { type UnlistenFn } from '@tauri-apps/api/event';
 import { GitKhronosService } from './git-khronos.service';
 
 @Component({
   selector: 'gk-authentication',
-  imports: [FormsModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <dialog #dialog [attr.aria-labelledby]="prompt() ? 'authentication-title' : null" [attr.aria-describedby]="prompt() ? 'authentication-help' : null"
       (cancel)="cancel($event)">
       @if (prompt(); as request) {
-        <form (ngSubmit)="answer(value())">
+        <form novalidate (submit)="submit($event)">
           <h2 id="authentication-title">Git authentication</h2>
           <p>{{ operationName() }} · {{ repositoryName() }}</p>
           <p id="authentication-help">Git requested a credential. Saved credentials remain managed by your
@@ -26,7 +24,6 @@ import { GitKhronosService } from './git-khronos.service';
           <input #credential id="authentication-value" name="credential"
             [type]="request.secret ? 'password' : 'text'"
             [attr.autocomplete]="request.secret ? 'current-password' : 'username'"
-            [ngModel]="value()" (ngModelChange)="value.set($event)"
             [disabled]="sending()" spellcheck="false" autocapitalize="off" />
           @if (error()) { <p role="alert">{{ error() }}</p> }
           <div class="actions">
@@ -69,7 +66,6 @@ export class AuthenticationComponent implements OnDestroy {
   });
   readonly sending = signal(false);
   readonly error = signal<string | null>(null);
-  readonly value = signal('');
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('dialog');
   private readonly credential = viewChild<ElementRef<HTMLInputElement>>('credential');
   private activeRequestId: string | null = null;
@@ -85,7 +81,7 @@ export class AuthenticationComponent implements OnDestroy {
       const dialog = this.dialog()?.nativeElement;
       if (!dialog) return;
       if (!prompt) {
-        this.value.set('');
+        this.clearCredential();
         this.activeRequestId = null;
         this.answeringRequestId = null;
         this.sending.set(false);
@@ -94,7 +90,7 @@ export class AuthenticationComponent implements OnDestroy {
       } else if (prompt.requestId !== this.activeRequestId) {
         this.activeRequestId = prompt.requestId;
         this.answeringRequestId = null;
-        this.value.set('');
+        this.clearCredential();
         this.error.set(null);
         this.sending.set(false);
         if (!dialog.open) dialog.showModal();
@@ -161,13 +157,26 @@ export class AuthenticationComponent implements OnDestroy {
     for (const unlisten of this.unlisteners.splice(0)) this.stopListening(unlisten);
   }
 
+  submit(event: Event): void {
+    event.preventDefault();
+    // Read the input once, even when a credential provider did not emit an
+    // input event. Do not mirror credentials into renderer state.
+    const field = this.credential()?.nativeElement;
+    if (field) void this.answer(field.value);
+  }
+
+  private clearCredential(): void {
+    const field = this.credential()?.nativeElement;
+    if (field) field.value = '';
+  }
+
   async answer(answer: string | null): Promise<void> {
     const prompt = this.prompt();
     if (this.destroyed || !prompt || this.sending()) return;
     this.answeringRequestId = prompt.requestId;
     this.sending.set(true);
     this.error.set(null);
-    this.value.set('');
+    this.clearCredential();
     try {
       await ipc.answer_authentication({ requestId: prompt.requestId, answer });
       if (!this.destroyed) this.dismiss(prompt.requestId);
@@ -196,7 +205,7 @@ export class AuthenticationComponent implements OnDestroy {
 
   ngOnDestroy(): void {
     this.destroyed = true;
-    this.value.set('');
+    this.clearCredential();
     this.error.set(null);
     this.sending.set(false);
     this.answeringRequestId = null;

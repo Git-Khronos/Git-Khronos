@@ -3738,6 +3738,11 @@ For packaged delivery use
 [`desktop:native-kernel-smtp` or `desktop:native-kernel-system-sendmail`](specifications/mail-patch-delivery.md#direct-smtp-acceptance-criteria).
 These use a private network namespace and never contact a real mail service.
 
+The opt-in `desktop:native-authentication-prompt` profile needs OpenSSL and
+Git's HTTP backend. It verifies cancellation and keyboard-only credential
+submission on a private loopback HTTPS fetch, with no real credentials or
+hosted service.
+
 The GitLab catalogue suite needs OpenSSH server or `GIT_KHRONOS_SSHD`;
 fork-only edits use the fork UI suite without SSH.
 Changes to the shared restored-repository navigation helper select both

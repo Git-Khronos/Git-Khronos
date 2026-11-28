@@ -191,5 +191,5 @@ test('a failed cancellation dismisses the prompt and reports that cancellation w
   await page.evaluate(() => (window as any).authReplies[0].reject(new Error('Fixture cancellation unavailable')));
   await expect(page.getByRole('dialog', { name: 'Git authentication' })).not.toBeVisible();
   await expect(page.locator('.error-toast')).toContainText('could not confirm cancellation');
-  expect(await page.evaluate(() => (window as any).authComponent.value())).toBe('');
+  await expect(page.locator('#authentication-value')).toHaveCount(0);
 });

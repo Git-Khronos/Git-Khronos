@@ -3864,7 +3864,7 @@ def full_toolkit(driver, fixtures, repository, repo_id, report, enter_phase, *, 
     advanced(driver, fixtures, report)
 
 
-def authentication_prompt_recovery(driver, repo_id, report):
+def authentication_prompt_recovery(driver, repo_id, report, *, without_input_event=False):
     assert driver.invoke("pending_authentication") == [], "Fixture must not consume a real pending request"
     requests = ["native-fixture-unavailable-secret", "native-fixture-unavailable-user"]
     try:
@@ -3877,9 +3877,13 @@ def authentication_prompt_recovery(driver, repo_id, report):
         driver.script("""
           const input = document.querySelector('gk-authentication input');
           input.value = 'native-fixture-not-a-real-secret';
-          input.dispatchEvent(new Event('input', {bubbles: true}));
-        """)
-        driver.click('gk-authentication button[type=submit]')
+          if (arguments[0]) input.dispatchEvent(new Event('input', {bubbles: true}));
+        """, not without_input_event)
+        if without_input_event:
+            driver.wait("return document.activeElement?.id === 'authentication-value'")
+            driver.key('\ue007')  # Enter
+        else:
+            driver.click('gk-authentication button[type=submit]')
         driver.wait("return document.querySelector('gk-authentication [role=alert]')?.textContent.includes('Cancel and retry')")
         assert driver.script("return document.querySelector('gk-authentication input').value") == ""
         driver.click('gk-authentication button[type=button]')
