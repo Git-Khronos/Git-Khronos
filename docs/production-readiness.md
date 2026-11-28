@@ -164,9 +164,11 @@ These are asset sizes, not startup timings. The production asset check
 also confirmed the `gk-root` mount and found no legacy app selectors or
 development preview initialization in the emitted assets. See
 `initial-renderer-baseline-comparison.json` in the same candidate directory.
-The production Nx build now treats a renderer above that same 900,000-byte
-warning threshold as a failed build. It still writes `initial-renderer.json`
-so the eager assets that contributed to the overage can be inspected.
+The production Nx build treats a renderer above the warning threshold as a
+failed build. After the bootstrap split stabilized around 293 kB, the
+initial limit was tightened from 900 kB to 350 kB, with a 400 kB Angular
+error limit. The Nx gate still writes `initial-renderer.json` for builds that
+reach its warning check so the eager assets can be inspected.
 The same report now separately counts the immediate workspace import and
 its static dependencies, excluding feature chunks loaded on demand. In the
 production output for `2e5998e`, the initial renderer is 292,792 bytes and

@@ -117,15 +117,16 @@ test('the production gate accepts its warning boundary but records and fails one
   const cli = fileURLToPath(new URL('./report-initial-renderer.mjs', import.meta.url));
   mkdirSync(browser);
   writeFileSync(join(browser, 'index.html'), '<script type="module" src="main.js"></script>');
-  for (const bytes of [900_000, 900_001]) {
+  for (const bytes of [350_000, 350_001]) {
     writeFileSync(join(browser, 'main.js'), Buffer.alloc(bytes));
     writeFileSync(join(root, 'browser-stats.json'), JSON.stringify({ outputs: { 'main.js': { bytes, imports: [] } } }));
     const result = spawnSync(process.execPath, [cli, root, '--record', '--enforce-warning'], { encoding: 'utf8' });
-    assert.equal(result.status, bytes === 900_000 ? 0 : 1, result.stderr);
-    if (bytes > 900_000) assert.match(result.stderr, /warning budget by 1 bytes/);
+    assert.equal(result.status, bytes === 350_000 ? 0 : 1, result.stderr);
+    if (bytes > 350_000) assert.match(result.stderr, /warning budget by 1 bytes/);
     const report = JSON.parse(readFileSync(join(root, 'initial-renderer.json'), 'utf8'));
     assert.equal(report.initialBytes, bytes);
-    assert.equal(report.warningOverageBytes, bytes - 900_000);
+    assert.equal(report.warningOverageBytes, bytes - 350_000);
+    assert.equal(report.errorBytes, 400_000);
   }
 });
 
@@ -157,7 +158,7 @@ test('compares two emitted builds without counting lazy files or rewriting repor
     assert.equal(result.delta.stylesheetBytes, 1);
     assert.equal(result.delta.gzipBytes, result.candidate.gzipBytes - result.baseline.gzipBytes);
     assert.equal(result.delta.brotliBytes, result.candidate.brotliBytes - result.baseline.brotliBytes);
-    assert.equal(result.warningBytes, 900_000);
+    assert.equal(result.warningBytes, 350_000);
     assert.equal(existsSync(join(candidate, 'initial-renderer.json')), false);
     writeFileSync(join(candidate, 'browser', 'main.js'), 'changed');
     const mismatch = spawnSync(process.execPath, args, { encoding: 'utf8' });
