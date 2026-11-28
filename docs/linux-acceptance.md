@@ -3784,6 +3784,11 @@ shorter deadlines and verifies the owned helpers are reaped on Linux; it
 does not exercise the packaged UI or replace the packaged profile. These
 targets do not extend the Jammy baseline requirements.
 
+The opt-in `desktop:native-workspace-overview-parallel` profile holds
+three owned checkout reads. It verifies two start together, a third stays
+queued until a slot is free, and publishing the local counts leaves refs,
+indexes, and working files unchanged. It never fetches.
+
 The opt-in `desktop:native-authentication-prompt` profile needs OpenSSL and
 Git's HTTP backend. It verifies cancellation and keyboard-only credential
 submission on a private loopback HTTPS fetch, with no real credentials or

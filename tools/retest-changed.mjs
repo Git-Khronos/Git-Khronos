@@ -89,6 +89,7 @@ const packagedScenarios = new Map([
   ]],
   ['tools/native_unstaged_summary_scenarios.py', ['native-working-tree-recaps']],
   ['tools/native_diff_line_selection_scenarios.py', ['native-diff-line-selection', 'native-diff-rendering']],
+  ['tools/native_workspace_overview_scenarios.py', ['native-workspace-overview-parallel']],
   ['tools/native_workspace_batch_scenarios.py', ['native-workspace-batch']],
   ['tools/native_workspace_locate_scenarios.py', ['native-workspace-bulk-locate']],
   ['tools/native_worktree_scenarios.py', ['native-worktrees', 'native-worktree-reservation']],

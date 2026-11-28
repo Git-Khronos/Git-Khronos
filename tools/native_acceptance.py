@@ -1504,7 +1504,7 @@ def main():
         "gitlab-connect-refused", "gitlab-fork-ui", "file-tools", "configured-tools", "git-documentation", "file-manager-launch",
         "worktrees", "setup-keyboard", "remote-reviews", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
         "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "workspace-restore", "editor-close", "working-file-editor",
-        "workspace-batch", "workspace-clone", "workspace-clone-recipe", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
+        "workspace-batch", "workspace-overview-parallel", "workspace-clone", "workspace-clone-recipe", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
         "workspace-locate-nearby", "workspace-reopen", "feature-rebase", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "sparse-checkout",
         "stash-review", "stash-selection", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering",
@@ -1784,6 +1784,9 @@ def main():
             if args.suite == "lfs-snapshot-timeout":
                 from native_lfs_snapshot_scenarios import lfs_snapshot_timeout_environment
                 application_env.update(lfs_snapshot_timeout_environment(fixtures))
+            if args.suite == "workspace-overview-parallel":
+                from native_workspace_overview_scenarios import overview_environment
+                application_env.update(overview_environment(fixtures))
             if args.suite == "workspace-batch":
                 from native_workspace_batch_scenarios import workspace_fetch_environment
                 application_env.update(workspace_fetch_environment(fixtures))
@@ -1866,6 +1869,9 @@ def main():
                 repository = fixtures.repository()
                 repo_id = open_ui(driver, repository)
                 editor_window_close(driver, fixtures, repository, report)
+            elif args.suite == "workspace-overview-parallel":
+                from native_workspace_overview_scenarios import workspace_overview_parallel
+                repository, repo_id = workspace_overview_parallel(driver, fixtures, report)
             elif args.suite == "workspace-batch":
                 from native_workspace_batch_scenarios import workspace_batch_stop
                 repository = workspace_batch_stop(driver, fixtures, report)

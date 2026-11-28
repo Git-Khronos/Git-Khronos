@@ -357,6 +357,11 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite performance --headless" }
     },
+    "native-workspace-overview-parallel": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite workspace-overview-parallel --headless" }
+    },
     "native-large-repo-performance": {
       "executor": "nx:run-commands",
       "cache": false,
