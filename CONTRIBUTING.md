@@ -52,6 +52,27 @@ and a production build, without starting browsers. Other Angular workspace
 configuration changes still require broad validation and a production build.
 This plan never replaces hosted CI or exact-artifact release qualification.
 
+For repeated browser-only checks during an edit, reuse a known local
+development server instead of starting Angular for every run. In one shell:
+
+```sh
+pnpm nx run desktop:serve --output-style=stream -- --host 127.0.0.1 --port 4257
+```
+
+After it reports the current compilation ready, run the relevant profile
+from another shell:
+
+```sh
+PLAYWRIGHT_PORT=4257 PLAYWRIGHT_REUSE_SERVER=1 pnpm test:changed --run \
+  --path apps/desktop/src/app/authentication.component.ts
+```
+
+Point reuse only at the server you started in this checkout. Wait for each
+rebuild to finish before testing an edit. Omit reuse for a fresh check; CI
+and named qualification runs deliberately use a fresh server. For changes
+to Git behavior, prefer a focused Rust test using an owned repository before
+running the browser or packaged profile.
+
 On Debian or Ubuntu, changes that affect the packaged application should
 also build the real installer and run the relevant native acceptance suite.
 For example:
