@@ -18,7 +18,9 @@ workflows run in the packaged desktop application—not merely in a browser mock
    Windows-pinned WSLg shortcut and assistive-technology review cover users
    that Xvfb cannot. The exact local build drew a nonblank window via
    command and desktop-entry launches on WSLg XWayland; the actual
-   Windows pin was inspected but not launched. Hosted HTTPS/SSH and credential-helper checks should use
+   Windows pin was inspected but not launched. In the checksum-pinned
+   recheck, both windows painted despite DRI3 warnings. Hosted HTTPS/SSH
+   and credential-helper checks should use
    a dedicated test repository and credentials; do not infer them from the
    local protocol fixtures.
 3. **Keep high-risk Git actions recoverable.** Prioritize stale-review and
