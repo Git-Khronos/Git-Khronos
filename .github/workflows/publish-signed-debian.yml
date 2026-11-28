@@ -328,7 +328,7 @@ jobs:
           printf '%s  %s\n' "$QUALIFIED_SHA256" "$package" | sha256sum --check --strict
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.99.0
+          toolchain: 1.100.1
       - name: Install verification prerequisites
         run: |
           sudo apt-get update

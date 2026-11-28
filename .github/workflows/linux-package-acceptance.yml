@@ -60,7 +60,7 @@ jobs:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.99.0
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
           prefix-key: ubuntu-runtime-${{ matrix.ubuntu }}
@@ -272,7 +272,7 @@ jobs:
           node-version-file: .nvmrc
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.99.0
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
           prefix-key: debian-runtime-${{ matrix.debian }}

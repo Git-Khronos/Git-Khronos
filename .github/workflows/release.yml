@@ -65,7 +65,7 @@ jobs:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.99.0
+          toolchain: 1.100.1
       - uses: go-task/setup-task@v2
       - name: Check release tag matches installer and runtime versions
         run: bash tools/check-debian-release-version.sh "$RELEASE_TAG"

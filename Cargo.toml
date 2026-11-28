@@ -6,7 +6,7 @@ resolver = "2"
 version = "0.1.8"
 edition = "2024"
 license = "GPL-3.0-only"
-rust-version = "1.99"
+rust-version = "1.100"
 
 [workspace.dependencies]
 git-khronos-git-core = { path = "crates/git-core" }

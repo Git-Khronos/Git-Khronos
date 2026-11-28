@@ -119,7 +119,7 @@ instead, then quit and reopen Git Khronos.
 ### Requirements
 
 - Node.js 26.13.1 (pinned in `.nvmrc`) and pnpm 12.23.0.
-- Rust 1.99.0, pinned by `rust-toolchain.toml`.
+- Rust 1.100.1, pinned by `rust-toolchain.toml`.
 - Git 2.39 or newer. Older Git lacks options required by the native suite.
 - The [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your
   operating system, plus [Task](https://taskfile.dev/).

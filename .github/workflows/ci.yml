@@ -54,7 +54,7 @@ jobs:
           cache: pnpm
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.99.0
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
           prefix-key: windows-repository-files-v1
@@ -89,7 +89,7 @@ jobs:
           cache: pnpm
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.99.0
+          toolchain: 1.100.1
           components: clippy,rustfmt
       - uses: Swatinem/rust-cache@v2
         with:
@@ -254,7 +254,7 @@ jobs:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.99.0
+          toolchain: 1.100.1
       - uses: go-task/setup-task@v2
       - name: Install package fixture prerequisites
         run: |
@@ -283,7 +283,7 @@ jobs:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.99.0
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
           prefix-key: packaged-jammy-v1
@@ -347,7 +347,7 @@ jobs:
           python-version: "3.12"
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: 1.99.0
+          toolchain: 1.100.1
       - name: Install WebDriver and native acceptance prerequisites
         run: |
           set -euo pipefail
