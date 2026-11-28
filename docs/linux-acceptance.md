@@ -4234,6 +4234,20 @@ Initial local targets are 500 ms to graph rows, 750 ms to line totals, and
 response during background work is 100 ms; heartbeat is a proxy, not proof.
 These are optimization targets, not CI thresholds.
 
+For repeatable comparisons, run the standalone
+`desktop:native-large-repo-performance` target with an explicit package
+and reviewed SHA-256, then compare the retained `report.json` files:
+
+```sh
+python3 tools/compare-native-performance.py \
+  --baseline before/*/report.json --candidate after/*/report.json
+```
+
+Use fresh, interleaved runs on the same host. The comparison reports medians,
+ranges, and sample counts; it rejects mixed archives within a cohort and
+different recorded display settings between cohorts. It cannot verify the
+host was idle, or establish statistical significance.
+
 Shared-reference fixtures create local branches, remote-tracking branches, and
 tags with matching names. Under both `core.warnAmbiguousRefs` settings, native
 snapshots must retain namespace-relative names and the correct upstream. Tag

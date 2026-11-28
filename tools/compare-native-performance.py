@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Compare checksum-pinned native performance receipts (milliseconds)."""
+import argparse
+import json
+import math
+from pathlib import Path
+import re
+from statistics import median
+
+
+METRICS = ("firstGraphMs", "firstFileListMs", "workingTreeReadyMs", "repeatOpenIpcMs",
+           "statusRefreshIpcMs", "lineRecapIpcMs", "historyPageIpcMs", "maxHeartbeatGapMs")
+FIXTURES = {(20_000, 64, 36), (100_000, 64, 36)}
+
+
+def milliseconds(value):
+    if type(value) not in (int, float) or not 0 <= value <= 600_000 or not math.isfinite(value):
+        raise ValueError("invalid timing value")
+    return value
+
+
+def cohort(paths):
+    identity = None
+    fixtures = {}
+    if len(set(path.resolve() for path in paths)) != len(paths):
+        raise ValueError("the same receipt was provided more than once")
+    for path in paths:
+        with path.open("rb") as report:
+            raw = report.read(1_048_577)
+        if len(raw) > 1_048_576:
+            raise ValueError("receipt exceeds 1 MiB")
+        data = json.loads(raw)
+        if not isinstance(data, dict) or data.get("passed") is not True or data.get("suite") not in (
+            "performance", "large-repo-performance",
+        ):
+            raise ValueError("expected a passed native performance receipt")
+        digest = data.get("packageSha256")
+        if not isinstance(digest, str) or not re.fullmatch("[a-f0-9]{64}", digest) or data.get("expectedPackageSha256") != digest:
+            raise ValueError("receipt must have a matching reviewed package checksum")
+        context = tuple(data.get(key) for key in ("platform", "linuxDistribution", "git", "performanceContext"))
+        if any(value is None for value in context):
+            raise ValueError("receipt lacks a complete performance context")
+        current = (digest, context)
+        if identity is None:
+            identity = current
+        elif identity != current:
+            raise ValueError("each cohort must use one package checksum and performance context")
+        records = {}
+        if not isinstance(data.get("performance"), list):
+            raise ValueError("receipt is missing fixture measurements")
+        for row in data["performance"]:
+            if not isinstance(row, dict):
+                raise ValueError("invalid fixture")
+            fixture = tuple(row.get(key) for key in ("commits", "branches", "linkedWorktrees"))
+            if any(type(value) is not int for value in fixture) or fixture not in FIXTURES or fixture in records:
+                raise ValueError("unexpected or duplicated performance fixture")
+            numbers = {key: milliseconds(row.get(key)) for key in METRICS}
+            jumps = row.get("graphScrollFrameMs")
+            if not isinstance(jumps, list) or len(jumps) != 6:
+                raise ValueError("expected six scroll jump measurements")
+            jumps = [milliseconds(jump) for jump in jumps]
+            numbers.update(firstScrollMs=jumps[0], laterScrollMedianMs=median(jumps[1:]))
+            records[fixture] = numbers
+        if records.keys() != FIXTURES:
+            raise ValueError("receipt is missing a required fixture")
+        for fixture, values in records.items():
+            fixtures.setdefault(fixture, []).append(values)
+    return identity, fixtures
+
+
+def compare(baseline, candidate):
+    before, before_rows = cohort(baseline)
+    after, after_rows = cohort(candidate)
+    if set(path.resolve() for path in baseline) & set(path.resolve() for path in candidate):
+        raise ValueError("baseline and candidate must use distinct receipts")
+    if before[1] != after[1]:
+        raise ValueError("cohorts do not share the same platform, Git or display context")
+    def summarize(values):
+        return {"median": round(median(values), 1), "min": round(min(values), 1), "max": round(max(values), 1)}
+    rows = []
+    for fixture, samples in sorted(before_rows.items()):
+        metrics = {}
+        for name in samples[0]:
+            first = summarize([row[name] for row in samples])
+            second = summarize([row[name] for row in after_rows[fixture]])
+            metrics[name] = {"baseline": first, "candidate": second,
+                             "delta": round(second["median"] - first["median"], 1)}
+        rows.append(dict(zip(("commits", "branches", "linkedWorktrees"), fixture)) | {"metrics": metrics})
+    return {"unit": "ms", "baselineSha256": before[0], "candidateSha256": after[0],
+            "baselineSamples": len(baseline), "candidateSamples": len(candidate), "fixtures": rows}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--baseline", type=Path, nargs="+", required=True)
+    parser.add_argument("--candidate", type=Path, nargs="+", required=True)
+    args = parser.parse_args()
+    try:
+        result = compare(args.baseline, args.candidate)
+    except (OSError, ValueError) as error:
+        parser.exit(2, f"Cannot compare performance: {error}\n")
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()

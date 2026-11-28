@@ -1769,6 +1769,13 @@ def main():
                 owned_display = (fixtures.env["DISPLAY"], display)
             listen_port, native_port = webdriver_ports()
             application_env = fixtures.env.copy()
+            if args.suite in ("performance", "large-repo-performance"):
+                report["performanceContext"] = {
+                    "display": "private-xvfb" if args.headless else "existing-session",
+                    "backend": application_env.get("GDK_BACKEND"),
+                    "webkitCompositingDisabled": application_env.get("WEBKIT_DISABLE_COMPOSITING_MODE"),
+                    "mesaSoftware": application_env.get("LIBGL_ALWAYS_SOFTWARE"),
+                }
             if args.suite == "integrity-ui":
                 from native_integrity_scenarios import integrity_cancellation_environment
                 application_env.update(integrity_cancellation_environment(fixtures))
