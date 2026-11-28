@@ -4480,10 +4480,16 @@ export class GitKhronosService implements OnDestroy {
   }
 
   private deferMetadataRefresh(repositoryId: string, options: { workspaceId?: string; delay?: number } = {}): void {
-    const { workspaceId = this.activeWorkspaceId(), delay = 1_200 } = options;
+    const { workspaceId = this.activeWorkspaceId() } = options;
     const active = workspaceId === this.activeWorkspaceId();
     const repositories = active ? this.repositories() : this.workspaceRepositoryCache.get(workspaceId);
-    if (!repositories?.some(candidate => candidate.id === repositoryId)) return;
+    const candidate = repositories?.find(repository => repository.id === repositoryId);
+    if (!candidate) return;
+    // Let the first graph paint before starting native work, but don't hold
+    // back the active checkout's first authoritative file list for a second.
+    // Background updates to an already usable checkout retain the longer delay.
+    const delay = options.delay ?? (active && this.activeRepositoryId() === repositoryId
+      && candidate.status.filesUnscanned ? 150 : 1_200);
     this.setDeferredMetadataState(repositoryId, 'loading', workspaceId);
     if (!active || typeof window === 'undefined') return;
     const timers = this.deferredMetadataTimers.get(workspaceId) ?? new Map<string, number>();
