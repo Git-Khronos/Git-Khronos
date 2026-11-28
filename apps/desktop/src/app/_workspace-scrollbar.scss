@@ -1,0 +1,28 @@
+// Keep native thumbs legible even when the pointer leaves the track mid-drag.
+:is(.commit-list, .working-tree-scroll, .working-tree-file-list, .commit-form-body) {
+  --workspace-scroll-thumb: #77749b;
+  --workspace-scroll-track: #171723;
+  scrollbar-color: var(--workspace-scroll-thumb) var(--workspace-scroll-track);
+
+  &::-webkit-scrollbar-track { background: var(--workspace-scroll-track); }
+  &::-webkit-scrollbar-thumb { border: 1px solid var(--workspace-scroll-track); border-radius: 6px; background: var(--workspace-scroll-thumb); }
+  &::-webkit-scrollbar-thumb:hover { background: #9692b6; }
+  &::-webkit-scrollbar-thumb:active { background: #b2aed0; }
+}
+
+.commit-list { scrollbar-width: thin; }
+.commit-list::-webkit-scrollbar { width: 9px; height: 9px; }
+
+@media (forced-colors: active) {
+  :is(.commit-list, .working-tree-scroll, .working-tree-file-list, .commit-form-body) {
+    --workspace-scroll-thumb: CanvasText;
+    --workspace-scroll-track: Canvas;
+    scrollbar-color: auto;
+
+    &::-webkit-scrollbar-thumb:hover,
+    &::-webkit-scrollbar-thumb:active { background: var(--workspace-scroll-thumb); }
+  }
+
+  .commit-list { scrollbar-width: auto; }
+  .commit-list::-webkit-scrollbar { width: auto; height: auto; }
+}

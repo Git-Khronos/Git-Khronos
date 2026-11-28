@@ -3,16 +3,20 @@ import { expect, test } from '@playwright/test';
 // Headless Chromium hides scrollbars by default; this file needs real classic scrollbars.
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
-test('keeps the last graph column aligned with the settings button at its right end with a vertical scrollbar, highlighting full rows', async ({ page }) => {
+test('keeps the last graph column aligned with the settings button at its right end with a vertical scrollbar, highlighting full rows', async ({ page, browserName }) => {
   await page.setViewportSize({ width: 1600, height: 700 });
   await page.goto('/');
   await expect(page.locator('.commit-row').first()).toBeVisible();
   await page.addStyleTag({ content: '.commit-list { overflow-y: scroll !important; }' });
   const list = page.locator('.commit-list');
-  await expect.poll(() => list.evaluate((element) => {
-    if (!(element instanceof HTMLElement)) throw new Error('The commit list must be an HTML element.');
-    return element.offsetWidth - element.clientWidth;
-  })).toBeGreaterThan(0);
+  // Chromium uses classic scrollbars here; WebKit may overlay them without reserving space.
+  if (browserName === 'chromium') {
+    await expect.poll(() => list.evaluate(element => {
+      if (!(element instanceof HTMLElement)) throw new Error('Commit list is not an HTML element.');
+      return element.offsetWidth - element.clientWidth;
+    })).toBeGreaterThan(0);
+  }
+  await expect(list).toHaveCSS('scrollbar-color', 'rgb(119, 116, 155) rgb(23, 23, 35)');
   await page.setViewportSize({ width: 1601, height: 700 });
   const dateSeparator = page.getByRole('separator', { name: 'Resize Date and Time column', exact: true });
   const geometry = () => page.evaluate(() => {
@@ -157,4 +161,55 @@ test('preserves a newer history scroll when an old header scroll event arrives w
     const history = document.querySelector<HTMLElement>('.commit-list')!;
     return headings.scrollLeft > 0 && headings.scrollLeft === history.scrollLeft;
   })).toBe(true);
+});
+
+test('uses the system scrollbar palette and width in forced-colors mode', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Forced-colors emulation is verified on Chromium.');
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await page.goto('/');
+  const list = page.locator('.commit-list');
+  await expect(list).toHaveCSS('scrollbar-width', 'thin');
+  await page.emulateMedia({ forcedColors: 'active' });
+  await expect(list).toHaveCSS('scrollbar-width', 'auto');
+  await expect(list).toHaveCSS('scrollbar-color', 'auto');
+  for (const pane of [list, page.locator('.working-tree-scroll')]) {
+    await expect.poll(() => pane.evaluate(element => {
+      const style = getComputedStyle(element);
+      return [style.getPropertyValue('--workspace-scroll-thumb').trim(), style.getPropertyValue('--workspace-scroll-track').trim()];
+    })).toEqual(['CanvasText', 'Canvas']);
+  }
+  await page.emulateMedia({ forcedColors: 'none' });
+  await expect(list).toHaveCSS('scrollbar-width', 'thin');
+});
+
+test('drags the horizontal history scrollbar even after the pointer leaves the track', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Requires classic non-overlay scrollbars.');
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await page.goto('/');
+  const list = page.locator('.commit-list');
+  const separator = page.getByRole('separator', { name: 'Resize Commit Message column', exact: true });
+  await separator.focus();
+  await page.keyboard.press('End');
+  await expect.poll(() => list.evaluate(el => el.scrollWidth - el.clientWidth)).toBeGreaterThan(500);
+  await list.evaluate(el => { el.scrollLeft = 0; });
+  const { x, y, gutter } = await list.evaluate(el => {
+    if (!(el instanceof HTMLElement)) throw new Error('Commit list is not an HTML element.');
+    const rect = el.getBoundingClientRect();
+    const gutter = el.offsetHeight - el.clientHeight;
+    return { x: rect.left + 24, y: rect.bottom - gutter / 2, gutter };
+  });
+  expect(gutter).toBeGreaterThan(0);
+
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(x + 64, y, { steps: 4 });
+    await expect.poll(() => list.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+    const firstOffset = await list.evaluate(el => el.scrollLeft);
+    await page.mouse.move(x + 120, y - 24, { steps: 4 });
+    await expect.poll(() => list.evaluate(el => el.scrollLeft)).toBeGreaterThan(firstOffset);
+    await expect(list).toHaveCSS('scrollbar-color', 'rgb(119, 116, 155) rgb(23, 23, 35)');
+  } finally {
+    await page.mouse.up();
+  }
 });

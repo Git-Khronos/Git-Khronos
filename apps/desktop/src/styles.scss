@@ -1,3 +1,4 @@
+@use './app/workspace-scrollbar';
 @use './app/graph-row';
 @use './app/virtual-workspace';
 
@@ -1064,11 +1065,6 @@ button.ref-pill:focus-visible { outline: 2px solid color-mix(in srgb, var(--purp
 .commit-list-shell::after { right: 0; background: linear-gradient(270deg, color-mix(in srgb, var(--graph-scroll-shadow) 90%, transparent), transparent); }
 .commit-list-shell.can-scroll-left::before { opacity: 1; }
 .commit-list-shell.can-scroll-right::after { opacity: 1; }
-.commit-list { scrollbar-color: #4b4965 #171723; scrollbar-width: thin; }
-.commit-list::-webkit-scrollbar { width: 9px; height: 9px; }
-.commit-list::-webkit-scrollbar-track { background: #171723; }
-.commit-list::-webkit-scrollbar-thumb { border: 2px solid #171723; border-radius: 6px; background: #4b4965; }
-.commit-list::-webkit-scrollbar-thumb:hover { background: #68658a; }
 .file-section-bulk-compact { display: none; }
 @container (max-width: 300px) {
   .file-section-bulk-full { display: none; }

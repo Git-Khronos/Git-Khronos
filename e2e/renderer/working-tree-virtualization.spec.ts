@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
+test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
+
 const FILES_PER_LIST = 1_200;
 const ROW_HEIGHT = 31;
 
@@ -95,6 +97,8 @@ test('collapsing Staged Files puts its heading below the expanded Unstaged viewp
   const height = () => unstagedList.evaluate(list => list.clientHeight);
   await expect(staged).toHaveAttribute('aria-expanded', 'true');
   const normalHeight = await height();
+  await expect(unstagedList).toHaveCSS('scrollbar-color', 'rgb(119, 116, 155) rgb(23, 23, 35)');
+  await expect(page.locator('#staged-files-list')).toHaveCSS('scrollbar-color', 'rgb(119, 116, 155) rgb(23, 23, 35)');
   await staged.press('Enter');
   await expect(staged).toHaveAttribute('aria-expanded', 'false');
   await expect(staged).toBeFocused();
@@ -327,4 +331,32 @@ test('virtualizes tree rows and preserves directory expand and collapse', async 
   await expect(directory).toHaveAttribute('aria-expanded', 'true');
   await unstaged.evaluate((list) => { list.scrollTop = list.scrollHeight; });
   await expect(unstaged.getByRole('button', { name: `Stage ${filePath('unstaged', FILES_PER_LIST - 1)}` })).toBeVisible();
+});
+
+test('keeps dragging the Unstaged scrollbar after the pointer moves off its track', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Requires classic non-overlay scrollbars.');
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await loadLargeWorkingTree(page);
+  await page.getByRole('button', { name: /^Staged Files/ }).press('Enter');
+  const list = page.locator('#unstaged-files-list');
+  await expect(page.locator('.working-tree-scroll')).toHaveClass(/expanded-unstaged-layout/);
+  const point = await list.evaluate(element => {
+    if (!(element instanceof HTMLElement)) throw new Error('Unstaged files list is not an HTML element.');
+    element.scrollTop = 0;
+    const rect = element.getBoundingClientRect();
+    const gutter = element.offsetWidth - element.clientWidth;
+    return { x: rect.right - gutter / 2, y: rect.top + gutter + 3, gutter };
+  });
+  expect(point.gutter).toBeGreaterThan(0);
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(point.x, point.y + 32, { steps: 4 });
+    await expect.poll(() => list.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    const first = await list.evaluate(el => el.scrollTop);
+    await page.mouse.move(point.x - 24, point.y + 60, { steps: 4 });
+    await expect.poll(() => list.evaluate(el => el.scrollTop)).toBeGreaterThan(first);
+  } finally {
+    await page.mouse.up();
+  }
 });
