@@ -9632,28 +9632,52 @@ export class AppComponent implements OnInit, OnDestroy {
     const details = this.git.conflictDetails();
     if (!details || this.git.busy()) return;
     const request = ++this.conflictActionRequest;
-    const repositoryId = this.git.activeRepositoryId();
+    const checkoutScope = this.git.activeRepositoryReadScope();
     const succeeded = await this.git.resolveConflict(
       details,
       resolution,
       resolution === 'output' ? this.conflictOutput() : undefined,
     );
-    if (request !== this.conflictActionRequest || repositoryId !== this.git.activeRepositoryId()
+    if (request !== this.conflictActionRequest || checkoutScope !== this.git.activeRepositoryReadScope()
       || (this.git.conflictDetails() && this.git.conflictDetails() !== details)) return;
-    if (succeeded) this.closeConflictTool();
+    if (succeeded) this.closeConflictTool(true);
     else if (this.git.conflictDetails() === details) afterNextRender(() => {
       if (request !== this.conflictActionRequest || this.git.conflictDetails() !== details) return;
       document.querySelector<HTMLElement>('.merge-tool [role="alert"]')?.focus();
     }, { injector: this.injector });
   }
 
-  protected closeConflictTool(): void {
+  protected closeConflictTool(resolved = false): void {
     const request = ++this.conflictActionRequest;
+    const checkoutScope = this.git.activeRepositoryReadScope();
     this.git.closeConflict();
     const opener = this.conflictReturnFocus;
     this.conflictReturnFocus = null;
     afterNextRender(() => {
-      if (request === this.conflictActionRequest && opener?.isConnected) opener.focus();
+      if (request !== this.conflictActionRequest || checkoutScope !== this.git.activeRepositoryReadScope()) return;
+      if (!resolved) {
+        if (opener?.isConnected) opener.focus();
+        return;
+      }
+      // The resolved row is gone. Do not steal focus if the user already moved
+      // elsewhere, or put focus on an operation's Continue/Abort controls.
+      if (document.activeElement !== document.body) return;
+      // If a status refresh did not remove the original row, keep its exact
+      // keyboard anchor rather than assuming the displayed list changed.
+      if (opener?.isConnected && opener.closest('.conflict-section') && opener.getClientRects().length) {
+        opener.focus();
+        return;
+      }
+      const panel = this.commitPanel()?.nativeElement;
+      if (!panel?.getClientRects().length || panel.classList.contains('panel-hidden')) {
+        if (opener?.isConnected && opener.getClientRects().length) opener.focus();
+        return;
+      }
+      const candidates = this.git.repository()?.status.conflicted
+        ? [panel.querySelector<HTMLElement>('.conflict-section .open-merge-tool:not(:disabled)'),
+           this.conflictedSectionHeading()?.nativeElement, this.moreChangedFiles()?.nativeElement, panel]
+        : [panel.querySelector<HTMLElement>('.staged-section .file-section-toggle'), panel];
+      candidates.find(candidate => candidate?.getClientRects().length)?.focus();
     }, { injector: this.injector });
   }
 

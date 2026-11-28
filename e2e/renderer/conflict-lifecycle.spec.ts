@@ -18,7 +18,10 @@ async function prepare(page: Page, ui = false): Promise<void> {
     (window as any).__conflictLifecycle = state;
     (window as any).__TAURI_INTERNALS__ = { invoke: (command: string, args: any) => {
       state.calls.push({ command, args });
-      if (command === 'load_more_changes') return Promise.resolve(status);
+      if (command === 'load_more_changes') {
+        state.visibleStatus = status;
+        return Promise.resolve(status);
+      }
       if (command === 'inspect_conflict') return Promise.resolve({ path: args.path, ancestor: 'base\n', current: 'current\n', incoming: 'incoming\n',
         output: 'working conflict\n', binary: false, truncated: false, editable: true,
         state: `${args.path}-reviewed`, currentExists: true, incomingExists: true, submodule: false });
@@ -32,7 +35,7 @@ async function prepare(page: Page, ui = false): Promise<void> {
         if (state.holdRecovery) return new Promise(resolve => { state.finishRecovery = resolve; recoveryStarted(); });
         return Promise.resolve(snapshot);
       }
-      if (command === 'refresh_repository_status') return Promise.resolve(status);
+      if (command === 'refresh_repository_status') return Promise.resolve(state.visibleStatus ?? status);
       if (command === 'open_repository_in_file_manager') return Promise.reject({ message: 'Unrelated folder opening failed' });
       return Promise.resolve(null);
     } };
@@ -72,9 +75,12 @@ test('the compact conflict shortcut focuses pagination when Git has more conflic
   await page.setViewportSize({ width: 560, height: 640 });
   await prepare(page, true);
   await page.evaluate(() => {
-    const { app, git } = (window as any).__conflictLifecycle;
+    const state = (window as any).__conflictLifecycle;
+    const { app, git } = state;
+    state.visibleStatus = { ...git.repository().status, entries: [],
+      conflicted: 2, entriesTruncated: true, entryCount: 1001 };
     git.repositories.update((repos: any[]) => repos.map(repo => repo.id !== git.activeRepositoryId() ? repo : {
-      ...repo, status: { ...repo.status, entries: [], entriesTruncated: true, conflicted: 2, entryCount: 1001 },
+      ...repo, status: state.visibleStatus,
     }));
     app.setPanelVisibility('commit-panel', false);
   });
@@ -93,10 +99,12 @@ test('the compact conflict shortcut focuses pagination when Git has more conflic
 test('the conflict section distinguishes loaded conflicts from the repository total', async ({ page }) => {
   await prepare(page, true);
   await page.evaluate(() => {
-    const { app, git } = (window as any).__conflictLifecycle;
+    const state = (window as any).__conflictLifecycle;
+    const { app, git } = state;
+    state.visibleStatus = { ...git.repository().status, entries: git.repository().status.entries.slice(0, 1),
+      conflicted: 2, entriesTruncated: true, entryCount: 1001 };
     git.repositories.update((repos: any[]) => repos.map(repo => repo.id !== git.activeRepositoryId() ? repo : {
-      ...repo, status: { ...repo.status, entries: repo.status.entries.slice(0, 1), conflicted: 2,
-        entriesTruncated: true, entryCount: 1001 },
+      ...repo, status: state.visibleStatus,
     }));
     app.setPanelVisibility('commit-panel', false);
   });

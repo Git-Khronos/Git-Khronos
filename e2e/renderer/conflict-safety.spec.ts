@@ -42,16 +42,18 @@ test('conflicts block bulk index actions without blocking staging a different fi
   expect(await indexCalls()).toEqual([{ command: 'stage_path', args: { repoId: 'browser-preview', path: 'working.txt' } }]);
 });
 
-async function openConflict(page: Page, options: { stale?: boolean; rebase?: boolean; truncated?: boolean; deleted?: boolean; submodule?: boolean } = {}): Promise<void> {
+async function openConflict(page: Page, options: { stale?: boolean; rebase?: boolean; truncated?: boolean; deleted?: boolean; submodule?: boolean; remaining?: boolean } = {}): Promise<void> {
   await page.goto('/');
   await expect(page.locator('#unstaged-files-list')).toBeVisible();
   await page.evaluate((options) => {
     const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
     const repository = git.repository();
+    const remaining = options.remaining
+      ? [{ path: 'other.txt', originalPath: null, indexStatus: 'U', worktreeStatus: 'U', conflicted: true }] : [];
     const status = {
-      ...repository.status, staged: 0, unstaged: 0, untracked: 0, conflicted: 1, entryCount: 1,
+      ...repository.status, staged: 0, unstaged: 0, untracked: 0, conflicted: 1 + remaining.length, entryCount: 1 + remaining.length,
       mergeInProgress: !options.rebase, rebaseInProgress: !!options.rebase,
-      entries: [{ path: 'shared.txt', originalPath: null, indexStatus: 'U', worktreeStatus: 'U', conflicted: true }],
+      entries: [{ path: 'shared.txt', originalPath: null, indexStatus: 'U', worktreeStatus: 'U', conflicted: true }, ...remaining],
     };
     const details: ConflictDetails = {
       path: 'shared.txt', ancestor: options.submodule ? 'Submodule commit aaaaaaaaaa\n' : 'base\n',
@@ -75,7 +77,10 @@ async function openConflict(page: Page, options: { stale?: boolean; rebase?: boo
           if (fixture.stale) return Promise.reject({
             kind: 'staleConflictPreview', message: 'The working file changed. Nothing was resolved. Reload the conflict.',
           });
-          return Promise.resolve({ ...repository, status: { ...status, conflicted: 0, entries: [] } });
+          return Promise.resolve({ ...repository, status: {
+            ...status, staged: 1, conflicted: remaining.length,
+            entries: [{ path: 'shared.txt', indexStatus: 'M', worktreeStatus: ' ', conflicted: false }, ...remaining],
+          } });
         }
         if (command === 'refresh_repository' || command === 'refresh_repository_metadata') return Promise.resolve(git.repository());
         if (command === 'refresh_repository_status') return Promise.resolve(git.repository().status);
@@ -87,6 +92,16 @@ async function openConflict(page: Page, options: { stale?: boolean; rebase?: boo
   await expect(page.getByRole('dialog', { name: 'Merge conflict editor' })).toBeVisible();
 }
 
+test('resolving a conflict focuses the next remaining file without continuing the merge', async ({ page }) => {
+  await openConflict(page, { remaining: true });
+  const dialog = page.getByRole('dialog', { name: 'Merge conflict editor' });
+  await dialog.getByRole('button', { name: 'Take Current', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const remaining = page.locator('.conflict-section .file-row').filter({ hasText: 'other.txt' });
+  await expect(remaining.getByRole('button', { name: 'Merge Tool', exact: true })).toBeFocused();
+  await expect(page.getByRole('status', { name: 'Git merge in progress' }).getByRole('button', { name: 'Continue' })).toBeDisabled();
+});
+
 test('saves edited conflict output only with the reviewed native state', async ({ page }) => {
   await openConflict(page);
   const dialog = page.getByRole('dialog', { name: 'Merge conflict editor' });
@@ -94,6 +109,7 @@ test('saves edited conflict output only with the reviewed native state', async (
   await dialog.getByRole('textbox', { name: 'Resolved output for shared.txt' }).fill('resolved\n');
   await dialog.getByRole('button', { name: 'Save Output & Mark Resolved' }).click();
   await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Staged Files (1)', exact: true })).toBeFocused();
   const call = await page.evaluate(() => (window as any).__conflictTest.calls.find(
     (entry: { command: string }) => entry.command === 'resolve_conflict'));
   expect(call).toEqual({

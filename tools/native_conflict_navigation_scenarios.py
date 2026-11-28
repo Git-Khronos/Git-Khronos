@@ -95,6 +95,9 @@ def conflict_navigation(driver, fixtures, report, *, verify_copy_draft=False):
         'binary.dat', 'current.txt', 'deleted.txt', 'output.txt', 'renamed-side.txt', 'vendor/module'}
     assert fixtures.git(repository, 'show', ':fixture.txt') == 'side edit fixture.txt'
     report['scenarios'].append('native-merge-tool-takes-incoming-and-stages-exact-resolution')
+    driver.wait("""return document.activeElement?.matches('.conflict-section .open-merge-tool')
+        && document.querySelector('.merge-progress button.continue')?.disabled""")
+    report['scenarios'].append('native-merge-resolution-focuses-a-remaining-conflict-without-continuing')
 
     driver.click_scrolled_text('[title="Open Merge Tool for renamed-side.txt"]', 'renamed-side.txt', wait_for_ready=True)
     driver.wait("return document.querySelector('[aria-label=\"Merge conflict editor\"]')?.textContent.includes('SIDE')")
@@ -175,6 +178,9 @@ def conflict_navigation(driver, fixtures, report, *, verify_copy_draft=False):
     assert fixtures.git(repository, 'diff', '--name-only', '--diff-filter=U') == ''
     assert (repository / '.git/MERGE_HEAD').read_bytes() == merge_head
     report['scenarios'].append('native-merge-tool-resolves-binary-and-delete-modify-conflicts')
+    driver.wait("""return document.activeElement?.matches('.staged-section .file-section-toggle')
+        && document.querySelector('.merge-progress button.continue')?.disabled === false""")
+    report['scenarios'].append('native-last-conflict-focuses-staged-files-before-explicit-continue')
 
     resolved_tree = fixtures.git(repository, 'write-tree')
     driver.click_scrolled_text('.merge-progress button.continue', 'Continue', wait_for_ready=True)

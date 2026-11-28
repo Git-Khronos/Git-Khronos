@@ -1147,6 +1147,8 @@ If a merge stops with conflicts, open **Conflicted Files** in the Work in
 Progress view and select **Merge Tool** beside a file. Use **Take Current**
 to keep the checked-out branch’s side, **Take Incoming** to keep the branch
 being merged, or edit the text and choose **Save Output & Mark Resolved**.
+After a successful resolution, keyboard focus moves to a remaining visible
+conflict or to **Staged Files** if none remain. No merge is continued automatically.
 After resolving every conflicted file, open the Command Palette and choose
 **Continue Merge** to create the merge commit. Choose **Abort Merge** if you
 want to stop instead.
