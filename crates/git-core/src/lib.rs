@@ -11789,7 +11789,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn lfs_snapshot_budget_settles_with_a_stalled_version_or_listing() {
+    fn lfs_read_budgets_settle_with_a_stalled_version_or_listing() {
         use std::os::unix::fs::PermissionsExt;
         const MODE: &str = "GIT_KHRONOS_OWNED_SLOW_LFS_MODE";
         const MARKER: &str = "GIT_KHRONOS_OWNED_SLOW_LFS_MARKER";
@@ -11797,6 +11797,26 @@ mod tests {
             let repository = TestRepository::new();
             repository.git(&["config", "filter.lfs.process", "git-lfs filter-process"]);
             let started = std::time::Instant::now();
+            if mode == "diagnostic" {
+                let error = git_cancellation::inspect_within(Duration::from_millis(900), || {
+                    lfs_objects(&repository.path)
+                })
+                .expect_err("a held inventory cannot publish partial results");
+                assert_eq!(error.kind, "gitInspectionTimeout");
+                assert!(
+                    error
+                        .message
+                        .contains("object scan exceeded its time limit")
+                );
+                assert!(started.elapsed() < Duration::from_secs(4));
+                let pid = fs::read_to_string(std::env::var_os(MARKER).unwrap()).unwrap();
+                let pid = pid.trim().parse::<u32>().expect("owned Git LFS helper PID");
+                #[cfg(target_os = "linux")]
+                assert!(!Path::new("/proc").join(pid.to_string()).exists());
+                #[cfg(not(target_os = "linux"))]
+                assert!(pid > 1);
+                return;
+            }
             let info = read_lfs_info(&repository.path);
             assert!(started.elapsed() < Duration::from_secs(6));
             assert!(info.enabled);
@@ -11825,6 +11845,11 @@ case "$1" in
     printf 'git-lfs/3.7.1 fixture\n'
     ;;
   ls-files)
+    if [ "$GIT_KHRONOS_OWNED_SLOW_LFS_MODE" = diagnostic ]; then
+        printf '%s\n' "$$" >"$GIT_KHRONOS_OWNED_SLOW_LFS_MARKER"
+        printf '{"files":null}\n'
+        exec sleep 8
+    fi
     printf 'listing\n' >"$GIT_KHRONOS_OWNED_SLOW_LFS_MARKER"
     sleep 8
     printf '{"files":null}\n'
@@ -11839,11 +11864,11 @@ esac
             &std::env::var_os("PATH").unwrap_or_default(),
         )))
         .unwrap();
-        for mode in ["version", "listing"] {
+        for mode in ["version", "listing", "diagnostic"] {
             let result = Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
-                    "tests::lfs_snapshot_budget_settles_with_a_stalled_version_or_listing",
+                    "tests::lfs_read_budgets_settle_with_a_stalled_version_or_listing",
                     "--nocapture",
                 ])
                 .env("PATH", &path)
