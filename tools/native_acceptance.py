@@ -1422,9 +1422,39 @@ def performance(driver, fixtures, report):
         assert (recaps["unstaged"]["additions"], recaps["unstaged"]["deletions"]) == (2, 1), recaps
         driver.script("window.__nativeHeartbeat = {last: performance.now(), max: 0}; window.__nativeTimer = setInterval(() => { const h = window.__nativeHeartbeat; const now = performance.now(); h.max = Math.max(h.max, now - h.last); h.last = now; }, 50);")
         probes = []
+        scroll_updates = []
         for offset in (400, 1600, 3200, 0, 2000, 0):
-            driver.script("document.querySelector('.commit-list').scrollTop = arguments[0]", offset)
-            time.sleep(0.15)
+            driver.script("""
+              const list = document.querySelector('.commit-list');
+              const offset = arguments[0];
+              const visibleAnchor = () => {
+                const box = list.getBoundingClientRect();
+                const y = (box.top + box.bottom) / 2;
+                return [...list.querySelectorAll('.commit-row[data-commit-oid]')].find(row => {
+                  const rect = row.getBoundingClientRect();
+                  return rect.top <= y && y < rect.bottom;
+                })?.dataset.commitOid;
+              };
+              const previous = visibleAnchor();
+              const sample = window.__nativeGraphScroll = { elapsed: null, previous: previous ?? null };
+              const start = performance.now();
+              list.scrollTop = offset;
+              const observe = () => {
+                if (window.__nativeGraphScroll !== sample || !list.isConnected) return;
+                const current = visibleAnchor();
+                if (Math.abs(list.scrollTop - offset) <= 1 && current && current !== previous) {
+                  sample.elapsed = performance.now() - start;
+                } else if (performance.now() - start < 2_000) {
+                  requestAnimationFrame(observe);
+                }
+              };
+              requestAnimationFrame(observe);
+            """, offset)
+            update = driver.wait("""
+              const sample = window.__nativeGraphScroll;
+              return sample?.previous && sample.elapsed !== null ? sample : null;
+            """, timeout=4)
+            scroll_updates.append(update["elapsed"])
             probe = driver.script(RENDER_PROBE)
             assert 0 < probe["rows"] < 100 and probe["absolute"] and probe["bounded"], probe
             assert len(set(probe["ids"])) == probe["rows"], probe
@@ -1441,6 +1471,7 @@ def performance(driver, fixtures, report):
                                       "repeatOpenIpcMs": repeated_open_ms, "statusRefreshIpcMs": refresh_ms,
                                       "lineRecapIpcMs": recap_ms, "historyPageIpcMs": history_ms,
                                       "maxHeartbeatGapMs": maximum,
+                                      "graphScrollFrameMs": scroll_updates,
                                       "maxRenderedRows": max(probe["rows"] for probe in probes)})
     report["scenarios"].append("large-history-responsiveness")
     report["scenarios"].append("large-history-working-tree-recaps-ready-without-writes")

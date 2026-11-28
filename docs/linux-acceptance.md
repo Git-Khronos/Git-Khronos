@@ -4208,9 +4208,11 @@ probes are upper bounds, not timestamps from the paint engine. The harness
 then measures warm IPC round trips for repeated repository open, status
 refresh, line counting and history pagination separately. The extra native
 open call retrieves the repository ID only after timing the visible UI.
-The 50 ms heartbeat
-reports event-loop gaps during scroll and pagination, not input-to-paint
-latency. Record the package SHA-256 and run comparisons on the same host.
+`graphScrollFrameMs` samples from a programmatic scroll jump to the first
+animation frame with a different commit row at the viewport center. It
+verifies the new offset, but is not hardware input-to-paint latency. The
+50 ms heartbeat independently samples event-loop gaps while scrolling and
+paginating. Record the package SHA-256 and run comparisons on the same host.
 
 Initial local targets are 500 ms to graph rows, 750 ms to line totals, and
 200 ms for standalone status refresh. The goal for visible interaction
