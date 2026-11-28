@@ -207,6 +207,21 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite discard-busy --headless" }
     },
+    "native-kernel-submission": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite kernel-submission --headless" }
+    },
+    "native-kernel-smtp": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "bash tools/test-packaged-smtp.sh" }
+    },
+    "native-kernel-system-sendmail": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "bash tools/test-packaged-system-sendmail.sh" }
+    },
     "native-working-tree-recaps": {
       "executor": "nx:run-commands",
       "cache": false,
@@ -370,6 +385,16 @@
       "executor": "nx:run-commands",
       "cache": false,
       "options": { "command": "python3 -m unittest discover -s tools -p 'prune_local_build_caches_test.py'" }
+    },
+    "send-email-smtp-test": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/check-send-email-smtp.py" }
+    },
+    "send-email-transport-test": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/check-send-email-transport.py" }
     },
     "native-harness-test": {
       "executor": "nx:run-commands",

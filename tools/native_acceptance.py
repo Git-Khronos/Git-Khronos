@@ -1431,7 +1431,7 @@ def main():
         "workspace-batch", "workspace-clone", "workspace-clone-recipe", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
         "workspace-locate-nearby", "workspace-reopen", "feature-rebase", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "sparse-checkout",
-        "stash-review", "stash-selection", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering",
+        "stash-review", "stash-selection", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering",
         "watcher-checkout", "watcher-reftable", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "first-status", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
         "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-fork-ui", "hosted-fork-remote", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy",
@@ -1487,7 +1487,7 @@ def main():
         args.package = default_debian_archive(expected_package_name)
     workspace_picker_suite = args.suite in ("workspace-locate", "workspace-bulk-locate", "workspace-locate-nearby")
     owned_picker_suite = workspace_picker_suite or args.suite in (
-        "repository-creation-scope", "workspace-clone", "workspace-clone-recipe", "bundle-incremental-export", "commit-source-zip",
+        "repository-creation-scope", "workspace-clone", "workspace-clone-recipe", "bundle-incremental-export", "commit-source-zip", "kernel-submission",
     )
     if owned_picker_suite and not args.headless:
         parser.error(f"{args.suite} requires --headless (private Xvfb)")
@@ -1715,7 +1715,7 @@ def main():
                 application_env.update(fixtures.hosting_environment(application_env.get("PATH")))
             if args.suite in ("repository-open-scope", "checkout-snapshot", "checkout-responsiveness", "comparison-responsiveness", "merge-rebase-review",
                               "stash-responsiveness", "commit-responsiveness", "history-control-responsiveness",
-                              "local-mutation-responsiveness", "ignore-responsiveness", "discard-busy"):
+                              "local-mutation-responsiveness", "ignore-responsiveness", "discard-busy", "kernel-submission"):
                 application_env.update(fixtures.history_environment())
             if args.suite in ("file-history", "file-history-search-copy"):
                 application_env.update(fixtures.history_environment())
@@ -1917,6 +1917,9 @@ def main():
                 tracked_file_search_during_merge(driver, fixtures, report)
                 progress.enter_phase("deleted-file-history")
                 repository, repo_id = deleted_file_history_from_exact_path(driver, fixtures, report)
+            elif args.suite == "kernel-submission":
+                from native_kernel_submission_scenarios import kernel_submission
+                repository, repo_id = kernel_submission(driver, fixtures, report)
             elif args.suite == "patch-export":
                 from native_patch_export_scenarios import patch_export_scope
                 repository, repo_id = patch_export_scope(driver, fixtures, report)

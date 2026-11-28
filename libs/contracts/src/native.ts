@@ -291,6 +291,7 @@ export type InteractiveRebaseCommit = { oid: string; authorName: string; authorE
 export type InteractiveRebasePlan = { source: string; target: string; base: string; tips: InteractiveRebaseTips; commits: InteractiveRebaseCommit[]; remoteReachableOids: string[] }
 export type InteractiveRebaseStep = { oid: string; action: string; message: string | null }
 export type InteractiveRebaseTips = { sourceOid: string; targetOid: string }
+export type KernelMailRecipientSuggestions = { report: string; addresses: string[] }
 export type LfsAttribute = { name: string; working: string; index: string }
 export type LfsCheckoutPreview = { file: string; oid: string; size: number; state: string }
 export type LfsFetchPreview = { file: string; remote: string; head: string; oid: string; size: number; settings: string }
@@ -321,14 +322,25 @@ recent: number }
 export type LfsTrackingPattern = { pattern: string; source: string; lockable: boolean; tracked: boolean }
 export type LfsTrackingRules = { patterns: LfsTrackingPattern[]; state: string; rootAttributes: string | null }
 export type LineEndings = "none" | "lf" | "crLf" | "cr" | "mixed"
+export type MailDeliveryEnvelope = { sender: string; to: string[]; cc: string[]; messages: MailDeliveryMessage[] }
+export type MailDeliveryMessage = { filename: string;
+/**
+ * Subject as generated in the patch, before mail transport encoding.
+ */
+subject: string }
 export type MailPatchAction = "continue" | "skip" | "abort"
-export type MailPatchCommit = { oid: string; authorName: string; authorEmail: string; subject: string; root: boolean; empty: boolean }
+export type MailPatchCommit = { oid: string; authorName: string; authorEmail: string; subject: string; root: boolean; empty: boolean; hasSignOff: boolean }
 export type MailPatchEntry = { authorName: string; authorEmail: string; subject: string; empty: boolean }
 export type MailPatchImportRequest = { file: string; bytes: number; fingerprint: string; headOid: string; branch: string; count: number }
 export type MailPatchImportReview = { request: MailPatchImportRequest; patches: MailPatchEntry[] }
+export type MailPatchMessagePreview = { filename: string; text: string; bytes: number; truncated: boolean; lossy: boolean }
 export type MailPatchProgress = { stopped: boolean; current: number | null; total: number | null; message: string; recoveryRef: string | null }
-export type MailPatchRequest = { oids: string[]; bytes: number; fingerprint: string }
-export type MailPatchReview = { request: MailPatchRequest; commits: MailPatchCommit[] }
+export type MailPatchRecipients = { to: string[]; cc: string[] }
+export type MailPatchRequest = { oids: string[]; bytes: number; fingerprint: string; submissionVersion?: number | null; requestForComments?: boolean | null; coverLetter?: string | null; recipients?: MailPatchRecipients | null; inReplyTo?: string | null; revisionNotes?: string | null }
+export type MailPatchReview = { request: MailPatchRequest; commits: MailPatchCommit[]; baseCommit: string | null }
+export type MailPatchWhitespaceReport = { clean: boolean; findings: string }
+export type MailSmtpTls = "startTls" | "implicitTls"
+export type MailSmtpTransport = { host: string; port: number; tls: MailSmtpTls; username: string | null }
 export type MergePreview = { request: MergePreviewRequest; clean: boolean; conflictedPaths: string[] }
 export type MergePreviewRequest = { source: string; target: string; sourceOid: string; targetOid: string }
 export type MergeRebaseCommit = ({ oid: string; authorName: string; authorEmail: string; subject: string; message: string }) & { parents: string[] }
@@ -504,6 +516,7 @@ export type SubmoduleTrackingBranchResult = { path: string; name: string; previo
 export type SubmoduleUrlSync = { path: string; expectedDeclaredUrl: string; expectedRegisteredUrl: string }
 export type SubmoduleUrlSyncResult = { path: string; name: string; previousRegisteredUrl: string; registeredUrl: string; remoteName: string | null; previousRemoteUrl: string | null; remoteUrl: string | null }
 export type SystemInfo = { appVersion: string; gitVersion: string | null; gitSupported: boolean; minimumGitVersion: string; windowsSubsystemForLinux: boolean; windowsInteropAvailable: boolean; repositoryFileCreationAvailable: boolean }
+export type SystemMailDeliveryReview = { token: string; envelope: MailDeliveryEnvelope }
 export type Tag = { fullName: string; name: string; oid: string }
 export type TagDetails = { name: string; oid: string; annotated: boolean; message: string | null; taggerName: string | null; taggerEmail: string | null; taggedAt: string | null }
 export type TerminalExit = { sessionId: string }
@@ -804,8 +817,19 @@ export const review_git_bundle_export_range: (args: { repoId: string; branch: st
 export const export_git_bundle: (args: { repoId: string; branch: string; expectedOid: string; baseOid?: string | null; destination: string }) => Promise<number> = /* @__PURE__ */ __bindCommand__("export_git_bundle");
 export const review_git_bundle: (args: { repoId: string; file: string }) => Promise<BundleReview> = /* @__PURE__ */ __bindCommand__("review_git_bundle");
 export const import_git_bundle: (args: { repoId: string; request: BundleRequest; tip: BundleTip }) => Promise<string> = /* @__PURE__ */ __bindCommand__("import_git_bundle");
-export const review_mail_patch_export: (args: { repoId: string; oids: string[] }) => Promise<MailPatchReview> = /* @__PURE__ */ __bindCommand__("review_mail_patch_export");
+export const review_mail_patch_export: (args: { repoId: string; oids: string[]; submissionVersion?: number | null; coverLetter?: string | null; recipients?: MailPatchRecipients | null; inReplyTo?: string | null; requestForComments?: boolean | null; revisionNotes?: string | null }) => Promise<MailPatchReview> = /* @__PURE__ */ __bindCommand__("review_mail_patch_export");
+export const preview_mail_patch_message: (args: { repoId: string; request: MailPatchRequest; messageIndex: number }) => Promise<MailPatchMessagePreview> = /* @__PURE__ */ __bindCommand__("preview_mail_patch_message");
+export const review_mail_delivery_envelope: (args: { repoId: string; request: MailPatchRequest; sender: string }) => Promise<MailDeliveryEnvelope> = /* @__PURE__ */ __bindCommand__("review_mail_delivery_envelope");
+export const dry_run_mail_delivery: (args: { repoId: string; request: MailPatchRequest; sender: string }) => Promise<MailDeliveryEnvelope> = /* @__PURE__ */ __bindCommand__("dry_run_mail_delivery");
+export const prepare_system_mail_delivery: (args: { repoId: string; request: MailPatchRequest; sender: string; smtp?: MailSmtpTransport | null }) => Promise<SystemMailDeliveryReview> = /* @__PURE__ */ __bindCommand__("prepare_system_mail_delivery");
+export const confirm_system_mail_delivery: (args: { repoId: string; token: string; operationId?: string | null }) => Promise<number> = /* @__PURE__ */ __bindCommand__("confirm_system_mail_delivery");
+export const discard_mail_delivery_review: (args: { repoId: string; token: string }) => Promise<boolean> = /* @__PURE__ */ __bindCommand__("discard_mail_delivery_review");
+export const compare_mail_patch_revisions: (args: { repoId: string; request: MailPatchRequest; previousBase: string; previousTip: string }) => Promise<string> = /* @__PURE__ */ __bindCommand__("compare_mail_patch_revisions");
+export const check_mail_patch_whitespace: (args: { repoId: string; request: MailPatchRequest }) => Promise<MailPatchWhitespaceReport> = /* @__PURE__ */ __bindCommand__("check_mail_patch_whitespace");
+export const check_kernel_mail_patches: (args: { repoId: string; request: MailPatchRequest; trustCheckout: boolean }) => Promise<MailPatchWhitespaceReport> = /* @__PURE__ */ __bindCommand__("check_kernel_mail_patches");
+export const suggest_kernel_mail_recipients: (args: { repoId: string; request: MailPatchRequest; trustCheckout: boolean }) => Promise<KernelMailRecipientSuggestions> = /* @__PURE__ */ __bindCommand__("suggest_kernel_mail_recipients");
 export const export_mail_patch: (args: { repoId: string; request: MailPatchRequest; destination: string }) => Promise<number> = /* @__PURE__ */ __bindCommand__("export_mail_patch");
+export const export_mail_patch_files: (args: { repoId: string; request: MailPatchRequest; destination: string }) => Promise<number> = /* @__PURE__ */ __bindCommand__("export_mail_patch_files");
 export const review_mail_patch_import: (args: { repoId: string; file: string }) => Promise<MailPatchImportReview> = /* @__PURE__ */ __bindCommand__("review_mail_patch_import");
 export const import_mail_patch: (args: { repoId: string; request: MailPatchImportRequest }) => Promise<MailPatchProgress> = /* @__PURE__ */ __bindCommand__("import_mail_patch");
 export const control_mail_patch: (args: { repoId: string; action: MailPatchAction }) => Promise<MailPatchProgress> = /* @__PURE__ */ __bindCommand__("control_mail_patch");
@@ -1093,7 +1117,18 @@ export type CommandMap = {
   review_git_bundle: typeof review_git_bundle;
   import_git_bundle: typeof import_git_bundle;
   review_mail_patch_export: typeof review_mail_patch_export;
+  preview_mail_patch_message: typeof preview_mail_patch_message;
+  review_mail_delivery_envelope: typeof review_mail_delivery_envelope;
+  dry_run_mail_delivery: typeof dry_run_mail_delivery;
+  prepare_system_mail_delivery: typeof prepare_system_mail_delivery;
+  confirm_system_mail_delivery: typeof confirm_system_mail_delivery;
+  discard_mail_delivery_review: typeof discard_mail_delivery_review;
+  compare_mail_patch_revisions: typeof compare_mail_patch_revisions;
+  check_mail_patch_whitespace: typeof check_mail_patch_whitespace;
+  check_kernel_mail_patches: typeof check_kernel_mail_patches;
+  suggest_kernel_mail_recipients: typeof suggest_kernel_mail_recipients;
   export_mail_patch: typeof export_mail_patch;
+  export_mail_patch_files: typeof export_mail_patch_files;
   review_mail_patch_import: typeof review_mail_patch_import;
   import_mail_patch: typeof import_mail_patch;
   control_mail_patch: typeof control_mail_patch;

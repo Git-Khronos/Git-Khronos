@@ -58,6 +58,7 @@
         "recommends": [
           "openssh-client",
           "git-lfs",
+          "git-email",
           "pkexec",
           "x-terminal-emulator"
         ],

@@ -5,7 +5,7 @@ export type GitDocumentationTopic =
   | 'fetch' | 'pull' | 'push' | 'remote' | 'tag' | 'stash' | 'merge' | 'rebase'
   | 'cherry-pick' | 'revert' | 'reset' | 'split' | 'merge-rebase' | 'discard' | 'reflog' | 'history' | 'blame'
   | 'worktree' | 'submodule' | 'sparse' | 'lfs' | 'lfs-fetch' | 'lfs-checkout' | 'lfs-locks'
-  | 'lfs-prune' | 'attributes' | 'authentication' | 'bisect' | 'ignore' | 'maintenance' | 'patch' | 'bundle' | 'mail-patch';
+  | 'lfs-prune' | 'attributes' | 'authentication' | 'bisect' | 'ignore' | 'maintenance' | 'patch' | 'bundle' | 'mail-patch' | 'kernel-submission';
 
 @Injectable({ providedIn: 'root' })
 export class GitDocumentationService {

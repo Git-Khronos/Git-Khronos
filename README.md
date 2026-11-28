@@ -1438,12 +1438,94 @@ transaction against disk failures or external concurrent writes.
 ### Mail patches (format-patch / am)
 
 Open **Preferences → Git Features → Patch exchange → Mail patches**. Choose how
-many consecutive ordinary commits ending at HEAD to export (oldest first; a merge
-stops the range), review the exact series, then **Save series…** to a new file.
+many consecutive ordinary commits ending at HEAD to export, or choose **Start
+after base commit**. A merge stops the range. Review the patches oldest first,
+then **Save series…** to a new file. If HEAD changes, review the new range
+before saving.
 Configured format-patch settings (signatures, notes, threading, numbering,
 headers, mbox quoting, external diff) cannot change the output. Patches carry
 author, date, message and binary changes, but not merge commits, signatures,
 notes or committer identity; committed secrets travel in plain text.
+
+For mailing-list preparation, select **Format for email submission**, enter a
+version, then review the exact base and the sign-off status of each commit.
+This writes one mboxrd mailbox with `[PATCH]` subjects, revision numbering from v2,
+and the `base-commit:` footer. Select **Request comments instead of application
+(RFC)** for `[RFC PATCH]` subjects. Changing this option requires a fresh review.
+On Git 2.43 or newer you can enter an optional
+cover letter and a revision changelog. For one patch at v2 or newer without a
+cover letter, **Single-patch revision notes** puts changes since the previous
+version below the patch divider, outside the applied commit message.
+Use plain text up to 8 KiB; the notes cannot include patch separators or
+generated Git metadata such as a second base-commit footer.
+**Check patch whitespace** runs Git’s
+checks on each reviewed commit. In a trusted Linux kernel checkout, expand
+**Linux kernel submission checks** to run that checkout’s scripts with Perl.
+**Run kernel checkpatch** reports findings per patch without requesting
+autofixes. **Suggest kernel recipients** lists the maintainers, reviewers and
+mailing lists reported by `get_maintainer.pl` for each reviewed patch.
+Use **Copy suggested addresses** for a deduplicated list of bare addresses
+that can be pasted into To or Cc after review. Alternatively, assign individual
+suggestions to To or Cc and choose **Add selected recipients to draft**. This
+keeps existing recipients, skips duplicates, and requires a fresh review
+before exporting. These tools run with your permissions; suggestions are not
+applied automatically.
+Enter reviewed bare addresses in **To** and **Cc** to add the same headers to
+every exported message. To link a revision to an earlier discussion, paste
+the earlier email’s Message-ID into **Reply to Message-ID**, or paste a
+lore.kernel.org message link and choose **Use Message-ID from lore link**.
+This extracts the ID locally without opening the link. For a revised
+multi-patch series with a cover letter, choose **Link previous revision in
+cover instead** to add a lore.kernel.org link without threading the new series
+under the old one. For a revised single patch without a cover letter,
+**Link previous revision in notes instead** places the link below the
+patch divider. **Compare with
+previous patch series** displays `git range-diff` for up to 50 commits per
+side without changing either series. Enter both full previous commit IDs or
+pick local branches or loaded tags to capture their current commit IDs.
+The app does not attest to the DCO. Preparing or exporting patches does not send them.
+For Linux, follow the [kernel patch submission guide](https://docs.kernel.org/process/submitting-patches.html)
+and the target subsystem's instructions. **Preview exported messages** shows
+the generated headers and patch text one message at a time, up to 64 KiB.
+**Review sender and recipients** checks the intended addresses against every
+generated message and lists its subject. On Unix, **Run offline git send-email
+dry run** uses the installed Git tool to verify what it reports for those exact
+messages, without loading your delivery settings or contacting a server.
+It does not validate a mail transport; your mail tool may still change
+headers at delivery. Choose **Save separate patches…**
+to export numbered message files into a new directory instead of one mailbox.
+After saving to a POSIX path, Git Khronos offers a copyable `git send-email`
+dry run for those exact files. The command selects the originating checkout
+with `git -C` so you can inspect any recipients Git adds without changing
+your shell's directory. For in-app delivery on Unix, choose **Prepare delivery
+with system sendmail**, review the addresses and subjects, then explicitly consent
+and choose **Send reviewed patches**. This requires an installed, configured
+`/usr/sbin/sendmail` and `git-send-email`. The app does not load checkout mail
+settings or configure system sendmail for you. A failure may mean that part of the series
+was accepted; check the local transport before trying again.
+Before sending with either transport, **Cancel delivery review** discards the
+one-time approval without clearing your draft or connection settings.
+For **Direct SMTP delivery**, enter your server, port, TLS mode and optional
+username instead, then prepare the same one-time review. Changing the TLS
+mode switches the default port but preserves a custom port. For an authenticated
+server, enter your password or provider-issued app password in the app's
+credential prompt after confirmation. Certificates and hostnames are checked;
+plaintext SMTP and provider-specific OAuth are not supported.
+The Debian package recommends `git-email`, so APT can install the Git mail
+tool with Git Khronos. If package recommendations were skipped, patch export
+still works without it.
+Non-secret connection fields are kept for this repository until the app exits
+or you clear them. Passwords and send approvals are not kept with those fields.
+To split a previously saved mailbox manually:
+
+```sh
+patch_dir=$(mktemp -d) &&
+git mailsplit --mboxrd -o"$patch_dir" -- /path/to/saved-series.mbox
+```
+
+Review every message and recipient before using a mail tool. See
+[`git mailsplit`](https://git-scm.com/docs/git-mailsplit) and
+[`git send-email`](https://git-scm.com/docs/git-send-email).
 
 **Choose series to apply…** reviews every patch's author and subject without
 changing anything. **Apply patches** rechecks the exact file, HEAD and branch,
@@ -1454,8 +1536,8 @@ used. Conflicts, empty patches or hook refusals pause the series: resolve and
 stage, then **Continue**, **Skip this patch** or **Abort** (restores the original
 tip). The paused state survives reloads; ordinary commits are refused until
 the series is continued, skipped or aborted.
-Series are limited to 16 MiB and 500 patches; larger or cover-letter-based series
-require local Git.
+Series are limited to 16 MiB and 500 patches. Applying a submission mailbox
+with a cover letter, or handling a larger series, still requires local Git.
 
 ### Offline Git bundles
 

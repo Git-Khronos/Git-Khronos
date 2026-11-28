@@ -35,7 +35,7 @@ test('searchable hints explain command scope, open only official manual on deman
   await openReference(page);
   const dialog = page.getByRole('dialog', { name: 'Git command reference', exact: true });
   await expect(dialog.getByLabel('Find a feature or command')).toBeFocused();
-  await expect(dialog.locator('summary')).toHaveCount(40);
+  await expect(dialog.getByText('Prepare a Linux kernel patch submission', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => (window as any).__documentation.calls.filter((call: any) => call.command === 'open_external_url'))).toHaveLength(0);
   await dialog.getByLabel('Find a feature or command').fill('fetch and prune');
   await dialog.getByText('Fetch and prune remote-tracking branches', { exact: true }).click();
@@ -51,6 +51,22 @@ test('searchable hints explain command scope, open only official manual on deman
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Git command reference…', exact: true })).toBeFocused();
   await expect(page.getByRole('dialog', { name: 'Preferences' })).toBeVisible();
+});
+
+test('finds the kernel guide by command and opens only its official HTTPS page on request', async ({ page }) => {
+  await setup(page);
+  await openReference(page);
+  const dialog = page.getByRole('dialog', { name: 'Git command reference', exact: true });
+  await dialog.getByLabel('Find a feature or command').fill('get_maintainer.pl');
+  const topic = dialog.locator('summary');
+  await expect(topic).toHaveText('Prepare a Linux kernel patch submission');
+  await topic.click();
+  const externalCalls = () => page.evaluate(() => (window as any).__documentation.calls.filter((call: any) => call.command === 'open_external_url'));
+  expect(await externalCalls()).toHaveLength(0);
+  await dialog.getByRole('button', { name: /^Official manual: Prepare a Linux kernel/ }).click();
+  await expect.poll(externalCalls).toEqual([expect.objectContaining({
+    args: { url: 'https://docs.kernel.org/process/submitting-patches.html' },
+  })]);
 });
 
 test('contextual help selects the relevant command, contains keyboard focus and restores its opener', async ({ page }) => {

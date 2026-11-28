@@ -3709,6 +3709,19 @@ mapped GitLab, remote review, worktree, keyboard, recap, sparse-checkout,
 submodule, and discard scenario files, use
 `--native-package` to run the affected suites against an explicit Debian archive.
 These are representative focused suites, not a transitive dependency analysis.
+The opt-in `desktop:native-kernel-submission` profile needs Git 2.43+ and Perl.
+It exercises reviewed v2 mail output and trusted helper invocation on an
+owned checkout, and checks that HEAD and the index do not change. It never
+sends mail. Run it against the exact built archive:
+
+```sh
+pnpm nx run desktop:native-kernel-submission -- --package "$archive" --expect-package-sha256 "$sha256"
+```
+
+For packaged delivery use
+[`desktop:native-kernel-smtp` or `desktop:native-kernel-system-sendmail`](specifications/mail-patch-delivery.md#direct-smtp-acceptance-criteria).
+These use a private network namespace and never contact a real mail service.
+
 The GitLab catalogue suite needs OpenSSH server or `GIT_KHRONOS_SSHD`;
 fork-only edits use the fork UI suite without SSH.
 Changes to the shared restored-repository navigation helper select both

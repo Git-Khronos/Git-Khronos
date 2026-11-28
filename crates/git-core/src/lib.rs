@@ -219,11 +219,19 @@ pub use bundle_exchange::{
 mod exchange_files;
 mod mail_patch;
 pub use mail_patch::{
-    MailPatchAction, MailPatchCommit, MailPatchEntry, MailPatchImportRequest,
-    MailPatchImportReview, MailPatchProgress, MailPatchRequest, MailPatchReview,
-    control_mail_patch, export_mail_patch, import_mail_patch, review_mail_patch_export,
-    review_mail_patch_import,
+    KernelMailRecipientSuggestions, MailDeliveryEnvelope, MailDeliveryMessage, MailPatchAction,
+    MailPatchCommit, MailPatchEntry, MailPatchImportRequest, MailPatchImportReview,
+    MailPatchMessagePreview, MailPatchProgress, MailPatchRecipients, MailPatchRequest,
+    MailPatchReview, MailPatchWhitespaceReport, MailSmtpTls, MailSmtpTransport,
+    check_kernel_mail_patches, check_mail_patch_whitespace, compare_mail_patch_revisions,
+    control_mail_patch, export_mail_patch, export_mail_patch_files, import_mail_patch,
+    preview_mail_patch_message, review_mail_delivery_envelope, review_mail_patch_export,
+    review_mail_patch_export_with_cover, review_mail_patch_export_with_version,
+    review_mail_patch_import, review_mail_patch_submission,
+    review_mail_patch_submission_with_notes, suggest_kernel_mail_recipients,
 };
+#[cfg(unix)]
+pub use mail_patch::{PreparedMailDelivery, dry_run_mail_delivery, prepare_mail_delivery};
 mod fetch_options;
 mod pull_merge_guard;
 mod remote_checkout;
@@ -11077,6 +11085,7 @@ fn run_cancellable_command_with_stdout_limit(
 
 enum StderrCapture {
     Complete,
+    Limited(usize),
     Transport,
 }
 
@@ -11159,6 +11168,7 @@ fn capture_cancellable_command(
     // channel means it is safe to join both readers.
     let (stdout_open, readers) = std::sync::mpsc::channel::<std::convert::Infallible>();
     let stderr_open = stdout_open.clone();
+    let stderr_truncated = truncated.clone();
     let stdout_reader = thread::spawn(move || {
         let _reader_open = stdout_open;
         let mut output = Vec::new();
@@ -11182,6 +11192,17 @@ fn capture_cancellable_command(
                 let mut output = Vec::new();
                 let mut stderr = stderr;
                 stderr.read_to_end(&mut output).map(|_| (output, None))
+            }
+            StderrCapture::Limited(limit) => {
+                let mut output = Vec::new();
+                stderr
+                    .take(limit.saturating_add(1) as u64)
+                    .read_to_end(&mut output)?;
+                if output.len() > limit {
+                    output.truncate(limit);
+                    stderr_truncated.store(true, Ordering::Release);
+                }
+                Ok((output, None))
             }
             StderrCapture::Transport => authentication::diagnostics::read_transport_stderr(stderr)
                 .map(|capture| (capture.retained, Some(capture.diagnostics))),

@@ -47,13 +47,7 @@ pub(crate) fn require_local_exchange_objects(path: &Path) -> Result<(), AppError
     Ok(())
 }
 
-/// Exclusively creates a new synchronized file outside the worktree and all
-/// Git metadata. Existing entries, including symlinks, are never replaced.
-pub(crate) fn write_new_exchange_file(
-    path: &Path,
-    destination: &Path,
-    bytes: &[u8],
-) -> Result<usize, AppError> {
+pub(crate) fn exchange_destination(path: &Path, destination: &Path) -> Result<PathBuf, AppError> {
     let io_error = |error: std::io::Error| refused(format!("Output file access failed: {error}"));
     let parent = destination
         .parent()
@@ -75,7 +69,18 @@ pub(crate) fn write_new_exchange_file(
             "Save exchange files outside the working tree and Git metadata.",
         ));
     }
-    let destination = parent.join(name);
+    Ok(parent.join(name))
+}
+
+/// Exclusively creates a new synchronized file outside the worktree and all
+/// Git metadata. Existing entries, including symlinks, are never replaced.
+pub(crate) fn write_new_exchange_file(
+    path: &Path,
+    destination: &Path,
+    bytes: &[u8],
+) -> Result<usize, AppError> {
+    let io_error = |error: std::io::Error| refused(format!("Output file access failed: {error}"));
+    let destination = exchange_destination(path, destination)?;
     let mut output = OpenOptions::new()
         .write(true)
         .create_new(true)

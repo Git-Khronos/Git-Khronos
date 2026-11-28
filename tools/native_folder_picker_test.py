@@ -87,6 +87,28 @@ class OwnedFolderPickerTests(unittest.TestCase):
             respond_to_owned_picker(self.display, self.owner, self.title, root, folder, from_initial_location=True)
             self.assertEqual(self.keyboard.key.call_args_list, [call(456, 'Home'), call(456, 'o', 'Alt_L')])
 
+    def test_save_submits_only_in_owned_home_with_an_unused_expected_destination(self):
+        with (TemporaryDirectory() as root, patch('native_pointer.os.getpgid', return_value=123),
+              patch('native_folder_picker._PickerKeyboard', return_value=self.keyboard),
+              patch('native_folder_picker.time.sleep')):
+            home = Path(root) / 'home'
+            home.mkdir()
+            destination = home / 'patch-series'
+            with self.assertRaisesRegex(RuntimeError, 'unused destination'):
+                respond_to_owned_picker(self.display, self.owner, self.title, root,
+                                        save_home_default=Path(root) / 'outside')
+            self.keyboard.key.assert_not_called()
+            result = respond_to_owned_picker(self.display, self.owner, self.title, root,
+                                             save_home_default=destination)
+            self.assertTrue(result['submitKeySent'])
+            self.assertEqual(self.keyboard.key.call_args_list, [call(456, 'Home', 'Alt_L'), call(456, 's', 'Alt_L')])
+            self.keyboard.key.reset_mock()
+            destination.mkdir()
+            with self.assertRaisesRegex(RuntimeError, 'unused destination'):
+                respond_to_owned_picker(self.display, self.owner, self.title, root,
+                                        save_home_default=destination)
+            self.keyboard.key.assert_not_called()
+
     def test_releases_keys_after_an_uncertain_key_press(self):
         picker = object.__new__(_PickerKeyboard)
         picker.display = 'owned'

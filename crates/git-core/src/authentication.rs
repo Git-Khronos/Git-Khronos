@@ -178,7 +178,15 @@ pub fn helper_entry() -> Option<i32> {
 
 fn helper_run() -> Result<(), ()> {
     let prompt = std::env::args().nth(1).ok_or(())?;
-    let kind = prompt_kind(&prompt).ok_or(())?;
+    let kind = prompt_kind(&prompt)
+        .or_else(|| {
+            (std::env::var_os("GIT_KHRONOS_MAIL_SMTP_ASKPASS").is_some()
+                && prompt
+                    .to_ascii_lowercase()
+                    .starts_with("password for 'smtp://"))
+            .then_some(PromptKind::Secret)
+        })
+        .ok_or(())?;
     let address: std::net::SocketAddr = std::env::var("GIT_KHRONOS_ASKPASS_ADDRESS")
         .map_err(|_| ())?
         .parse()

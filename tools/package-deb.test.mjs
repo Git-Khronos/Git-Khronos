@@ -497,6 +497,16 @@ test('Debian package recommends the updater authorization launcher without requi
   }
 });
 
+test('Debian package recommends git-email for mail submission without requiring it', async () => {
+  const config = JSON.parse(await readFile(join(repositoryRoot, 'apps/desktop/src-tauri/tauri.conf.json'), 'utf8'));
+  const jammy = JSON.parse(await readFile(join(repositoryRoot, 'packaging/linux/ubuntu-jammy.conf.json'), 'utf8'));
+  const effectiveDeb = { ...config.bundle.linux.deb, ...jammy.bundle.linux.deb };
+  for (const deb of [config.bundle.linux.deb, effectiveDeb]) {
+    assert.equal(deb.recommends.filter(dep => dep === 'git-email').length, 1);
+    assert.ok(!deb.depends.some(dep => /^git-email\b/.test(dep)));
+  }
+});
+
 test('offline installer verification requires publisher proof and exact authenticated release identity', async t => {
   const root = await mkdtemp(join(tmpdir(), 'gk-installer-verification-'));
   t.after(() => rm(root, { recursive: true, force: true }));

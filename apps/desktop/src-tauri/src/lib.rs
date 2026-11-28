@@ -2113,27 +2113,358 @@ fn import_git_bundle(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
-fn review_mail_patch_export(
+#[allow(clippy::too_many_arguments)]
+async fn review_mail_patch_export(
     repo_id: String,
     oids: Vec<String>,
-    state: tauri::State<'_, AppState>,
+    submission_version: Option<u32>,
+    cover_letter: Option<String>,
+    recipients: Option<git_khronos_git_core::MailPatchRecipients>,
+    in_reply_to: Option<String>,
+    request_for_comments: Option<bool>,
+    revision_notes: Option<String>,
+    app: AppHandle,
 ) -> Result<git_khronos_git_core::MailPatchReview, AppError> {
-    with_repository(&repo_id, &state, |path| {
-        git_khronos_git_core::review_mail_patch_export(path, &oids)
+    with_repository_background(repo_id, app, move |path| {
+        git_khronos_git_core::review_mail_patch_submission_with_notes(
+            path,
+            &oids,
+            submission_version,
+            cover_letter,
+            recipients,
+            in_reply_to,
+            request_for_comments.unwrap_or_default(),
+            revision_notes,
+        )
     })
+    .await
 }
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
-fn export_mail_patch(
+async fn review_mail_delivery_envelope(
+    repo_id: String,
+    request: git_khronos_git_core::MailPatchRequest,
+    sender: String,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::MailDeliveryEnvelope, AppError> {
+    with_repository_background(repo_id, app, move |path| {
+        git_khronos_git_core::review_mail_delivery_envelope(path, &request, &sender)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn dry_run_mail_delivery(
+    repo_id: String,
+    request: git_khronos_git_core::MailPatchRequest,
+    sender: String,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::MailDeliveryEnvelope, AppError> {
+    with_repository_background(repo_id, app, move |path| {
+        #[cfg(unix)]
+        {
+            git_khronos_git_core::dry_run_mail_delivery(path, &request, &sender)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (path, request, sender);
+            Err(AppError {
+                kind: "mailDeliveryUnavailable".into(),
+                message: "In-app git send-email dry runs are not supported on this platform."
+                    .into(),
+                hint: None,
+            })
+        }
+    })
+    .await
+}
+
+#[derive(Default)]
+struct MailDeliveryReviewState {
+    #[cfg(unix)]
+    pending: std::sync::Mutex<Option<PendingMailDelivery>>,
+}
+
+#[cfg(unix)]
+struct PendingMailDelivery {
+    token: String,
+    repo_id: String,
+    path: std::path::PathBuf,
+    expires: std::time::Instant,
+    request: git_khronos_git_core::MailPatchRequest,
+    prepared: git_khronos_git_core::PreparedMailDelivery,
+    smtp: Option<git_khronos_git_core::MailSmtpTransport>,
+}
+
+#[derive(serde::Serialize, specta::Type)]
+struct SystemMailDeliveryReview {
+    token: String,
+    envelope: git_khronos_git_core::MailDeliveryEnvelope,
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn prepare_system_mail_delivery(
+    repo_id: String,
+    request: git_khronos_git_core::MailPatchRequest,
+    sender: String,
+    smtp: Option<git_khronos_git_core::MailSmtpTransport>,
+    app: AppHandle,
+) -> Result<SystemMailDeliveryReview, AppError> {
+    #[cfg(unix)]
+    {
+        use git_khronos_git_core::PreparedMailDelivery;
+        let review_state = app.clone();
+        let expiry_state = app.clone();
+        let review_repo = repo_id.clone();
+        let review = with_repository_background(repo_id, app, move |path| {
+            if let Some(smtp) = &smtp {
+                smtp.validate()?;
+            } else {
+                PreparedMailDelivery::require_system_transport()?;
+            }
+            let prepared = git_khronos_git_core::prepare_mail_delivery(path, &request, &sender)?;
+            let mut random = [0u8; 16];
+            getrandom::fill(&mut random).map_err(|_| mail_delivery_refused())?;
+            let token: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+            let envelope = prepared.envelope().clone();
+            let state = review_state.state::<MailDeliveryReviewState>();
+            *state.pending.lock().map_err(state_error)? = Some(PendingMailDelivery {
+                token: token.clone(),
+                repo_id: review_repo,
+                path: path.to_path_buf(),
+                expires: std::time::Instant::now() + std::time::Duration::from_secs(300),
+                request,
+                prepared,
+                smtp,
+            });
+            Ok(SystemMailDeliveryReview { token, envelope })
+        })
+        .await?;
+        let token = review.token.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(300)).await;
+            let state = expiry_state.state::<MailDeliveryReviewState>();
+            if let Ok(mut pending) = state.pending.lock()
+                && pending.as_ref().is_some_and(|item| item.token == token)
+            {
+                pending.take();
+            }
+        });
+        Ok(review)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (repo_id, request, sender, smtp, app);
+        Err(mail_delivery_refused())
+    }
+}
+
+fn mail_delivery_refused() -> AppError {
+    AppError {
+        kind: "mailDeliveryRefused".into(),
+        message: "The system mail review is unavailable, expired, or already used. No new delivery was attempted.".into(),
+        hint: Some("Prepare a fresh review only after checking whether any earlier send was accepted.".into()),
+    }
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+fn discard_mail_delivery_review(
+    repo_id: String,
+    token: String,
+    app: AppHandle,
+) -> Result<bool, AppError> {
+    #[cfg(unix)]
+    {
+        let state = app.state::<MailDeliveryReviewState>();
+        let retired = {
+            let mut pending = state.pending.lock().map_err(state_error)?;
+            if pending
+                .as_ref()
+                .is_some_and(|review| review.repo_id == repo_id && review.token == token)
+            {
+                pending.take()
+            } else {
+                None
+            }
+        };
+        Ok(retired.is_some())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (repo_id, token, app);
+        Ok(false)
+    }
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn confirm_system_mail_delivery(
+    repo_id: String,
+    token: String,
+    operation_id: Option<String>,
+    app: AppHandle,
+) -> Result<usize, AppError> {
+    #[cfg(unix)]
+    {
+        let review_state = app.clone();
+        let review_repo = repo_id.clone();
+        let active = operation_id
+            .as_ref()
+            .map(|id| register_active_operation(&app, id.clone()))
+            .transpose()?;
+        with_repository_background(repo_id, app, move |path| {
+            let state = review_state.state::<MailDeliveryReviewState>();
+            let review = {
+                let mut pending = state.pending.lock().map_err(state_error)?;
+                if !pending.as_ref().is_some_and(|item| {
+                    item.token == token && item.repo_id == review_repo && item.path == path
+                }) {
+                    return Err(mail_delivery_refused());
+                }
+                pending.take().ok_or_else(mail_delivery_refused)?
+            };
+            if review.expires <= std::time::Instant::now() {
+                return Err(mail_delivery_refused());
+            }
+            review.prepared.recheck(path, &review.request)?;
+            if let Some(smtp) = review.smtp {
+                let (Some(operation_id), Some((cancellation, _guard))) = (operation_id, active)
+                else {
+                    return Err(mail_delivery_refused());
+                };
+                if cancellation.is_cancelled() {
+                    return Err(mail_delivery_refused());
+                }
+                authentication::run(
+                    &review_state,
+                    &operation_id,
+                    Some(&review_repo),
+                    &cancellation,
+                    true,
+                    || review.prepared.deliver_smtp(&smtp),
+                )
+            } else {
+                review.prepared.deliver()
+            }
+        })
+        .await
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (repo_id, token, operation_id, app);
+        Err(mail_delivery_refused())
+    }
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn preview_mail_patch_message(
+    repo_id: String,
+    request: git_khronos_git_core::MailPatchRequest,
+    message_index: u32,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::MailPatchMessagePreview, AppError> {
+    with_repository_background(repo_id, app, move |path| {
+        git_khronos_git_core::preview_mail_patch_message(path, &request, message_index)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn export_mail_patch(
     repo_id: String,
     request: git_khronos_git_core::MailPatchRequest,
     destination: String,
-    state: tauri::State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<usize, AppError> {
-    with_repository(&repo_id, &state, |path| {
+    with_repository_background(repo_id, app, move |path| {
         git_khronos_git_core::export_mail_patch(path, &request, std::path::Path::new(&destination))
     })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn suggest_kernel_mail_recipients(
+    repo_id: String,
+    request: git_khronos_git_core::MailPatchRequest,
+    trust_checkout: bool,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::KernelMailRecipientSuggestions, AppError> {
+    with_repository_background(repo_id, app, move |path| {
+        git_khronos_git_core::suggest_kernel_mail_recipients(path, &request, trust_checkout)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn check_kernel_mail_patches(
+    repo_id: String,
+    request: git_khronos_git_core::MailPatchRequest,
+    trust_checkout: bool,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::MailPatchWhitespaceReport, AppError> {
+    with_repository_background(repo_id, app, move |path| {
+        git_khronos_git_core::check_kernel_mail_patches(path, &request, trust_checkout)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn compare_mail_patch_revisions(
+    repo_id: String,
+    request: git_khronos_git_core::MailPatchRequest,
+    previous_base: String,
+    previous_tip: String,
+    app: AppHandle,
+) -> Result<String, AppError> {
+    with_repository_background(repo_id, app, move |path| {
+        git_khronos_git_core::compare_mail_patch_revisions(
+            path,
+            &request,
+            &previous_base,
+            &previous_tip,
+        )
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn check_mail_patch_whitespace(
+    repo_id: String,
+    request: git_khronos_git_core::MailPatchRequest,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::MailPatchWhitespaceReport, AppError> {
+    with_repository_background(repo_id, app, move |path| {
+        git_khronos_git_core::check_mail_patch_whitespace(path, &request)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn export_mail_patch_files(
+    repo_id: String,
+    request: git_khronos_git_core::MailPatchRequest,
+    destination: String,
+    app: AppHandle,
+) -> Result<usize, AppError> {
+    with_repository_background(repo_id, app, move |path| {
+        git_khronos_git_core::export_mail_patch_files(
+            path,
+            &request,
+            std::path::Path::new(&destination),
+        )
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -4374,6 +4705,7 @@ pub fn run() {
     };
     builder
         .manage(application_updates::ApplicationUpdates::default())
+        .manage(MailDeliveryReviewState::default())
         .manage(authentication::AuthenticationState::default())
         .manage(working_file_commands::EditorState::default())
         .manage(working_file_commands::recovery::RecoveryState::default())
@@ -4601,7 +4933,18 @@ pub fn ipc_registry() -> tauri_specta::Builder<tauri::Wry> {
             review_git_bundle,
             import_git_bundle,
             review_mail_patch_export,
+            preview_mail_patch_message,
+            review_mail_delivery_envelope,
+            dry_run_mail_delivery,
+            prepare_system_mail_delivery,
+            confirm_system_mail_delivery,
+            discard_mail_delivery_review,
+            compare_mail_patch_revisions,
+            check_mail_patch_whitespace,
+            check_kernel_mail_patches,
+            suggest_kernel_mail_recipients,
             export_mail_patch,
+            export_mail_patch_files,
             review_mail_patch_import,
             import_mail_patch,
             control_mail_patch,

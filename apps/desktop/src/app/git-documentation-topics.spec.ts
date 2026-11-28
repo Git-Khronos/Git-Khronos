@@ -34,7 +34,7 @@ describe('Git feature documentation', () => {
   });
   it('provides unique searchable topics with original hints, precautions and official HTTPS manuals', () => {
     expect(new Set(GIT_DOCUMENTATION_TOPICS.map(topic => topic.id)).size).toBe(GIT_DOCUMENTATION_TOPICS.length);
-    expect(GIT_DOCUMENTATION_TOPICS.length).toBe(40);
+    expect(GIT_DOCUMENTATION_TOPICS.length).toBe(41);
     for (const topic of GIT_DOCUMENTATION_TOPICS) {
       expect(topic.title.length).toBeGreaterThan(10);
       expect(topic.commands.length).toBeGreaterThan(5);
@@ -45,7 +45,9 @@ describe('Git feature documentation', () => {
       expect(url.username).toBe('');
       expect(url.password).toBe('');
       expect(url.search).toBe('');
-      if (topic.id.startsWith('lfs')) {
+      if (topic.id === 'kernel-submission') {
+        expect(url.href).toBe('https://docs.kernel.org/process/submitting-patches.html');
+      } else if (topic.id.startsWith('lfs')) {
         expect(url.hostname).toBe('github.com');
         expect(url.pathname).toMatch(/^\/git-lfs\/git-lfs\/blob\/main\/docs\/man\/git-lfs-[a-z-]+\.adoc$/);
       } else {
@@ -73,13 +75,29 @@ describe('Git feature documentation', () => {
         const url = new URL(manual.url);
         expect(url.protocol).toBe('https:');
         expect(url.username + url.password + url.search + url.hash).toBe('');
-        expect(['git-scm.com', 'github.com']).toContain(url.hostname);
+        expect(['git-scm.com', 'github.com', 'docs.kernel.org']).toContain(url.hostname);
+        if (url.hostname === 'docs.kernel.org') {
+          expect(id).toBe('kernel-submission');
+          expect(['https://docs.kernel.org/dev-tools/checkpatch.html',
+            'https://docs.kernel.org/process/submit-checklist.html']).toContain(url.href);
+          continue;
+        }
         if (url.hostname === 'github.com') expect(url.pathname).toMatch(/^\/git-lfs\/git-lfs\/blob\/main\/docs\/man\/git-lfs-[a-z-]+\.adoc$/);
         else expect(url.pathname).toMatch(/^\/docs\/git[a-z-]+$/);
       }
     }
     expect(GIT_RELATED_MANUALS.stage?.map(manual => manual.command)).toEqual(['git restore', 'git apply']);
     expect(GIT_RELATED_MANUALS.lfs?.map(manual => manual.command)).toContain('git lfs untrack');
+  });
+
+  it('describes kernel preparation without suggesting automatic sending or implied attestation', () => {
+    const topic = GIT_DOCUMENTATION_TOPICS.find(topic => topic.id === 'kernel-submission');
+    expect(topic?.commands).toContain('git send-email --dry-run');
+    expect(topic?.caution).toContain('Developer Certificate of Origin');
+    expect(topic?.caution).toContain('Preview and export never send mail');
+    expect(topic?.caution).toContain('needs explicit confirmation');
+    expect(GIT_RELATED_MANUALS['kernel-submission']?.some(manual =>
+      manual.url === 'https://docs.kernel.org/process/submit-checklist.html')).toBe(true);
   });
 
   it('explains effective signer aliases without implying key access or trust repair', () => {

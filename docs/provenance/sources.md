@@ -2455,3 +2455,27 @@ bounds without running or extracting the payload. No upstream code was copied.
 documents extra-file mapping. The AppImage build uses it to include original
 Ubuntu package notices from the build system and the project's license and
 generated dependency notices. The notice contents are not altered.
+
+
+## Base commit in mail-patch review
+
+The [Linux kernel patch submission guide](https://docs.kernel.org/process/submitting-patches.html)
+informed the requirement to show the exact base alongside the reviewed series.
+The base comes from the stored parent of the first selected commit. It is
+review metadata; the existing archival export format is unchanged. The separate
+submission mailbox format uses Git’s standard subject numbering, reroll
+version, and base footer. The kernel guide and [Git format-patch manual](https://git-scm.com/docs/git-format-patch)
+also informed the optional `RFC PATCH` subject prefix and the cover-letter
+link to an earlier revision instead of threading multiple series together.
+The guide's commentary section informed including single-patch revision notes
+after Git's patch divider, without editing the commit message.
+The [kernel submission checklist](https://docs.kernel.org/process/submit-checklist.html)
+is linked directly rather than reproduced. No upstream code or text was copied.
+
+
+## Linux kernel checkpatch
+
+The [kernel checkpatch documentation](https://docs.kernel.org/dev-tools/checkpatch.html)
+informed the explicit trusted-checkout action and the per-patch invocation.
+The application runs the user's existing checkout script with Perl; it does not
+bundle any kernel script or copy its implementation.

@@ -116,8 +116,21 @@ def _require_only_visible_folder(fixture_root, folder, from_initial_location):
         raise RuntimeError('Expected the requested folder to be the only visible entry in the owned fixture directory')
 
 
-def respond_to_owned_picker(owned_display, resolve_owner, title, fixture_root, folder=None, *, from_initial_location=False):
+def _require_unused_home_destination(fixture_root, destination):
+    home = Path(fixture_root).resolve(strict=True) / 'home'
+    if (home.is_symlink() or not home.is_dir() or destination.parent != home
+            or destination.exists() or destination.is_symlink()):
+        raise RuntimeError('A save must name an unused destination in the owned fixture home')
+
+
+def respond_to_owned_picker(owned_display, resolve_owner, title, fixture_root, folder=None, *,
+                            from_initial_location=False, save_home_default=None):
     display, server = require_owned_xvfb(owned_display, 'picker')
+    if save_home_default is not None:
+        if folder is not None or from_initial_location:
+            raise ValueError('A save cannot also select a folder')
+        save_home_default = Path(save_home_default)
+        _require_unused_home_destination(fixture_root, save_home_default)
     if folder is not None:
         folder = Path(folder)
         _require_only_visible_folder(fixture_root, folder, from_initial_location)
@@ -140,7 +153,16 @@ def respond_to_owned_picker(owned_display, resolve_owner, title, fixture_root, f
         time.sleep(.2)  # X map/focus can precede GTK widget realization.
         if server.poll() is not None or resolve_owner() != pid or keyboard.picker(title, pid) != target:
             raise RuntimeError('Owned folder picker changed while waiting for GTK')
-        if folder is None:
+        if save_home_default is not None:
+            # The product supplied a safe default name. Navigate to fixture
+            # HOME, then use GTK's English Save mnemonic without typing a path.
+            keyboard.key(target, 'Home', 'Alt_L')
+            time.sleep(.3)
+            _require_unused_home_destination(fixture_root, save_home_default)
+            if server.poll() is not None or resolve_owner() != pid or keyboard.picker(title, pid) != target:
+                raise RuntimeError('Owned save picker changed before confirmation')
+            keyboard.key(target, 's', 'Alt_L')
+        elif folder is None:
             keyboard.key(target, 'Escape')
         else:
             # Select the file list's only visible row, without location autocomplete.
@@ -154,6 +176,6 @@ def respond_to_owned_picker(owned_display, resolve_owner, title, fixture_root, f
             if server.poll() is not None or resolve_owner() != pid or keyboard.picker(title, pid) != target:
                 raise RuntimeError('Owned folder picker changed before confirmation')
             keyboard.key(target, 'o', 'Alt_L')  # The English GTK Open mnemonic.
-        return {'pid': pid, 'windowId': target, 'submitKeySent': folder is not None}
+        return {'pid': pid, 'windowId': target, 'submitKeySent': folder is not None or save_home_default is not None}
     finally:
         keyboard.close()

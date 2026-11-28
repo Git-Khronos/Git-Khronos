@@ -138,6 +138,17 @@ workflows run in the packaged desktop application—not merely in a browser mock
 - [x] Commit mail-patch export/import with Git am recovery
   (consecutive HEAD series with configuration-isolated format-patch, exact
   review, protected original tip, Continue/Skip/Abort; 16 MiB/500-patch bounds)
+- [x] Local Linux kernel patch preparation and mail-tool handoff
+  (reviewed base and sign-offs, versioned series and cover letter, explicit
+  To/Cc and reply headers, trusted checkout tools, exclusive mailbox or
+  separate-file exports and an offline send-email dry run; verified with the
+  extracted Debian native bridge)
+- [x] Compare a reviewed patch series against a captured previous range and
+  send an explicitly approved series from the app
+  (packaged verification used isolated system sendmail and loopback SMTP
+  fixtures for STARTTLS and implicit TLS; no public mail was sent)
+- [ ] Extend mail delivery compatibility (provider-specific OAuth and
+  Windows delivery remain unverified)
 - [x] Merge lifecycle with three-way conflict resolution, continue, and abort
   (packaged read-only previews now check clean fast-forward and clean merge-
   commit outcome equivalence and prove the preview itself does not move refs or
