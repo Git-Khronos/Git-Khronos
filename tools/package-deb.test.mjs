@@ -497,6 +497,17 @@ test('Debian package recommends the updater authorization launcher without requi
   }
 });
 
+test('the graphics compatibility action leaves the default launcher and URI routing unchanged', async () => {
+  const desktop = await readFile(join(repositoryRoot, 'packaging/linux/git-khronos.desktop.hbs'), 'utf8');
+  const [main, action] = desktop.trim().split('\n\n');
+  assert.match(main, /^Exec=git-khronos %U$/m);
+  assert.match(main, /^MimeType=x-scheme-handler\/git-khronos;$/m);
+  assert.match(main, /^Actions=GraphicsCompatibility;$/m);
+  assert.equal(action, '[Desktop Action GraphicsCompatibility]\n'
+    + 'Name=Launch in Graphics Compatibility Mode\n'
+    + 'Exec=env WEBKIT_DISABLE_COMPOSITING_MODE=1 git-khronos');
+});
+
 test('Debian package recommends git-email for mail submission without requiring it', async () => {
   const config = JSON.parse(await readFile(join(repositoryRoot, 'apps/desktop/src-tauri/tauri.conf.json'), 'utf8'));
   const jammy = JSON.parse(await readFile(join(repositoryRoot, 'packaging/linux/ubuntu-jammy.conf.json'), 'utf8'));

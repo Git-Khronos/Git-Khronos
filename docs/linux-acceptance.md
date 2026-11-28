@@ -502,6 +502,14 @@ run `LIBGL_ALWAYS_SOFTWARE=true git-khronos` as a one-launch comparison.
 Do not persist the flag merely to hide a warning. This test does not change
 the pinned shortcut, repair WSLg, or affect installer authorization.
 
+The Debian desktop entry also offers **Launch in Graphics Compatibility
+Mode** where the Linux launcher exposes desktop actions. Quit an existing
+instance first; the action only affects a new process. It runs the same app
+with WebKit compositing disabled for that launch, without editing settings,
+changing the normal launcher, or changing URI handling. Use it for diagnosis
+of rendering trouble, not as a default. Windows-pinned WSL shortcuts may not
+expose Linux desktop actions.
+
 A follow-up probe on the installed public 0.1.6 executable and desktop entry,
 verified byte-for-byte against the archive above, rendered both launch paths
 on private Xvfb (544 sampled colors each) despite DRI3 warnings. The live

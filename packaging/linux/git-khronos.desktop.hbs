@@ -9,3 +9,8 @@ Name=Git Khronos
 Keywords=Version Control;Repository;Source Code;
 Terminal=false
 Type=Application
+Actions=GraphicsCompatibility;
+
+[Desktop Action GraphicsCompatibility]
+Name=Launch in Graphics Compatibility Mode
+Exec=env WEBKIT_DISABLE_COMPOSITING_MODE=1 git-khronos

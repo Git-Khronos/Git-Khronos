@@ -2479,3 +2479,10 @@ The [kernel checkpatch documentation](https://docs.kernel.org/dev-tools/checkpat
 informed the explicit trusted-checkout action and the per-patch invocation.
 The application runs the user's existing checkout script with Perl; it does not
 bundle any kernel script or copy its implementation.
+
+## Linux graphics compatibility launch action
+
+The [freedesktop.org desktop entry specification](https://specifications.freedesktop.org/desktop-entry/latest/extra-actions.html)
+defines optional launcher actions. It informed the separate, process-scoped
+graphics action in the Debian desktop entry. The regular launcher and URI
+registration are unchanged. No external implementation or assets were copied.
