@@ -3764,7 +3764,11 @@ and read-only attribute inspection against real pointers, and verifies that a
 missing indexed attribute blob is reported without contacting a promisor.
 `desktop:native-lfs-diagnostic-deadlines` checks timeout and retry with three
 intentionally stalled reads; allow at least 45 seconds for this separate
-profile. These targets do not extend the Jammy baseline requirements.
+profile. For a quick Rust check of the same held-command error paths, run
+`pnpm nx run desktop:git-core-unit-test -- lfs_read_budgets`. It uses
+shorter deadlines and verifies the owned helpers are reaped on Linux; it
+does not exercise the packaged UI or replace the packaged profile. These
+targets do not extend the Jammy baseline requirements.
 
 The opt-in `desktop:native-authentication-prompt` profile needs OpenSSL and
 Git's HTTP backend. It verifies cancellation and keyboard-only credential

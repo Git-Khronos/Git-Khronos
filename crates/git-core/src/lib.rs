@@ -11789,25 +11789,33 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn lfs_read_budgets_settle_with_a_stalled_version_or_listing() {
+    fn lfs_read_budgets_settle_with_stalled_git_helpers() {
         use std::os::unix::fs::PermissionsExt;
         const MODE: &str = "GIT_KHRONOS_OWNED_SLOW_LFS_MODE";
         const MARKER: &str = "GIT_KHRONOS_OWNED_SLOW_LFS_MARKER";
+        const REAL_GIT: &str = "GIT_KHRONOS_OWNED_SLOW_LFS_REAL_GIT";
         if let Ok(mode) = std::env::var(MODE) {
             let repository = TestRepository::new();
             repository.git(&["config", "filter.lfs.process", "git-lfs filter-process"]);
             let started = std::time::Instant::now();
-            if mode == "diagnostic" {
-                let error = git_cancellation::inspect_within(Duration::from_millis(900), || {
-                    lfs_objects(&repository.path)
-                })
-                .expect_err("a held inventory cannot publish partial results");
+            let deadline = |mode: &str| match mode {
+                "objects" => Some(("object scan", lfs_objects(&repository.path).map(|_| ()))),
+                "attributes" => Some((
+                    "attribute inspection",
+                    lfs_file_attributes(&repository.path, "fixture.bin").map(|_| ()),
+                )),
+                "tracking" => Some((
+                    "tracking rules",
+                    lfs_tracking_rules(&repository.path).map(|_| ()),
+                )),
+                _ => None,
+            };
+            if let Some((operation, result)) =
+                git_cancellation::inspect_within(Duration::from_millis(900), || deadline(&mode))
+            {
+                let error = result.expect_err("a held diagnostic cannot publish partial results");
                 assert_eq!(error.kind, "gitInspectionTimeout");
-                assert!(
-                    error
-                        .message
-                        .contains("object scan exceeded its time limit")
-                );
+                assert!(error.message.contains(&format!("{operation} exceeded")));
                 assert!(started.elapsed() < Duration::from_secs(4));
                 let pid = fs::read_to_string(std::env::var_os(MARKER).unwrap()).unwrap();
                 let pid = pid.trim().parse::<u32>().expect("owned Git LFS helper PID");
@@ -11845,7 +11853,7 @@ case "$1" in
     printf 'git-lfs/3.7.1 fixture\n'
     ;;
   ls-files)
-    if [ "$GIT_KHRONOS_OWNED_SLOW_LFS_MODE" = diagnostic ]; then
+    if [ "$GIT_KHRONOS_OWNED_SLOW_LFS_MODE" = objects ]; then
         printf '%s\n' "$$" >"$GIT_KHRONOS_OWNED_SLOW_LFS_MARKER"
         printf '{"files":null}\n'
         exec sleep 8
@@ -11854,28 +11862,58 @@ case "$1" in
     sleep 8
     printf '{"files":null}\n'
     ;;
+  track)
+    printf '%s\n' "$$" >"$GIT_KHRONOS_OWNED_SLOW_LFS_MARKER"
+    printf '{"patterns":[]}\n'
+    exec sleep 8
+    ;;
   *) exit 1 ;;
 esac
 "#,
         )
         .unwrap();
         fs::set_permissions(&helper, fs::Permissions::from_mode(0o700)).unwrap();
-        let path = std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(
-            &std::env::var_os("PATH").unwrap_or_default(),
-        )))
+        let wrapper = bin.join("git");
+        fs::write(
+            &wrapper,
+            r#"#!/bin/sh
+if [ "$3" = check-attr ] && [ "$GIT_KHRONOS_OWNED_SLOW_LFS_MODE" = attributes ]; then
+    printf '%s\n' "$$" >"$GIT_KHRONOS_OWNED_SLOW_LFS_MARKER"
+    printf 'fixture.bin\000filter\000lfs\000'
+    exec sleep 8
+fi
+exec "$GIT_KHRONOS_OWNED_SLOW_LFS_REAL_GIT" "$@"
+"#,
+        )
         .unwrap();
-        for mode in ["version", "listing", "diagnostic"] {
-            let result = Command::new(std::env::current_exe().unwrap())
+        fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+        let original_path = std::env::var_os("PATH").unwrap_or_default();
+        let real_git = std::env::split_paths(&original_path)
+            .map(|directory| directory.join("git"))
+            .find(|candidate| candidate.is_absolute() && candidate.is_file())
+            .expect("Git must be available on PATH");
+        let path =
+            std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&original_path)))
+                .unwrap();
+        let children = ["version", "listing", "objects", "attributes", "tracking"].map(|mode| {
+            let child = Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
-                    "tests::lfs_read_budgets_settle_with_a_stalled_version_or_listing",
+                    "tests::lfs_read_budgets_settle_with_stalled_git_helpers",
                     "--nocapture",
                 ])
                 .env("PATH", &path)
                 .env(MODE, mode)
+                .env(REAL_GIT, &real_git)
                 .env(MARKER, fixture.path.join(mode))
-                .output()
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
                 .unwrap();
+            (mode, child)
+        });
+        let results = children.map(|(mode, child)| (mode, child.wait_with_output().unwrap()));
+        for (mode, result) in results {
             assert!(
                 result.status.success(),
                 "{}: {}{}",
