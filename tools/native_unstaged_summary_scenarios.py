@@ -485,6 +485,23 @@ def unstaged_summary_workflow(driver, fixtures, report):
     assert checkout_footprint(fixtures, crowded, files) == before_unstage
     report['scenarios'].append('native-expanded-unstaged-list-reaches-both-keyboard-edges-without-writes')
 
+    scrollbar = driver.script("""
+      const list = document.getElementById('unstaged-files-list');
+      const style = getComputedStyle(list);
+      const gutter = list.offsetWidth - list.clientWidth - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth);
+      return { gutter,
+        supportsColor: CSS.supports('scrollbar-color', 'red blue'), color: style.getPropertyValue('scrollbar-color'),
+        thumb: style.getPropertyValue('--workspace-scroll-thumb').trim(),
+        track: style.getPropertyValue('--workspace-scroll-track').trim() };
+    """)
+    assert (scrollbar['thumb'], scrollbar['track']) == ('#77749b', '#171723'), scrollbar
+    if scrollbar['supportsColor']:
+        assert scrollbar['color'] == 'rgb(119, 116, 155) rgb(23, 23, 35)', scrollbar
+    # WebKitGTK can expose overlay scrollbars with no reserved pointer lane.
+    # Record the geometry rather than claiming this is a native-thumb drag.
+    report['unstagedScrollbar'] = scrollbar
+    report['scenarios'].append('native-expanded-unstaged-scrollbar-uses-contrasting-thumb-and-track')
+
     # Non-keyboard jumps use the list's scroll event path. Checking only
     # for mounted rows would miss an offset clamped during recycling.
     for fraction in (0.42, 0.86, 0.17, 0.69, 0, 0.99, 1):

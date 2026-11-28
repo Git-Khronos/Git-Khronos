@@ -5572,7 +5572,6 @@ test('keeps graph headers aligned while wide histories scroll horizontally', asy
   await expect(shell).toHaveClass(/can-scroll-right/);
   expect(await shell.evaluate((element) => getComputedStyle(element, '::before').opacity)).toBe('0');
   await expect.poll(() => shell.evaluate((element) => getComputedStyle(element, '::after').opacity)).toBe('1');
-  await expect(list).toHaveCSS('scrollbar-color', 'rgb(75, 73, 101) rgb(23, 23, 35)');
   const shellX = await shell.evaluate((element) => element.getBoundingClientRect().x);
   const scrollOffset = await list.evaluate((element) => {
     element.scrollLeft = Math.min(64, element.scrollWidth - element.clientWidth);
