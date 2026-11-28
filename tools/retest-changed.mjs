@@ -294,6 +294,7 @@ let updateUnitTests = false;
 let releaseStagingTests = false;
 let lfsCoreTests = false;
 let nativeHarnessTests = false;
+let nativePerformanceComparisonTests = false;
 let archiveCacheTests = false;
 let unmappedNativeSource = false;
 let graphTypecheck = false;
@@ -361,6 +362,12 @@ for (const path of changed) {
     nativeHarnessTests = true;
     isolatedMailTargets.add(path.endsWith('-smtp.sh') ? 'native-kernel-smtp' : 'native-kernel-system-sendmail');
     plan = 'mail fixture wrapper input guards; isolated delivery validation is separate';
+  } else if (['tools/compare-native-performance.py', 'tools/native_performance_comparison_test.py'].includes(path)
+    && existsSync(join(cwd, path))
+    && targets()['native-harness-test']?.configurations?.['performance-comparison']?.command
+      === "python3 -m unittest discover -s tools -p 'native_performance_comparison_test.py'") {
+    nativePerformanceComparisonTests = true;
+    plan = 'native performance comparison unit tests (no package or display needed)';
   } else if ((/^tools\/native_[a-z0-9_]+_test\.py$/.test(path) || ['tools/check-wslg-transport.py', 'tools/update-auth-agent.py'].includes(path))
     && existsSync(join(cwd, path))) {
     nativeHarnessTests = true;
@@ -584,7 +591,8 @@ const extraChecks = [
   ...(lfsCoreTests ? [['desktop:git-core-unit-test', '--', 'lfs_', '--include-ignored']] : []),
   ...(packageSpecs.size ? [broad ? ['desktop:package-test'] : ['desktop:package-test:focused', '--', ...packageSpecs]] : []),
   ...(productionRendererBuild ? [['desktop:build:production']] : []),
-  ...(nativeHarnessTests ? [['desktop:native-harness-test']] : []),
+  ...(nativeHarnessTests ? [['desktop:native-harness-test']]
+    : nativePerformanceComparisonTests ? [['desktop:native-harness-test:performance-comparison']] : []),
   ...(archiveCacheTests ? [['desktop:archive-cache-test']] : []),
   ...packagedCommands,
 ];

@@ -429,7 +429,12 @@
     "native-harness-test": {
       "executor": "nx:run-commands",
       "cache": false,
-      "options": { "command": "python3 -m unittest discover -s tools -p 'native_*_test.py'" }
+      "options": { "command": "python3 -m unittest discover -s tools -p 'native_*_test.py'" },
+      "configurations": {
+        "performance-comparison": {
+          "command": "python3 -m unittest discover -s tools -p 'native_performance_comparison_test.py'"
+        }
+      }
     },
     "test-signing": {
       "executor": "nx:run-commands",

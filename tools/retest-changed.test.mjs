@@ -1342,6 +1342,18 @@ test('Updates dialog and shared clipboard edits select their packaged consumers'
   assert.doesNotMatch(clipboardPlan, /desktop:native-application-update-release-link/);
 });
 
+test('native performance comparator edits select only the comparator tests', t => {
+  const f = fixture(t);
+  f.write('tools/compare-native-performance.py');
+  f.write('tools/native_performance_comparison_test.py');
+  const plan = f.run();
+  assert.equal([...plan.matchAll(/"desktop:native-harness-test:performance-comparison"/g)].length, 1);
+  assert.doesNotMatch(plan, /desktop:e2e|desktop:check|desktop:native-large-repo-performance|"desktop:native-harness-test"/);
+  f.write('tools/native_first_status_test.py');
+  assert.match(f.run(), /"desktop:native-harness-test"/);
+  assert.doesNotMatch(f.run(), /desktop:native-harness-test:performance-comparison/);
+});
+
 test('archive cleaner edits run the cleanup safety tests without browser validation', t => {
   const f = fixture(t);
   f.write('tools/prune_local_build_caches.py');
