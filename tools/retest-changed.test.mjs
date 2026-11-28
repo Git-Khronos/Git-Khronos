@@ -1316,6 +1316,11 @@ test('LFS and mail-patch source-only scopes select their appropriate packaged pr
   const scenarioPlan = f.run('--path', scenario, ...options);
   assert.match(scenarioPlan, /"desktop:native-lfs-diagnostics"/);
   assert.match(scenarioPlan, /"desktop:native-lfs-diagnostic-deadlines"/);
+  const snapshot = 'tools/native_lfs_snapshot_scenarios.py';
+  f.write(snapshot);
+  const snapshotPlan = f.run('--path', snapshot, ...options);
+  assert.match(snapshotPlan, /"desktop:native-lfs-snapshot-timeout"/);
+  assert.doesNotMatch(snapshotPlan, /desktop:native-lfs-diagnostics|the supplied archive will not be tested/);
   const plan = f.run('--path', mail, ...options);
   assert.match(plan, /"desktop:native-kernel-submission"/);
   assert.doesNotMatch(plan, /desktop:native-lfs-diagnostics|the supplied archive will not be tested/);

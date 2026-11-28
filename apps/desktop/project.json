@@ -167,6 +167,11 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite lfs-diagnostics --headless" }
     },
+    "native-lfs-snapshot-timeout": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite lfs-snapshot-timeout --headless" }
+    },
     "native-lfs-diagnostic-deadlines": {
       "executor": "nx:run-commands",
       "cache": false,
