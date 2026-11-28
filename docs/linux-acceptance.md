@@ -4241,6 +4241,28 @@ Initial local targets are 500 ms to graph rows, 750 ms to line totals, and
 response during background work is 100 ms; heartbeat is a proxy, not proof.
 These are optimization targets, not CI thresholds.
 
+Treat persisted-tab restore and warm IPC as different workloads. Restore
+includes WebView navigation, app startup and WebDriver observation. For
+example, a checksum-pinned local checkpoint after deferring LFS inventory
+measured the following medians on private Xvfb (two runs per package):
+
+| History | First graph, previous → candidate | Both line totals, previous → candidate | Candidate warm status IPC |
+| --- | ---: | ---: | ---: |
+| 20,000 commits | 778 → 791 ms | 963 → 979 ms | 14 ms |
+| 100,000 commits | 563 → 450 ms | 735 → 571 ms | 8 ms |
+
+These fixtures did not stall LFS; the small samples do not establish a
+speedup or regression from the LFS change. The 20,000-commit fixture still
+missed both restore targets. A separate trace of the owned 100,000-commit
+fixture confirmed that the first metadata refresh read the initial
+81-commit window, not an extra history page. It still took another
+tracked-only status sample before the ordinary file scan. That is a
+candidate for consolidation, provided a new implementation preserves
+checkout consistency, mutation freshness, and the history cursor. The
+slowest 20,000-commit trace also had a delay before repository Git
+commands began, so reducing native subprocesses alone cannot be expected
+to solve all restore latency.
+
 For repeatable comparisons, run the standalone
 `desktop:native-large-repo-performance` target with an explicit package
 and reviewed SHA-256, then compare the retained `report.json` files:
