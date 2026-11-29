@@ -64,7 +64,7 @@ use git_khronos_git_core::{
     set_sparse_checkout as git_set_sparse_checkout,
     set_worktree_locked_with_reason as git_set_worktree_locked,
     signing_diagnostic as git_signing_diagnostic, skip_rebase as git_skip_rebase,
-    snapshot_with_limits_fast_and_checkpoint_visibility,
+    snapshot_with_initial_file_status, snapshot_with_limits_fast_and_checkpoint_visibility,
     snapshot_with_limits_startup_and_checkpoint_visibility, stage_all as git_stage_all,
     stage_path as git_stage_path, start_reviewed_bisect as git_start_bisect,
     stash_details_at_oid as git_stash_details, stash_file_diff_at_oid as git_stash_file_diff,
@@ -568,11 +568,16 @@ fn install_repository_watcher(
 #[specta::specta]
 async fn refresh_repository(
     repo_id: String,
+    include_initial_file_status: Option<bool>,
     app: AppHandle,
 ) -> Result<RepositorySnapshot, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        snapshot_for_id(&repo_id, &state)
+        snapshot_for_id(
+            &repo_id,
+            &state,
+            include_initial_file_status.unwrap_or(false),
+        )
     })
     .await
     .map_err(background_task_error)?
@@ -4064,10 +4069,11 @@ where
 fn snapshot_for_id(
     repo_id: &str,
     state: &tauri::State<'_, AppState>,
+    include_initial_file_status: bool,
 ) -> Result<RepositorySnapshot, AppError> {
     let session = repository_session(repo_id, state)?;
     let _operation = session.operation.lock().map_err(state_error)?;
-    build_snapshot(repo_id.to_owned(), &session)
+    build_snapshot_with_status(repo_id.to_owned(), &session, include_initial_file_status)
 }
 
 fn startup_snapshot_for_id(
@@ -4102,12 +4108,25 @@ fn startup_snapshot_for_id(
 }
 
 fn build_snapshot(id: String, session: &RepositorySession) -> Result<RepositorySnapshot, AppError> {
+    build_snapshot_with_status(id, session, false)
+}
+
+fn build_snapshot_with_status(
+    id: String,
+    session: &RepositorySession,
+    include_initial_file_status: bool,
+) -> Result<RepositorySnapshot, AppError> {
     session.with_read_policy(|| {
         let show_checkpoints = session.show_checkpoints.load(Ordering::Relaxed);
+        let read = if include_initial_file_status {
+            snapshot_with_initial_file_status
+        } else {
+            snapshot_with_limits_fast_and_checkpoint_visibility
+        };
         let snapshot = RepositorySnapshot {
             id,
             show_checkpoints,
-            data: snapshot_with_limits_fast_and_checkpoint_visibility(
+            data: read(
                 &session.path,
                 session.history_limit.load(Ordering::Relaxed),
                 session.status_limit.load(Ordering::Relaxed),

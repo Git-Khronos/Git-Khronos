@@ -71,7 +71,7 @@ for (const scan of ['clean', 'failed then dirty'] as const) {
   test(`a newly opened checkout stays unknown until the first working-tree scan is ${scan}`, async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('#unstaged-files-list')).toBeVisible();
-    const fixture = await page.evaluate(async (scan) => {
+    const fixture = await page.evaluate(async () => {
       const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
       const git = app.git;
       const current = git.repository();
@@ -86,28 +86,25 @@ for (const scan of ['clean', 'failed then dirty'] as const) {
         { path: 'modified.txt', indexStatus: ' ', worktreeStatus: 'M', conflicted: false },
         { path: 'new.txt', indexStatus: '?', worktreeStatus: '?', conflicted: false },
       ] };
-      const trackedSnapshot = scan === 'clean' ? snapshot : { ...snapshot,
-        status: { ...snapshot.status, unstaged: 1, entryCount: 1, entries: dirty.entries.slice(0, 1) } };
-      const calls = { metadata: 0, status: [] as Array<(value: 'fail' | 'clean' | 'dirty') => void> };
+      const calls = { complete: [] as Array<(value: 'fail' | 'clean' | 'dirty') => void>,
+        redundantStatus: 0, fullStatusRequested: true };
       (window as any).__firstStatus = calls;
       (window as any).__TAURI_INTERNALS__ = { invoke: (command: string, args: any) => {
         if (command === 'open_repository') return Promise.resolve(snapshot);
         if (command === 'refresh_repository' && args.repoId === snapshot.id) {
-          calls.metadata++;
-          return Promise.resolve(trackedSnapshot);
+          calls.fullStatusRequested &&= args.includeInitialFileStatus === true;
+          return new Promise((resolve, reject) => calls.complete.push(value => value === 'fail'
+            ? reject(new Error('Owned first status failure')) : resolve({ ...snapshot, status: value === 'clean' ? clean : dirty })));
         }
         if (command === 'refresh_repository_status' && args.repoId === snapshot.id) {
-          // A focus refresh may run before the deferred initial scan. It is
-          // not the first scan owned by the deferred loading/retry flow.
-          if (!calls.metadata) return Promise.reject(new Error('Owned early focus read'));
-          return new Promise((resolve, reject) => calls.status.push(value => value === 'fail'
-            ? reject(new Error('Owned first status failure')) : resolve(value === 'clean' ? clean : dirty)));
+          calls.redundantStatus++;
+          return Promise.reject(new Error('Unexpected standalone status during initial hydration'));
         }
         return Promise.reject(new Error(`Unexpected ${command}`));
       } };
       await app.openRepositoryPath(path);
       return path;
-    }, scan);
+    });
     await expect(page.locator('.status-repository-path')).toHaveText(fixture);
     const sidebar = page.getByRole('button', { name: /Working Directory/ });
     const panel = page.getByRole('region', { name: 'Working directory status' });
@@ -116,9 +113,9 @@ for (const scan of ['clean', 'failed then dirty'] as const) {
     await expect(page.getByText('No unstaged files', { exact: true })).toHaveCount(0);
     await expect(page.locator('.commit-row[data-commit-oid]').first()).toBeVisible();
     const reply = (value: 'fail' | 'clean' | 'dirty') =>
-      page.evaluate(value => (window as any).__firstStatus.status.shift()(value), value);
+      page.evaluate(value => (window as any).__firstStatus.complete.shift()(value), value);
     const awaitRead = () => expect.poll(() =>
-      page.evaluate(() => (window as any).__firstStatus.status.length)).toBeGreaterThan(0);
+      page.evaluate(() => (window as any).__firstStatus.complete.length)).toBeGreaterThan(0);
     await awaitRead();
     await expect(panel.getByRole('status')).toBeVisible();
     await expect(sidebar).toContainText('Loading changes');
@@ -139,5 +136,9 @@ for (const scan of ['clean', 'failed then dirty'] as const) {
       await expect(page.getByText('No unstaged files', { exact: true })).toBeVisible();
     }
     await expect(panel).toHaveCount(0);
+    expect(await page.evaluate(() => {
+      const { fullStatusRequested, redundantStatus } = (window as any).__firstStatus;
+      return { fullStatusRequested, redundantStatus };
+    })).toEqual({ fullStatusRequested: true, redundantStatus: 0 });
   });
 }

@@ -25,14 +25,18 @@ def first_status_environment(fixtures):
 set -eu
 gate={shlex.quote(str(gate))}
 if [ "${{1:-}}" = -C ] && [ "${{2:-}}" = {shlex.quote(str(fixtures.root / CHECKOUT))} ]; then
-  status=no porcelain=no complete=no
+  status=no porcelain=no complete=no tracked=no
   for arg do
     case "$arg" in
       status) status=yes ;;
       --porcelain=v1) porcelain=yes ;;
       --untracked-files=normal|--untracked-files=all) complete=yes ;;
+      --untracked-files=no) tracked=yes ;;
     esac
   done
+  if [ "$status:$porcelain:$tracked" = yes:yes:yes ]; then
+    touch "$gate/tracked-only"
+  fi
   if [ "$status:$porcelain:$complete" = yes:yes:yes ]; then
     # A full diagnostic pipe must not block the app before it can read status.
     touch "$gate/diagnostics-started"
@@ -53,7 +57,7 @@ exec {shlex.quote(str(Path(real_git).resolve(strict=True)))} "$@"
 
 
 def first_status(driver, fixtures, report):
-    from native_acceptance import open_ui
+    from native_acceptance import restore_ui
 
     repo = fixtures.repository(CHECKOUT, commits=2)
     (repo / 'staged.txt').write_text('one staged line\n')
@@ -64,7 +68,7 @@ def first_status(driver, fixtures, report):
     before = checkout_footprint(fixtures, repo, files)
     gate = fixtures.root / GATE
     try:
-        repo_id = open_ui(driver, repo)
+        restore_ui(driver, repo)
         deadline = time.monotonic() + 10
         while not (gate / 'entered').is_file():
             if time.monotonic() >= deadline:
@@ -72,6 +76,7 @@ def first_status(driver, fixtures, report):
                     raise TimeoutError('The first file scan stalled while writing owned Git diagnostics')
                 raise TimeoutError('The packaged app did not start its first complete file scan')
             time.sleep(.05)
+        assert not (gate / 'tracked-only').exists(), 'Startup repeated the file scan with a tracked-only snapshot'
         # Sample while the native Git process is still blocked. Do not inject
         # renderer state, release the read early, or wait for a false zero to disappear.
         pending = driver.script("""return {
@@ -98,4 +103,4 @@ def first_status(driver, fixtures, report):
     driver.screenshot(Path(report['artifactsDirectory']) / 'first-status-loaded.png')
     report['scenarios'].append('native-first-file-scan-publishes-real-staged-and-unstaged-recaps-without-writes')
     report['scenarios'].append('native-first-file-scan-drains-large-diagnostics-without-blocking-status')
-    return repo, repo_id
+    return repo, driver.invoke('open_repository', path=str(repo))['id']

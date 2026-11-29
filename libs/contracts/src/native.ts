@@ -693,7 +693,7 @@ export const open_repository: (args: { path: string }) => Promise<RepositorySnap
 export const inspect_saved_checkout_status: (args: { path: string; operationId: string }) => Promise<SavedCheckoutStatus> = /* @__PURE__ */ __bindCommand__("inspect_saved_checkout_status");
 export const clone_repository: (args: { remote: string; parentPath: string; folder: string; branch?: string | null; depth?: number | null; recurseSubmodules?: boolean | null; operationId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("clone_repository");
 export const initialize_repository: (args: { parentPath: string; folder: string; initialBranch: string; createReadme: boolean }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("initialize_repository");
-export const refresh_repository: (args: { repoId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("refresh_repository");
+export const refresh_repository: (args: { repoId: string; includeInitialFileStatus?: boolean | null }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("refresh_repository");
 export const refresh_repository_status: (args: { repoId: string }) => Promise<RepositoryStatus> = /* @__PURE__ */ __bindCommand__("refresh_repository_status");
 export const diagnose_signing: (args: { repoId: string }) => Promise<SigningDiagnostic> = /* @__PURE__ */ __bindCommand__("diagnose_signing");
 export const load_more_commits: (args: { repoId: string }) => Promise<CommitHistoryPage> = /* @__PURE__ */ __bindCommand__("load_more_commits");

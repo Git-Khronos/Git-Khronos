@@ -1459,6 +1459,25 @@ pub fn snapshot_with_limits_fast_and_checkpoint_visibility(
     )
 }
 
+/// Hydrates startup metadata and the first authoritative working-tree list
+/// together, without scanning linked checkouts or computing all upstream counts.
+pub fn snapshot_with_initial_file_status(
+    path: &Path,
+    commit_limit: usize,
+    status_limit: usize,
+    show_checkpoints: bool,
+) -> Result<RepositoryData, AppError> {
+    snapshot_with_options(
+        path,
+        commit_limit,
+        status_limit,
+        false,
+        false,
+        "normal",
+        show_checkpoints,
+    )
+}
+
 /// Builds the first-frame snapshot without walking the working tree.
 ///
 /// A tracked-file status scan can take tens of seconds on cold, very large
@@ -1504,8 +1523,11 @@ fn snapshot_with_options(
     show_checkpoints: bool,
 ) -> Result<RepositoryData, AppError> {
     snapshot_with_checkout_retry(|| {
+        // The complete first file list is published with this snapshot, not
+        // checked by a second status IPC. Bracket its read with HEAD samples.
+        let head_before = (untracked_files == "normal").then(|| read_snapshot_head(path));
         let status = read_status_with_limit_mode(path, status_limit, untracked_files)?;
-        snapshot_with_status(
+        let snapshot = snapshot_with_status(
             path,
             commit_limit,
             include_linked_worktree_status,
@@ -1513,7 +1535,11 @@ fn snapshot_with_options(
             true,
             show_checkpoints,
             status,
-        )
+        )?;
+        if head_before.is_some_and(|head| head != snapshot.head_oid) {
+            return Err(checkout_changed_during_snapshot());
+        }
+        Ok(snapshot)
     })
 }
 
@@ -1524,16 +1550,29 @@ fn snapshot_with_checkout_retry(
     // process can cross those reads, even when both branches share one tip.
     // Compare the already gathered samples; the stable path adds no Git reads.
     for _ in 0..2 {
-        let snapshot = read()?;
-        if snapshot_checkout_agrees(&snapshot) {
-            return Ok(snapshot);
+        match read() {
+            Ok(snapshot) if snapshot_checkout_agrees(&snapshot) => return Ok(snapshot),
+            Ok(_) => {}
+            Err(error) if error.kind == "checkoutChangedDuringRead" => {}
+            Err(error) => return Err(error),
         }
     }
-    Err(AppError::new(
+    Err(checkout_changed_during_snapshot())
+}
+
+fn checkout_changed_during_snapshot() -> AppError {
+    AppError::new(
         "checkoutChangedDuringRead",
         "The checkout changed while Git Khronos was reading the repository.",
         Some("Wait for the other Git operation to finish, then refresh or reopen the repository."),
-    ))
+    )
+}
+
+fn read_snapshot_head(path: &Path) -> Option<String> {
+    run_git(path, &["rev-parse", "--verify", "HEAD"])
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
 fn snapshot_checkout_agrees(snapshot: &RepositoryData) -> bool {
@@ -1642,10 +1681,7 @@ fn snapshot_with_status(
                 )?,
                 &stashes,
             );
-            let head_oid = run_git(path, &["rev-parse", "--verify", "HEAD"])
-                .ok()
-                .filter(|output| output.status.success())
-                .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned());
+            let head_oid = read_snapshot_head(path);
             Ok::<_, AppError>((stashes, commits, head_oid))
         })();
         fn join<T>(handle: thread::ScopedJoinHandle<'_, T>) -> T {
@@ -16702,6 +16738,30 @@ exec "$KHRONOS_REVIEWED_PUSH_REAL_GIT" "$@"
             .expect("fast topic branch");
         assert_eq!(fast_topic.upstream.as_deref(), Some("origin/topic"));
         assert_eq!(fast_topic.tracking, None);
+    }
+
+    #[test]
+    fn initial_file_status_hydrates_untracked_entries_and_preserves_head() {
+        let repo = TestRepository::new();
+        repo.write("fixture.txt", "one\n");
+        stage_all(&repo.path).unwrap();
+        commit(&repo.path, "Fixture").unwrap();
+        repo.write("fixture.txt", "two\n");
+        repo.write("untracked.txt", "new\n");
+        let startup = snapshot_with_limits_startup(&repo.path, 5, 20).unwrap();
+        let initial = snapshot_with_initial_file_status(&repo.path, 5, 20, false).unwrap();
+        assert_eq!(startup.status.files_unscanned, Some(true));
+        assert_eq!(initial.status.files_unscanned, None);
+        assert_eq!(initial.head_oid, startup.head_oid);
+        assert_eq!(initial.status.branch, startup.status.branch);
+        assert_eq!((initial.status.unstaged, initial.status.untracked), (1, 1));
+        assert!(
+            initial
+                .status
+                .entries
+                .iter()
+                .any(|entry| entry.path == "untracked.txt")
+        );
     }
 
     #[test]

@@ -1065,11 +1065,22 @@ export class GitKhronosService implements OnDestroy {
         return false;
       }
       const generation = this.statusGeneration(repositoryId);
-      const snapshot = await ipc.refresh_repository({ repoId: repositoryId });
+      const includeInitialFileStatus = Boolean(this.repositories()
+        .find(candidate => candidate.id === repositoryId)?.status.filesUnscanned);
+      const snapshot = await ipc.refresh_repository(includeInitialFileStatus
+        ? { repoId: repositoryId, includeInitialFileStatus } : { repoId: repositoryId });
       if (!ownsRepository() || snapshot.id !== repositoryId || snapshot.path !== repository.path) return false;
       if (generation !== this.statusGeneration(repositoryId)) {
         if (this.deferredMetadataPhase(repositoryId, workspaceId)) this.deferMetadataRefresh(repositoryId, { workspaceId });
         onDeferred?.();
+        return true;
+      }
+      if (includeInitialFileStatus) {
+        if (snapshot.status.filesUnscanned || this.pendingWorkingTreeMutations.has(repositoryId)) return false;
+        // This native snapshot already includes normal untracked discovery.
+        // Publish it atomically with HEAD and history, without another status read.
+        this.storeSnapshot(snapshot);
+        this.setDeferredMetadataState(repositoryId, undefined, workspaceId);
         return true;
       }
       const refreshed = await this.storeRefreshedSnapshot(snapshot);
