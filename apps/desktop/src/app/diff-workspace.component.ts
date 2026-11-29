@@ -7,6 +7,18 @@ import { IconComponent } from './icon.component';
 import { calculateVirtualWindow } from './virtual-list';
 import { renderDiffLines, splitRenderedDiff, summarizeRenderedDiff, tokenizeDiffLine } from './diff-rendering';
 
+const DIFF_ROW_CHUNK_THRESHOLD = 1_500;
+const DIFF_ROW_CHUNK_SIZE = 64;
+
+function diffRowGroups<T>(rows: readonly T[]): readonly (readonly T[])[] {
+  if (rows.length <= DIFF_ROW_CHUNK_THRESHOLD) return [rows];
+  const groups: T[][] = [];
+  for (let start = 0; start < rows.length; start += DIFF_ROW_CHUNK_SIZE) {
+    groups.push(rows.slice(start, start + DIFF_ROW_CHUNK_SIZE));
+  }
+  return groups;
+}
+
 @Component({
   selector: 'gk-diff-workspace',
   imports: [IconComponent, FileBlameComponent, FileHistoryComponent, FileMediaComponent],
@@ -106,7 +118,8 @@ export class DiffWorkspaceComponent {
     const diff = this.model().activeDiff();
     return renderDiffLines(diff?.patch, diff?.path ?? '');
   });
-  protected readonly splitDiffRows = computed(() => splitRenderedDiff(this.diffLines()));
+  protected readonly splitDiffRowGroups = computed(() => diffRowGroups(splitRenderedDiff(this.diffLines())));
+  protected readonly unifiedDiffRowGroups = computed(() => diffRowGroups(this.diffLines()));
   protected readonly tokenizeBlame = (text: string, path: string) => tokenizeDiffLine([{ text, changed: false }], path);
 
   protected readonly diffStats = computed(() => summarizeRenderedDiff(this.diffLines()));

@@ -4730,6 +4730,25 @@ This change was not retained. Script and receipts:
 the number of independent row layout regions rather than remove
 off-screen layout skipping.
 
+Grouping large unwrapped diffs into 64-row containment regions kept
+all 6,000 change lines mounted. With two interleaved samples per build,
+click-to-next-frame medians moved from 1394 to 718 ms; first-row DOM
+was roughly unchanged (457 to 469 ms). The initial Hunk edge jump
+took longer in isolation (1506 to 1835 ms), while Inline improved
+(128 to 44 ms) and Split was similar (98 to 92 ms). A second
+interleaved run found the same trade-off: faster opening (1286 to
+682 ms), slower first Hunk viewport scroll (1421 to 1729 ms), and a
+much faster edge jump after that first scroll (273 to 15 ms). These
+scroll probes include geometry reads; no steady scrolling FPS or
+paint-time claim is made. The change retains the faster opening and
+subsequent jumps while leaving the first Hunk scroll as a profiling
+target. Wrapped diffs still use per-row containment.
+
+All eight packaged runs preserved exact diff text and checkout bytes.
+Browser tests verified viewport-end scrolling, distant hunk navigation
+in all layouts, and wrap switching. The patch, archive, scripts and
+reports are under `target/local-review/dev-diff-row-containment.r7fdkZ`.
+
 ### Selected stash: scope planning versus Git execution
 
 For 512 selections from a synthetic inventory of 100,000 paths, the

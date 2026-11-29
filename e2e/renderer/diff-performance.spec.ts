@@ -117,6 +117,10 @@ test('renders a large undecorated patch as exact plain text in each diff layout'
   for (const mode of ['Hunk', 'Inline']) {
     await layout.getByRole('button', { name: mode, exact: true }).click();
     await expect(inlineCodes).toHaveCount(source.length);
+    const groups = page.locator('.focus-diff-view .diff-row-group.chunked');
+    await expect(groups).toHaveCount(Math.ceil((source.length + 1) / 64));
+    await expect(groups.first()).toHaveCSS('content-visibility', 'auto');
+    await expect(inlineCodes.first().locator('xpath=../..')).toHaveCSS('content-visibility', 'visible');
     await expect(page.locator('.focus-diff-line.context code span')).toHaveCount(0);
     expect(await inlineCodes.evaluateAll(nodes => nodes.map(node => node.textContent))).toEqual(source);
   }
@@ -124,8 +128,58 @@ test('renders a large undecorated patch as exact plain text in each diff layout'
   const split = page.locator('.split-diff-body');
   await expect(split.locator('code')).toHaveCount(source.length * 2);
   await expect(split.locator('code span')).toHaveCount(0);
+  await expect(split.locator('.diff-row-group.chunked').first()).toHaveCSS('content-visibility', 'auto');
+  const lastLine = split.locator('[data-side="After"] code').last();
+  // A skipped final group can grow after it comes into view. Read the
+  // updated scroll range before checking the real end of the diff.
+  await split.evaluate(list => { list.scrollTop = list.scrollHeight; });
+  await expect.poll(async () => {
+    await split.evaluate(list => { list.scrollTop = list.scrollHeight; });
+    return lastLine.evaluate(element => {
+      const rect = element.getBoundingClientRect();
+      const viewport = element.closest('.split-diff-body')!.getBoundingClientRect();
+      return rect.top >= viewport.top && rect.bottom <= viewport.bottom + 1;
+    });
+  }).toBe(true);
   for (const side of ['Before', 'After']) {
     const codes = split.locator(`[data-side="${side}"] code`);
     expect(await codes.evaluateAll(nodes => nodes.map(node => node.textContent))).toEqual(source);
   }
+});
+
+test('jumps to a distant hunk in a grouped diff and keeps exact source text', { tag: '@diff-workspace' }, async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/?compare-commits&diff-viewer=hunk');
+  await expect(page.locator('.focus-diff-view')).toBeVisible();
+  await page.evaluate(() => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const source = Array.from({ length: 1_700 }, (_, i) => ` const shared_${i} = "content";`);
+    app.git.comparisonFileDiff.update((diff: any) => ({
+      ...diff, path: 'large.ts',
+      patch: ['@@ -1,1701 +1,1701 @@', '-first before', '+first after', ...source,
+        '@@ -1800 +1800 @@', '-last before', '+last after', ''].join('\n'),
+    }));
+  });
+  const diff = page.getByRole('region', { name: 'Diff viewer' });
+  const layouts = diff.getByRole('group', { name: 'Diff layout' });
+  const isHunkInView = (element: Element) => {
+    const viewport = element.closest('.focus-diff-view, .split-diff-body')!.getBoundingClientRect();
+    const row = element.getBoundingClientRect();
+    return row.height > 0 && row.top >= viewport.top && row.bottom <= viewport.bottom;
+  };
+  for (const mode of ['Hunk', 'Inline', 'Split']) {
+    await layouts.getByRole('button', { name: mode, exact: true }).click();
+    const lastHunk = diff.locator('[data-diff-hunk="1"]');
+    const firstHunk = diff.locator('[data-diff-hunk="0"]');
+    await diff.getByRole('button', { name: 'Jump to change 1' }).click();
+    await expect.poll(() => firstHunk.evaluate(isHunkInView)).toBe(true);
+    await diff.getByRole('button', { name: 'Jump to change 2' }).click();
+    await expect(lastHunk).toHaveClass(/active-hunk/);
+    await expect.poll(() => lastHunk.evaluate(isHunkInView)).toBe(true);
+    const addition = diff.locator('[data-diff-new-line="1800"] code');
+    expect(await addition.textContent()).toBe('+last after');
+  }
+  await diff.getByRole('button', { name: /^(Word )?Wrap$/i }).click();
+  await expect(diff).toHaveClass(/word-wrap/);
+  await expect(diff.locator('.diff-row-group.chunked').first()).toHaveCSS('display', 'contents');
 });

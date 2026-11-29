@@ -132,6 +132,17 @@ gk-diff-workspace { display: contents; }
 .diff-content-shell.insight-open > .focus-diff-view, .diff-content-shell.insight-open > .split-diff, .diff-content-shell.insight-open > .diff-minimap { display: none; }
 .focus-diff-view, .split-diff-body { min-width: 0; overflow: auto; background: #171722; font: var(--diff-font-size, 12px)/1.55 "SFMono-Regular", Consolas, "Liberation Mono", monospace; tab-size: var(--diff-tab-size, 4); }
 .focus-diff-view { padding: 8px 0 18px; }
+/* Large unwrapped patches keep the whole document selectable but ask the
+   WebView to manage off-screen containment in groups, not per source line. */
+.diff-row-group { display: contents; }
+.diff-workspace:not(.word-wrap) .diff-row-group.chunked {
+  display: flow-root;
+  content-visibility: auto;
+  --diff-estimated-row: max(22px, calc(var(--diff-font-size, 12px) * 1.55 + 4px));
+  contain-intrinsic-block-size: auto calc(var(--diff-group-rows) * var(--diff-estimated-row));
+}
+.diff-workspace:not(.word-wrap) .focus-diff-view .diff-row-group.chunked { --diff-estimated-row: max(26px, calc(var(--diff-font-size, 12px) * 1.55 + 4px)); }
+.diff-workspace:not(.word-wrap) .diff-row-group.chunked > :is(.focus-diff-line, .split-row) { content-visibility: visible; contain-intrinsic-block-size: none; }
 .focus-diff-line { min-width: max-content; display: grid; grid-template-columns: 48px 48px minmax(calc(100cqw - 144px), max-content); min-height: 22px; }
 // Match the source line box plus vertical padding, including larger user fonts.
 .focus-diff-line { content-visibility: auto; contain-intrinsic-block-size: auto max(22px, calc(var(--diff-font-size, 12px) * 1.55 + 4px)); }
@@ -213,6 +224,9 @@ gk-diff-workspace { display: contents; }
   .split-diff-head .split-diff-stacked-head { display: flex; border-left: 0; color: #8f8da1; letter-spacing: .035em; }
   .split-row { min-width: 100%; grid-template-columns: minmax(0, 1fr); border-bottom: 1px solid #29283a; }
   .split-row { contain-intrinsic-block-size: auto calc(2 * max(22px, calc(var(--diff-font-size, 12px) * 1.55 + 4px)) + 1px); }
+  .diff-workspace:not(.word-wrap) .split-diff-body .diff-row-group.chunked {
+    --diff-estimated-row: calc(2 * max(22px, calc(var(--diff-font-size, 12px) * 1.55 + 4px)) + 1px);
+  }
   .split-side { grid-template-columns: 46px 42px minmax(0, 1fr); }
   .split-side::before { display: flex; align-items: center; justify-content: center; border-right: 1px solid #2e2d40; color: #77758b; content: attr(data-side); font: 750 9px/1 ui-sans-serif, system-ui, sans-serif; letter-spacing: .035em; text-transform: uppercase; }
   .split-side + .split-side { border-top: 1px solid #3d3c50; border-left: 0; }
