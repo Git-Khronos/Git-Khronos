@@ -1207,6 +1207,34 @@ test('moves files between change lists before Git responds and offers per-file d
     .filter((command: string) => command !== 'refresh_repository_status'))).toEqual(['stage_path', 'unstage_path', 'preview_discard']);
 });
 
+test('remounts collapsed file lists at the top without resetting the other list', async ({ page }) => {
+  await page.evaluate(() => {
+    const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const repo = git.repository();
+    const entries = Array.from({ length: 240 }, (_, i) => ({
+      path: (i < 120 ? 'staged-' : 'unstaged-') + (i % 120) + '.ts',
+      indexStatus: i < 120 ? 'M' : ' ', worktreeStatus: i < 120 ? ' ' : 'M', conflicted: false,
+    }));
+    git.repositories.update((repositories: any[]) => repositories.map(item => item.id === repo.id
+      ? { ...item, status: { ...repo.status, entries, staged: 120, unstaged: 120, untracked: 0, entryCount: 240 } }
+      : item));
+  });
+  const staged = page.locator('#staged-files-list');
+  const unstaged = page.locator('#unstaged-files-list');
+  for (const list of [staged, unstaged]) {
+    await list.press('End');
+    await expect.poll(() => list.evaluate(element => element.scrollTop)).toBeGreaterThan(100);
+  }
+  const stagedToggle = page.getByRole('button', { name: /^Staged Files/ });
+  await stagedToggle.click();
+  await expect(staged).toHaveCount(0);
+  await expect.poll(() => unstaged.evaluate(element => element.scrollTop)).toBeGreaterThan(100);
+  await stagedToggle.click();
+  await expect(staged.getByRole('button', { name: 'View staged changes in staged-0.ts' })).toBeVisible();
+  await expect.poll(() => staged.evaluate(element => element.scrollTop)).toBe(0);
+  await expect.poll(() => unstaged.evaluate(element => element.scrollTop)).toBeGreaterThan(100);
+});
+
 test('resizes and remembers staged and unstaged file viewports independently', async ({ page }) => {
   const stagedResizer = page.getByRole('separator', { name: 'Resize Staged Files section' });
   const stagedList = page.locator('#staged-files-list');

@@ -4469,6 +4469,17 @@ creating syntax-token elements, preserving exact text in Hunk, Inline
 and Split layouts and leaving the checkout unchanged. This is a DOM
 size result, not an end-to-end diff-render timing claim.
 
+Removing a synchronous scroll-position read from Changed Files mount
+preserved list collapse, reopen, resizing and keyboard navigation in 10
+renderer checks. The packaged before/after first-file-row DOM medians on
+the first restored fixture were 1119 → 1123 ms for 20,000 commits and
+1342 → 1185 ms for 100,000 commits, with two samples per package in each
+order. The second-fixture medians improved in both orders, but the
+post-window interval moved in both directions and the small cohorts
+do not establish a general startup speedup. All eight packaged runs
+passed. The exact patch, archive and comparison reports are under
+`target/local-review/dev-startup-scroll-layout.Ahj5TA`.
+
 Use `--diagnose-startup` on the runner to collect first-row observations for
 all four attempts, and `--candidate-first` to repeat in reverse order. The
 comparison reports `rendererGraphDomMs` for a fixture only when every attempt

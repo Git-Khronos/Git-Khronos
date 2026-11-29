@@ -2578,13 +2578,11 @@ export class AppComponent implements OnInit, OnDestroy {
         untracked(() => this.fileContentDialog.set(null));
       }
     });
+    // A newly mounted list starts at the top. Reset on removal instead
+    // of forcing layout by reading scrollTop while the first rows mount.
     effect(() => {
-      const unstaged = this.unstagedFilesList()?.nativeElement;
-      const staged = this.stagedFilesList()?.nativeElement;
-      untracked(() => {
-        this.workingTreeFilesScrollTop.unstaged.set(unstaged?.scrollTop ?? 0);
-        this.workingTreeFilesScrollTop.staged.set(staged?.scrollTop ?? 0);
-      });
+      if (!this.unstagedFilesList()) this.workingTreeFilesScrollTop.unstaged.set(0);
+      if (!this.stagedFilesList()) this.workingTreeFilesScrollTop.staged.set(0);
     });
     effect(() => {
       this.git.activeRepositoryId();
