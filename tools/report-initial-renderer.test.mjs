@@ -237,12 +237,13 @@ test('counts the immediate workspace import separately without counting optional
   assert.throws(() => initialRendererReport(index, metadata, budget), /workspace-helper.js/);
 });
 
-test('startup includes the immediately loaded authentication listener and excludes optional workspace dialogs', () => {
+test('startup includes native startup listeners and excludes optional workspace dialogs', () => {
   const metadata = structuredClone(metagraph);
   metadata.outputs['main.js'].imports.push({ kind: 'dynamic-import', path: 'workspace.js' });
   metadata.outputs['workspace.js'] = {
     entryPoint: 'apps/desktop/src/app/app.component.ts', bytes: 50, imports: [
       { kind: 'dynamic-import', path: 'authentication.js' },
+      { kind: 'dynamic-import', path: 'incoming-links.js' },
       { kind: 'dynamic-import', path: 'dialog.js' },
     ],
   };
@@ -251,10 +252,16 @@ test('startup includes the immediately loaded authentication listener and exclud
       { kind: 'import-statement', path: 'core.js' },
     ],
   };
+  metadata.outputs['incoming-links.js'] = {
+    entryPoint: 'apps/desktop/src/app/incoming-links-controller.ts',
+    bytes: 8,
+    imports: [{ kind: 'import-statement', path: 'shared.js' }],
+  };
   const startup = initialRendererReport(index, metadata, budget).workspaceStartup;
-  assert.equal(startup.totalBytes, 214);
+  assert.equal(startup.totalBytes, 222);
   assert.deepEqual(startup.additionalAssets, [
     { path: 'authentication.js', bytes: 20 },
+    { path: 'incoming-links.js', bytes: 8 },
     { path: 'workspace.js', bytes: 50 },
   ]);
 });

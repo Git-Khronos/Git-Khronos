@@ -33,7 +33,10 @@ export function budgetBytes(value) {
 }
 
 const workspaceEntryPoint = 'apps/desktop/src/app/app.component.ts';
-const authenticationEntryPoint = 'apps/desktop/src/app/authentication.component.ts';
+const startupFeatureEntryPoints = new Set([
+  'apps/desktop/src/app/authentication.component.ts',
+  'apps/desktop/src/app/incoming-links-controller.ts',
+]);
 // A smaller shell should not hide growth in code immediately loaded after it.
 const workspaceStartupLimitBytes = 1_400_000;
 
@@ -78,9 +81,10 @@ function rankInputs(metadata, paths) {
 
 function workspaceStartupReport(metadata, initial) {
   // StartupComponent loads AppComponent immediately via a dynamic import.
-  // AppComponent in turn unconditionally loads its authentication listener.
-  // Follow those known startup boundaries and static edges, not dialogs that
-  // defer until the user opens one. These offline bytes are not paint timing.
+  // The desktop also loads authentication and incoming-link listeners
+  // during startup, including before a saved repository has opened.
+  // Follow those known boundaries and static edges, not optional dialogs.
+  // These offline bytes are not paint timing.
   const roots = new Set();
   for (const output of initial.keys()) {
     for (const dependency of buildOutput(metadata, output).imports) {
@@ -103,7 +107,7 @@ function workspaceStartupReport(metadata, initial) {
     for (const dependency of output.imports) {
       if (dependency.external || dependency.kind !== 'dynamic-import') continue;
       const lazyPath = localOutputPath(dependency.path);
-      if (metadata.outputs[lazyPath]?.entryPoint === authenticationEntryPoint) pending.push(lazyPath);
+      if (startupFeatureEntryPoints.has(metadata.outputs[lazyPath]?.entryPoint)) pending.push(lazyPath);
     }
   }
   const additionalAssets = [...additional].sort(([a], [b]) => a.localeCompare(b))

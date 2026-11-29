@@ -4274,6 +4274,20 @@ with overlapping ranges and two runs per package. The small samples do
 not establish a regression, but they did not justify the additional
 renderer state as a startup optimization.
 
+A later paired run compared packaged startup before and after overlapping
+incoming-link code loading with system detection, and reading the inbox and
+session policies concurrently. With two interleaved runs per package:
+
+| History | First graph, previous → candidate | Both line totals, previous → candidate |
+| --- | ---: | ---: |
+| 20,000 commits | 968 → 857 ms | 1174 → 1053 ms |
+| 100,000 commits | 542 → 533 ms | 713 → 682 ms |
+
+This measures the combined startup change, not either edit in isolation.
+The 20,000-commit workload still misses both restore targets. The workspace
+startup byte budget includes the incoming-link module even though the
+desktop loads it dynamically.
+
 For repeatable comparisons, run the standalone
 `desktop:native-large-repo-performance` target with an explicit package
 and reviewed SHA-256, then compare the retained `report.json` files:
