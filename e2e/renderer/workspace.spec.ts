@@ -6568,6 +6568,31 @@ test('clamps fitting graph paths at the right-hand limit without moving the left
   }
 });
 
+test('keyboard focus reveals the author filter in a horizontally scrolled graph', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const settings = page.getByRole('button', { name: 'Configure graph columns' });
+  await settings.click();
+  await page.locator('.column-settings').getByRole('checkbox', { name: 'Author', exact: true }).check();
+  await page.locator('.column-settings').getByRole('checkbox', { name: 'SHA', exact: true }).check();
+  await settings.click();
+
+  const list = page.locator('.commit-list');
+  const header = page.locator('.graph-columns');
+  await expect.poll(() => list.evaluate(element => element.scrollWidth - element.clientWidth)).toBeGreaterThan(0);
+  const filter = page.getByRole('button', { name: 'Filter commits by author' });
+  await filter.focus();
+  await expect(filter).toBeFocused();
+  await expect.poll(() => filter.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    return element.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  })).toBe(true);
+  const left = await list.evaluate(element => element.scrollLeft);
+  expect(left).toBeGreaterThan(0);
+  await expect.poll(() => header.evaluate(element => element.scrollLeft)).toBe(left);
+  await filter.press('Enter');
+  await expect(page.getByRole('searchbox', { name: 'Search authors' })).toBeFocused();
+});
+
 test('searches and applies the graph author filter', async ({ page }) => {
   // This exercises filtering, not horizontal graph scrolling. Keep every
   // tested header control out of the settings lane in both browser profiles.
