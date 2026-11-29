@@ -984,9 +984,11 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly hostedReviewRequests = computed(() =>
     hostedReviewRequestsForRemotes(this.git.repository()?.remotes ?? []),
   );
-  private readonly graphCommitByOid = computed(() => new Map(
-    this.graphCommits().map((commit) => [commit.oid, commit] as const),
-  ));
+  private readonly graphCommitByOid = computed(() => {
+    const commitsByOid = new Map<string, CommitSummary>();
+    for (const commit of this.graphCommits()) commitsByOid.set(commit.oid, commit);
+    return commitsByOid;
+  });
   private readonly branchByDecoration = computed(() => {
     const index = new Map<string, Branch>();
     for (const branch of this.graphBranches()) {
@@ -3281,14 +3283,14 @@ export class AppComponent implements OnInit, OnDestroy {
         ? candidates.filter((commit) => commit.decorations.some((decoration) =>
           decoration.startsWith('refs/copilot/checkpoints/'))).map((commit) => commit.oid)
         : []);
-    const parentsByOid = new Map(commits.map((commit) => [commit.oid, commit.parents]));
+    const commitsByOid = this.graphCommitByOid();
     const reachable = new Set<string>();
     const pending = [...visibleTips];
     while (pending.length) {
       const oid = pending.pop()!;
       if (reachable.has(oid)) continue;
       reachable.add(oid);
-      for (const parent of parentsByOid.get(oid) ?? []) pending.push(parent);
+      for (const parent of commitsByOid.get(oid)?.parents ?? []) pending.push(parent);
     }
     return candidates.filter((commit) => reachable.has(commit.oid));
   });
@@ -3456,14 +3458,14 @@ export class AppComponent implements OnInit, OnDestroy {
     const pinned = this.graphBranches().find(
       (branch) => !branch.remote && branch.name === this.pinnedBranch() && this.isBranchGraphVisible(branch.name),
     );
-    const parentsByOid = pinned
-      ? new Map(this.graphCommits().map((commit) => [commit.oid, commit.parents]))
-      : new Map<string, readonly string[]>();
     const pinnedHistory = new Set<string>();
-    let pinnedOid = pinned?.oid;
-    while (pinnedOid && !pinnedHistory.has(pinnedOid)) {
-      pinnedHistory.add(pinnedOid);
-      pinnedOid = parentsByOid.get(pinnedOid)?.[0];
+    if (pinned) {
+      const commitsByOid = this.graphCommitByOid();
+      let pinnedOid: string | undefined = pinned.oid;
+      while (pinnedOid && !pinnedHistory.has(pinnedOid)) {
+        pinnedHistory.add(pinnedOid);
+        pinnedOid = commitsByOid.get(pinnedOid)?.parents[0];
+      }
     }
     const key = `${compact}\0${laneCapacity}\0${pinned?.oid ?? ''}\0${seeded
       .map((lane) => `${lane.oid}:${lane.color}`)
@@ -3622,10 +3624,9 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly highlightedCommitOids = computed<Set<string> | null>(() => {
     if (!this.highlightRelatedCommits() || this.contextMenu() || this.stashContextMenu()) return null;
     const tip = this.hoveredReferenceOid() ?? this.hoveredCommitOid();
-    const commits = this.graphCommits();
-    if (!tip || !commits.length) return null;
-    const parentsByOid = new Map(commits.map((commit) => [commit.oid, commit.parents]));
-    if (!parentsByOid.has(tip)) return null;
+    if (!tip) return null;
+    const commitsByOid = this.graphCommitByOid();
+    if (!commitsByOid.has(tip)) return null;
     const reachable = new Set<string>();
     const pending = [tip];
     while (pending.length) {
@@ -3633,7 +3634,7 @@ export class AppComponent implements OnInit, OnDestroy {
       if (reachable.has(oid)) continue;
       if (reachable.size >= RELATED_COMMIT_VISIT_LIMIT) return null;
       reachable.add(oid);
-      for (const parent of parentsByOid.get(oid) ?? []) pending.push(parent);
+      for (const parent of commitsByOid.get(oid)?.parents ?? []) pending.push(parent);
     }
     return reachable;
   });

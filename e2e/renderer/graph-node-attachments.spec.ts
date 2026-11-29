@@ -793,3 +793,38 @@ test('multi-commit context actions keep cherry-pick and revert in opposite graph
   await revert.click();
   expect(await pendingOids()).toEqual([oids[0], oids[2], oids[4]]);
 });
+
+test('refreshes hovered ancestry when another history page resolves a parent', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.commit-row[data-commit-oid]').first()).toBeVisible();
+  await page.evaluate(() => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const repo = app.git.repository();
+    const template = repo.commits[0];
+    const commits = [
+      { ...template, oid: 'hover-child', subject: 'Hover child', parents: ['hover-parent'], decorations: [] },
+      { ...template, oid: 'hover-other', subject: 'Hover unrelated', parents: [], decorations: [] },
+    ];
+    app.smartBranchVisibility.set(false);
+    app.hiddenBranches.set([]);
+    app.soloBranches.set([]);
+    app.pinnedBranch.set(null);
+    app.git.repositories.update((items: any[]) => items.map(item => item.id === repo.id
+      ? { ...item, commits, branches: [], stashes: [], worktrees: [] } : item));
+  });
+  const row = (oid: string) => page.locator(`.commit-row[data-commit-oid="${oid}"]`);
+  await row('hover-child').hover();
+  await expect(row('hover-child')).toHaveClass(/branch-highlighted/);
+  await expect(row('hover-other')).toHaveClass(/branch-dimmed/);
+  await page.evaluate(() => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const repo = app.git.repository();
+    const parent = { ...repo.commits[0], oid: 'hover-parent', subject: 'Hover parent', parents: ['hover-root'] };
+    const root = { ...parent, oid: 'hover-root', subject: 'Hover root', parents: [] };
+    app.git.repositories.update((items: any[]) => items.map(item => item.id === repo.id
+      ? { ...item, commits: [...item.commits, parent, root] } : item));
+  });
+  await expect(row('hover-parent')).toHaveClass(/branch-highlighted/);
+  await expect(row('hover-root')).toHaveClass(/branch-highlighted/);
+  await expect(row('hover-other')).toHaveClass(/branch-dimmed/);
+});
