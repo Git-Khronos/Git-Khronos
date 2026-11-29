@@ -102,6 +102,50 @@ def large_diff_file_picker(driver, fixtures, report):
     return repository, repo_id
 
 
+def large_plain_diff_rendering(driver, fixtures, report):
+    """The exact Git patch is readable without allocating a syntax element for each line."""
+    repository = fixtures.repository("large-plain-diff-rendering", commits=1)
+    path = repository / "fixture.txt"
+    count = 800
+    old = [f'const before_{i:04d} = "<before & context>";' for i in range(count)]
+    new = [f'const after_{i:04d} = "<after & context>";' for i in range(count)]
+    path.write_text("\n".join(old) + "\n", encoding="utf-8")
+    fixtures.git(repository, "add", "--", path.name)
+    fixtures.git(repository, "commit", "-qm", "Before large plain diff")
+    path.write_text("\n".join(new) + "\n", encoding="utf-8")
+    assert fixtures.git(repository, "diff", "--numstat", "--", path.name) == f"{count}\t{count}\t{path.name}"
+
+    repo_id = open_ui(driver, repository)
+    before = checkout_footprint(fixtures, repository, (path.name,))
+    driver.click_visible(".wip-nav")
+    driver.click_visible('[title="View changes in fixture.txt"]')
+    driver.wait("return !!document.querySelector('.diff-primary-view')")
+    report["largePlainDiffRendering"] = {}
+    for mode in ("hunk", "inline", "split"):
+        driver.click_visible(f'[data-diff-mode="{mode}"]')
+        observation = driver.wait(f"""const mode = {json.dumps(mode)};
+          if (document.querySelector('[data-diff-mode="' + mode + '"]')?.getAttribute('aria-pressed') !== 'true') return null;
+          const split = mode === 'split';
+          const old = [...document.querySelectorAll(split ? '.split-side.deletion code' : '.focus-diff-line.deletion code')];
+          const next = [...document.querySelectorAll(split ? '.split-side.addition code' : '.focus-diff-line.addition code')];
+          if (old.length !== {count} || next.length !== {count}) return null;
+          return {{
+            old: old.map(code => code.textContent),
+            next: next.map(code => code.textContent),
+            tokenElements: [...old, ...next].reduce((total, code) => total + code.children.length, 0),
+          }};
+        """)
+        assert observation["tokenElements"] == 0, (mode, observation["tokenElements"])
+        assert observation["old"] == ["-" + line for line in old], mode
+        assert observation["next"] == ["+" + line for line in new], mode
+        report["largePlainDiffRendering"][mode] = {
+            "changeLines": count * 2, "tokenElements": observation["tokenElements"],
+        }
+    assert checkout_footprint(fixtures, repository, (path.name,)) == before
+    report["scenarios"].append("native-large-plain-diff-keeps-exact-text-without-token-elements")
+    return repository, repo_id
+
+
 def stage_after_patch_like_source_text(driver, fixtures, report):
     repository = fixtures.repository("ui-patch-like-source-text", 2)
     file = repository / "fixture.txt"

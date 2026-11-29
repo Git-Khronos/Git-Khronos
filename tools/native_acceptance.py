@@ -2342,9 +2342,12 @@ def main():
                 repository, repo_id = bisect_can_start_without_switching_dirty_checkout(
                     driver, fixtures, report, verify_dialog_focus=True)
             elif args.suite == "diff-rendering":
-                from native_diff_line_selection_scenarios import large_diff_file_picker, wrapped_diff_rendering
+                from native_diff_line_selection_scenarios import (
+                    large_diff_file_picker, large_plain_diff_rendering, wrapped_diff_rendering,
+                )
                 wrapped_diff_rendering(driver, fixtures, report)
-                repository, repo_id = large_diff_file_picker(driver, fixtures, report)
+                large_diff_file_picker(driver, fixtures, report)
+                repository, repo_id = large_plain_diff_rendering(driver, fixtures, report)
             elif args.suite == "application-updates":
                 progress.enter_phase("application-updates")
                 from native_application_updates_scenarios import application_updates_workflow

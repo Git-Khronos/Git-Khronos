@@ -4454,6 +4454,21 @@ and 1275 → 1253 ms (100,000 commits), with two samples per package.
 All eight acceptance runs passed. The benchmark, packages and
 comparison reports are under `target/local-review/dev-graph-date-format.xEezxM`.
 
+The `0b70381` archive splits that interval further. With 1,000 dirty
+files, publication to the first file-window computation was 24–38 ms,
+the computation took 1–2 ms, and the first file-row DOM followed
+40–281 ms later (245–281 ms in the first fixture of either order).
+These four observations rule out sorting and slicing that first window
+as the main measured cost. The final interval still includes other
+renderer work and observer delivery; it is not a pure paint duration.
+See `target/local-review/dev-startup-file-window.TbEQpF/phase-summary.json`
+and the matching acceptance reports.
+
+The same package also renders a real 1,600-change-line Git patch without
+creating syntax-token elements, preserving exact text in Hunk, Inline
+and Split layouts and leaving the checkout unchanged. This is a DOM
+size result, not an end-to-end diff-render timing claim.
+
 Use `--diagnose-startup` on the runner to collect first-row observations for
 all four attempts, and `--candidate-first` to repeat in reverse order. The
 comparison reports `rendererGraphDomMs` for a fixture only when every attempt
