@@ -26,7 +26,7 @@ def milliseconds(value):
     return value
 
 
-def graph_module_observation(observation, viewport):
+def startup_marks(observation, phases, label):
     marks = observation.get("marks", [])
     if not isinstance(marks, list):
         raise ValueError("invalid renderer startup marks")
@@ -35,11 +35,16 @@ def graph_module_observation(observation, viewport):
         if not isinstance(mark, dict):
             raise ValueError("invalid renderer startup mark")
         phase = mark.get("phase")
-        if phase not in ("graph-module-start", "graph-module-ready"):
+        if phase not in phases:
             continue
         if phase in selected:
-            raise ValueError("duplicate graph module startup mark")
+            raise ValueError(f"duplicate {label} startup mark")
         selected[phase] = milliseconds(mark.get("ms"))
+    return selected
+
+
+def graph_module_observation(observation, viewport):
+    selected = startup_marks(observation, ("graph-module-start", "graph-module-ready"), "graph module")
     started = selected.get("graph-module-start")
     ready = selected.get("graph-module-ready")
     if started is None or ready is None:
@@ -67,6 +72,25 @@ def worktree_observation(observation, installed):
     return metrics
 
 
+def status_observation(observation, file_list):
+    intervals = {
+        "rendererStatusTimerMs": ("status-timer-scheduled", "status-timer-fired"),
+        "rendererStatusRefreshToIpcMs": ("status-refresh-begin", "status-ipc-dispatch"),
+        "rendererStatusIpcMs": ("status-ipc-dispatch", "status-ipc-ready"),
+    }
+    selected = startup_marks(observation, {phase for pair in intervals.values() for phase in pair}, "status")
+    metrics = {}
+    for metric, (start, end) in intervals.items():
+        if start in selected and end in selected:
+            metrics[metric] = milliseconds(selected[end] - selected[start])
+    reply = selected.get("status-ipc-ready")
+    if reply is not None and file_list is not None and reply <= file_list:
+        metrics["rendererStatusReplyToFileListDomMs"] = file_list - reply
+    # A watcher may start refresh before the deferred timer fires. Report
+    # independent intervals rather than attributing every IPC to this timer.
+    return metrics
+
+
 def graph_observation(phases):
     observation = phases.get("rendererGraphObservation")
     if observation is None:
@@ -75,6 +99,7 @@ def graph_observation(phases):
         raise ValueError("invalid renderer graph observation")
     installed = milliseconds(observation.get("observerInstalledMs"))
     metrics = worktree_observation(observation, installed)
+    metrics.update(status_observation(observation, metrics.get("rendererFileListDomMs")))
     # A late observer tells us only that rows existed, not when they appeared.
     if observation["graphPresentAtInstall"] or observation.get("graphDomMs") is None:
         return metrics

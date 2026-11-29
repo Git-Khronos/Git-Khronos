@@ -4557,6 +4557,20 @@ timer change. The package passed 58 focused browser tests and five native
 first-status scenarios, including a held scan and an external HEAD move.
 See `target/local-review/dev-startup-status-next-task.LZpSMI`.
 
+A separate one-run-per-order diagnostic used the normal 150 ms timer and
+instrumented the renderer's callback and IPC. On the first restored
+fixture, the timer took 569 ms (20,000 commits first) or 483 ms (100,000
+first) to fire. It took 194–224 ms on the second fixture. Once the
+refresh began, IPC dispatched in the same observed millisecond, and Git
+Trace2 recorded the first normal status process another 5–9 ms later.
+The complete snapshot IPC took 76–102 ms; its reply preceded the file
+list DOM by 194–195 ms on the first fixture and 66–70 ms on the second.
+These are phase observations, not a speedup or proof of a specific
+slow renderer operation. The next experiment should target first-render
+scheduling, not a shorter nominal timer or a faster Git status command.
+The checksum-pinned package, reports and derived phase breakdown are
+under `target/local-review/dev-startup-status-phases.I7QFxc`.
+
 ### Selected stash: scope planning versus Git execution
 
 For 512 selections from a synthetic inventory of 100,000 paths, the

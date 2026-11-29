@@ -140,6 +140,35 @@ class NativePerformanceComparisonTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate graph module"):
             observe(repeated)
 
+    def test_status_intervals_do_not_depend_on_a_timely_graph_observer_or_timer_causality(self):
+        observation = {
+            "observerInstalledMs": 100, "graphPresentAtInstall": True,
+            "fileListDomMs": 700, "fileListPresentAtInstall": False,
+            "marks": [{"phase": "status-" + phase, "ms": ms} for phase, ms in [
+                ("timer-scheduled", 96), ("refresh-begin", 220), ("ipc-dispatch", 225),
+                ("ipc-ready", 380), ("timer-fired", 500),
+            ]],
+        }
+        observe = API["graph_observation"]
+        phases = {"rendererGraphObservation": observation}
+        metrics = observe(phases)
+        self.assertEqual(metrics["rendererStatusTimerMs"], 404)
+        self.assertEqual(metrics["rendererStatusRefreshToIpcMs"], 5)
+        self.assertEqual(metrics["rendererStatusIpcMs"], 155)
+        self.assertEqual(metrics["rendererStatusReplyToFileListDomMs"], 320)
+        self.assertNotIn("rendererGraphDomMs", metrics)
+        observation["fileListPresentAtInstall"] = True
+        self.assertNotIn("rendererStatusReplyToFileListDomMs", observe(phases))
+        observation["marks"] = observation["marks"][:3]
+        self.assertNotIn("rendererStatusTimerMs", observe(phases))
+        self.assertNotIn("rendererStatusIpcMs", observe(phases))
+        observation["marks"].append({"phase": "status-ipc-ready", "ms": 221})
+        with self.assertRaisesRegex(ValueError, "invalid timing"):
+            observe(phases)
+        observation["marks"].append({"phase": "status-ipc-ready", "ms": 450})
+        with self.assertRaisesRegex(ValueError, "duplicate status"):
+            observe(phases)
+
     def test_working_list_and_recaps_dom_observations_do_not_require_graph_order(self):
         observation = {"observerInstalledMs": 8, "graphPresentAtInstall": False, "graphDomMs": 45,
                        "fileListDomMs": 29, "fileListPresentAtInstall": False,
