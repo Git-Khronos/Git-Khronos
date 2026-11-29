@@ -4316,7 +4316,13 @@ python3 tools/compare-native-performance.py \
 Use fresh, interleaved runs on the same host. The comparison reports medians,
 ranges, and sample counts; it rejects mixed archives within a cohort and
 different recorded display settings between cohorts. It cannot verify the
-host was idle, or establish statistical significance.
+host was idle, or establish statistical significance. When every receipt
+records tab seeding, also examine `graphAfterSeedMs`, `fileListAfterSeedMs`
+and `lineTotalsAfterSeedMs`. These exclude the harness's setup write to
+localStorage but still include reload and WebDriver observation. In a
+same-package control the apparent 20,000-commit graph difference fell
+from 490 ms to 41 ms after separating that write; the remaining difference
+is a reminder to repeat the comparison, not evidence of a product change.
 
 Shared-reference fixtures create local branches, remote-tracking branches, and
 tags with matching names. Under both `core.warnAmbiguousRefs` settings, native

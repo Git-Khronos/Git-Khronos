@@ -45,6 +45,35 @@ class NativePerformanceComparisonTest(unittest.TestCase):
             "candidate": {"median": 15, "min": 15, "max": 15}, "delta": -15,
         })
 
+    def with_seed(self, path, seed):
+        data = json.loads(path.read_text())
+        for row in data["performance"]:
+            row["restoreObservationPhases"] = {"seedPersistedTabsMs": seed}
+        path.write_text(json.dumps(data))
+        return path
+
+    def test_separates_harness_seeding_from_startup_observation(self):
+        baseline = self.with_seed(self.report("before.json", value=900), 600)
+        candidate = self.with_seed(self.report("after.json", value=400), 100)
+        for fixture in COMPARE([baseline], [candidate])["fixtures"]:
+            self.assertEqual(fixture["metrics"]["firstGraphMs"]["delta"], -500)
+            self.assertEqual(fixture["metrics"]["seedPersistedTabsMs"]["delta"], -500)
+            self.assertEqual(fixture["metrics"]["graphAfterSeedMs"]["delta"], 0)
+            self.assertEqual(fixture["metrics"]["lineTotalsAfterSeedMs"]["candidate"]["median"], 300)
+
+    def test_omits_normalized_timings_when_even_one_receipt_is_legacy(self):
+        legacy = self.report("legacy.json")
+        before = self.with_seed(self.report("before.json"), 10)
+        after = self.with_seed(self.report("after.json"), 5)
+        for fixture in COMPARE([before, legacy], [after])["fixtures"]:
+            self.assertNotIn("graphAfterSeedMs", fixture["metrics"])
+            self.assertIn("firstGraphMs", fixture["metrics"])
+
+    def test_impossible_seed_does_not_create_a_negative_startup_measurement(self):
+        wrong = self.with_seed(self.report("wrong.json"), 51)
+        with self.assertRaisesRegex(ValueError, "invalid timing"):
+            COMPARE([self.report("before.json")], [wrong])
+
     def test_refuses_incomplete_or_incompatible_evidence(self):
         first = self.report("before.json")
         bad_reports = [

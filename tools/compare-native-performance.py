@@ -12,6 +12,11 @@ from statistics import median
 
 METRICS = ("firstGraphMs", "firstFileListMs", "workingTreeReadyMs", "repeatOpenIpcMs",
            "statusRefreshIpcMs", "lineRecapIpcMs", "historyPageIpcMs", "maxHeartbeatGapMs")
+AFTER_SEED_METRICS = {
+    "graphAfterSeedMs": "firstGraphMs",
+    "fileListAfterSeedMs": "firstFileListMs",
+    "lineTotalsAfterSeedMs": "workingTreeReadyMs",
+}
 FIXTURES = {(20_000, 64, 36), (100_000, 64, 36)}
 
 
@@ -60,6 +65,14 @@ def cohort(paths):
             if any(type(value) is not int for value in fixture) or fixture not in FIXTURES or fixture in records:
                 raise ValueError("unexpected or duplicated performance fixture")
             numbers = {key: milliseconds(row.get(key)) for key in METRICS}
+            if "restoreObservationPhases" in row:
+                phases = row["restoreObservationPhases"]
+                if not isinstance(phases, dict):
+                    raise ValueError("invalid restore observation phases")
+                seed = milliseconds(phases.get("seedPersistedTabsMs"))
+                numbers["seedPersistedTabsMs"] = seed
+                for name, total in AFTER_SEED_METRICS.items():
+                    numbers[name] = milliseconds(numbers[total] - seed)
             jumps = row.get("graphScrollFrameMs")
             if not isinstance(jumps, list) or len(jumps) != 6:
                 raise ValueError("expected six scroll jump measurements")
@@ -85,9 +98,15 @@ def compare(baseline, candidate):
     rows = []
     for fixture, samples in sorted(before_rows.items()):
         metrics = {}
+        candidates = after_rows[fixture]
+        # Legacy receipts lack the seeding phase. Compare optional normalized
+        # timings only when every run in both cohorts recorded it.
+        common = set.intersection(*(set(row) for row in [*samples, *candidates]))
         for name in samples[0]:
+            if name not in common:
+                continue
             first = summarize([row[name] for row in samples])
-            second = summarize([row[name] for row in after_rows[fixture]])
+            second = summarize([row[name] for row in candidates])
             metrics[name] = {"baseline": first, "candidate": second,
                              "delta": round(second["median"] - first["median"], 1)}
         rows.append(dict(zip(("commits", "branches", "linkedWorktrees"), fixture)) | {"metrics": metrics})
