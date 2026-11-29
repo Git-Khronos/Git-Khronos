@@ -4404,6 +4404,18 @@ execution time without weakening path isolation is the larger remaining
 opportunity. The fixture, package checksums and receipts are under
 `target/local-review/native-stash-scope-performance.ZITQN9`.
 
+An owned follow-up isolated Git's pathspec cost. On a 20,000-path index with
+512 ordinary file edits, the existing scope encoded 14,309 exclusions and
+`git stash push` took 8.98 seconds. An experimental command with 512 positive
+literal pathspecs took 0.47 seconds. Both runs saved the same paths and left
+the same staged, unstaged, and untracked state. The experiment is not the
+production path: a selected staged deletion proved why Git cannot always use
+positive pathspecs. It failed to match the deleted path in the current index,
+while the exclusion plan saved it correctly. Any fast path must preserve the
+fallback for that case and rule out accidental directory or rename scope
+before changing a checkout. The scratch fixture and result are under
+`target/local-review/stash-positive-pathspec.QlWPlp`.
+
 Shared-reference fixtures create local branches, remote-tracking branches, and
 tags with matching names. Under both `core.warnAmbiguousRefs` settings, native
 snapshots must retain namespace-relative names and the correct upstream. Tag
