@@ -2779,7 +2779,7 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly selectedCommitNavigation = computed(() => {
     const selected = this.selectedCommit();
     const rows = this.visibleGraphRows();
-    const index = selected ? rows.findIndex((row) => row.commit.oid === selected) : -1;
+    const index = selected ? this.visibleGraphRowIndexByOid().get(selected) ?? -1 : -1;
     return {
       newer: index > 0 ? rows[index - 1].commit : null,
       older: index >= 0 && index < rows.length - 1 ? rows[index + 1].commit : null,
@@ -9291,8 +9291,8 @@ export class AppComponent implements OnInit, OnDestroy {
   ): void {
     const list = this.commitListElement;
     if (!list) return;
-    const index = this.visibleGraphRows().findIndex((row) => row.commit.oid === oid);
-    if (index < 0) return;
+    const index = this.visibleGraphRowIndexByOid().get(oid);
+    if (index === undefined) return;
 
     const rowTop = this.worktreeWipRows().length * WORKTREE_ROW_HEIGHT + index * COMMIT_ROW_HEIGHT;
     const rowBottom = rowTop + COMMIT_ROW_HEIGHT;
@@ -10268,20 +10268,25 @@ export class AppComponent implements OnInit, OnDestroy {
     this.clearPanelFileSelection();
     this.selectedWorktreePath.set(null);
     const rows = this.visibleGraphRows();
-    const clickedIndex = rows.findIndex((row) => row.commit.oid === oid);
-    if (clickedIndex < 0) return;
+    const indices = this.visibleGraphRowIndexByOid();
+    const clickedIndex = indices.get(oid);
+    if (clickedIndex === undefined) return;
     const current = this.selectedCommits();
     let selection: string[];
     if (event.shiftKey && current.length) {
-      const anchor = rows.findIndex((row) => row.commit.oid === this.commitSelectionAnchor());
-      const start = Math.min(anchor < 0 ? clickedIndex : anchor, clickedIndex);
-      const end = Math.max(anchor < 0 ? clickedIndex : anchor, clickedIndex);
+      const anchorOid = this.commitSelectionAnchor();
+      const anchor = anchorOid ? indices.get(anchorOid) ?? clickedIndex : clickedIndex;
+      const start = Math.min(anchor, clickedIndex);
+      const end = Math.max(anchor, clickedIndex);
       selection = rows.slice(start, end + 1).map((row) => row.commit.oid);
     } else if (event.ctrlKey || event.metaKey) {
       const selected = new Set(current);
       if (selected.has(oid)) selected.delete(oid);
       else selected.add(oid);
-      selection = rows.map((row) => row.commit.oid).filter((candidate) => selected.has(candidate));
+      // Sort only selected rows, not the entire visible graph. Drop
+      // stale selections a filter or history update no longer displays.
+      selection = [...selected].filter(candidate => indices.has(candidate))
+        .sort((left, right) => indices.get(left)! - indices.get(right)!);
       this.commitSelectionAnchor.set(selected.has(oid) ? oid : selection.at(-1) ?? null);
     } else {
       this.selectCommit(oid);
@@ -10293,30 +10298,28 @@ export class AppComponent implements OnInit, OnDestroy {
       return;
     }
     const primaryOid = selection.includes(oid) ? oid : selection.at(-1)!;
-    this.applyCommitSelection(rows, selection, primaryOid);
+    this.applyCommitSelection(selection, primaryOid);
   }
 
   private extendCommitSelection(focusedOid: string, targetOid: string): void {
     const rows = this.visibleGraphRows();
-    const targetIndex = rows.findIndex((row) => row.commit.oid === targetOid);
-    if (targetIndex < 0) return;
+    const indices = this.visibleGraphRowIndexByOid();
+    const targetIndex = indices.get(targetOid);
+    if (targetIndex === undefined) return;
 
     const anchorOid = this.commitSelectionAnchor() ?? focusedOid;
-    const anchorIndex = rows.findIndex((row) => row.commit.oid === anchorOid);
-    const start = Math.min(anchorIndex < 0 ? targetIndex : anchorIndex, targetIndex);
-    const end = Math.max(anchorIndex < 0 ? targetIndex : anchorIndex, targetIndex);
+    const anchorIndex = indices.get(anchorOid);
+    const start = Math.min(anchorIndex ?? targetIndex, targetIndex);
+    const end = Math.max(anchorIndex ?? targetIndex, targetIndex);
     const selection = rows.slice(start, end + 1).map((row) => row.commit.oid);
-    this.commitSelectionAnchor.set(anchorIndex < 0 ? targetOid : anchorOid);
+    this.commitSelectionAnchor.set(anchorIndex === undefined ? targetOid : anchorOid);
     this.clearPanelFileSelection();
     this.selectedWorktreePath.set(null);
-    this.applyCommitSelection(rows, selection, targetOid);
+    this.applyCommitSelection(selection, targetOid);
   }
 
-  private applyCommitSelection(
-    rows: readonly GraphRow[],
-    selection: string[],
-    primaryOid: string,
-  ): void {
+  /** Both callers provide unique OIDs in visible graph order. */
+  private applyCommitSelection(selection: string[], primaryOid: string): void {
     this.selectedCommits.set(selection);
     this.selectedCommit.set(primaryOid);
     this.changesOpen.set(false);
@@ -10327,14 +10330,16 @@ export class AppComponent implements OnInit, OnDestroy {
       else void this.git.inspectCommit(primaryOid);
       return;
     }
-    const indices = selection.map((selectedOid) => rows.findIndex((row) => row.commit.oid === selectedOid));
-    const contiguous = selection.length <= 2 || Math.max(...indices) - Math.min(...indices) + 1 === selection.length;
-    if (!contiguous) {
+    const newest = selection[0];
+    const oldest = selection.at(-1)!;
+    const indices = this.visibleGraphRowIndexByOid();
+    const first = indices.get(newest);
+    const last = indices.get(oldest);
+    if (first === undefined || last === undefined || (selection.length > 2 && last - first + 1 !== selection.length)) {
       this.git.clearComparisonInspection();
       return;
     }
-    const ordered = rows.filter((row) => selection.includes(row.commit.oid));
-    void this.git.compareCommits(ordered.at(-1)!.commit.oid, ordered[0].commit.oid);
+    void this.git.compareCommits(oldest, newest);
   }
 
   protected openWorkingDirectory(focusInspector = true): void {

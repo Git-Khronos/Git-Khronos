@@ -702,3 +702,28 @@ test('graph shortcuts traverse hidden first parents and refresh connections afte
   await page.keyboard.press('ArrowRight');
   await selected('added-side');
 });
+
+test('graph range comparisons use visible commit order and skip non-contiguous multi-selection', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.commit-row[data-commit-oid]').first()).toBeVisible();
+  const oids = await page.evaluate(() => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    (window as any).__graphRanges = [];
+    app.git.compareCommits = async (before: string, after: string) => {
+      (window as any).__graphRanges.push([before, after]);
+    };
+    return app.visibleGraphRows().slice(0, 5).map((row: any) => row.commit.oid) as string[];
+  });
+  const row = (index: number) => page.locator(`.commit-row[data-commit-oid="${oids[index]}"]`);
+  const comparisons = () => page.evaluate(() => (window as any).__graphRanges);
+  await row(4).click();
+  await row(0).click({ modifiers: ['Shift'] });
+  await expect(page.locator('.commit-row.range-selected')).toHaveCount(5);
+  expect(await comparisons()).toEqual([[oids[4], oids[0]]]);
+  await row(4).click();
+  await row(0).click({ modifiers: ['Control'] });
+  expect(await comparisons()).toEqual([[oids[4], oids[0]], [oids[4], oids[0]]]);
+  await row(2).click({ modifiers: ['Control'] });
+  await expect(page.locator('.commit-row.range-selected')).toHaveCount(3);
+  expect(await comparisons()).toEqual([[oids[4], oids[0]], [oids[4], oids[0]]]);
+});
