@@ -1274,7 +1274,7 @@
                 <div class="file-row" [class.tree-file]="tree" [style.padding-left.px]="tree ? 10 + row.depth * 12 : null" [class.conflict]="entry.conflicted" [class.directory-summary]="directory"
                      [class.selected]="git.selectedWorkingTreeFile() === section + ':' + entry.path"
                      (keydown)="handleFileActionKeydown($event, entry, staged)" (contextmenu)="openFileMenu($event, entry, staged)">
-                  @if (!staged && discardSelectionMode()) { <input class="discard-selection" type="checkbox" [checked]="selectedDiscardPaths().includes(entry.path)" [disabled]="git.busy() || entry.conflicted" aria-label="Select {{ entry.path }} for discard" (change)="toggleDiscardSelection(entry.path)" /> }
+                  @if (!staged && discardSelectionMode()) { <input class="discard-selection" type="checkbox" [checked]="selectedDiscardPathSet().has(entry.path)" [disabled]="git.busy() || entry.conflicted" aria-label="Select {{ entry.path }} for discard" (change)="toggleDiscardSelection(entry.path)" /> }
                   <button class="stage-box" [class.unstage]="staged" type="button" title="{{ stageAction }} {{ status === 'R' && entry.previousPath ? entry.previousPath + ' → ' + entry.path : entry.path }}"
                           aria-label="{{ stageAction }} {{ entry.path }}" (click)="toggleWorkingTreeEntryStaged(entry, staged, repo.path)"><gk-icon [name]="staged ? 'minus' : 'plus'" [size]="12" /></button>
                   <span class="file-status" [title]="statusLabel" [attr.aria-label]="statusLabel" role="img">{{ staged ? status : entry.conflicted ? '!' : entry.indexStatus === '?' ? 'A' : status }}</span>

@@ -1572,6 +1572,7 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly blockedDiscardChoiceError = signal<string | null>(null);
   private blockedDiscardChoiceRequest = 0;
   protected readonly selectedDiscardPaths = signal<string[]>([]);
+  protected readonly selectedDiscardPathSet = computed(() => new Set(this.selectedDiscardPaths()));
   protected readonly discardSelectionMode = signal(false);
   protected readonly savedDiscards = signal<DiscardRecovery[] | null>(null);
   protected readonly savedDiscardsRepositoryId = signal<string | null>(null);
@@ -14405,8 +14406,10 @@ export class AppComponent implements OnInit, OnDestroy {
     const repositoryId = action?.repositoryId;
     const candidates = this.blockedDiscardChoicePaths();
     const selected = this.blockedDiscardChoiceSelectedPaths();
-    if (!action || action.kind !== 'discard-bulk' || !repositoryId || !candidates || !selected.length
-      || selected.some(path => !candidates.includes(path))) return;
+    if (!action || action.kind !== 'discard-bulk' || !repositoryId || !candidates || !selected.length) return;
+    const candidateSet = new Set(candidates);
+    if (selected.some(path => !candidateSet.has(path))) return;
+    const selectedSet = new Set(selected);
     if (!this.ownsFileActionReview(action)) {
       this.blockedDiscardChoiceError.set('The active repository changed. Close this review and inspect the other repository before continuing.');
       return;
@@ -14430,7 +14433,7 @@ export class AppComponent implements OnInit, OnDestroy {
         return;
       }
 
-      const unexpectedPaths = preview.paths.filter(path => !selected.includes(path));
+      const unexpectedPaths = preview.paths.filter(path => !selectedSet.has(path));
       if (unexpectedPaths.length) {
         this.blockedDiscardChoiceError.set(
           `The fresh preview included files you did not select: ${unexpectedPaths.join(', ')}. No files were discarded.`,
