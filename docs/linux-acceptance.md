@@ -4188,6 +4188,14 @@ working files. The complete file-history suite passed 29 scenarios; run
 `desktop:native-working-file-history` to repeat only this scenario against
 an exact package. Evidence is under
 `target/local-review/dev-changed-file-history.a680Ue`.
+The package from `efff9a2` adds **Back to changed files**. The focused
+scenario verifies that both actions return keyboard focus to the staged
+rename without changing the checkout. It passed on the default private
+display and on a portrait 1600 × 2000 display, including the 1360 × 1700
+startup viewport check. Chromium and WebKit tests also cover restoring
+a scrolled list and focusing the list if the original row disappeared.
+The exact packaged receipts are under
+`target/local-review/dev-changed-file-history-return.iW0REP`.
 
 The CRLF-pointer regression first asks Git LFS to accept the pointer, writes it
 as an unreachable Git blob, and verifies that cleanup retains the referenced

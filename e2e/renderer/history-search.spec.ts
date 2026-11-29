@@ -132,6 +132,28 @@ test('changed-file history refuses a menu opened before HEAD moved', async ({ pa
     entry.command === 'inspect_file_history_page'))).toBe(false);
 });
 
+test('returning from committed history focuses the file list if the working row no longer exists', async ({ page }) => {
+  const row = page.getByRole('button', { name: 'View changes in apps/desktop/src/app/app.component.html', exact: true });
+  await row.press('Shift+F10');
+  await page.getByRole('menuitem', { name: 'View committed file history' }).press('Enter');
+  await expect(page.getByRole('region', { name: 'File history', exact: true })).toBeVisible();
+  await page.evaluate(() => {
+    const { app } = (window as any).__historyFixture;
+    const repository = app.git.repository();
+    const status = { ...repository.status, unstaged: 1, staged: 0, untracked: 0, conflicted: 0,
+      entryCount: 1, entriesTruncated: false, entries: [
+        { path: 'remaining.txt', indexStatus: ' ', worktreeStatus: 'M', conflicted: false },
+      ],
+    };
+    app.git.repositories.set([{ ...repository, status }]);
+  });
+  await page.getByRole('button', { name: 'Back to changed files' }).press('Enter');
+  const list = page.getByRole('region', { name: 'Unstaged files', exact: true });
+  await expect(row).toHaveCount(0);
+  await expect(list).toBeFocused();
+  await expect(list.getByRole('button', { name: 'View changes in remaining.txt', exact: true })).toBeVisible();
+});
+
 test('an exact path absent at HEAD opens its deletion and then the historical diff', async ({ page }) => {
   const path = 'docs/removed [1].txt';
   const expected = await page.evaluate((path) => {
