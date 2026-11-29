@@ -4412,6 +4412,18 @@ after measuring those phases separately; speeding up the Git log alone cannot
 account for the observed delay. Traces and package receipts are under
 `target/local-review/current-startup-trace.9d4lbf`.
 
+A later packaged experiment reduced the offscreen row buffer only at the
+top of the graph. Chromium and WebKit verified the smaller initial DOM and
+the normal scroll buffer, but two counterbalanced native comparisons gave
+conflicting startup results. In the repeat, first-row DOM observations for
+the 20,000-commit fixture were 866–1010 ms for the candidate versus
+1080–1136 ms for the baseline; for 100,000 commits they were 372–547 ms
+versus 347–355 ms. The first round did not reproduce that pattern. The
+change was not retained: fewer mounted rows did not demonstrate a reliable
+startup improvement across both fixtures. The candidate receipt, exact
+patch and both comparison rounds are under
+`target/local-review/dev-graph-initial-overscan.LGwTmp`.
+
 ### Selected stash: scope planning versus Git execution
 
 For 512 selections from a synthetic inventory of 100,000 paths, the
