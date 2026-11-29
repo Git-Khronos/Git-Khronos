@@ -9658,6 +9658,39 @@ test('the changed-file picker keeps staged and unstaged status separate for the 
   await expect(options.nth(1).locator('.change-kind')).toHaveAttribute('data-status', 'A');
 });
 
+test('the diff file picker keeps a bounded window and can reach the last file by keyboard', async ({ page }) => {
+  const firstPath = 'apps/desktop/src/app/app.component.html';
+  await page.evaluate(firstPath => {
+    const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const paths = [firstPath, ...Array.from({ length: 399 }, (_, i) => `zz/path-${i + 1}.txt`)];
+    git.repositories.update((repositories: any[]) => repositories.map(repository => repository.id === git.repository().id
+      ? { ...repository, status: { ...repository.status, staged: 0, unstaged: paths.length, untracked: 0, entryCount: paths.length,
+        entries: paths.map(path => ({ path, indexStatus: ' ', worktreeStatus: 'M', conflicted: false })) } }
+      : repository));
+  }, firstPath);
+  await page.getByRole('button', { name: 'View changes in ' + firstPath, exact: true }).dblclick();
+  const diff = page.getByRole('region', { name: 'Diff viewer' });
+  const picker = diff.getByRole('button', { name: 'Choose changed file, 1 of 400' });
+  await picker.click();
+  const menu = diff.getByRole('menu', { name: 'Changed files' });
+  const first = menu.locator('[aria-posinset="1"]');
+  await expect(first).toBeFocused();
+  expect(await menu.getByRole('menuitemradio').count()).toBeLessThan(24);
+  await page.keyboard.press('End');
+  const last = menu.locator('[aria-posinset="400"]');
+  await expect(last).toBeFocused();
+  await expect(last).toHaveAttribute('aria-setsize', '400');
+  await expect(last).toHaveAttribute('title', 'zz/path-399.txt');
+  expect(await menu.getByRole('menuitemradio').count()).toBeLessThan(24);
+  await page.keyboard.press('ArrowDown');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(last).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(picker).toBeFocused();
+});
+
 test('navigates diff changes with familiar review shortcuts', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/?compare-commits&diff-viewer=split');

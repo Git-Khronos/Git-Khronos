@@ -94,17 +94,20 @@ gk-diff-workspace { display: contents; }
 .diff-file-position span { white-space: nowrap; }
 .diff-file-position small { font: inherit; }
 .diff-file-position[aria-expanded="true"] { background: #39384f; color: white; }
-.diff-file-menu { position: absolute; z-index: 26; top: calc(100% + 6px); left: 0; width: min(330px, calc(100vw - 24px)); max-height: min(420px, calc(100vh - 150px)); overflow: auto; padding: 5px; border: 1px solid var(--overlay-border); border-radius: 5px; background: var(--overlay-surface); box-shadow: var(--shadow-popover); }
+.diff-file-menu { position: absolute; z-index: 26; top: calc(100% + 6px); left: 0; width: min(330px, calc(100vw - 24px)); padding: 5px; border: 1px solid var(--overlay-border); border-radius: 5px; background: var(--overlay-surface); box-shadow: var(--shadow-popover); }
 .diff-file-menu > header { display: flex; align-items: center; justify-content: space-between; padding: 6px 7px 7px; color: var(--overlay-muted-low); font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
 .diff-file-menu > header b { min-width: 19px; padding: 1px 5px; border-radius: 8px; background: var(--overlay-list-hover); color: var(--overlay-strong); font-size: 11px; text-align: center; }
-.diff-file-menu > button { width: 100%; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto 14px; align-items: center; gap: 7px; min-height: 39px; padding: 5px 7px; border-radius: 3px; background: transparent; color: var(--overlay-list-text); text-align: left; }
-.diff-file-menu > button:hover, .diff-file-menu > button:focus-visible, .diff-file-menu > button.current { background: var(--overlay-list-hover); color: white; outline: none; }
-.diff-file-menu > button > span:nth-child(2) { min-width: 0; display: grid; gap: 1px; }
+.diff-file-menu-viewport { max-height: min(380px, max(44px, calc(100dvh - 190px))); overflow-y: auto; overflow-anchor: none; outline: none; }
+.diff-file-menu-canvas { position: relative; }
+.diff-file-menu-rows { position: absolute; inset-inline: 0; }
+.diff-file-menu-rows > button { width: 100%; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto 14px; align-items: center; gap: 7px; min-height: 39px; padding: 5px 7px; border-radius: 3px; background: transparent; color: var(--overlay-list-text); text-align: left; }
+.diff-file-menu-rows > button:hover, .diff-file-menu-rows > button:focus-visible, .diff-file-menu-rows > button.current { background: var(--overlay-list-hover); color: white; outline: none; }
+.diff-file-menu-rows > button > span:nth-child(2) { min-width: 0; display: grid; gap: 1px; }
 .diff-file-menu strong, .diff-file-menu small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .diff-file-menu strong { font-size: var(--font-size-body); font-weight: 650; }
 .diff-file-menu small { color: var(--muted); font: var(--font-size-caption) var(--font-mono); }
 .diff-file-menu em { color: var(--overlay-muted-low); font-size: 11px; font-style: normal; }
-.diff-file-menu > button > gk-icon { color: var(--accent); }
+.diff-file-menu-rows > button > gk-icon { color: var(--accent); }
 .diff-mode-toggle { display: flex; padding: 2px; border: 1px solid #44435a; border-radius: 4px; background: #191925; }
 .diff-mode-toggle button { min-width: 60px; padding: 5px 10px; border-radius: 3px; background: transparent; color: #8d8c9e; font-size: 12px; font-weight: 700; }
 .diff-mode-toggle button:hover { color: white; }

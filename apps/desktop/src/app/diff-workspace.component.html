@@ -44,16 +44,26 @@
           <button type="button" aria-label="Next changed file" aria-keyshortcuts="Alt+ArrowDown" title="Next file (Alt+↓)" [disabled]="view.detailsBusy() || view.activeDiffFileIndex() < 0 || view.activeDiffFileIndex() >= view.activeDiffFileTargets().length - 1" (click)="view.navigateDiffFile(1)"><gk-icon name="chevron-down" [size]="11" /></button>
         </nav>
         @if (view.diffFileMenuOpen()) {
-          <div id="diff-file-menu" class="diff-file-menu" role="menu" aria-label="Changed files" (keydown)="view.handleDiffFileMenuKeydown($event)">
+          <div id="diff-file-menu" class="diff-file-menu" role="menu" aria-label="Changed files" (keydown)="handleFileMenuKeydown($event)">
             <header><span>Changed files</span><b>{{ view.activeDiffFileTargets().length }}</b></header>
-            @for (target of view.activeDiffFileTargets(); track model().diffFileTargetKey(target); let index = $index) {
-              <button type="button" role="menuitemradio" [attr.aria-checked]="index === view.activeDiffFileIndex()" [class.current]="index === view.activeDiffFileIndex()" [attr.title]="view.diffFileTargetPath(target)" (click)="view.selectDiffFile(index)">
-                <span class="change-kind" [attr.data-status]="view.diffFileTargetStatus(target)">{{ view.diffFileTargetStatus(target) }}</span>
-                <span><strong>{{ view.fileName(view.diffFileTargetPath(target)) }}</strong><small>{{ view.fileDirectory(view.diffFileTargetPath(target)) || './' }}</small></span>
-                <em>{{ view.diffFileTargetContext(target) }}</em>
-                @if (index === view.activeDiffFileIndex()) { <gk-icon name="check" [size]="11" /> }
-              </button>
-            }
+            <div #fileMenuViewport class="diff-file-menu-viewport" role="presentation" tabindex="-1" (scroll)="updateFileMenuViewport($event)">
+              @let window = fileMenuWindow();
+              <div role="presentation" class="diff-file-menu-canvas" [style.height.px]="view.activeDiffFileTargets().length * fileMenuRowHeight">
+                <div role="presentation" class="diff-file-menu-rows" [style.top.px]="window.topPadding">
+                  @for (target of window.items; track model().diffFileTargetKey(target); let slot = $index) {
+                    @let index = window.start + slot;
+                    <button type="button" role="menuitemradio" [style.height.px]="fileMenuRowHeight" [attr.data-file-menu-index]="index"
+                      [attr.aria-posinset]="index + 1" [attr.aria-setsize]="view.activeDiffFileTargets().length"
+                      [attr.aria-checked]="index === view.activeDiffFileIndex()" [class.current]="index === view.activeDiffFileIndex()" [attr.title]="view.diffFileTargetPath(target)" (click)="view.selectDiffFile(index)">
+                      <span class="change-kind" [attr.data-status]="view.diffFileTargetStatus(target)">{{ view.diffFileTargetStatus(target) }}</span>
+                      <span><strong>{{ view.fileName(view.diffFileTargetPath(target)) }}</strong><small>{{ view.fileDirectory(view.diffFileTargetPath(target)) || './' }}</small></span>
+                      <em>{{ view.diffFileTargetContext(target) }}</em>
+                      @if (index === view.activeDiffFileIndex()) { <gk-icon name="check" [size]="11" /> }
+                    </button>
+                  }
+                </div>
+              </div>
+            </div>
           </div>
         }
       </div>

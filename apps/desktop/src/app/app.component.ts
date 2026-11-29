@@ -10620,39 +10620,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   protected toggleDiffFileMenu(event: MouseEvent): void {
     event.stopPropagation();
-    const open = !this.diffFileMenuOpen();
-    const picker = (event.currentTarget as HTMLElement).closest('.diff-file-picker');
-    this.diffFileMenuOpen.set(open);
-    if (open) {
-      setTimeout(() => picker
-        ?.querySelector<HTMLElement>('[role="menuitemradio"][aria-checked="true"], [role="menuitemradio"]')
-        ?.focus({ preventScroll: true }));
-    }
-  }
-
-  protected handleDiffFileMenuKeydown(event: KeyboardEvent): void {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      this.closeDiffFileMenu(true);
-      return;
-    }
-    if (event.key === 'Tab') {
-      this.closeDiffFileMenu();
-      return;
-    }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    const items = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'));
-    if (!items.length) return;
-    const current = items.indexOf(document.activeElement as HTMLButtonElement);
-    let next = current;
-    if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = items.length - 1;
-    else if (event.key === 'ArrowDown') next = current < 0 ? 0 : (current + 1) % items.length;
-    else next = current < 0 ? items.length - 1 : (current - 1 + items.length) % items.length;
-    event.preventDefault();
-    event.stopPropagation();
-    items[next].focus();
+    this.diffFileMenuOpen.update(open => !open);
   }
 
   protected closeDiffFileMenu(restoreFocus = false): void {
@@ -10855,7 +10823,7 @@ export class AppComponent implements OnInit, OnDestroy {
     diffFileTargetStatus: this.diffFileTargetStatus.bind(this),
     fileDirectory: this.fileDirectory.bind(this),
     fileName: this.fileName.bind(this),
-    handleDiffFileMenuKeydown: this.handleDiffFileMenuKeydown.bind(this),
+    closeDiffFileMenu: this.closeDiffFileMenu.bind(this),
     handleDiffModeKeydown: this.handleDiffModeKeydown.bind(this),
     isDiffLineSelected: this.isDiffLineSelected.bind(this),
     isUntrackedPath: this.isUntrackedPath.bind(this),
