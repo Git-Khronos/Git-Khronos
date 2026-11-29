@@ -1281,7 +1281,9 @@ def repository_file_discard_recovery(driver, fixtures, repository, repo_id, repo
     driver.wait("return !document.querySelector('gk-workspace-center')")
 
     driver.click_visible('[aria-label="Main menu"]')
-    driver.click_visible(".app-menu-popover [role=menuitem] strong", "Recovery History")
+    # On a short display this action starts below the menu's scroll fold.
+    driver.click_scrolled_text(".app-menu-popover [role=menuitem] strong", "Recovery History",
+                               wait_for_ready=True)
     driver.click_scrolled_text('.recovery-dialog .operation-captures[aria-label="Discarded changes"] button',
                                'Open discarded-change recovery…', wait_for_ready=True)
     driver.wait("""return document.querySelector('.saved-discards-dialog [aria-label="Files in this capture"]')
