@@ -177,6 +177,25 @@ test('loads incoming-link code during system detection without subscribing early
   await expect(page.locator('.commit-row').first()).toBeVisible();
 });
 
+test('requests the graph module during a saved restore without mounting it early', async ({ page }) => {
+  let graphChunk: string | null = null;
+  let graphRequested = false;
+  await page.route('**/chunk-*.js', async route => {
+    const response = await route.fetch();
+    const body = await response.text();
+    graphChunk = lazyChunkForExport(body, 'GraphViewportComponent') ?? graphChunk;
+    graphRequested ||= requestIsChunk(route.request().url(), graphChunk);
+    await route.fulfill({ response, body });
+  });
+  await holdSavedRepositoryStartup(page);
+  await page.evaluate(() => (window as any).__savedStartup.start());
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.success)).toBe('function');
+  await expect.poll(() => graphRequested).toBe(true);
+  await expect(page.locator('gk-graph-viewport')).toHaveCount(0);
+  await page.evaluate(() => (window as any).__savedStartup.success());
+  await expect(page.locator('gk-graph-viewport .commit-row').first()).toBeVisible();
+});
+
 test('shows the welcome launcher after startup cannot restore a saved repository', async ({ page }) => {
   await holdSavedRepositoryStartup(page);
   await page.evaluate(() => (window as any).__savedStartup.start());

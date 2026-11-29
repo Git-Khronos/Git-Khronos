@@ -4428,6 +4428,18 @@ startup improvement across both fixtures. The candidate receipt, exact
 patch and both comparison rounds are under
 `target/local-review/dev-graph-initial-overscan.LGwTmp`.
 
+The retained follow-up fetches the existing lazy graph chunk while a saved
+repository is restoring, without mounting it or changing the scroll buffer.
+The optimized renderer still emits one graph chunk shared by both import
+sites. Over three interleaved exact-package comparisons (six runs per
+package), the 20,000-commit first-row DOM median went from 1096 to 755 ms;
+the candidate was faster in each round. On the 100,000-commit fixture the
+pooled median was 397 versus 414 ms: one round was slower and two faster,
+so this is not evidence of a speedup on that fixture. These local DOM
+observations are not paint times. The reviewed packages, candidate patch,
+per-round receipts and pooled comparison are under
+`target/local-review/dev-graph-module-overlap.J1FXcO`.
+
 ### Selected stash: scope planning versus Git execution
 
 For 512 selections from a synthetic inventory of 100,000 paths, the

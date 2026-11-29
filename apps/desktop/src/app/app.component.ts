@@ -4290,7 +4290,13 @@ export class AppComponent implements OnInit, OnDestroy {
     document.addEventListener('pointerdown', this.dismissWorkspace, true);
     document.addEventListener('pointerdown', this.dismissOutsideActionMenus, true);
     document.addEventListener('click', this.dismissOutsideActionMenus, true);
-    await this.git.initialize();
+    const initialization = this.git.initialize();
+    if (this.git.restoringStartupRepository()) {
+      // Warm the module while Git opens the saved checkout. The defer
+      // block still owns mounting and reporting a failed module load.
+      void import('./graph-viewport.component').catch(() => undefined);
+    }
+    await initialization;
     if (!this.git.browserPreview()) {
       try {
         this.repositoryChangeUnlisten = await events.repositoryChanged.listen(({ payload }) => {
