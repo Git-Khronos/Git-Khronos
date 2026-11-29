@@ -4571,6 +4571,25 @@ scheduling, not a shorter nominal timer or a faster Git status command.
 The checksum-pinned package, reports and derived phase breakdown are
 under `target/local-review/dev-startup-status-phases.I7QFxc`.
 
+Starting the initial hydration directly from the saved-tab restoration
+continuation (without a timer) began native Git status much earlier.
+On the first 20,000-commit trial, the native command started at about
+193–213 ms instead of 718–731 ms from navigation. The renderer still
+received the reply at 845–924 ms instead of 827–839 ms: during the same
+candidate run, the snapshot's early Git command batch finished by
+about 259 ms, so speeding up individual Git calls would not explain the
+remaining wait. This does not distinguish native post-processing from
+WebView delivery or scheduling.
+
+The file-list result changed sign when the package order reversed:
+20,000 commits first had medians of 1049 → 1102 ms and 1125 → 968 ms;
+100,000 commits first had 1200 → 904 ms and 1074 → 1161 ms.
+The candidate passed 40 focused renderer checks and five packaged
+first-status scenarios (including a held Git scan and external HEAD
+movement), but did not consistently improve cold startup. It was not
+retained. The exact candidate patch, package and 16 run receipts are
+under `target/local-review/dev-eager-startup-status.3gV9jB`.
+
 ### Selected stash: scope planning versus Git execution
 
 For 512 selections from a synthetic inventory of 100,000 paths, the
