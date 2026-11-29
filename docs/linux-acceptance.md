@@ -4431,6 +4431,15 @@ status snapshot publication. The comparison reports IPC reply to snapshot
 publication separately from publication to the first file row. These are DOM
 observations, not paint timings; earlier receipts may lack the new metrics.
 
+On the checksum-pinned `c6d8242` package with 1,000 dirty files,
+publishing the snapshot took 0–5 ms after the IPC reply. The first file
+row appeared 209–279 ms after publication in the first fixture of each
+order, and 50–70 ms in the second. The file-list container and first row
+appeared in the same observer callback in all four samples. Both fixture
+orders passed; the full phase summary and receipts are under
+`target/local-review/dev-startup-first-file.Wtyg65`. This isolates the
+gap to post-publication work or scheduling, but does not distinguish the two.
+
 Use `--diagnose-startup` on the runner to collect first-row observations for
 all four attempts, and `--candidate-first` to repeat in reverse order. The
 comparison reports `rendererGraphDomMs` for a fixture only when every attempt

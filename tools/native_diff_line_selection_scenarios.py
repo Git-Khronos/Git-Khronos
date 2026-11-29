@@ -46,6 +46,62 @@ def wrapped_diff_rendering(driver, fixtures, report):
     return repository, repo_id
 
 
+def large_diff_file_picker(driver, fixtures, report):
+    """A real 400-file checkout must stay bounded without hiding keyboard targets."""
+    repository = fixtures.repository("large-diff-file-picker", commits=1)
+    paths = ("fixture.txt", *(f"zz-{index:03}.txt" for index in range(1, 400)))
+    for name in paths:
+        (repository / name).write_text("before\n", encoding="utf-8")
+    fixtures.git(repository, "add", "--", *paths)
+    fixtures.git(repository, "commit", "-qm", "Track changed file picker fixture")
+    for name in paths:
+        (repository / name).write_text(f"after {name}\n", encoding="utf-8")
+    before = checkout_footprint(fixtures, repository, paths)
+    repo_id = open_ui(driver, repository)
+    driver.click_visible(".wip-nav")
+    driver.click_visible('[title="View changes in fixture.txt"]')
+    picker = '.diff-file-position'
+    menu = '#diff-file-menu'
+    driver.wait("return document.querySelector('.diff-file-position')?.getAttribute('aria-label')"
+                " === 'Choose changed file, 1 of 400';", 10)
+    driver.click_visible(picker)
+
+    def expect_option(index, name):
+        selector = f'{menu} [role="menuitemradio"][aria-posinset="{index}"]'
+        count = driver.wait(f"""const option = document.querySelector({json.dumps(selector)});
+          if (!option || document.activeElement !== option || option.title !== {json.dumps(name)}
+            || option.getAttribute('aria-setsize') !== '400') return null;
+          const viewport = option.closest('.diff-file-menu-viewport').getBoundingClientRect();
+          const row = option.getBoundingClientRect();
+          if (row.top < viewport.top - 1 || row.bottom > viewport.bottom + 1) return null;
+          return document.querySelectorAll('#diff-file-menu [role="menuitemradio"]').length;
+        """, 10)
+        assert 1 <= count < 24, count
+        return count
+
+    mounted = [expect_option(1, paths[0])]
+    driver.key('\ue010')  # End
+    mounted.append(expect_option(400, paths[-1]))
+    driver.key('\ue015')  # ArrowDown wraps to the first row.
+    mounted.append(expect_option(1, paths[0]))
+    driver.key('\ue013')  # ArrowUp wraps to the last row.
+    mounted.append(expect_option(400, paths[-1]))
+    driver.key('\ue007')  # Enter opens the real Git diff for the last file.
+    driver.wait(f"""return !document.querySelector('#diff-file-menu')
+      && document.querySelector('.diff-file-identity')?.title === {json.dumps(paths[-1])}
+      && document.querySelector('.diff-primary-view')?.textContent.includes({json.dumps("after " + paths[-1])});""",
+                10)
+    driver.click_visible(picker)
+    mounted.append(expect_option(400, paths[-1]))
+    driver.key('\ue00c')  # Escape restores trigger focus.
+    driver.wait("""return !document.querySelector('#diff-file-menu')
+      && document.activeElement === document.querySelector('.diff-file-position');""")
+    assert checkout_footprint(fixtures, repository, paths) == before
+    report["diffFilePicker"] = {"totalFiles": len(paths), "mountedOptions": mounted}
+    report["scenarios"].append("native-large-diff-file-picker-bounded-and-keyboard-reachable")
+    return repository, repo_id
+
+
 def stage_after_patch_like_source_text(driver, fixtures, report):
     repository = fixtures.repository("ui-patch-like-source-text", 2)
     file = repository / "fixture.txt"
