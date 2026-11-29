@@ -210,6 +210,13 @@ class NativePerformanceComparisonTest(unittest.TestCase):
             COMPARE([first], [self.report("nan.json", value=float("nan"))])
 
 
+    def test_dirty_file_workloads_cannot_mix_in_a_comparison(self):
+        default = self.report("default.json")
+        dirty = self.report("dirty.json", "b" * 64,
+                            performanceContext={"display": "private-xvfb", "dirtyFiles": 1000})
+        with self.assertRaisesRegex(ValueError, "diagnostic context"):
+            COMPARE([default], [dirty])
+
     def test_fixture_order_is_part_of_the_performance_context(self):
         cold_small = self.report("small-first.json", performanceContext={"fixtureOrder": [20_000, 100_000]})
         cold_large = self.report("large-first.json", performanceContext={"fixtureOrder": [100_000, 20_000]})

@@ -28,7 +28,11 @@ def main():
     parser.add_argument("--candidate-first", action="store_true", help="reverse the default ABBA run order")
     parser.add_argument("--headless-display-size", metavar="WIDTHxHEIGHT", help="use the same private display size for all attempts")
     parser.add_argument("--performance-largest-first", action="store_true", help="measure the 100,000-commit fixture before warm-up")
+    parser.add_argument("--performance-dirty-files", metavar="COUNT", type=int,
+                        help="use the same 2–1000 dirty paths in each fixture in both cohorts")
     args = parser.parse_args()
+    if args.performance_dirty_files is not None and not 2 <= args.performance_dirty_files <= 1000:
+        parser.error("--performance-dirty-files requires 2–1000")
     archives = {
         "baseline": (args.baseline_package.resolve(), args.baseline_sha256),
         "candidate": (args.candidate_package.resolve(), args.candidate_sha256),
@@ -55,6 +59,8 @@ def main():
                         "--package", str(package), "--expect-package-sha256", digest, "--output", str(directory),
                         *(["--diagnose-startup"] if args.diagnose_startup else []),
                         *(["--performance-largest-first"] if args.performance_largest_first else []),
+                        *(["--performance-dirty-files", str(args.performance_dirty_files)]
+                          if args.performance_dirty_files is not None else []),
                         *(["--headless-display-size", args.headless_display_size] if args.headless_display_size else []),
                     ], cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, check=True)
                 except subprocess.CalledProcessError as error:

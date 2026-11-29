@@ -4408,6 +4408,11 @@ python3 tools/compare-native-performance.py \
 Use fresh, interleaved runs on the same host. The comparison reports medians,
 ranges, and sample counts; it rejects mixed archives within a cohort and
 different recorded display or startup diagnostic settings between cohorts.
+Use `--performance-dirty-files 1000` to exercise the full initial file
+list while keeping the commit and worktree counts unchanged. The fixture
+edits tracked files, verifies exact staged and unstaged line totals, and
+compares the checkout before and after the benchmark. The default remains
+two dirty paths. Reports at different dirty-path counts are not comparable.
 Use `--diagnose-startup` on the runner to collect first-row observations for
 all four attempts, and `--candidate-first` to repeat in reverse order. The
 comparison reports `rendererGraphDomMs` for a fixture only when every attempt

@@ -29,6 +29,7 @@ from native_acceptance import (
     verified_installed_file, menu_tab_focus, probe_git_toolchain, probe_lfs_count_toolchain, restore_ui, seed_commit_draft,
     wait_webdriver_ready, webdriver_ports, probe_signed_tag_toolchain, probe_signed_commit_toolchain,
     headless_display_argument, startup_size_argument, verify_startup_size, verify_file_menu_zoom, STARTUP_GRAPH_PROBE,
+    performance_dirty_file_count,
 )
 
 
@@ -97,6 +98,13 @@ class StartupViewportTests(unittest.TestCase):
 
 
 class RepositoryRestoreTimingTests(unittest.TestCase):
+    def test_dirty_performance_fixture_bounds_initial_native_list(self):
+        for count in (2, 500, 1000):
+            self.assertEqual(performance_dirty_file_count(str(count)), count)
+        for value in ("1", "1001", "99999", "-1", "7.0", "hello"):
+            with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
+                performance_dirty_file_count(value)
+
     def test_records_command_intervals_without_extra_browser_calls(self):
         driver = MagicMock()
         with patch('native_acceptance.time.monotonic', side_effect=(1, 1.125, 1.375, 1.5)):

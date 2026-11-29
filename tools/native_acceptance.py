@@ -1522,33 +1522,53 @@ def smoke(driver, fixtures, report, *, hold_packed_status=False):
 
 PERFORMANCE_FIXTURE_ORDER = (20_000, 100_000)
 PERFORMANCE_SCROLL_OFFSETS = (400, 1_200, 1_800, 0, 1_600, 0)
+PERFORMANCE_DIRTY_FILES_DEFAULT = 2
 
 
-def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_order=PERFORMANCE_FIXTURE_ORDER):
+def performance_dirty_file_count(value):
+    if not re.fullmatch(r"[0-9]{1,4}", value) or not 2 <= int(value) <= 1000:
+        raise argparse.ArgumentTypeError("expected 2–1000 dirty paths within the initial status limit")
+    return int(value)
+
+
+
+def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_order=PERFORMANCE_FIXTURE_ORDER,
+                dirty_file_count=PERFORMANCE_DIRTY_FILES_DEFAULT):
     from native_worktree_scenarios import checkout_footprint
     from native_working_tree_recaps import wait_for_line_recaps
 
     report["performance"] = []
     for count in fixture_order:
         repository = fixtures.repository(f"history-{count}", count)
+        extra_dirty = tuple(f"perf-tree-{index:04d}.txt" for index in range(dirty_file_count - 2))
+        if extra_dirty:
+            for name in extra_dirty:
+                (repository / name).write_text("original line\n")
+            fixtures.git(repository, "add", "--", *extra_dirty)
+            # Preserve the fixture's commit count. Only the current tip needs
+            # these paths; linked checkouts rooted earlier still use the same data.
+            fixtures.git(repository, "commit", "--amend", "--no-edit")
         for index in range(64):
             fixtures.git(repository, "branch", f"fixture-{index:02d}", f"HEAD~{index}")
         for index in range(36):
             fixtures.git(repository, "worktree", "add", "--detach", "-q", str(fixtures.root / f"linked-{count}-{index}"), f"HEAD~{index}")
-        dirty_files = ("fixture.txt", "perf-staged.txt")
+        dirty_files = ("fixture.txt", "perf-staged.txt", *extra_dirty)
         (repository / "perf-staged.txt").write_text("staged change\n")
         fixtures.git(repository, "add", "--", "perf-staged.txt")
         (repository / "fixture.txt").write_text("replacement line\nsecond line\n")
+        for name in extra_dirty:
+            (repository / name).write_text("modified line\n")
+        unstaged_totals = (dirty_file_count, dirty_file_count - 1)
         before = checkout_footprint(fixtures, repository, dirty_files)
         start = time.monotonic()
         restore_phases = restore_ui(driver, repository, measure=True, diagnose_startup=diagnose_startup)
         loaded_ms = (time.monotonic() - start) * 1000
-        driver.wait("""
-          return document.querySelector('.wip-nav small')?.textContent.trim() === '2 changed files'
+        driver.wait(f"""
+          return document.querySelector('.wip-nav small')?.textContent.trim() === '{dirty_file_count} changed files'
             && !!document.querySelector('#unstaged-files-list, #staged-files-list');
         """)
         file_list_ms = (time.monotonic() - start) * 1000
-        wait_for_line_recaps(driver, (2, 1), (1, 0), changed_files=2)
+        wait_for_line_recaps(driver, unstaged_totals, (1, 0), changed_files=dirty_file_count)
         status_ready_ms = (time.monotonic() - start) * 1000
         if diagnose_startup:
             restore_phases["rendererGraphObservation"] = driver.script("""return {
@@ -1623,12 +1643,12 @@ def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_ord
         start = time.monotonic()
         status = driver.invoke("refresh_repository_status", repoId=repo_id)
         refresh_ms = (time.monotonic() - start) * 1000
-        assert status["staged"] == 1 and status["unstaged"] == 1, status
+        assert status["staged"] == 1 and status["unstaged"] == dirty_file_count - 1, status
         start = time.monotonic()
         recaps = driver.invoke("working_tree_change_summary", repoId=repo_id)
         recap_ms = (time.monotonic() - start) * 1000
         assert (recaps["staged"]["additions"], recaps["staged"]["deletions"]) == (1, 0), recaps
-        assert (recaps["unstaged"]["additions"], recaps["unstaged"]["deletions"]) == (2, 1), recaps
+        assert (recaps["unstaged"]["additions"], recaps["unstaged"]["deletions"]) == unstaged_totals, recaps
         start = time.monotonic()
         driver.invoke("load_more_commits", repoId=repo_id)
         history_ms = (time.monotonic() - start) * 1000
@@ -1694,7 +1714,13 @@ def main():
     parser.add_argument("--inherited-git-environment", action="store_true",
                         help="Point inherited Git context variables at an owned outside repository for any suite")
     parser.add_argument("--output", type=Path, default=ROOT / "test-results/native")
+    parser.add_argument("--performance-dirty-files", metavar="COUNT", type=performance_dirty_file_count,
+                        help="Use 2–1000 tracked dirty paths in each large-repo-performance startup fixture")
     args = parser.parse_args()
+    dirty_file_count = getattr(args, "performance_dirty_files", None)
+    if dirty_file_count is not None and (args.suite != "large-repo-performance" or args.describe_runner):
+        parser.error("--performance-dirty-files requires a large-repo-performance suite run")
+    dirty_file_count = dirty_file_count or PERFORMANCE_DIRTY_FILES_DEFAULT
     diagnose_startup = getattr(args, "diagnose_startup", False)
     if diagnose_startup and (args.suite != "large-repo-performance" or args.describe_runner):
         parser.error("--diagnose-startup requires a large-repo-performance suite run")
@@ -1963,6 +1989,8 @@ def main():
                     "fixtureOrder": fixture_order,
                     "scrollOffsetsPx": PERFORMANCE_SCROLL_OFFSETS,
                 }
+                if dirty_file_count != PERFORMANCE_DIRTY_FILES_DEFAULT:
+                    report["performanceContext"]["dirtyFiles"] = dirty_file_count
             if args.suite == "integrity-ui":
                 from native_integrity_scenarios import integrity_cancellation_environment
                 application_env.update(integrity_cancellation_environment(fixtures))
@@ -2378,7 +2406,7 @@ def main():
             elif args.suite == "large-repo-performance":
                 progress.enter_phase("performance")
                 repository, repo_id = performance(driver, fixtures, report, diagnose_startup=diagnose_startup,
-                                                  fixture_order=fixture_order)
+                                                  fixture_order=fixture_order, dirty_file_count=dirty_file_count)
             elif args.suite == "configured-tools":
                 repository = fixtures.repository("configured-tools-home")
                 repo_id = open_ui(driver, repository)

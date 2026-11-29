@@ -62,13 +62,14 @@ class NativePerformanceRunnerTest(unittest.TestCase):
                 self.assertIn("--diagnose-startup", command)
                 self.assertIn("--performance-largest-first", command)
                 self.assertEqual(command[command.index("--headless-display-size") + 1], "1600x2000")
+                self.assertEqual(command[command.index("--performance-dirty-files") + 1], "1000")
                 path = Path(command[command.index("--output") + 1]) / "large-repo-performance-test"
                 path.mkdir()
                 (path / "report.json").write_text("{}")
 
             _, compare = self.exercise(Path(directory), emit, "{}",
                                        options=("--candidate-first", "--diagnose-startup", "--performance-largest-first",
-                                                "--headless-display-size", "1600x2000"))
+                                                "--headless-display-size", "1600x2000", "--performance-dirty-files", "1000"))
             command = compare.call_args.args[0]
             self.assertEqual([Path(path).parents[1].name for path in command[3:5]], ["02-baseline", "03-baseline"])
             self.assertEqual([Path(path).parents[1].name for path in command[6:]], ["01-candidate", "04-candidate"])
