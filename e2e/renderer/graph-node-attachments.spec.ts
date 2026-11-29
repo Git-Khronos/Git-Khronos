@@ -766,3 +766,30 @@ test('large selected and searched ranges keep bounded markers and selected row s
   await expect(last).toHaveAttribute('aria-pressed', 'true');
   await expect(last).not.toHaveClass(/range-selected/);
 });
+
+test('multi-commit context actions keep cherry-pick and revert in opposite graph order', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.commit-row[data-commit-oid]').first()).toBeVisible();
+  const oids = await page.evaluate(() => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    return app.visibleGraphRows().slice(0, 5).map((row: any) => row.commit.oid) as string[];
+  });
+  const row = (index: number) => page.locator(`.commit-row[data-commit-oid="${oids[index]}"]`);
+  const pick = page.getByRole('menuitem', { name: 'Cherry-pick 3 commits' });
+  const revert = page.getByRole('menuitem', { name: 'Revert 3 commits' });
+  const pendingOids = () => page.evaluate(() => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    return app.pendingHistoryAction()?.oids;
+  });
+  await row(2).click();
+  await row(0).click({ modifiers: ['Control'] });
+  await row(4).click({ modifiers: ['Control'] });
+  await row(2).click({ button: 'right' });
+  await pick.click();
+  expect(await pendingOids()).toEqual([oids[4], oids[2], oids[0]]);
+  await page.keyboard.press('Escape');
+  await expect.poll(pendingOids).toBeUndefined();
+  await row(2).click({ button: 'right' });
+  await revert.click();
+  expect(await pendingOids()).toEqual([oids[0], oids[2], oids[4]]);
+});

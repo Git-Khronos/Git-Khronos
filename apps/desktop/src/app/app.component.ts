@@ -13459,12 +13459,21 @@ export class AppComponent implements OnInit, OnDestroy {
     event.preventDefault();
     event.stopPropagation();
     const selection = this.selectedCommits();
-    if (!selection.includes(commit.oid)) this.selectCommit(commit.oid);
+    const includesCommit = selection.length <= 2
+      ? selection.includes(commit.oid) : this.selectedCommitOids().has(commit.oid);
+    if (!includesCommit) this.selectCommit(commit.oid);
     const selected = this.selectedCommits();
-    const orderedOids = this.visibleGraphRows()
-      .filter((row) => selected.includes(row.commit.oid))
-      .map((row) => row.commit.oid)
-      .reverse();
+    // History actions need visible graph order, not selection order. Avoid
+    // scanning the whole history for one commit or rescanning a large range.
+    const orderedOids: string[] = [];
+    if (selected.length > 1) {
+      const selectedOids = this.selectedCommitOids();
+      const rows = this.visibleGraphRows();
+      for (let index = rows.length - 1; index >= 0; index -= 1) {
+        const oid = rows[index].commit.oid;
+        if (selectedOids.has(oid)) orderedOids.push(oid);
+      }
+    }
     this.openContextMenu(
       'commit',
       commit.oid,
