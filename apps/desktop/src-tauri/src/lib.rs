@@ -626,6 +626,22 @@ async fn set_checkpoint_visibility(
     .map_err(background_task_error)?
 }
 
+fn reset_snapshot_cursor(
+    cursor: &mut CommitHistoryCursor,
+    path: &Path,
+    data: &RepositoryData,
+    show_checkpoints: bool,
+) -> Result<(), AppError> {
+    if data.history_truncated {
+        cursor.reset_with_checkpoint_visibility(path, &data.commits, show_checkpoints)?;
+    } else {
+        // The snapshot already proved there is no older page. A new ref
+        // becomes visible through the next snapshot, not an exhausted cursor.
+        *cursor = CommitHistoryCursor::default();
+    }
+    Ok(())
+}
+
 fn set_session_checkpoint_visibility(
     repo_id: String,
     session: &RepositorySession,
@@ -639,7 +655,7 @@ fn set_session_checkpoint_visibility(
             show,
         )?;
         let mut cursor = CommitHistoryCursor::default();
-        cursor.reset_with_checkpoint_visibility(&session.path, &data.commits, show)?;
+        reset_snapshot_cursor(&mut cursor, &session.path, &data, show)?;
         *session.history_cursor.lock().map_err(state_error)? = cursor;
         session.show_checkpoints.store(show, Ordering::Relaxed);
         Ok(RepositorySnapshot {
@@ -4094,15 +4110,8 @@ fn startup_snapshot_for_id(
                 show_checkpoints,
             )?,
         };
-        session
-            .history_cursor
-            .lock()
-            .map_err(state_error)?
-            .reset_with_checkpoint_visibility(
-                &session.path,
-                &snapshot.data.commits,
-                show_checkpoints,
-            )?;
+        let mut cursor = session.history_cursor.lock().map_err(state_error)?;
+        reset_snapshot_cursor(&mut cursor, &session.path, &snapshot.data, show_checkpoints)?;
         Ok(snapshot)
     })
 }
@@ -4133,15 +4142,8 @@ fn build_snapshot_with_status(
                 show_checkpoints,
             )?,
         };
-        session
-            .history_cursor
-            .lock()
-            .map_err(state_error)?
-            .reset_with_checkpoint_visibility(
-                &session.path,
-                &snapshot.data.commits,
-                show_checkpoints,
-            )?;
+        let mut cursor = session.history_cursor.lock().map_err(state_error)?;
+        reset_snapshot_cursor(&mut cursor, &session.path, &snapshot.data, show_checkpoints)?;
         Ok(snapshot)
     })
 }

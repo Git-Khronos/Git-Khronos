@@ -31,6 +31,16 @@ case "${{2:-}}" in
   *) gate= ;;
 esac
 if [ "${{1:-}}" = -C ] && [ -n "$gate" ]; then
+  case "${{3:-}}" in
+    log|rev-list)
+      for arg do
+        if [ "$arg" = --no-walk ]; then
+          touch "$gate/history-cursor-primed"
+          break
+        fi
+      done
+      ;;
+  esac
   status=no porcelain=no complete=no tracked=no
   for arg do
     case "$arg" in
@@ -113,7 +123,13 @@ def first_status(driver, fixtures, report):
     driver.screenshot(Path(report['artifactsDirectory']) / 'first-status-loaded.png')
     report['scenarios'].append('native-first-file-scan-publishes-real-staged-and-unstaged-recaps-without-writes')
     report['scenarios'].append('native-first-file-scan-drains-large-diagnostics-without-blocking-status')
-    repo_id = driver.invoke('open_repository', path=str(repo))['id']
+    reopened = driver.invoke('open_repository', path=str(repo))
+    repo_id = reopened['id']
+    assert len(reopened['commits']) == 2 and not reopened['historyTruncated'], reopened
+    page = driver.invoke('load_more_commits', repoId=repo_id)
+    assert page == {'commits': [], 'historyTruncated': False}, page
+    assert not (gate / 'history-cursor-primed').exists(), 'Complete history unnecessarily primed pagination'
+    report['scenarios'].append('native-complete-startup-history-does-not-prime-pagination')
     same_branch_head_race(driver, fixtures, report)
     return repo, repo_id
 
