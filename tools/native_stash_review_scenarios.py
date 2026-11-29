@@ -192,6 +192,44 @@ def stash_selection_scope(driver, fixtures, report):
     return repository, repo_id
 
 
+def stash_large_literal_selection(driver, fixtures, report):
+    """Exercise the guarded scope and the staged-deletion fallback at scale."""
+    paths = [f'tree/group-{n % 11}/file [x]-{n:04}.txt' for n in range(1100)]
+    selected, preserved = paths[:64], paths[64]
+    for delete_one in (False, True):
+        repository = fixtures.repository(f'large-literal-stash-{delete_one}', commits=2)
+        for path in paths:
+            file = repository / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(b'base\n')
+        fixtures.git(repository, 'add', '--', 'tree')
+        fixtures.git(repository, 'commit', '-qm', 'Populate large stash index')
+        head = fixtures.git(repository, 'rev-parse', 'HEAD')
+        for path in selected:
+            (repository / path).write_bytes(b'selected edit\n')
+        if delete_one:
+            fixtures.git(repository, 'rm', '-f', '--', selected[0])
+        (repository / preserved).write_bytes(b'preserved edit\n')
+        untracked = 'tree/group-0/keep untracked.txt'
+        (repository / untracked).write_bytes(b'preserved untracked\n')
+        repo_id = driver.invoke('open_repository', path=str(repository))['id']
+        driver.invoke('stash_selected', repoId=repo_id, options={
+            'mode': 'all', 'includeUntracked': True, 'paths': selected, 'message': 'Many literal paths',
+        })
+        saved = fixtures.git(repository, 'diff', '--name-only', '-z', 'refs/stash^1', 'refs/stash')
+        assert set(saved.split('\0')) - {''} == set(selected), saved
+        saved_index = fixtures.git(repository, 'diff', '--name-only', '-z', 'refs/stash^1', 'refs/stash^2')
+        assert saved_index.rstrip('\0') == (selected[0] if delete_one else ''), saved_index
+        assert fixtures.git(repository, 'rev-parse', 'HEAD') == head
+        assert fixtures.git(repository, 'write-tree') == fixtures.git(repository, 'rev-parse', 'HEAD^{tree}')
+        assert all((repository / path).read_bytes() == b'base\n' for path in selected)
+        assert (repository / preserved).read_bytes() == b'preserved edit\n'
+        assert (repository / untracked).read_bytes() == b'preserved untracked\n'
+        report['scenarios'].append(
+            'native-large-literal-stash-preserves-neighbors-with-staged-deletion' if delete_one
+            else 'native-large-literal-stash-preserves-neighbors')
+
+
 def stash_apply_collision_scope(driver, fixtures, report, *, saved_as_tracked=False):
     from native_acceptance import open_ui
 

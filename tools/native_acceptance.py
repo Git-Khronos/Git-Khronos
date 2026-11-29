@@ -2018,8 +2018,10 @@ def main():
                 repository, repo_id = stash_review_workflows(driver, fixtures, report)
             elif args.suite == "stash-selection":
                 from native_stash_review_scenarios import (
-                    stash_apply_collision_scope, stash_selection_pagination, stash_selection_scope, stash_untracked_whole_checkout,
+                    stash_apply_collision_scope, stash_large_literal_selection, stash_selection_pagination,
+                    stash_selection_scope, stash_untracked_whole_checkout,
                 )
+                stash_large_literal_selection(driver, fixtures, report)
                 stash_untracked_whole_checkout(driver, fixtures, report)
                 stash_selection_pagination(driver, fixtures, report)
                 stash_selection_scope(driver, fixtures, report)
