@@ -453,7 +453,11 @@ test('short initial history does not prefetch at the top but loads before the vi
   const reads = () => page.evaluate(() => (window as any).__initialHistoryPrefetch.historyReads);
   expect(await reads()).toBe(0);
   await page.locator('.commit-list').evaluate(list => {
-    list.scrollTop = (list.scrollHeight - list.clientHeight) * 0.75;
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const target = Math.round((list.scrollHeight - list.clientHeight) * 0.75);
+    // A keyboard jump primes the virtual rows before moving the DOM.
+    app.graphScrollTop.set(target);
+    list.scrollTop = target;
   });
   await expect.poll(reads).toBe(1);
   const remaining = await page.locator('.commit-list').evaluate(list => list.scrollHeight - list.clientHeight - list.scrollTop);

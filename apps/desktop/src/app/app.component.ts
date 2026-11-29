@@ -2351,6 +2351,7 @@ export class AppComponent implements OnInit, OnDestroy {
   });
   private graphScrollFrame: number | null = null;
   private graphHeaderScrollLeft = -1;
+  private observedGraphScrollTop = 0;
   private pendingGraphScrollElement: HTMLElement | null = null;
   private graphWheelFrame: number | null = null;
   private pendingGraphWheelTop: number | null = null;
@@ -8863,8 +8864,11 @@ export class AppComponent implements OnInit, OnDestroy {
       const pending = this.pendingGraphScrollElement;
       this.pendingGraphScrollElement = null;
       if (!pending || pending !== this.commitListElement) return;
+      const verticalChanged = pending.scrollTop !== this.observedGraphScrollTop;
       this.updateGraphViewport(pending);
-      this.prefetchOlderHistory(pending);
+      // Horizontal movement doesn't approach the end of history. A wheel
+      // frame may also have already updated this vertical position.
+      if (verticalChanged) this.prefetchOlderHistory(pending);
     });
   }
 
@@ -9163,7 +9167,10 @@ export class AppComponent implements OnInit, OnDestroy {
    * the offset without remeasuring scrollbar chrome; resize/column paths do that.
    */
   private updateGraphViewport(list: HTMLElement, resized = false): void {
-    this.graphScrollTop.set(list.scrollTop);
+    // Programmatic navigation can set the render signal before the DOM scrolls.
+    // Track the DOM position independently to recognize the later first move.
+    this.observedGraphScrollTop = list.scrollTop;
+    this.graphScrollTop.set(this.observedGraphScrollTop);
     if (resized) this.graphViewportHeight.set(Math.max(COMMIT_ROW_HEIGHT, list.clientHeight));
     if (resized || list.scrollLeft !== this.graphHeaderScrollLeft) this.syncGraphHeader(list, resized);
   }

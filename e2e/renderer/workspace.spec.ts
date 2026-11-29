@@ -5573,12 +5573,26 @@ test('keeps graph headers aligned while wide histories scroll horizontally', asy
   expect(await shell.evaluate((element) => getComputedStyle(element, '::before').opacity)).toBe('0');
   await expect.poll(() => shell.evaluate((element) => getComputedStyle(element, '::after').opacity)).toBe('1');
   const shellX = await shell.evaluate((element) => element.getBoundingClientRect().x);
-  const scrollOffset = await list.evaluate((element) => {
-    element.scrollLeft = Math.min(64, element.scrollWidth - element.clientWidth);
-    element.dispatchEvent(new Event('scroll'));
-    return element.scrollLeft;
+  const { scrollOffset, paginationChecks } = await list.evaluate(async element => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const prefetch = app.prefetchOlderHistory;
+    let paginationChecks = 0;
+    app.prefetchOlderHistory = function (...args: unknown[]) {
+      paginationChecks++;
+      return prefetch.apply(this, args);
+    };
+    try {
+      element.scrollLeft = Math.min(64, element.scrollWidth - element.clientWidth);
+      element.dispatchEvent(new Event('scroll'));
+      const scrollOffset = element.scrollLeft;
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      return { scrollOffset, paginationChecks };
+    } finally {
+      app.prefetchOlderHistory = prefetch;
+    }
   });
   expect(scrollOffset).toBeGreaterThan(0);
+  expect(paginationChecks).toBe(0);
   await expect.poll(() => header.evaluate((element) => element.scrollLeft)).toBe(scrollOffset);
   await expect(shell).toHaveClass(/can-scroll-left/);
   await expect.poll(() => shell.evaluate((element) => getComputedStyle(element, '::before').opacity)).toBe('1');
