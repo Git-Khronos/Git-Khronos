@@ -5636,8 +5636,12 @@ test('formats graph dates with a persisted UI preference', async ({ page }) => {
   await preferences.getByRole('tab', { name: /Commit Graph/ }).click();
   const format = preferences.getByLabel('Commit graph date format');
   await format.selectOption('iso');
+  const expectedTitle = await page.evaluate(() => new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'full', timeStyle: 'long', hourCycle: 'h23',
+  }).format(new Date('2026-10-03T09:42:00Z')));
   await expect(date.locator('span')).toHaveText('2026-10-03');
   await expect(date.locator('small')).toHaveText('09:42 Z');
+  await expect(date).toHaveAttribute('title', expectedTitle);
   await page.clock.setFixedTime(new Date('2026-11-02T09:42:00Z')); // Exactly 30 days after the sample commit.
   await page.reload();
   await expect(date.locator('span')).toHaveText('2026-10-03');
@@ -5647,6 +5651,7 @@ test('formats graph dates with a persisted UI preference', async ({ page }) => {
   await expect(preferences.getByLabel('Commit graph date format')).toHaveValue('iso');
   await preferences.getByLabel('Commit graph date format').selectOption('relative');
   await expect(date.locator('span')).toHaveText('last mo.');
+  await expect(date).toHaveAttribute('title', expectedTitle);
 });
 
 test('persists privacy-preserving commit author markers', async ({ page }) => {

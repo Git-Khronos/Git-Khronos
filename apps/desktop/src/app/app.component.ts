@@ -2219,6 +2219,7 @@ export class AppComponent implements OnInit, OnDestroy {
     widest: number;
   } = { dates: null, font: '', commits: null, widest: 0 };
   private readonly dateColumnFitEffect = effect(() => {
+    if (!this.showDateColumn()) return;
     const minimum = this.dateColumnContentWidth();
     if (this.dateColumnWidth() < minimum) this.dateColumnWidth.set(minimum);
   });
@@ -3403,7 +3404,8 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private graphLayoutCache: GraphLayoutCache | null = null;
 
-  // History grows page by page while scrolling, so each commit's date is formatted once per format.
+  // Keep one display per authored timestamp as history pages arrive.
+  // Multiple commits can share it, and only mounted rows need its tooltip.
   private commitDateCache = new Map<string, CommitDateDisplay>();
   private commitDateCacheFormat: GraphDateFormat | null = null;
   private commitDateCacheTime = 0;
@@ -3422,10 +3424,10 @@ export class AppComponent implements OnInit, OnDestroy {
     const dates = start ? this.commitDates : new Map<string, CommitDateDisplay>();
     for (let index = start; index < commits.length; index += 1) {
       const commit = commits[index];
-      let date = cache.get(commit.oid);
+      let date = cache.get(commit.authoredAt);
       if (!date) {
         date = formatCommitDate(commit.authoredAt, format, now);
-        cache.set(commit.oid, date);
+        cache.set(commit.authoredAt, date);
       }
       dates.set(commit.oid, date);
     }
@@ -16863,14 +16865,16 @@ function formatCommitDate(value: string, format: GraphDateFormat, now = Date.now
     time: new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
     relative: new Intl.RelativeTimeFormat(undefined, { numeric: 'auto', style: 'narrow' }),
   };
-  const title = formatters.title.format(date);
+  const display = (primary: string, secondary: string): CommitDateDisplay => {
+    let title: string | undefined;
+    return { primary, secondary, get title() { return title ??= formatters.title.format(date); } };
+  };
   if (format === 'iso') {
     const iso = date.toISOString();
-    return { primary: iso.slice(0, 10), secondary: `${iso.slice(11, 16)} Z`, title };
+    return display(iso.slice(0, 10), `${iso.slice(11, 16)} Z`);
   }
   const compactDate = formatters.date.format(date);
-  const compactTime = formatters.time.format(date);
-  if (format === 'compact') return { primary: compactDate, secondary: compactTime, title };
+  if (format === 'compact') return display(compactDate, formatters.time.format(date));
 
   const seconds = (date.getTime() - now) / 1_000;
   const absolute = Math.abs(seconds);
@@ -16887,11 +16891,7 @@ function formatCommitDate(value: string, format: GraphDateFormat, now = Date.now
             : absolute < 31_536_000
               ? [Math.round(seconds / 2_592_000), 'month']
               : [Math.round(seconds / 31_536_000), 'year'];
-  return {
-    primary: formatters.relative.format(amount, unit),
-    secondary: compactDate,
-    title,
-  };
+  return display(formatters.relative.format(amount, unit), compactDate);
 }
 
 function shortLabel(oid: string): string {
