@@ -51,7 +51,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { DatePipe, NgComponentOutlet, NgTemplateOutlet } from '@angular/common';
 import { MergePreviewDialogComponent, type MergePreviewDialogRequest } from './merge-preview-dialog.component';
 import { RecoveryHistoryDialogComponent } from './recovery-history-dialog.component';
 import { IntegrateBranchDialogComponent } from './integrate-branch-dialog.component';
@@ -92,7 +92,7 @@ import { CheckoutWorktreeDialogComponent, type CheckoutWorktreeRequest } from '.
 import { IconComponent, type IconName } from './icon.component';
 import { TerminalPanelComponent } from './terminal-panel.component';
 import { AuthenticationComponent } from './authentication.component';
-import { GraphViewportComponent } from './graph-viewport.component';
+import type { GraphViewportComponent } from './graph-viewport.component';
 import { GraphSettingsContentComponent, type GraphSettingsContentView } from './graph-settings-content.component';
 import { ViewportSizeDirective } from './viewport-size.directive';
 import { WorkingTreeViewportComponent, type WorkingTreeFileListSection } from './working-tree-viewport.component';
@@ -741,7 +741,7 @@ function stableAuthorColor(identity: string): string {
 @Component({
   selector: 'gk-app',
   imports: [BisectStartDialogComponent, ToolbarOptionsComponent, GraphSettingsContentComponent, DialogFallbackFocusDirective, WorkspaceEditDialogsComponent, RepositorySetupDialogComponent, BranchDropMenuComponent, ConflictEditorComponent, ApplicationUpdatesDialogComponent, MainMenuContentComponent, CompactRepositoryActionsComponent, FileToolsDialogComponent, SavedDiscardListComponent, FileConfirmationDetailsComponent, EditorDraftRecoveryComponent, WindowsLauncherComponent, RepositoryLinkDialogComponent, FileContentDialogComponent, DiffWorkspaceComponent, RevisionInspectorComponent, BackgroundOperationWarningsComponent, BranchWorkflowDialogComponent, WorkspaceCenterComponent, MergePreviewDialogComponent, RecoveryHistoryDialogComponent, IntegrateBranchDialogComponent, StashDeleteDialogComponent, StashClearDialogComponent,
-    GraphActionMenuComponent, SidebarItemActionsComponent, StashActionMenuComponent, RepositoryTabMenuContentComponent, FileActionMenuComponent, TagCreationDialogComponent, BranchUpstreamDialogComponent, CheckoutWorktreeDialogComponent, DatePipe, TextValueDirective, NgTemplateOutlet, IconComponent, TerminalPanelComponent, GraphViewportComponent, ViewportSizeDirective, WorkingTreeViewportComponent, WorkingTreeSummaryComponent, WorkingTreeSummariesDirective, WorktreeGraphRowComponent, AuthenticationComponent, HistorySearchComponent, ReferenceActionDialogComponent, StashOptionsDialogComponent, FetchOptionsDialogComponent, WorktreeMoveDialogComponent, WorktreeLockDialogComponent, LfsTrackingDialogComponent, KeyboardShortcutsDialogComponent, RepositoryDialogComponent, WorktreeRegistrationDialogComponent, GitDocumentationDialogComponent, CommitPolicyFieldsComponent, CoauthorPickerComponent, CommitTemplateBannerComponent, InteractiveRebaseEditorComponent, HistoryReviewDialogComponent, MergeRebaseDialogComponent, PreferencesDialogComponent, CommandPaletteComponent, ActivityLogDrawerComponent, WelcomeLauncherComponent, LfsPruneDialogComponent, RepositoryConfirmationsComponent, ErrorToastComponent],
+    GraphActionMenuComponent, SidebarItemActionsComponent, StashActionMenuComponent, RepositoryTabMenuContentComponent, FileActionMenuComponent, TagCreationDialogComponent, BranchUpstreamDialogComponent, CheckoutWorktreeDialogComponent, DatePipe, TextValueDirective, NgTemplateOutlet, NgComponentOutlet, IconComponent, TerminalPanelComponent, ViewportSizeDirective, WorkingTreeViewportComponent, WorkingTreeSummaryComponent, WorkingTreeSummariesDirective, WorktreeGraphRowComponent, AuthenticationComponent, HistorySearchComponent, ReferenceActionDialogComponent, StashOptionsDialogComponent, FetchOptionsDialogComponent, WorktreeMoveDialogComponent, WorktreeLockDialogComponent, LfsTrackingDialogComponent, KeyboardShortcutsDialogComponent, RepositoryDialogComponent, WorktreeRegistrationDialogComponent, GitDocumentationDialogComponent, CommitPolicyFieldsComponent, CoauthorPickerComponent, CommitTemplateBannerComponent, InteractiveRebaseEditorComponent, HistoryReviewDialogComponent, MergeRebaseDialogComponent, PreferencesDialogComponent, CommandPaletteComponent, ActivityLogDrawerComponent, WelcomeLauncherComponent, LfsPruneDialogComponent, RepositoryConfirmationsComponent, ErrorToastComponent],
   templateUrl: './app.component.html',
   styleUrl: './app.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -942,7 +942,17 @@ export class AppComponent implements OnInit, OnDestroy {
   private historyNavigationGeneration = 0;
   protected readonly repositoryHistorySearch = viewChild<HistorySearchComponent>('repositoryHistorySearch');
   protected readonly historySearchRequested = signal<HistorySearchOpenOptions | null>(null);
-  private readonly graphViewport = viewChild<GraphViewportComponent>('graphViewport');
+  private readonly graphViewportOutlet = viewChild<NgComponentOutlet<GraphViewportComponent>>('graphViewport');
+  private graphViewport(): GraphViewportComponent | null {
+    return this.graphViewportOutlet()?.componentInstance ?? null;
+  }
+  protected readonly graphViewportType = signal<typeof GraphViewportComponent | null>(null);
+  protected readonly graphViewportLoadFailed = signal(false);
+  protected readonly graphViewportInputs = computed(() => ({
+    slotsSource: this.graphRowSlots,
+    presenter: this.graphRowView(),
+  }));
+  private graphViewportLoadStarted = false;
   private readonly injector = inject(Injector);
   // Keep history-dependent computations insulated from status-only repository
   // updates. Angular otherwise invalidates every graph computation whenever the
@@ -2509,7 +2519,10 @@ export class AppComponent implements OnInit, OnDestroy {
 
   constructor() {
     effect(() => {
-      if (this.git.repository()) this.startupLauncherRequested.set(false);
+      if (this.git.repository()) {
+        this.startupLauncherRequested.set(false);
+        this.loadGraphViewport(false);
+      }
     });
     afterRenderEffect(() => {
       const operation = this.branchDropMenu();
@@ -4286,20 +4299,28 @@ export class AppComponent implements OnInit, OnDestroy {
       && repository.commits.find(commit => commit.oid === repository.headOid)?.parents.length === 0;
   });
 
+  private loadGraphViewport(traceStartup: boolean): void {
+    if (this.graphViewportLoadStarted) return;
+    this.graphViewportLoadStarted = true;
+    if (traceStartup) performance.mark('gk:startup:graph-module-start');
+    void import('./graph-viewport.component').then(module => module.GraphViewportComponent).then(
+      component => {
+        if (traceStartup) performance.mark('gk:startup:graph-module-ready');
+        this.graphViewportType.set(component);
+      },
+      () => {
+        if (traceStartup) performance.mark('gk:startup:graph-module-failed');
+        this.graphViewportLoadFailed.set(true);
+      },
+    );
+  }
+
   async ngOnInit(): Promise<void> {
     document.addEventListener('pointerdown', this.dismissWorkspace, true);
     document.addEventListener('pointerdown', this.dismissOutsideActionMenus, true);
     document.addEventListener('click', this.dismissOutsideActionMenus, true);
     const initialization = this.git.initialize();
-    if (this.git.restoringStartupRepository()) {
-      // Warm the module while Git opens the saved checkout. The defer
-      // block still owns mounting and reporting a failed module load.
-      performance.mark('gk:startup:graph-module-start');
-      void import('./graph-viewport.component').then(
-        () => performance.mark('gk:startup:graph-module-ready'),
-        () => performance.mark('gk:startup:graph-module-failed'),
-      );
-    }
+    if (this.git.restoringStartupRepository()) this.loadGraphViewport(true);
     await initialization;
     if (!this.git.browserPreview()) {
       try {

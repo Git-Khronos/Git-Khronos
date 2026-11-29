@@ -1149,14 +1149,10 @@
           </ng-template>
           <!-- Keep scroll geometry independent of the deferred row component. -->
           <div class="graph-history-space" [style.height.px]="graphHistoryHeight()" [style.min-width.px]="commitRowWidth()">
-            @defer (on immediate) {
-              <gk-graph-viewport #graphViewport [slotsSource]="graphRowSlots" [presenter]="graphRowView()" />
-            } @placeholder {
-              <ng-container [ngTemplateOutlet]="commitGraphFallback" />
-            } @loading {
-              <ng-container [ngTemplateOutlet]="commitGraphFallback" />
-            } @error {
-              <ng-container [ngTemplateOutlet]="commitGraphFallback" [ngTemplateOutletContext]="{ failed: true }" />
+            @if (graphViewportType(); as viewport) {
+              <ng-container #graphViewport="ngComponentOutlet" [ngComponentOutlet]="viewport" [ngComponentOutletInputs]="graphViewportInputs()" />
+            } @else {
+              <ng-container [ngTemplateOutlet]="commitGraphFallback" [ngTemplateOutletContext]="{ failed: graphViewportLoadFailed() }" />
             }
           </div>
           @if (!visibleGraphRows().length) {

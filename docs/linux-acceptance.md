@@ -4497,6 +4497,21 @@ those samples. `rendererGraphModuleLoadMs` and
 comparisons that have valid marks for both packages. See
 `target/local-review/dev-graph-module-phases.L3mPfT`.
 
+The retained direct-mount follow-up uses the already-loaded graph component
+on the first workspace render, without a second deferred block. The graph
+code remains lazy and the loading and failure states remain available.
+In checksum-pinned comparisons, first-row DOM medians for the first
+repository were 729 to 329 ms (20,000 commits) and 820 to 432 ms (100,000
+commits). Repeating the largest-first comparison in reverse package order
+gave 778 to 356 ms. Panel, viewport, and rows were observed in the same
+mutation delivery in the candidate; this does not mean layout or paint
+took zero time. On the largest-first run the candidate's file list was
+about 335 ms slower at the median, driven by one slow candidate run; that
+did not reproduce in the reverse-order repeat. There is no established
+file-list speedup. All 66 focused Chromium and WebKit checks passed on
+the final candidate. The exact patch, archive and comparisons are under
+`target/local-review/dev-graph-ready-outlet.uQ7KoV`.
+
 ### Selected stash: scope planning versus Git execution
 
 For 512 selections from a synthetic inventory of 100,000 paths, the
