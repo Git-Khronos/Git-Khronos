@@ -4768,6 +4768,30 @@ line selection, wrapped text, and access to the full patch. The scripts
 and all sixteen exact-text-verified receipts are under
 `target/local-review/dev-large-diff-scroll-phases.fKqGgU`.
 
+A diagnostic first-mount package kept only the first 384 Hunk rows
+mounted, with inert space in place of the rest. It is not an editor:
+deep navigation and selection were not implemented. Compared with the
+full grouped viewer, first-row DOM was 494 → 98 ms and click-to-next-
+frame was 760 → 147 ms (two samples per package). The first trusted
+Page Down still took 2670–2996 ms versus 1945–2113 ms on the full viewer.
+The key also arrived substantially earlier in the prototype's startup,
+so the result does not establish a steady-state scroll regression.
+The experiment confirms that a bounded initial mount helps opening but
+does not, on its own, fix first input delivery. The diagnostic source
+change was reverted and its archive quarantined outside build outputs.
+
+An isolated GTK 3 text widget mounted the same 6,000 change lines, using
+addition/deletion colors and verifying exact buffer text. Across four
+private Xvfb launches, buffer insertion took 4–7 ms, the GTK after-paint
+callback arrived 22–26 ms after insertion began, and advancing one
+viewport reached its after-paint callback in 9–23 ms. This is a
+read-only feasibility probe, not an app-to-app comparison. It does not
+include Git IPC, the packaged shell, split view, partial staging, or the
+full diff interaction model. Keep the native surface an experiment
+until an integrated candidate can prove those behaviors and a lower
+end-to-end latency. Sources, diagnostics and receipts:
+`target/local-review/dev-diff-first-mount-prototype.CCUm7s`.
+
 ### Selected stash: scope planning versus Git execution
 
 For 512 selections from a synthetic inventory of 100,000 paths, the
