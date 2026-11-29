@@ -26,6 +26,30 @@ def milliseconds(value):
     return value
 
 
+def graph_module_observation(observation, viewport):
+    marks = observation.get("marks", [])
+    if not isinstance(marks, list):
+        raise ValueError("invalid renderer startup marks")
+    selected = {}
+    for mark in marks:
+        if not isinstance(mark, dict):
+            raise ValueError("invalid renderer startup mark")
+        phase = mark.get("phase")
+        if phase not in ("graph-module-start", "graph-module-ready"):
+            continue
+        if phase in selected:
+            raise ValueError("duplicate graph module startup mark")
+        selected[phase] = milliseconds(mark.get("ms"))
+    started = selected.get("graph-module-start")
+    ready = selected.get("graph-module-ready")
+    if started is None or ready is None:
+        return {}
+    metrics = {"rendererGraphModuleLoadMs": milliseconds(ready - started)}
+    if viewport is not None and ready <= viewport:
+        metrics["rendererGraphModuleReadyToViewportMs"] = viewport - ready
+    return metrics
+
+
 def graph_observation(phases):
     observation = phases.get("rendererGraphObservation")
     if observation is None:
@@ -60,6 +84,7 @@ def graph_observation(phases):
         )
     if "rendererGraphViewportDomMs" in metrics:
         metrics["rendererGraphViewportToFirstRowMs"] = dom - metrics["rendererGraphViewportDomMs"]
+    metrics.update(graph_module_observation(observation, metrics.get("rendererGraphViewportDomMs")))
     return metrics
 
 

@@ -4485,6 +4485,18 @@ A separate probe on this WebKitGTK/Tauri backend exposed the Resource Timing
 entry type but returned no entries for the packaged renderer, so it did not
 measure chunk loading.
 
+The follow-up package at `a67b9f4` timed the existing dynamic import
+directly. It completed in 30 ms with the 20,000-commit fixture first and
+39 ms with the 100,000-commit fixture first, before activating the saved
+repository in both runs. The viewport was not observed until another
+510 and 761 ms respectively. The panel-to-viewport portion alone was
+350 and 518 ms. These are single runs in each order, not a performance
+comparison. They rule out waiting for the existing module import in
+those samples. `rendererGraphModuleLoadMs` and
+`rendererGraphModuleReadyToViewportMs` separate the two phases in
+comparisons that have valid marks for both packages. See
+`target/local-review/dev-graph-module-phases.L3mPfT`.
+
 ### Selected stash: scope planning versus Git execution
 
 For 512 selections from a synthetic inventory of 100,000 paths, the

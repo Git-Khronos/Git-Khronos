@@ -119,6 +119,27 @@ class NativePerformanceComparisonTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside the first-row interval"):
             COMPARE([baseline], [add_phases(self.report("mount-invalid.json"), viewport=46)])
 
+    def test_graph_code_readiness_is_distinct_from_viewport_insertion(self):
+        observe = API["graph_observation"]
+
+        def graph(start=2, ready=8, viewport=20):
+            return {"rendererGraphObservation": {
+                "observerInstalledMs": 4, "graphPresentAtInstall": False, "graphDomMs": 25,
+                "graphViewportDomMs": viewport, "graphViewportPresentAtInstall": False,
+                "marks": [{"phase": "graph-module-start", "ms": start}, {"phase": "graph-module-ready", "ms": ready}],
+            }}
+
+        metrics = observe(graph())
+        self.assertEqual(metrics["rendererGraphModuleLoadMs"], 6)
+        self.assertEqual(metrics["rendererGraphModuleReadyToViewportMs"], 12)
+        self.assertNotIn("rendererGraphModuleReadyToViewportMs", observe(graph(ready=21)))
+        with self.assertRaisesRegex(ValueError, "invalid timing"):
+            observe(graph(ready=1))
+        repeated = graph()
+        repeated["rendererGraphObservation"]["marks"].append({"phase": "graph-module-ready", "ms": 9})
+        with self.assertRaisesRegex(ValueError, "duplicate graph module"):
+            observe(repeated)
+
     def test_impossible_seed_does_not_create_a_negative_startup_measurement(self):
         wrong = self.with_seed(self.report("wrong.json"), 51)
         with self.assertRaisesRegex(ValueError, "invalid timing"):
