@@ -4388,6 +4388,21 @@ suite checks no checkout mutations and exercises opening a matching
 descendant's history through the palette. The timing fixture and exact-package
 receipts are retained under `target/local-review/native-150k-tracked-search.Ri5WJZ`.
 
+### Profiling the gap between the first Git reads and visible history
+
+A local trace of the package built at `c08ff5f` correlated Git Trace2 timestamps
+with the webview's navigation clock. On two separate cold restores of the
+20,000-commit fixture, the harness observed the first graph around 0.84 s.
+In the correlated run the initial 81-entry Git log took about 4 ms and
+the end of the first Git command cluster preceded the graph observation by
+more than 650 ms. The first later status cluster started about 0.52 s after
+navigation. Direct warm repository-open IPC was about 66 ms in the other run.
+This does not attribute the remaining gap to one process: it can include IPC,
+renderer scheduling, cold layout, and WebDriver observation. Optimize only
+after measuring those phases separately; speeding up the Git log alone cannot
+account for the observed delay. Traces and package receipts are under
+`target/local-review/current-startup-trace.9d4lbf`.
+
 ### Selected stash: scope planning versus Git execution
 
 For 512 selections from a synthetic inventory of 100,000 paths, the
