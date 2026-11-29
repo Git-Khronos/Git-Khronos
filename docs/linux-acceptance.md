@@ -4413,6 +4413,18 @@ list while keeping the commit and worktree counts unchanged. The fixture
 edits tracked files, verifies exact staged and unstaged line totals, and
 compares the checkout before and after the benchmark. The default remains
 two dirty paths. Reports at different dirty-path counts are not comparable.
+
+A 1,000-dirty-path comparison of `57b08a5` and `6d105fd` did not establish
+an end-to-end startup improvement. On the first restored repository,
+the 20,000-commit file-list DOM medians were 998 → 1115 ms and
+1169 → 991 ms with the package order reversed. The corresponding
+100,000-commit medians were 1247 → 1502 ms and 1454 → 1307 ms.
+The first 100,000-commit comparison overlapped a separate CPU benchmark;
+the reversed runs did not. All runs passed the repository and exact
+line-recap checks. The differing medians do not isolate any single
+renderer optimization. See
+`target/local-review/dev-dirty-startup-profile.lzghw1` for the receipts.
+
 Use `--diagnose-startup` on the runner to collect first-row observations for
 all four attempts, and `--candidate-first` to repeat in reverse order. The
 comparison reports `rendererGraphDomMs` for a fixture only when every attempt
