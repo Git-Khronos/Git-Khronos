@@ -4347,6 +4347,27 @@ same-package control the apparent 20,000-commit graph difference fell
 from 490 ms to 41 ms after separating that write; the remaining difference
 is a reminder to repeat the comparison, not evidence of a product change.
 
+### Tracked-file search on a 150,000-path index
+
+A private Xvfb comparison invoked native search from the packaged webview on
+an owned repository with 150,000 synthetic tracked paths. Baseline `ba1c62e`
+and candidate `608d1ac` ran in baseline/candidate/candidate/baseline order.
+Each launch warmed each query twice, then recorded ten IPC timings per query,
+for twenty measured samples per package. The timings exclude palette typing,
+its debounce, rendering, and fixture setup.
+
+| Query | Baseline median | Candidate median | Returned paths |
+| --- | ---: | ---: | --- |
+| No matching filename | 40.5 ms | 28.0 ms | 0 in both packages |
+| Unique filename | 40.5 ms | 30.5 ms | 1 in both packages |
+| Parent directory with 250 nested files | 44.5 ms | 33.5 ms | Baseline missed them; candidate returned the requested 25 and signaled truncation |
+
+This is a same-host comparison of Git and its IPC round trip, not an
+end-to-end UI latency claim. The separate packaged `native-tracked-file-search`
+suite checks no checkout mutations and exercises opening a matching
+descendant's history through the palette. The timing fixture and exact-package
+receipts are retained under `target/local-review/native-150k-tracked-search.Ri5WJZ`.
+
 Shared-reference fixtures create local branches, remote-tracking branches, and
 tags with matching names. Under both `core.warnAmbiguousRefs` settings, native
 snapshots must retain namespace-relative names and the correct upstream. Tag
