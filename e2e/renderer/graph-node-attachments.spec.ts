@@ -634,3 +634,24 @@ for (const compact of [false, true]) {
     });
   });
 }
+
+test('keeps commit graph geometry when only a dirty worktree file count changes', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.commit-row[data-commit-oid]').first()).toBeVisible();
+  const result = await page.evaluate(() => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const repository = app.git.repository();
+    const [tip, other] = repository.commits;
+    const current = { ...repository.worktrees.find((worktree: any) => worktree.current), oid: tip.oid, branch: null };
+    const update = (oid: string, changes: number) => app.git.repositories.update((items: any[]) =>
+      items.map(item => item.id === repository.id ? { ...item, worktrees: [{ ...current, oid, changes }] } : item));
+    update(tip.oid, 1);
+    const before = app.graphRows();
+    update(tip.oid, 2);
+    const identityPreserved = before === app.graphRows();
+    const visibleCount = app.worktreeWipRows()[0].worktree.changes;
+    update(other.oid, 2);
+    return { identityPreserved, visibleCount, tipChangeRebuilds: before !== app.graphRows() };
+  });
+  expect(result).toEqual({ identityPreserved: true, visibleCount: 2, tipChangeRebuilds: true });
+});

@@ -3312,12 +3312,19 @@ export class AppComponent implements OnInit, OnDestroy {
       .sort((left, right) => Number(right.current) - Number(left.current) || left.path.localeCompare(right.path));
   });
 
+  // Commit topology depends on the ordered unique worktree tips, not changing
+  // file counts or worktree labels. Keep WIP row rendering independently live.
+  private readonly graphWorktreeTips = computed(
+    () => [...new Set(this.dirtyWorktrees().map((worktree) => worktree.oid))],
+    { equal: (left, right) => left.length === right.length && left.every((oid, index) => oid === right[index]) },
+  );
+
   private requiredLaneProgress: RequiredGraphLaneProgress | null = null;
   protected readonly graphRequiredLaneCount = computed(() => {
     this.requiredLaneProgress = advanceRequiredGraphLaneCount(
       this.requiredLaneProgress,
       this.graphVisibleCommits(),
-      this.dirtyWorktrees().map((worktree) => worktree.oid),
+      this.graphWorktreeTips(),
     );
     return this.requiredLaneProgress.maximum;
   });
@@ -3424,10 +3431,9 @@ export class AppComponent implements OnInit, OnDestroy {
 
   protected readonly graphRows = computed<GraphRow[]>(() => {
     const commits = this.graphVisibleCommits();
-    const seeded = new Map<string, ActiveGraphLane>();
-    for (const row of this.worktreeWipRows()) {
-      if (!seeded.has(row.worktree.oid)) seeded.set(row.worktree.oid, { oid: row.worktree.oid, color: row.color });
-    }
+    const seeded = this.graphWorktreeTips().map((oid, index): ActiveGraphLane => ({
+      oid, color: index % GRAPH_LANE_COLOR_COUNT,
+    }));
     const compact = this.compactGraphColumn();
     const graphWidth = this.graphColumnWidth();
     const laneCapacity = graphLaneCapacity(graphWidth, compact);
@@ -3447,14 +3453,14 @@ export class AppComponent implements OnInit, OnDestroy {
       pinnedHistory.add(pinnedOid);
       pinnedOid = parentsByOid.get(pinnedOid)?.[0];
     }
-    const key = `${compact}\0${laneCapacity}\0${pinned?.oid ?? ''}\0${[...seeded.values()]
+    const key = `${compact}\0${laneCapacity}\0${pinned?.oid ?? ''}\0${seeded
       .map((lane) => `${lane.oid}:${lane.color}`)
       .join('|')}`;
     const cache = this.graphLayoutCache;
     const canExtend = cache?.key === key && isAppendOnlyCommitHistory(cache.commitOids, commits);
     let active: (ActiveGraphLane | null)[] = canExtend
       ? cache.active.map((lane) => lane ? { ...lane } : null)
-      : [...seeded.values()];
+      : [...seeded];
     let nextColor = canExtend ? cache.nextColor : active.length;
     // A push or fetch can move decorations without changing topology. Keep the geometry,
     // but rebind changed commit metadata so recycled rows do not display stale references.
