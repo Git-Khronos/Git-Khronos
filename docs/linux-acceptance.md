@@ -4719,6 +4719,17 @@ establish a consistent opening improvement. They point to work beyond
 token preparation and justify profiling or limiting mounted rows next.
 The four reports are under `target/local-review/dev-large-diff-open-profile.Jx1Q7y`.
 
+A second interleaved experiment on the same `f133360` archive changed
+only row `content-visibility` at runtime, verified the winning CSS
+property in each layout, and kept the same 6,000-line patch. Turning
+off containment did not help: the click-to-next-frame median went
+from 1216 to 1567 ms, and the first Hunk scroll sample from 1275 to
+1487 ms. All four runs still passed exact-text and checkout checks.
+This change was not retained. Script and receipts:
+`target/local-review/dev-large-diff-css-experiment.tX9Eny`. The next candidate should reduce
+the number of independent row layout regions rather than remove
+off-screen layout skipping.
+
 ### Selected stash: scope planning versus Git execution
 
 For 512 selections from a synthetic inventory of 100,000 paths, the
