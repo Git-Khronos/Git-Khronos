@@ -812,6 +812,17 @@ test('release evidence must prove stash branch restoration preserves ignored loc
   }
 });
 
+test('file-menu release evidence must cover exact previous paths for renames', () => {
+  const scenario = 'native-rename-menus-copy-exact-previous-paths-without-git-mutation';
+  const reports = matrixFixtures();
+  assert.ok(reports.find(report => report.suite === 'file-menu-copy').scenarios.includes(scenario));
+  const partial = reports.map(report => report.suite === 'file-menu-copy'
+    ? { ...report, scenarios: report.scenarios.filter(name => name !== scenario) } : report);
+  const matrix = summarizeReleaseMatrix(partial);
+  assert.equal(matrix.complete, false);
+  assert.deepEqual(matrix.checks.filter(check => check.report === null).map(check => check.suite), ['file-menu-copy']);
+});
+
 test('file path copy evidence does not substitute for full Git ref clipboard verification', () => {
   for (const scenarios of [
     ['native-working-file-menu-copies-literal-path-without-git-mutation'],

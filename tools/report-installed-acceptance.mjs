@@ -125,6 +125,7 @@ const UBUNTU_NOBLE_REVIEWS = [
   ['file-menu-copy', [
     'native-working-file-menu-copies-literal-path-without-git-mutation',
     'native-commit-file-menu-copies-literal-path-without-git-mutation',
+    'native-rename-menus-copy-exact-previous-paths-without-git-mutation',
   ]],
   ['reference-copy', [
     'native-ui-copies-ambiguous-local-remote-and-tag-namespaces-without-git-mutation',

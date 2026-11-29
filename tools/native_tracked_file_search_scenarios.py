@@ -23,18 +23,23 @@ def copy_file_paths_from_native_menus(driver, fixtures, report):
     footprint = checkout_footprint(fixtures, repository, files)
     repo_id = open_ui(driver, repository)
 
-    def copy_from_menu(opener, path):
-        driver.context_click(opener)
-        driver.click_scrolled_text('gk-file-action-menu [role=menuitem]', 'Copy file path', wait_for_ready=True)
+    def copy_from_menu(opener, path, *, previous=False):
+        driver.wait('return !!document.querySelector(' + json.dumps(opener) + ')')
+        driver.script('document.querySelector(arguments[0]).focus()', opener)
+        driver.key('\ue03a', modifiers=('\ue008',))  # Shift+F10: native keyboard context menu.
+        title = 'Copy previous file path' if previous else 'Copy file path'
+        driver.click_scrolled_text('gk-file-action-menu [role=menuitem]', title, wait_for_ready=True)
         driver.wait("return document.querySelector('[data-git-operation-status]')?.textContent.includes("
                     + json.dumps('Copied file path: ' + path) + ")")
-        assert checkout_footprint(fixtures, repository, files) == footprint
+        assert_private_clipboard(driver, path, '.statusbar')
 
     driver.click_visible('.wip-nav')
     copy_from_menu('[aria-label=' + json.dumps('View changes in ' + working, ensure_ascii=False) + ']', working)
+    assert checkout_footprint(fixtures, repository, files) == footprint
     report['scenarios'].append('native-working-file-menu-copies-literal-path-without-git-mutation')
     driver.click_visible('.commit-row[data-commit-oid=' + json.dumps(footprint['head']) + ']')
     copy_from_menu('.commit-panel .commit-file', historical)
+    assert checkout_footprint(fixtures, repository, files) == footprint
     report['scenarios'].append('native-commit-file-menu-copies-literal-path-without-git-mutation')
     rename_repo = fixtures.repository('file-menu-copy-renames', commits=2)
     committed_name = 'renamed café [3].txt'
@@ -47,14 +52,11 @@ def copy_file_paths_from_native_menus(driver, fixtures, report):
     rename_repo_id = open_ui(driver, rename_repo)
     driver.click_visible('.wip-nav')
     staged_row = '[aria-label=' + json.dumps('View staged changes in ' + staged_name, ensure_ascii=False) + ']'
-    previous_label = 'Copy previous file path'
-    driver.context_click(staged_row)
-    driver.click_scrolled_text('gk-file-action-menu [role=menuitem]', previous_label, wait_for_ready=True)
-    assert_private_clipboard(driver, committed_name, '.statusbar')
+    copy_from_menu(staged_row, committed_name, previous=True)
     driver.click_visible('.commit-row[data-commit-oid=' + json.dumps(before_rename_copy['head']) + ']')
-    driver.context_click('.commit-panel .commit-file')
-    driver.click_scrolled_text('gk-file-action-menu [role=menuitem]', previous_label, wait_for_ready=True)
-    assert_private_clipboard(driver, 'fixture.txt', '.statusbar')
+    committed_row = '[aria-label=' + json.dumps('Open diff for fixture.txt renamed to ' + committed_name,
+                                               ensure_ascii=False) + ']'
+    copy_from_menu(committed_row, 'fixture.txt', previous=True)
     assert checkout_footprint(fixtures, rename_repo, rename_files) == before_rename_copy
     report['scenarios'].append('native-rename-menus-copy-exact-previous-paths-without-git-mutation')
     return rename_repo, rename_repo_id
