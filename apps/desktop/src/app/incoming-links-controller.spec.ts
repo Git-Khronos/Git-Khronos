@@ -55,9 +55,18 @@ describe('incoming inbox request ownership', () => {
     expect(host.pending()).toBe(true);
     expect(host.loading()).toBe(true);
     policies.resolve();
-    await expect(reading).resolves.toBe(true);
+    await reading;
     expect(host.refreshPolicies).toHaveBeenCalledTimes(1);
     expect(host.loading()).toBe(false);
+  });
+
+  it('leaves the startup-owned policy read to the startup barrier', async () => {
+    const { host, controller } = setup();
+    native.read.mockResolvedValue(overflow);
+    await controller.refresh({ policies: 'startup' });
+    expect(host.state()).toEqual(overflow);
+    expect(host.pending()).toBe(true);
+    expect(host.refreshPolicies).not.toHaveBeenCalled();
   });
 
   it('ignores a stale snapshot and retains accepted contents after a read failure or stop', async () => {
@@ -67,10 +76,10 @@ describe('incoming inbox request ownership', () => {
     const first = controller.refresh();
     await controller.refresh();
     stale.resolve(empty);
-    await expect(first).resolves.toBe(false);
+    await first;
     expect(host.state()).toEqual(overflow);
     native.read.mockRejectedValueOnce(new Error('offline'));
-    await expect(controller.refresh()).resolves.toBe(false);
+    await controller.refresh();
     expect(host.refreshPolicies).toHaveBeenCalledTimes(1);
     expect(host.state()).toEqual(overflow);
     expect(host.readError()).toContain('could not be read');

@@ -61,7 +61,14 @@ async function prepare(page: Page, options: { bootstrap?: boolean; heldListener?
           if (state.failDismissal) return Promise.reject({ message: 'Post-mutation snapshot unavailable' });
           return Promise.resolve(structuredClone(state.queue));
         }
-        if (command === 'repository_link_read_policies') return Promise.resolve(structuredClone(state.policies));
+        if (command === 'repository_link_read_policies') {
+          const policies = structuredClone(state.policies);
+          if (state.holdNextPolicies) {
+            state.holdNextPolicies = false;
+            return new Promise(resolve => { state.finishPolicies = () => resolve(policies); });
+          }
+          return Promise.resolve(policies);
+        }
         if (command === 'discover_repository_link') {
           const link = state.queue.requests.find((entry: any) => entry.payload.kind === 'ready' && entry.payload.uri === args.rawLink)?.payload.link;
           return Promise.resolve({ link, inspectedPaths: args.knownPaths.length, matches: [{ link, path: state.opened.path, bare: false, matchedRemotes: ['origin'], target: { kind: 'commit', oid: state.opened.headOid } }], unavailable: [] });
@@ -217,8 +224,20 @@ test('startup holds review until all saved tabs finish restoration and never dis
     state.holdRestorePath = state.otherRepository.path;
     const workspace = state.git.activeWorkspace();
     state.git.workspaces.set([{ ...workspace, repositoryPaths: [state.repository.path, state.otherRepository.path], activeRepositoryPath: state.repository.path }]);
+    state.holdNextSnapshot = true;
+    state.holdNextPolicies = true;
     state.initialization = state.git.initialize();
   });
+  await expect.poll(() => page.evaluate(() => {
+    const state = (window as any).__incoming;
+    return Boolean(state.finishSnapshot && state.finishPolicies);
+  })).toBe(true);
+  expect(await calls(page, 'open_repository')).toHaveLength(0);
+  await page.evaluate(() => (window as any).__incoming.finishSnapshot());
+  await expect.poll(() => page.evaluate(() =>
+    (window as any).__incoming.git.incomingRepositoryLinks().requests.length)).toBe(1);
+  expect(await calls(page, 'open_repository')).toHaveLength(0);
+  await page.evaluate(() => (window as any).__incoming.finishPolicies());
   await expect.poll(() => page.evaluate(() => !!(window as any).__incoming.finishRestore)).toBe(true);
   const setupReads = await page.evaluate(() => (window as any).__incoming.calls
     .map(({ command }: { command: string }) => command)

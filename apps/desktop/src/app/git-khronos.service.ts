@@ -659,11 +659,12 @@ export class GitKhronosService implements OnDestroy {
     if (initialization !== this.incomingInitializationRequest) return;
     await incomingLinks?.connect();
     if (initialization !== this.incomingInitializationRequest) return;
-    const refreshedPolicies = await incomingLinks?.refresh();
-    if (initialization !== this.incomingInitializationRequest) return;
-    // A successful inbox read already refreshes policies. Keep the independent
-    // startup fallback only when that read didn't own or accept an inbox.
-    if (!refreshedPolicies) await this.refreshRepositoryLinkPolicies();
+    // The listener is registered before either native read. The inbox and
+    // session policies are independent; restoration must wait for both.
+    await Promise.all([
+      incomingLinks?.refresh({ policies: 'startup' }),
+      this.refreshRepositoryLinkPolicies(),
+    ]);
     if (initialization !== this.incomingInitializationRequest) return;
     try {
       await this.restoreRepositories();
