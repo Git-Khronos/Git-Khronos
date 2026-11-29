@@ -1,5 +1,8 @@
 """Verify a real unmerged Git index through the installed file-search palette."""
 import json
+from pathlib import Path
+import time
+import uuid
 
 from native_setup_keyboard_scenarios import _chord
 
@@ -33,6 +36,41 @@ def copy_file_paths_from_native_menus(driver, fixtures, report):
     copy_from_menu('.commit-panel .commit-file', historical)
     report['scenarios'].append('native-commit-file-menu-copies-literal-path-without-git-mutation')
     return repository, repo_id
+
+
+def tracked_file_search_cancellation(driver, fixtures, report):
+    from native_worktree_scenarios import checkout_footprint
+
+    repository = fixtures.repository('cancel-owned-tracked-search', commits=2)
+    repo_id = driver.invoke('open_repository', path=str(repository))['id']
+    before = checkout_footprint(fixtures, repository, ('fixture.txt',))
+    gate = fixtures.history_gate
+    operation = str(uuid.uuid4())
+    (gate / 'target').write_text(str(repository))
+    (gate / 'mode').write_text(':(icase,glob)**/*obsolete-search*')
+    (gate / 'hold').touch()
+    try:
+        driver.script("""window.__ownedCancelledSearch = null;
+          window.__TAURI_INTERNALS__.invoke('search_tracked_files', {
+            repoId: arguments[0], query: 'obsolete-search', limit: 10, operationId: arguments[1]
+          }).then(value => { window.__ownedCancelledSearch = {value}; },
+            error => { window.__ownedCancelledSearch = {error}; });""", repo_id, operation)
+        deadline = time.monotonic() + 3
+        while not (gate / 'started').is_file() and time.monotonic() < deadline:
+            time.sleep(.025)
+        assert (gate / 'started').is_file(), 'The obsolete search never reached the owned Git gate'
+        pid = int((gate / 'started').read_text())
+        assert driver.invoke('cancel_git_operation', operationId=operation)
+        result = driver.wait('return window.__ownedCancelledSearch', timeout=3)
+        assert result.get('error', {}).get('kind') == 'operationCancelled', result
+        assert not (Path('/proc') / str(pid)).exists(), 'The cancelled Git search was not reaped'
+        current = driver.invoke('search_tracked_files', repoId=repo_id, query='fixture', limit=10)
+        assert current == {'paths': ['fixture.txt'], 'truncated': False}, current
+        assert checkout_footprint(fixtures, repository, ('fixture.txt',)) == before
+    finally:
+        for marker in ('hold', 'target', 'mode', 'started'):
+            (gate / marker).unlink(missing_ok=True)
+    report['scenarios'].append('native-obsolete-tracked-file-search-cancels-and-reaps-owned-git')
 
 
 def tracked_file_search_during_merge(driver, fixtures, report):

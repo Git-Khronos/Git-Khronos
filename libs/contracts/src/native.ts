@@ -702,7 +702,7 @@ export const refresh_repository_status: (args: { repoId: string }) => Promise<Re
 export const diagnose_signing: (args: { repoId: string }) => Promise<SigningDiagnostic> = /* @__PURE__ */ __bindCommand__("diagnose_signing");
 export const load_more_commits: (args: { repoId: string }) => Promise<CommitHistoryPage> = /* @__PURE__ */ __bindCommand__("load_more_commits");
 export const set_checkpoint_visibility: (args: { repoId: string; show: boolean }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("set_checkpoint_visibility");
-export const search_tracked_files: (args: { repoId: string; query: string; limit: number }) => Promise<TrackedFileSearch> = /* @__PURE__ */ __bindCommand__("search_tracked_files");
+export const search_tracked_files: (args: { repoId: string; query: string; limit: number; operationId?: string | null }) => Promise<TrackedFileSearch> = /* @__PURE__ */ __bindCommand__("search_tracked_files");
 export const list_repository_files: (args: { repoId: string; query: string; cursor?: string | null }) => Promise<RepositoryFiles> = /* @__PURE__ */ __bindCommand__("list_repository_files");
 export const create_repository_file: (args: { repoId: string; path: string }) => Promise<RepositoryFileMutation> = /* @__PURE__ */ __bindCommand__("create_repository_file");
 export const delete_repository_file: (args: { repoId: string; path: string }) => Promise<RepositoryFileMutation> = /* @__PURE__ */ __bindCommand__("delete_repository_file");

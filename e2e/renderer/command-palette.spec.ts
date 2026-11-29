@@ -245,7 +245,7 @@ test('a late tracked-file search cannot populate a later visit to the same check
     const original = git.repository();
     git.repositories.update((repos: any[]) => [...repos, { ...original, id: 'other-search-checkout', path: '/owned/other' }]);
     git.systemInfo.update((info: any) => ({ ...info, appVersion: 'tracked file search test' }));
-    const fixture = { original, requests: [] as Array<(paths: string[]) => void>, published: [] as string[][] };
+    const fixture = { original, requests: [] as Array<(paths: string[]) => void>, published: [] as string[][], operations: [] as string[], cancelled: [] as string[] };
     (window as any).__fileQueryLease = fixture;
     const publish = git.trackedFileSearch.set.bind(git.trackedFileSearch);
     git.trackedFileSearch.set = (result: any) => {
@@ -253,7 +253,12 @@ test('a late tracked-file search cannot populate a later visit to the same check
       publish(result);
     };
     (window as any).__TAURI_INTERNALS__ = { invoke: (command: string, args: any) => {
+      if (command === 'cancel_git_operation') {
+        fixture.cancelled.push(args.operationId);
+        return Promise.resolve(true);
+      }
       if (command === 'search_tracked_files') {
+        fixture.operations.push(args.operationId);
         return new Promise(resolve => fixture.requests.push(paths => resolve({ paths, truncated: false })));
       }
       const repo = git.repositories().find((value: any) => value.id === args?.repoId);
@@ -273,14 +278,36 @@ test('a late tracked-file search cannot populate a later visit to the same check
     const before = git.activeRepositoryReadScope();
     git.activateRepository('other-search-checkout');
     git.activateRepository(fixture.original.id);
-    fixture.requests[0](['obsolete-tracked.txt']);
     return git.activeRepositoryId() === fixture.original.id && git.activeRepositoryReadScope() !== before;
   });
   expect(changedVisit).toBe(true);
   await expect.poll(requestCount).toBe(2);
+  expect(await page.evaluate(() => {
+    const { operations, cancelled } = (window as any).__fileQueryLease;
+    return typeof operations[0] === 'string' && operations[0] !== operations[1]
+      && cancelled.length === 1 && cancelled[0] === operations[0];
+  })).toBe(true);
+  await page.evaluate(() => (window as any).__fileQueryLease.requests[0](['obsolete-tracked.txt']));
   await page.evaluate(() => (window as any).__fileQueryLease.requests[1](['current-tracked.txt']));
   await expect(page.getByRole('option', { name: /^File History: current-tracked\.txt/ })).toBeVisible();
   await expect(page.getByRole('option', { name: /obsolete-tracked/ })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__fileQueryLease.published)).toEqual([['current-tracked.txt']]);
+
+  await input.fill('first replacement');
+  await expect.poll(requestCount).toBe(3);
+  await input.fill('latest replacement');
+  await expect.poll(requestCount).toBe(4);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeHidden();
+  await expect.poll(() => page.evaluate(() => {
+    const { operations, cancelled } = (window as any).__fileQueryLease;
+    return cancelled.slice(1).map((id: string) => operations.indexOf(id));
+  })).toEqual([2, 3]);
+  await page.evaluate(() => {
+    const { requests } = (window as any).__fileQueryLease;
+    requests[2](['first-replacement.txt']);
+    requests[3](['latest-replacement.txt']);
+  });
   expect(await page.evaluate(() => (window as any).__fileQueryLease.published)).toEqual([['current-tracked.txt']]);
 });
 

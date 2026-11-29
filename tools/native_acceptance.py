@@ -1821,7 +1821,7 @@ def main():
                               "local-mutation-responsiveness", "ignore-responsiveness", "discard-busy", "kernel-submission",
                               "lfs-diagnostic-deadlines"):
                 application_env.update(fixtures.history_environment())
-            if args.suite in ("file-history", "file-history-search-copy"):
+            if args.suite in ("file-history", "file-history-search-copy", "tracked-file-search"):
                 application_env.update(fixtures.history_environment())
             if args.suite in ("gitlab", "gitlab-connect", "gitlab-connect-after-smoke", "gitlab-connect-refused",
                               "gitlab-fork-ui", "repository-creation-scope"):
@@ -2069,7 +2069,10 @@ def main():
                 from native_tracked_file_search_scenarios import copy_file_paths_from_native_menus
                 repository, repo_id = copy_file_paths_from_native_menus(driver, fixtures, report)
             elif args.suite == "tracked-file-search":
-                from native_tracked_file_search_scenarios import deleted_file_history_from_exact_path, tracked_file_search_during_merge
+                from native_tracked_file_search_scenarios import (
+                    deleted_file_history_from_exact_path, tracked_file_search_during_merge, tracked_file_search_cancellation,
+                )
+                tracked_file_search_cancellation(driver, fixtures, report)
                 tracked_file_search_during_merge(driver, fixtures, report)
                 repository, repo_id = deleted_file_history_from_exact_path(driver, fixtures, report)
             elif args.suite == "diff-line-selection":

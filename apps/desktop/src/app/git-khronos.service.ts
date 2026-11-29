@@ -443,6 +443,7 @@ export class GitKhronosService implements OnDestroy {
   private workingTreeRequest = 0;
   private fileInsightRequest = 0;
   private trackedFileSearchRequest = 0;
+  private trackedFileSearchOperation: string | null = null;
   private reflogRequest = 0;
   private nextActivityId = 1;
   private readonly liveRefreshes = new Map<string, number>();
@@ -1309,6 +1310,7 @@ export class GitKhronosService implements OnDestroy {
     const scope = this.activeRepositoryReadScope();
     const normalized = query.trim();
     const request = ++this.trackedFileSearchRequest;
+    this.cancelTrackedFileSearchOperation();
     this.trackedFileSearchError.set(null);
     if (!repository || !normalized) {
       this.trackedFileSearch.set(null);
@@ -1317,7 +1319,10 @@ export class GitKhronosService implements OnDestroy {
     }
     this.trackedFileSearchBusy.set(true);
     try {
-      const result = this.browserPreview()
+      const preview = this.browserPreview();
+      const operationId = preview ? null : crypto.randomUUID();
+      this.trackedFileSearchOperation = operationId;
+      const result = preview
         ? (() => {
           const paths = [...new Set(repository.status.entries.map((entry) => entry.path))]
             .filter((path) => path.toLocaleLowerCase().includes(normalized.toLocaleLowerCase()))
@@ -1328,6 +1333,7 @@ export class GitKhronosService implements OnDestroy {
           repoId: repository.id,
           query: normalized,
           limit,
+          operationId,
         });
       if (request === this.trackedFileSearchRequest && scope === this.activeRepositoryReadScope()) {
         this.trackedFileSearch.set(result);
@@ -1340,12 +1346,24 @@ export class GitKhronosService implements OnDestroy {
           : 'Tracked files could not be searched. Change the query to retry.');
       }
     } finally {
-      if (request === this.trackedFileSearchRequest) this.trackedFileSearchBusy.set(false);
+      if (request === this.trackedFileSearchRequest) {
+        this.trackedFileSearchOperation = null;
+        this.trackedFileSearchBusy.set(false);
+      }
     }
+  }
+
+  private cancelTrackedFileSearchOperation(): void {
+    const operationId = this.trackedFileSearchOperation;
+    this.trackedFileSearchOperation = null;
+    // Do not wait for cancellation to submit a newer query. Generation and
+    // checkout ownership still reject stale results even if the search finished.
+    if (operationId) void ipc.cancel_git_operation({ operationId }).catch(() => undefined);
   }
 
   clearTrackedFileSearch(): void {
     this.trackedFileSearchRequest += 1;
+    this.cancelTrackedFileSearchOperation();
     this.trackedFileSearch.set(null);
     this.trackedFileSearchBusy.set(false);
     this.trackedFileSearchError.set(null);

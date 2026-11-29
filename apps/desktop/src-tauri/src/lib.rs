@@ -698,12 +698,22 @@ async fn search_tracked_files(
     repo_id: String,
     query: String,
     limit: usize,
+    operation_id: Option<String>,
     app: AppHandle,
 ) -> Result<TrackedFileSearch, AppError> {
+    let registered = operation_id
+        .map(|id| register_active_operation(&app, id))
+        .transpose()?;
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let session = repository_session(&repo_id, &state)?;
-        session.with_read_policy(|| git_search_tracked_files(&session.path, &query, limit))
+        let search = || git_search_tracked_files(&session.path, &query, limit);
+        match registered {
+            Some((cancellation, _lease)) => {
+                git_khronos_git_core::without_lazy_fetch_cancellable(&cancellation, search)
+            }
+            None => session.with_read_policy(search),
+        }
     })
     .await
     .map_err(background_task_error)?
