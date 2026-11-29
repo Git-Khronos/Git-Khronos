@@ -299,6 +299,7 @@ interface ClosedRepository {
   preview: RepositorySnapshot | null;
 }
 
+type StartupStatusPhase = 'timer-scheduled' | 'timer-fired' | 'refresh-begin' | 'ipc-dispatch' | 'ipc-ready';
 type DeferredMetadataPhase = 'loading' | 'failed';
 
 @Injectable({ providedIn: 'root' })
@@ -444,6 +445,7 @@ export class GitKhronosService implements OnDestroy {
   private historyComparisonRequest: number | null = null;
   private readonly workspaceRepositoryCache = new Map<string, RepositorySnapshot[]>();
   private workspaceVisit = 0;
+  private startupStatusTrace?: { repositoryId: string; visit: number; phases: Set<StartupStatusPhase> };
   private repositoryRestoration: RepositoryRestoration | null = null;
   private tagDetailsRequest = 0;
   private readonly previewBisectStarts = new Map<string, { head: string; branch: string | null }>();
@@ -1077,6 +1079,7 @@ export class GitKhronosService implements OnDestroy {
       && this.repositories().some(candidate => candidate.id === repositoryId && candidate.path === repository.path);
     this.beginLiveRefresh(repositoryId);
     const finishHistoryBarrier = this.beginHistoryBarrier();
+    this.markStartupStatus(repositoryId, 'refresh-begin');
     try {
       if (this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight);
       if (!ownsRepository()) return false;
@@ -1088,8 +1091,10 @@ export class GitKhronosService implements OnDestroy {
       const generation = this.statusGeneration(repositoryId);
       const includeInitialFileStatus = Boolean(this.repositories()
         .find(candidate => candidate.id === repositoryId)?.status.filesUnscanned);
+      if (includeInitialFileStatus) this.markStartupStatus(repositoryId, 'ipc-dispatch');
       const snapshot = await ipc.refresh_repository(includeInitialFileStatus
         ? { repoId: repositoryId, includeInitialFileStatus } : { repoId: repositoryId });
+      if (includeInitialFileStatus && ownsRepository()) this.markStartupStatus(repositoryId, 'ipc-ready');
       if (!ownsRepository() || snapshot.id !== repositoryId || snapshot.path !== repository.path) return false;
       if (generation !== this.statusGeneration(repositoryId)) {
         if (this.deferredMetadataPhase(repositoryId, workspaceId)) this.deferMetadataRefresh(repositoryId, { workspaceId });
@@ -4441,7 +4446,12 @@ export class GitKhronosService implements OnDestroy {
     }
     if (!this.repository()) {
       this.setActiveRepository(snapshot.id);
-      if (traceStartup) performance.mark('gk:startup:repository-active');
+      if (traceStartup) {
+        performance.mark('gk:startup:repository-active');
+        if (snapshot.status.filesUnscanned) {
+          this.startupStatusTrace = { repositoryId: snapshot.id, visit: this.workspaceVisit, phases: new Set() };
+        }
+      }
       this.deferMetadataRefresh(snapshot.id);
     }
     this.persistOpenTabs({ canonical: { requested: path, resolved: snapshot.path } });
@@ -4549,6 +4559,14 @@ export class GitKhronosService implements OnDestroy {
     if (!timers.size) this.deferredMetadataTimers.delete(workspaceId);
   }
 
+  private markStartupStatus(repositoryId: string, phase: StartupStatusPhase): void {
+    const trace = this.startupStatusTrace;
+    if (!trace || trace.repositoryId !== repositoryId || trace.visit !== this.workspaceVisit
+      || trace.phases.has(phase)) return;
+    trace.phases.add(phase);
+    performance.mark(`gk:startup:status-${phase}`);
+  }
+
   private deferMetadataRefresh(repositoryId: string, options: { workspaceId?: string; delay?: number } = {}): void {
     const { workspaceId = this.activeWorkspaceId() } = options;
     const active = workspaceId === this.activeWorkspaceId();
@@ -4564,11 +4582,13 @@ export class GitKhronosService implements OnDestroy {
     if (!active || typeof window === 'undefined') return;
     const timers = this.deferredMetadataTimers.get(workspaceId) ?? new Map<string, number>();
     if (timers.has(repositoryId)) return;
+    this.markStartupStatus(repositoryId, 'timer-scheduled');
     const timer = window.setTimeout(async () => {
       this.cancelDeferredMetadataTimer(repositoryId, workspaceId);
       const repository = this.repository();
       if (this.activeWorkspaceId() !== workspaceId || repository?.id !== repositoryId
         || this.deferredMetadataPhase(repositoryId, workspaceId) !== 'loading') return;
+      this.markStartupStatus(repositoryId, 'timer-fired');
       if (this.liveRefreshes.has(repositoryId) || this.busy() || this.detailsBusy()
         || this.historyLoading() || this.changesLoading() || this.backgroundFetchBusy()) {
         this.deferMetadataRefresh(repositoryId, { workspaceId });

@@ -88,7 +88,7 @@ test('preserves saved repository paths and reports when none can be restored', a
   expect(result.repositoryCount).toBe(0);
 });
 
-async function holdSavedRepositoryStartup(page: Page) {
+async function holdSavedRepositoryStartup(page: Page, holdStatus = false) {
   await page.goto('/');
   await expect(page.locator('.commit-row').first()).toBeVisible();
   const snapshot = await page.evaluate(() => ({
@@ -97,7 +97,7 @@ async function holdSavedRepositoryStartup(page: Page) {
     path: '/owned/startup-project',
     name: 'startup-project',
   }));
-  await page.addInitScript(repository => {
+  await page.addInitScript(({ repository, holdStatus }) => {
     const scope = window as any;
     const fixture: any = { mounts: 0, calls: [] };
     scope.__savedStartup = fixture;
@@ -122,15 +122,20 @@ async function holdSavedRepositoryStartup(page: Page) {
         if (command === 'incoming_repository_links') return Promise.resolve({ requests: [], overflowed: false });
         if (command === 'repository_link_read_policies') return Promise.resolve({});
         if (command === 'open_repository') return new Promise((resolve, reject) => {
-          fixture.success = () => resolve(repository);
+          fixture.success = () => resolve(holdStatus
+            ? { ...repository, status: { ...repository.status, filesUnscanned: true } }
+            : repository);
           fixture.failure = () => reject(new Error('Owned repository unavailable'));
         });
+        if (command === 'refresh_repository' && holdStatus && args.includeInitialFileStatus === true) {
+          return new Promise(resolve => { fixture.statusReady = () => resolve(repository); });
+        }
         if (command === 'refresh_repository' || command === 'refresh_repository_metadata') return Promise.resolve(repository);
         if (command === 'refresh_repository_status') return Promise.resolve(repository.status);
         return Promise.resolve(null);
       },
     };
-  }, snapshot);
+  }, { repository: snapshot, holdStatus });
   await page.reload();
   await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.start)).toBe('function');
 }
@@ -155,6 +160,21 @@ test('restores a saved repository without mounting the welcome launcher', { tag:
   await expect(startup).toHaveCount(0);
   expect((await phases()).slice(-3)).toEqual(['repository-open-start', 'repository-open-ready', 'repository-active']);
   expect(await page.evaluate(() => (window as any).__savedStartup.mounts)).toBe(0);
+});
+
+test('measures startup status dispatch separately from its reply', async ({ page }) => {
+  await holdSavedRepositoryStartup(page, true);
+  await page.evaluate(() => (window as any).__savedStartup.start());
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.success)).toBe('function');
+  await page.evaluate(() => (window as any).__savedStartup.success());
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.statusReady)).toBe('function');
+  const phases = () => page.evaluate(() => performance.getEntriesByType('mark')
+    .filter(entry => entry.name.startsWith('gk:startup:status-'))
+    .map(entry => entry.name.slice('gk:startup:status-'.length)));
+  const dispatched = ['timer-scheduled', 'timer-fired', 'refresh-begin', 'ipc-dispatch'];
+  expect(await phases()).toEqual(dispatched);
+  await page.evaluate(() => (window as any).__savedStartup.statusReady());
+  await expect.poll(phases).toEqual([...dispatched, 'ipc-ready']);
 });
 
 test('loads incoming-link code during system detection without subscribing early', async ({ page }) => {
