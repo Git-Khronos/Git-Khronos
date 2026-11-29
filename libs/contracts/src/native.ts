@@ -727,7 +727,7 @@ export const configure_remote: (args: { repoId: string; previousName?: string | 
 export const transport_reference: (args: { repoId: string; request: ReferenceTransport; operationId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("transport_reference");
 export const rename_reference: (args: { repoId: string; request: ReferenceRename; operationId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("rename_reference");
 export const preview_remote_tag: (args: { repoId: string; remote: string; name: string; operationId: string }) => Promise<string> = /* @__PURE__ */ __bindCommand__("preview_remote_tag");
-export const stash_selected: (args: { repoId: string; options: StashOptions }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("stash_selected");
+export const stash_selected: (args: { repoId: string; options: StashOptions; expectedHeadOid?: string | null }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("stash_selected");
 export const apply_stash_options: (args: { repoId: string; reference: string; expectedOid: string; restoreIndex: boolean }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("apply_stash_options");
 export const apply_stashed_file: (args: { repoId: string; reference: string; expectedOid: string; path: string; previousPath?: string | null }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("apply_stashed_file");
 export const branch_from_stash: (args: { repoId: string; reference: string; expectedOid: string; name: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("branch_from_stash");

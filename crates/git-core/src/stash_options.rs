@@ -10,6 +10,38 @@ pub struct StashOptions {
 }
 
 pub fn stash_with_options(path: &Path, options: &StashOptions) -> Result<(), AppError> {
+    stash_with_options_inner(path, options, None)
+}
+
+pub fn stash_with_options_reviewed(
+    path: &Path,
+    options: &StashOptions,
+    expected_head: &str,
+) -> Result<(), AppError> {
+    validate_commit_oid(expected_head)?;
+    stash_with_options_inner(path, options, Some(expected_head))
+}
+
+fn confirm_stash_head(path: &Path, expected: Option<&str>) -> Result<(), AppError> {
+    let Some(expected) = expected else {
+        return Ok(());
+    };
+    let head = run_git(path, &["rev-parse", "--verify", "HEAD"])?;
+    if !head.status.success() || String::from_utf8_lossy(&head.stdout).trim() != expected {
+        return Err(AppError::new(
+            "staleStashHead",
+            "The current commit changed before Git started the stash.",
+            Some("Refresh the repository and reopen the stash review. Nothing was stashed."),
+        ));
+    }
+    Ok(())
+}
+
+fn stash_with_options_inner(
+    path: &Path,
+    options: &StashOptions,
+    expected_head: Option<&str>,
+) -> Result<(), AppError> {
     let message = validate_stash_message(&options.message)?;
     let mut args = vec!["stash", "push"];
     match options.mode.as_str() {
@@ -138,15 +170,17 @@ pub fn stash_with_options(path: &Path, options: &StashOptions) -> Result<(), App
     }
     if let Some(paths) = &options.paths {
         if options.mode == "staged-only" {
-            return stash_selected_index(path, &args, &status, paths);
+            return stash_selected_index(path, &args, &status, paths, expected_head);
         }
         let selection = selected_stash_paths(path, &status, paths, options.include_untracked)?;
         let scope = stash_selection_scope(path, &status, &selection, options.mode == "all")?;
         args.extend(["--pathspec-from-file=-", "--pathspec-file-nul"]);
+        confirm_stash_head(path, expected_head)?;
         let output = run_git_with_input_output(path, &args, &scope)?;
         return ensure_success("stash the selected changes", &output);
     }
     args.push("--");
+    confirm_stash_head(path, expected_head)?;
     run_mutation(path, &args, "stash the selected changes")
 }
 
@@ -172,6 +206,7 @@ fn stash_selected_index(
     args: &[&str],
     reviewed: &RepositoryStatus,
     selected: &[String],
+    expected_head: Option<&str>,
 ) -> Result<(), AppError> {
     let index = operation_storage::git_entry(path, "index")?;
     let metadata = operation_storage::file(&index)?
@@ -263,6 +298,7 @@ fn stash_selected_index(
         let output = run_git_with_input_environment(path, &reset, &unselected, &capture_env)?;
         ensure_success("prepare the selected staged changes", &output)?;
     }
+    confirm_stash_head(path, expected_head)?;
     let output = run_git_with_input_environment(path, args, &[], &capture_env)?;
     ensure_success("stash the selected staged changes", &output)?;
     // Start from the untouched original index and reset only selected entries.

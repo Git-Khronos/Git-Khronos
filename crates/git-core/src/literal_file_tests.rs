@@ -1411,6 +1411,42 @@ fn keep_index_selected_rename_leaves_staged_contents_and_captures_complete_chang
 }
 
 #[test]
+fn reviewed_stash_refuses_a_stale_head_for_all_save_modes() {
+    for (mode, selected) in [
+        ("all", false),
+        ("all", true),
+        ("keep-index", true),
+        ("staged-only", true),
+    ] {
+        let repository = Repository::new();
+        repository.write("file", b"base\n");
+        repository.commit("Original HEAD");
+        let stale = repository.git(&["rev-parse", "HEAD"]);
+        repository.git(&["commit", "--allow-empty", "-qm", "External commit"]);
+        repository.write("file", b"staged\n");
+        repository.git(&["add", "--", "file"]);
+        let before_index = repository.git(&["ls-files", "--stage", "-z"]);
+        let before_head = repository.git(&["rev-parse", "HEAD"]);
+        let error = stash_with_options_reviewed(
+            &repository.0,
+            &StashOptions {
+                mode: mode.into(),
+                include_untracked: false,
+                paths: selected.then(|| vec!["file".into()]),
+                message: "Stale review".into(),
+            },
+            std::str::from_utf8(&stale).unwrap().trim(),
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, "staleStashHead", "{mode}, selected={selected}");
+        assert!(read_stashes(&repository.0).unwrap().is_empty());
+        assert_eq!(repository.git(&["ls-files", "--stage", "-z"]), before_index);
+        assert_eq!(repository.git(&["rev-parse", "HEAD"]), before_head);
+        assert_eq!(fs::read(repository.0.join("file")).unwrap(), b"staged\n");
+    }
+}
+
+#[test]
 fn large_selected_stash_preserves_literal_scope_and_unselected_changes() {
     let repository = Repository::new();
     let paths: Vec<_> = (0..1100)

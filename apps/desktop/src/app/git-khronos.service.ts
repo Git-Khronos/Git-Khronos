@@ -2691,8 +2691,8 @@ export class GitKhronosService implements OnDestroy {
     ) === 'success';
   }
 
-  async stashSelected(options: StashOptions): Promise<boolean> {
-    return await this.mutate('stash_selected', 'Saving selected changes…', 'Selected changes stashed', { options }) === 'success';
+  async stashSelected(options: StashOptions, expectedHeadOid: string): Promise<boolean> {
+    return await this.mutate('stash_selected', 'Saving selected changes…', 'Selected changes stashed', { options, expectedHeadOid }) === 'success';
   }
 
   async applyStashOptions(reference: string, expectedOid: string, restoreIndex: boolean): Promise<boolean> {

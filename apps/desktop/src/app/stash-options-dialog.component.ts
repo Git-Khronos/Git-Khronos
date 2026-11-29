@@ -336,8 +336,9 @@ export class StashOptionsDialogComponent {
     let succeeded = false;
     switch (target.action) {
       case 'save':
+        if (!target.headOid) return;
         succeeded = await this.git.stashSelected({ mode: this.mode(), includeUntracked: this.includeUntracked(),
-          paths: this.selectedOnly() ? this.selectedEligiblePaths() : null, message: this.message().trim() });
+          paths: this.selectedOnly() ? this.selectedEligiblePaths() : null, message: this.message().trim() }, target.headOid);
         break;
       case 'apply':
         if (!target.stash) return;

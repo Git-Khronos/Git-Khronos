@@ -42,6 +42,29 @@ def stash_requires_initial_commit(driver, fixtures, report):
     report['scenarios'].append('native-stash-controls-explain-the-first-commit-requirement-without-changing-files')
 
 
+def stash_refuses_external_head_change(driver, fixtures, report):
+    repository = fixtures.repository('stash-native-head-precondition', commits=2)
+    (repository / 'fixture.txt').write_text('reviewed dirty change\n')
+    reviewed = fixtures.git(repository, 'rev-parse', 'HEAD')
+    repo_id = driver.invoke('open_repository', path=str(repository))['id']
+    fixtures.git(repository, 'commit', '--allow-empty', '-qm', 'External commit after review')
+    before = checkout_footprint(fixtures, repository, ('fixture.txt',))
+    options = dict(mode='all', includeUntracked=False, paths=['fixture.txt'], message='Reviewed selected stash')
+    try:
+        driver.invoke('stash_selected', repoId=repo_id, options=options, expectedHeadOid=reviewed)
+    except RuntimeError as error:
+        assert json.loads(str(error))['kind'] == 'staleStashHead', error
+    else:
+        raise AssertionError('Stash was accepted despite HEAD changing after review')
+    assert checkout_footprint(fixtures, repository, ('fixture.txt',)) == before
+    assert not fixtures.git(repository, 'stash', 'list')
+
+    driver.invoke('stash_selected', repoId=repo_id, options=options, expectedHeadOid=before['head'])
+    assert fixtures.git(repository, 'rev-parse', 'refs/stash^1') == before['head']
+    assert fixtures.git(repository, 'show', 'refs/stash:fixture.txt') == 'reviewed dirty change'
+    report['scenarios'].append('native-stash-refuses-external-head-change-and-succeeds-after-new-review')
+
+
 def stash_untracked_whole_checkout(driver, fixtures, report):
     """Whole-checkout save honors untracked inclusion without saving ignored files."""
     from native_acceptance import open_ui

@@ -182,7 +182,7 @@ test('selected stash options disclose staged state and send only chosen paths', 
   await dialog.getByRole('button', { name: 'Create stash' }).click();
   await expect(dialog).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__stashCalls.find((call: any) => call.command === 'stash_selected')))
-    .toEqual({ command: 'stash_selected', args: { repoId: expect.any(String), options: {
+    .toEqual({ command: 'stash_selected', args: { repoId: expect.any(String), expectedHeadOid: expect.stringMatching(/^[0-9a-f]{40,64}$/), options: {
       mode: 'keep-index', includeUntracked: false, paths: [path], message: 'Selected work',
     } } });
   await expect(opener).toBeFocused();
@@ -245,7 +245,7 @@ test('stash selections follow the mode and do not send hidden or ineligible path
   await create.click();
   await expect(dialog).toHaveCount(0);
   const saves = await page.evaluate(() => (window as any).__stashCalls.filter((call: any) => call.command === 'stash_selected'));
-  expect(saves).toEqual([{ command: 'stash_selected', args: { repoId: expect.any(String), options: {
+  expect(saves).toEqual([{ command: 'stash_selected', args: { repoId: expect.any(String), expectedHeadOid: expect.stringMatching(/^[0-9a-f]{40,64}$/), options: {
     mode: 'staged-only', includeUntracked: false, paths: ['staged.rs'], message: '',
   } } }]);
 });
@@ -279,7 +279,7 @@ test('select all in a partial stash list explicitly saves only loaded files', as
   await dialog.getByRole('button', { name: 'Create stash' }).click();
   await expect(dialog).toHaveCount(0);
   const saves = await page.evaluate(() => (window as any).__stashCalls.filter((call: any) => call.command === 'stash_selected'));
-  expect(saves).toEqual([{ command: 'stash_selected', args: { repoId: expect.any(String), options: {
+  expect(saves).toEqual([{ command: 'stash_selected', args: { repoId: expect.any(String), expectedHeadOid: expect.stringMatching(/^[0-9a-f]{40,64}$/), options: {
     mode: 'all', includeUntracked: true, paths: ['loaded.txt'], message: '',
   } } }]);
 });

@@ -304,7 +304,7 @@ mod stash_options;
 pub use stash_file_restore::apply_stashed_file;
 pub use stash_options::{
     StashOptions, apply_stash_with_index, create_branch_from_stash, stash_and_checkout,
-    stash_with_options,
+    stash_with_options, stash_with_options_reviewed,
 };
 #[cfg(test)]
 mod branch_comparison_tests;

@@ -6,12 +6,18 @@ use git_khronos_git_core::StashOptions;
 pub async fn stash_selected(
     repo_id: String,
     options: StashOptions,
+    expected_head_oid: Option<String>,
     app: AppHandle,
 ) -> Result<RepositorySnapshot, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         mutate_and_refresh(&repo_id, &state, |path| {
-            git_khronos_git_core::stash_with_options(path, &options)
+            match expected_head_oid.as_deref() {
+                Some(head) => {
+                    git_khronos_git_core::stash_with_options_reviewed(path, &options, head)
+                }
+                None => git_khronos_git_core::stash_with_options(path, &options),
+            }
         })
     })
     .await

@@ -2013,8 +2013,11 @@ def main():
                 from native_submodule_update_scenarios import update_one_submodule
                 repository, repo_id = update_one_submodule(driver, fixtures, report)
             elif args.suite == "stash-review":
-                from native_stash_review_scenarios import stash_review_workflows, stash_requires_initial_commit
+                from native_stash_review_scenarios import (
+                    stash_refuses_external_head_change, stash_requires_initial_commit, stash_review_workflows,
+                )
                 stash_requires_initial_commit(driver, fixtures, report)
+                stash_refuses_external_head_change(driver, fixtures, report)
                 repository, repo_id = stash_review_workflows(driver, fixtures, report)
             elif args.suite == "stash-selection":
                 from native_stash_review_scenarios import (
