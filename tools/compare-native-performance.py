@@ -79,6 +79,8 @@ def status_observation(observation, file_list, first_file_row):
         "rendererStatusRefreshToIpcMs": ("status-refresh-begin", "status-ipc-dispatch"),
         "rendererStatusIpcMs": ("status-ipc-dispatch", "status-ipc-ready"),
         "rendererStatusReplyToPublishMs": ("status-ipc-ready", "status-snapshot-published"),
+        "rendererStatusPublishToFileWindowMs": ("status-snapshot-published", "status-file-window-start"),
+        "rendererFileWindowComputeMs": ("status-file-window-start", "status-file-window-ready"),
     }
     selected = startup_marks(observation, {phase for pair in intervals.values() for phase in pair}, "status")
     metrics = {}
@@ -91,6 +93,9 @@ def status_observation(observation, file_list, first_file_row):
     published = selected.get("status-snapshot-published")
     if published is not None and first_file_row is not None and published <= first_file_row:
         metrics["rendererStatusPublishToFirstFileRowDomMs"] = first_file_row - published
+    window_ready = selected.get("status-file-window-ready")
+    if window_ready is not None and first_file_row is not None and window_ready <= first_file_row:
+        metrics["rendererFileWindowReadyToFirstFileRowDomMs"] = first_file_row - window_ready
     # A watcher may start refresh before the deferred timer fires. Report
     # independent intervals rather than attributing every IPC to this timer.
     return metrics

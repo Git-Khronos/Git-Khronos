@@ -4192,12 +4192,15 @@ export class AppComponent implements OnInit, OnDestroy {
     tree: () => WorkingTreeDisplayRow[],
   ) {
     const windowFor = <T>(rows: () => T[]) => computed(() => {
+      untracked(() => this.git.markStartupWorkingTreeWindow('file-window-start'));
       const expanded = this.expandedWorkingTreeViewport();
-      return calculateVirtualWindow(
+      const window = calculateVirtualWindow(
         rows(), this.workingTreeFilesScrollTop[section](),
         (expanded?.section === section && expanded.height) || this.workingTreeFileListHeight(section),
         WORKING_TREE_FILE_ROW_HEIGHT, 0, WORKING_TREE_FILE_OVERSCAN_ROWS,
       );
+      untracked(() => this.git.markStartupWorkingTreeWindow('file-window-ready'));
+      return window;
     }, { equal: sameVirtualWindow });
     const pathWindow = windowFor(entries);
     const treeWindow = windowFor(tree);

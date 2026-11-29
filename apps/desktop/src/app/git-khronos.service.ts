@@ -299,7 +299,7 @@ interface ClosedRepository {
   preview: RepositorySnapshot | null;
 }
 
-type StartupStatusPhase = 'timer-scheduled' | 'timer-fired' | 'refresh-begin' | 'ipc-dispatch' | 'ipc-ready' | 'snapshot-published';
+type StartupStatusPhase = 'timer-scheduled' | 'timer-fired' | 'refresh-begin' | 'ipc-dispatch' | 'ipc-ready' | 'snapshot-published' | 'file-window-start' | 'file-window-ready';
 type DeferredMetadataPhase = 'loading' | 'failed';
 
 @Injectable({ providedIn: 'root' })
@@ -4558,6 +4558,13 @@ export class GitKhronosService implements OnDestroy {
     window.clearTimeout(timer);
     timers.delete(repositoryId);
     if (!timers.size) this.deferredMetadataTimers.delete(workspaceId);
+  }
+
+  markStartupWorkingTreeWindow(phase: 'file-window-start' | 'file-window-ready'): void {
+    const trace = this.startupStatusTrace;
+    if (!trace?.phases.has('snapshot-published') || trace.phases.has(phase)) return;
+    const repositoryId = this.activeRepositoryId();
+    if (repositoryId) this.markStartupStatus(repositoryId, phase);
   }
 
   private markStartupStatus(repositoryId: string, phase: StartupStatusPhase): void {
