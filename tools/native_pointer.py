@@ -95,7 +95,7 @@ class _X11Pointer:
         if (not isinstance(x, int) or not isinstance(y, int)
             or x < 0 or y < 0 or x >= self.x.XDisplayWidth(self.display, self.screen)
             or y >= self.x.XDisplayHeight(self.display, self.screen)):
-            raise RuntimeError('The requested pointer location is outside the owned Xvfb screen')
+            raise RuntimeError(f'The requested pointer location ({x}, {y}) is outside the owned Xvfb screen')
         if not self.xtest.XTestFakeMotionEvent(self.display, self.screen, x, y, 0):
             raise RuntimeError('The owned Xvfb pointer could not be moved')
         self.sync()

@@ -1997,9 +1997,10 @@ both scenarios.
 
 To verify an exact package on the harness's private 1920 × 1080 Xvfb display,
 append `--expect-startup-size 1632x918` to a focused native run such as the
-one above. The probe checks the visible, unresized webview in CSS pixels,
-before any scenario opens repositories or changes window geometry. The JSON
-receipt records the observed viewport, display size, and device pixel ratio,
+one above. The probe checks that the visible, unresized webview is centered
+on the private Xvfb display, using CSS pixels, before any scenario opens
+repositories or changes window geometry. The JSON receipt records the
+viewport size and origin, display size, and device pixel ratio,
 including on a mismatch. To exercise another private display, set both
 values explicitly, for example `--headless-display-size 1600x2000
 --expect-startup-size 1360x1700` for portrait. Native title-bar pixels are

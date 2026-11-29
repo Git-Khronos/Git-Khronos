@@ -23,10 +23,13 @@ def copy_file_paths_from_native_menus(driver, fixtures, report):
     footprint = checkout_footprint(fixtures, repository, files)
     repo_id = open_ui(driver, repository)
 
-    def copy_from_menu(opener, path, *, previous=False):
-        driver.wait('return !!document.querySelector(' + json.dumps(opener) + ')')
-        driver.script('document.querySelector(arguments[0]).focus()', opener)
-        driver.key('\ue03a', modifiers=('\ue008',))  # Shift+F10: native keyboard context menu.
+    def copy_from_menu(opener, path, *, previous=False, pointer=False):
+        if pointer:
+            driver.context_click(opener)
+        else:
+            driver.wait('return !!document.querySelector(' + json.dumps(opener) + ')')
+            driver.script('document.querySelector(arguments[0]).focus()', opener)
+            driver.key('\ue03a', modifiers=('\ue008',))  # Shift+F10: native keyboard context menu.
         title = 'Copy previous file path' if previous else 'Copy file path'
         driver.click_scrolled_text('gk-file-action-menu [role=menuitem]', title, wait_for_ready=True)
         driver.wait("return document.querySelector('[data-git-operation-status]')?.textContent.includes("
@@ -34,7 +37,7 @@ def copy_file_paths_from_native_menus(driver, fixtures, report):
         assert_private_clipboard(driver, path, '.statusbar')
 
     driver.click_visible('.wip-nav')
-    copy_from_menu('[aria-label=' + json.dumps('View changes in ' + working, ensure_ascii=False) + ']', working)
+    copy_from_menu('[aria-label=' + json.dumps('View changes in ' + working, ensure_ascii=False) + ']', working, pointer=True)
     assert checkout_footprint(fixtures, repository, files) == footprint
     report['scenarios'].append('native-working-file-menu-copies-literal-path-without-git-mutation')
     driver.click_visible('.commit-row[data-commit-oid=' + json.dumps(footprint['head']) + ']')

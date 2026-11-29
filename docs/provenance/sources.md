@@ -1276,6 +1276,15 @@ OpenSSL, WebDriver and D-Bus for exact-artifact CI qualification. CI must still
 install and exercise the same Jammy-built package on both releases before
 Debian compatibility is claimed. No source code copied.
 
+## Native startup window placement
+
+- [Tauri monitor work-area API](https://docs.rs/tauri/latest/tauri/window/struct.Monitor.html)
+- [Tauri window position API](https://docs.rs/tauri/latest/tauri/webview/struct.WebviewWindow.html#method.set_position)
+
+Used to position the requested window size within the monitor's physical
+work area without relying on the hidden window's pre-resize allocation.
+No source code copied.
+
 ## Native window title updates
 
 Source:

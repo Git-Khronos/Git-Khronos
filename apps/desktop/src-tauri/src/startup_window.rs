@@ -1,4 +1,4 @@
-use tauri::{AppHandle, Manager, PhysicalSize};
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
 
 const WORK_AREA_FRACTION: f64 = 0.85;
 
@@ -26,6 +26,20 @@ fn preferred_size(
     ))
 }
 
+fn center_in_work_area(
+    origin: PhysicalPosition<i32>,
+    area: PhysicalSize<u32>,
+    size: PhysicalSize<u32>,
+) -> PhysicalPosition<i32> {
+    fn axis(origin: i32, available: u32, requested: u32) -> i32 {
+        origin.saturating_add((available.saturating_sub(requested) / 2) as i32)
+    }
+    PhysicalPosition::new(
+        axis(origin.x, area.width, size.width),
+        axis(origin.y, area.height, size.height),
+    )
+}
+
 pub(crate) fn show_main_window(app: &AppHandle) -> tauri::Result<()> {
     let Some(window) = app.get_webview_window("main") else {
         return Ok(());
@@ -36,12 +50,21 @@ pub(crate) fn show_main_window(app: &AppHandle) -> tauri::Result<()> {
         .flatten()
         .or_else(|| window.primary_monitor().ok().flatten())
         .or_else(|| window.available_monitors().ok()?.into_iter().next());
-    if let Some(size) =
-        display.and_then(|monitor| preferred_size(*monitor.size(), monitor.work_area().size))
-        && window.set_size(size).is_ok()
-    {
-        // Wayland may choose placement itself; sizing is still useful.
-        let _ = window.center();
+    if let Some(monitor) = display {
+        let work_area = monitor.work_area();
+        if let Some(size) = preferred_size(*monitor.size(), work_area.size)
+            && window.set_size(size).is_ok()
+        {
+            // The hidden window can still report its pre-resize GTK allocation.
+            // Position using the requested size, not the current allocation.
+            let (origin, area) = if work_area.size.width == 0 || work_area.size.height == 0 {
+                (*monitor.position(), *monitor.size())
+            } else {
+                (work_area.position, work_area.size)
+            };
+            // Wayland may choose placement itself; sizing is still useful.
+            let _ = window.set_position(center_in_work_area(origin, area, size));
+        }
     }
     // Always show, even when the display query or resize is unsupported.
     window.show()
@@ -71,6 +94,34 @@ mod tests {
         assert_eq!(
             preferred_size(PhysicalSize::new(1920, 1080), PhysicalSize::new(1920, 1000)),
             Some(PhysicalSize::new(1511, 850))
+        );
+    }
+
+    #[test]
+    fn startup_placement_uses_the_requested_dimensions_and_monitor_origin() {
+        assert_eq!(
+            center_in_work_area(
+                PhysicalPosition::new(0, 0),
+                PhysicalSize::new(1920, 1080),
+                PhysicalSize::new(1632, 918),
+            ),
+            PhysicalPosition::new(144, 81),
+        );
+        assert_eq!(
+            center_in_work_area(
+                PhysicalPosition::new(-1600, 32),
+                PhysicalSize::new(1600, 1960),
+                PhysicalSize::new(1360, 1700),
+            ),
+            PhysicalPosition::new(-1480, 162),
+        );
+        assert_eq!(
+            center_in_work_area(
+                PhysicalPosition::new(10, 20),
+                PhysicalSize::new(640, 480),
+                PhysicalSize::new(780, 560),
+            ),
+            PhysicalPosition::new(10, 20),
         );
     }
 

@@ -61,6 +61,20 @@ class StartupViewportTests(unittest.TestCase):
         self.assertEqual(report["scenarios"], [])
 
 
+    def test_private_display_check_does_not_accept_an_offscreen_correctly_sized_viewport(self):
+        driver = MagicMock()
+        driver.wait.side_effect = TimeoutError("wrong placement")
+        driver.script.return_value = {"width": 1632, "height": 918, "screenX": 880, "screenY": 520, "visible": True}
+        report = {"scenarios": []}
+        with self.assertRaisesRegex(AssertionError, "centered on the private display"):
+            verify_startup_size(driver, (1632, 918), report, center_on_private_display=True)
+        predicate = driver.wait.call_args.args[0]
+        self.assertIn("Math.abs(2 * screenX + innerWidth - screen.width) <= 2", predicate)
+        self.assertIn("Math.abs(2 * screenY + innerHeight - screen.height) <= 2", predicate)
+        self.assertEqual(report["startupViewport"], driver.script.return_value)
+        self.assertEqual(report["scenarios"], [])
+
+
 class RepositoryRestoreTimingTests(unittest.TestCase):
     def test_records_command_intervals_without_extra_browser_calls(self):
         driver = MagicMock()

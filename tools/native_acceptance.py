@@ -53,18 +53,25 @@ def headless_display_argument(value):
     return width, height
 
 
-def verify_startup_size(driver, expected, report):
+def verify_startup_size(driver, expected, report, *, center_on_private_display=False):
     viewport = """return {width: innerWidth, height: innerHeight,
       visible: document.visibilityState === 'visible',
-      screenWidth: screen.width, screenHeight: screen.height, pixelRatio: devicePixelRatio};"""
+      screenWidth: screen.width, screenHeight: screen.height, pixelRatio: devicePixelRatio,
+      screenX, screenY};"""
     width, height = expected
+    centered = (
+        " && Math.abs(2 * screenX + innerWidth - screen.width) <= 2"
+        " && Math.abs(2 * screenY + innerHeight - screen.height) <= 2"
+        if center_on_private_display else ""
+    )
     try:
         measured = driver.wait(f"""if (innerWidth === {width} && innerHeight === {height}
-            && document.visibilityState === 'visible') {{ {viewport} }} return null;""", timeout=4)
+            && document.visibilityState === 'visible'{centered}) {{ {viewport} }} return null;""", timeout=4)
     except TimeoutError as error:
         observed = driver.script(viewport, timeout=4)
         report["startupViewport"] = observed
-        raise AssertionError(f"Expected a visible {width}x{height} startup viewport; observed {observed}") from error
+        placement = " centered on the private display" if center_on_private_display else ""
+        raise AssertionError(f"Expected a visible {width}x{height} startup viewport{placement}; observed {observed}") from error
     report["startupViewport"] = measured
     report["scenarios"].append("native-startup-viewport-matches-expected-display-size")
 
@@ -1972,7 +1979,7 @@ def main():
             progress.enter_phase("primary-scenarios")
             expected_startup_size = getattr(args, "expect_startup_size", None)
             if expected_startup_size is not None:
-                verify_startup_size(driver, expected_startup_size, report)
+                verify_startup_size(driver, expected_startup_size, report, center_on_private_display=bool(driver.owned_display))
             if args.suite == "workspace-restore":
                 from native_workspace_edit_scenarios import saved_workspace_repository_workflow
                 repository = saved_workspace_repository_workflow(driver, fixtures, report)
