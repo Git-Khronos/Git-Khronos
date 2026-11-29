@@ -312,7 +312,7 @@ let unmappedNativeSource = false;
 let graphTypecheck = false;
 let productionRendererBuild = false;
 let contractChecks = false;
-let broad = false;
+const broadPaths = [];
 for (const path of changed) {
   let plan;
   const gitCoreModule = /^crates\/git-core\/src\/([a-z_]+)\.rs$/.exec(path)?.[1];
@@ -332,7 +332,7 @@ for (const path of changed) {
   } else if (path === 'tools/generate-ipc.mjs' || path === 'apps/desktop/src-tauri/src/lib.rs'
     || path.startsWith('libs/contracts/')) {
     contractChecks = true;
-    broad = true;
+    broadPaths.push(path);
     plan = 'IPC contract verification and broader checks (shared native boundary)';
   } else if (/^apps\/desktop\/src-tauri\/tests\/(?:authentication_transport\.rs|fixtures\/https_git_server\.py)$/.test(path)
     && existsSync(join(cwd, path))) {
@@ -528,7 +528,7 @@ for (const path of changed) {
     && isPackageTest('tools/package-deb.test.mjs')) {
     packageSpecs.add('tools/package-deb.test.mjs');
     if (path === 'Taskfile.yml' || !existsSync(join(cwd, path))) {
-      broad = true;
+      broadPaths.push(path);
       plan = 'package tooling and broader checks (shared or removed file)';
     } else {
       plan = 'Debian package workflow tests (local only; hosted qualification is separate)';
@@ -539,7 +539,7 @@ for (const path of changed) {
       packageSpecs.add('tools/report-initial-renderer.test.mjs');
       plan = 'production-only renderer budget changes: budget tests and a production build';
     } else {
-      broad = true;
+      broadPaths.push(path);
       plan = 'shared Angular configuration: broader checks and a production build';
     }
   } else if (path === 'tools/report-initial-renderer.mjs' && existsSync(join(cwd, path))
@@ -571,13 +571,14 @@ for (const path of changed) {
       selected.add(profile);
       plan = profile + ' renderer profile';
     } else {
-      broad = true;
+      broadPaths.push(path);
       if (/^tools\/native_[^/]+\.py$/.test(path)) nativeHarnessTests = true;
       plan = 'broader checks (shared, removed or unmapped file)';
     }
   }
   console.log(JSON.stringify(path) + ': ' + plan);
 }
+const broad = broadPaths.length > 0;
 if (nativeOnly && !nativeSuites.size) {
   console.error('--native-only requires a mapped packaged suite for the selected changes.');
   process.exit(2);
@@ -722,26 +723,35 @@ if (rendererGrep !== undefined) {
     process.exit(2);
   }
 }
-for (const command of browserCommands) {
-  if ((values.workers || values.webkit) && !command.includes('--')) command.push('--');
-  if (values.workers) command.push('--workers=' + values.workers);
-  if (values.webkit) command.push('--project=webkit');
-}
-// Browser and packaged suites can run for minutes. Stream their progress
-// rather than waiting for Nx to print the entire task log on exit.
-for (const command of commands) {
-  if (command === packagedBatch) continue;
-  const stream = isBrowser(command) || command[0].startsWith('desktop:native-')
-    && command[0] !== 'desktop:native-harness-test';
-  command.splice(1, 0, '--output-style=' + (stream ? 'stream' : 'static'));
-}
+const plannedCommands = commands.map(command => {
+  const browser = isBrowser(command);
+  const titlePattern = command === tagBatch ? tagPattern : browser ? rendererGrep : undefined;
+  const webkit = browser && values.webkit;
+  const env = {
+    ...(webkit ? { GIT_KHRONOS_RENDERER_WEBKIT: '1' } : {}),
+    ...(titlePattern ? { [rendererGrepEnv]: titlePattern } : {}),
+  };
+  if (command === packagedBatch) return { args: ['nx', nxVerb(command), ...command], env };
+
+  // Stream long browser and packaged runs, not the shorter harness unit tests.
+  const [target, ...rest] = command;
+  const stream = browser || (target.startsWith('desktop:native-') && target !== 'desktop:native-harness-test');
+  if (browser && (values.workers || webkit)) {
+    if (!rest.includes('--')) rest.push('--');
+    if (values.workers) rest.push('--workers=' + values.workers);
+    if (webkit) rest.push('--project=webkit');
+  }
+  return { args: ['nx', nxVerb(command), target, '--output-style=' + (stream ? 'stream' : 'static'), ...rest], env };
+});
 const shellLiteral = value => "'" + value.replaceAll("'", "'\"'\"'") + "'";
 if (nativeOnly) console.log('Packaged checks only. Source, browser and broad fallback checks are omitted.');
-for (const command of commands) {
-  let envPrefix = values.webkit && isBrowser(command) ? 'GIT_KHRONOS_RENDERER_WEBKIT=1 ' : '';
-  const titlePattern = command === tagBatch ? tagPattern : isBrowser(command) ? rendererGrep : undefined;
-  if (titlePattern) envPrefix += rendererGrepEnv + "=" + shellLiteral(titlePattern) + " ";
-  console.log(envPrefix + 'pnpm nx ' + nxVerb(command) + ' ' + command.map(arg => JSON.stringify(arg)).join(' '));
+if (!nativeOnly && broad) {
+  console.log('Broad fallback required by: ' + broadPaths.map(path => JSON.stringify(path)).join(', '));
+}
+for (const { args: [nx, verb, ...options], env } of plannedCommands) {
+  const envPrefix = Object.entries(env)
+    .map(([key, value]) => key + '=' + (key === rendererGrepEnv ? shellLiteral(value) : value) + ' ').join('');
+  console.log(envPrefix + `pnpm ${nx} ${verb} ` + options.map(arg => JSON.stringify(arg)).join(' '));
 }
 if (nativeSuites.size && !nativePackage) {
   console.log('Add --native-package <archive.deb> to include the mapped packaged suites.');
@@ -757,14 +767,19 @@ if (isolatedMailTargets.size) {
     [...isolatedMailTargets].map(target => 'desktop:' + target).join(', ') +
     '. See docs/specifications/mail-patch-delivery.md for checksum, evidence directory and Git mail tool arguments.');
 }
-if (!commands.length) console.log('No test-relevant changes selected.');
-else if (!values.run) console.log('Plan only. Add --run to execute.');
+if (!plannedCommands.length) {
+  console.log('No test-relevant changes selected.');
+  if (!changed.length) {
+    console.log('No changes against ' + JSON.stringify(values.base)
+      + '. Use --base <ref> to check already committed changes, or task test:all for the full suite.');
+  }
+} else if (!values.run) console.log('Plan only. Add --run to execute.');
 else if (!nativeOnly && broad && !values['allow-full']) {
   console.error('Broad validation requires --run --allow-full. Review the plan above first.');
   process.exitCode = 2;
 } else {
   // Each command (including any packaged batch) must succeed before the next.
-  if (values.webkit && commands.some(isBrowser)) {
+  if (values.webkit && browserCommands.length) {
     const check = spawnSync(process.execPath, ['tools/check-renderer-browser.mjs', 'webkit'], { cwd, stdio: 'inherit' });
     if (check.error) throw check.error;
     if (check.status !== 0) process.exit(check.status ?? 1);
@@ -774,14 +789,8 @@ else if (!nativeOnly && broad && !values['allow-full']) {
   const testEnv = { ...process.env };
   for (const key of git('rev-parse', '--local-env-vars').trim().split(/\r?\n/)) delete testEnv[key];
   delete testEnv[rendererGrepEnv];
-  for (const args of commands) {
-    const env = { ...testEnv };
-    if (isBrowser(args)) {
-      if (values.webkit) env.GIT_KHRONOS_RENDERER_WEBKIT = '1';
-      const titlePattern = args === tagBatch ? tagPattern : rendererGrep;
-      if (titlePattern) env[rendererGrepEnv] = titlePattern;
-    }
-    const result = spawnSync('pnpm', ['nx', nxVerb(args), ...args], { cwd, env, stdio: 'inherit' });
+  for (const { args, env } of plannedCommands) {
+    const result = spawnSync('pnpm', args, { cwd, env: { ...testEnv, ...env }, stdio: 'inherit' });
     if (result.error) throw result.error;
     if (result.status !== 0) process.exit(result.status ?? 1);
   }

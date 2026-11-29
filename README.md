@@ -149,8 +149,11 @@ Use `task preview` for browser-only UI changes or `task dev` for native
 development without building a release installer each time.
 
 Start with `task test` for the changed-file local checks. Preview the plan with
-`pnpm test:changed`. Unmapped changes that need a broad fallback require an
-explicit `task test -- --allow-full` or `task test:all`. Use `task test:e2e`
+`pnpm test:changed`. On a clean working tree, use
+`task test -- --base HEAD~1` to check the last commit instead. If the plan
+requires broad checks, it lists the files that triggered the fallback.
+Pass `task test -- --allow-full` to run that plan, or `task test:all`
+for the full suite. Use `task test:e2e`
 for the complete renderer journeys and `task ci` for the full local CI checks.
 For desktop TypeScript unit tests without compiling Rust or opening a browser,
 run `pnpm nx run desktop:renderer-unit-test`.

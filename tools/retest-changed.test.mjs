@@ -28,6 +28,30 @@ function fixture(t) {
   return { cwd, git, write, commit, run };
 }
 
+test('a clean checkout explains how to test already committed changes', t => {
+  const f = fixture(t);
+  f.write('e2e/renderer/diff-performance.spec.ts');
+  f.commit();
+  const clean = f.run('--run');
+  assert.match(clean, /No changes against "HEAD".*--base <ref>.*task test:all/);
+  assert.doesNotMatch(clean, /pnpm nx/);
+  const committed = f.run('--base', 'HEAD~1');
+  assert.match(committed, /pnpm nx run "desktop:e2e".*diff-performance/);
+  assert.doesNotMatch(committed, /No changes against/);
+});
+
+test('the broad fallback names only the files that trigger it', t => {
+  const f = fixture(t);
+  f.write('README.md');
+  f.write('apps/desktop/src-tauri/src/lib.rs');
+  f.write('tools/unmapped-tool.mjs');
+  const plan = f.run();
+  assert.match(plan, /^Broad fallback required by: "apps\/desktop\/src-tauri\/src\/lib[.]rs", "tools\/unmapped-tool[.]mjs"$/m);
+  assert.match(plan, /"desktop:check"/);
+  const scoped = f.run('--path', 'README.md');
+  assert.doesNotMatch(scoped, /Broad fallback required by|No changes against|pnpm nx/);
+});
+
 test('roadmap and contributor guide edits do not schedule product checks', t => {
   const f = fixture(t);
   f.write('ROADMAP.md', 'Plan');
