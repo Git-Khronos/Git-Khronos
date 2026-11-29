@@ -6569,6 +6569,9 @@ test('clamps fitting graph paths at the right-hand limit without moving the left
 });
 
 test('searches and applies the graph author filter', async ({ page }) => {
+  // This exercises filtering, not horizontal graph scrolling. Keep every
+  // tested header control out of the settings lane in both browser profiles.
+  await page.setViewportSize({ width: 1600, height: 900 });
   await page.getByRole('button', { name: 'Configure graph columns' }).click();
   await page.locator('.column-settings').getByRole('checkbox', { name: 'Author', exact: true }).check();
   await page.getByRole('button', { name: 'Configure graph columns' }).click();

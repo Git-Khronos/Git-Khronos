@@ -4259,13 +4259,20 @@ These fixtures did not stall LFS; the small samples do not establish a
 speedup or regression from the LFS change. The 20,000-commit fixture still
 missed both restore targets. A separate trace of the owned 100,000-commit
 fixture confirmed that the first metadata refresh read the initial
-81-commit window, not an extra history page. It still took another
-tracked-only status sample before the ordinary file scan. That is a
-candidate for consolidation, provided a new implementation preserves
-checkout consistency, mutation freshness, and the history cursor. The
-slowest 20,000-commit trace also had a delay before repository Git
-commands began, so reducing native subprocesses alone cannot be expected
-to solve all restore latency.
+81-commit window, not an extra history page. First metadata hydration
+now includes ordinary untracked discovery in the same status scan rather
+than sampling tracked status first. A packaged fixture holds that scan
+while the graph remains usable, then checks the real line totals and
+checkout footprint. The slowest 20,000-commit trace also had a delay
+before repository Git commands began; reducing subprocesses alone will
+not solve all restore latency.
+
+A separate packaged experiment delayed graph lane calculation until the
+viewport mounted. It was not retained: first-graph medians were
+858 → 850 ms for 20,000 commits and 476 → 499 ms for 100,000 commits,
+with overlapping ranges and two runs per package. The small samples do
+not establish a regression, but they did not justify the additional
+renderer state as a startup optimization.
 
 For repeatable comparisons, run the standalone
 `desktop:native-large-repo-performance` target with an explicit package
