@@ -1,5 +1,6 @@
 import type { Branch } from '@git-khronos/contracts';
 import { orderBranchesCurrentFirst } from './branch-order';
+import { compareNaturalNames } from './natural-name-order';
 
 export interface PickerRemoteBranch {
   label: string;
@@ -67,9 +68,8 @@ export function indexBranchPicker(
     remoteByLabel.set(label, group);
     remotes.push({ value: group, terms: [folded(label), ...locations.map(branch => folded(branch.name))] });
   }
-  remotes.sort((left, right) => left.value.label.localeCompare(
-    right.value.label, undefined, { numeric: true, sensitivity: 'base' },
-  ) || left.value.label.localeCompare(right.value.label));
+  remotes.sort((left, right) => compareNaturalNames(left.value.label, right.value.label)
+    || left.value.label.localeCompare(right.value.label));
   return {
     byRef, localByName, remoteByName, remoteByLabel, remoteNamesFolded, remotes,
     locals: locals.map(value => ({

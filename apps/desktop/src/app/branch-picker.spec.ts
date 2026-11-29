@@ -18,6 +18,14 @@ describe('branch picker search', () => {
     expect(searchBranchPicker(catalog, 'release')).toEqual({ local: [target], remote: [], total: 1, shown: 1, exact: true });
   });
 
+  it('orders remote labels numerically while retaining distinct case-sensitive refs', () => {
+    const catalog = index(['ticket-10', 'Ticket-2', 'ticket-2', 'ticket-1'].map(name => branch('origin/' + name, true)));
+    const matches = searchBranchPicker(catalog, 'ticket-');
+    const variantOrder = ['Ticket-2', 'ticket-2'].sort((left, right) => left.localeCompare(right));
+    expect(matches.remote.map(group => group.label)).toEqual(['ticket-1', ...variantOrder, 'ticket-10']);
+    expect(searchBranchPicker(catalog, 'refs/remotes/origin/Ticket-2').remote[0].primary.name).toBe('origin/Ticket-2');
+  });
+
   it('keeps the normal group and puts a named remote peer on the actual selectable row', () => {
     const origin = branch('origin/docs', true);
     const upstream = branch('upstream/docs', true);
