@@ -4529,6 +4529,17 @@ file-list speedup. All 66 focused Chromium and WebKit checks passed on
 the final candidate. The exact patch, archive and comparisons are under
 `target/local-review/dev-graph-ready-outlet.uQ7KoV`.
 
+A follow-up after the direct graph mount removed the 150 ms delay before
+the initial saved checkout's status refresh. The first-file-list DOM
+median improved from 1111 to 965 ms when the 100,000-commit fixture ran
+first, but was 1083 versus 1114 ms when the 20,000-commit fixture ran first.
+Git Trace2 did not show a reliable 150 ms advance in the first status call:
+with 20,000 commits first, it still began 536–589 ms after repository
+activation in either build. The small sample did not justify keeping the
+timer change. The package passed 58 focused browser tests and five native
+first-status scenarios, including a held scan and an external HEAD move.
+See `target/local-review/dev-startup-status-next-task.LZpSMI`.
+
 ### Selected stash: scope planning versus Git execution
 
 For 512 selections from a synthetic inventory of 100,000 paths, the
