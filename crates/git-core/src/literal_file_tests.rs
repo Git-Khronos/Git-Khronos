@@ -2537,7 +2537,6 @@ fn working_tree_recaps_reap_stalled_git_without_misreporting_counts() {
     }
 
     let fixture = Repository::new();
-    let marker = fixture.0.join("pid");
     let helper = fixture.0.join("git");
     fs::write(
         &helper,
@@ -2581,30 +2580,40 @@ exec "$GIT_KHRONOS_RECAP_FIXTURE_REAL_GIT" "$@"
         std::iter::once(fixture.0.clone()).chain(std::env::split_paths(&original_path)),
     )
     .unwrap();
-    for mode in [
+    let modes = [
         "untracked_grew",
         "untracked",
         "status",
         "unstaged",
         "staged",
         "limit",
-    ] {
-        let result = Command::new(std::env::current_exe().unwrap())
+    ];
+    let executable = std::env::current_exe().unwrap();
+    let workers = modes.map(|mode| {
+        let marker = fixture.0.join(format!("pid-{mode}"));
+        let worker = Command::new(&executable)
             .args(["--exact", "literal_file_tests::working_tree_recaps_reap_stalled_git_without_misreporting_counts", "--nocapture"])
             .env("PATH", &path)
             .env(MODE, mode)
-            .env(MARKER, &marker)
+            .env(MARKER, marker)
             .env(REAL, &real_git)
-            .output().unwrap();
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn();
+        (mode, worker)
+    });
+    // Owned processes use separate repositories and marker files. Waiting for
+    // all of them before asserting also preserves evidence from a failed case.
+    let results =
+        workers.map(|(mode, worker)| (mode, worker.and_then(|worker| worker.wait_with_output())));
+    for (mode, result) in results {
+        let result = result.unwrap();
         assert!(
             result.status.success(),
             "{mode}:\n{}\n{}",
             String::from_utf8_lossy(&result.stdout),
             String::from_utf8_lossy(&result.stderr),
         );
-        if mode != "untracked" {
-            fs::remove_file(&marker).unwrap();
-        }
     }
 }
 

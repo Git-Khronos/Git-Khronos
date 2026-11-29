@@ -936,6 +936,18 @@ test('mapped native scenario edits require an explicit archive and do not start 
   assert.doesNotMatch(packaged, /desktop:e2e|desktop:check|project=webkit/);
 });
 
+test('working-tree summary source selects recap Rust tests and one optional packaged profile', t => {
+  const f = fixture(t);
+  f.write('.gitignore', 'candidate.deb\n');
+  f.commit();
+  f.write('candidate.deb');
+  f.write('crates/git-core/src/working_tree_summary.rs');
+  const plan = f.run('--native-package', 'candidate.deb');
+  assert.match(plan, /"desktop:git-core-unit-test"[^\n]*"--" "summary" "recap"/);
+  assert.match(plan, /"desktop:native-working-tree-recaps"/);
+  assert.doesNotMatch(plan, /desktop:e2e|desktop:check|desktop:native-full/);
+});
+
 test('watcher scenario edits select only the watcher acceptance profiles for an explicit archive', t => {
   const f = fixture(t);
   f.write('.gitignore', 'candidate.deb\n');

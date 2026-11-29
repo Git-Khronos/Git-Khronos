@@ -354,6 +354,11 @@ for (const path of changed) {
     nativeSuites.add('native-lfs-diagnostics');
     nativeSuites.add('native-lfs-diagnostic-deadlines');
     plan = 'Git LFS core checks, including scenarios requiring Git LFS';
+  } else if (gitCoreModule === 'working_tree_summary' && existsSync(join(cwd, path))
+    && targets()['git-core-unit-test']?.options?.command === 'cargo test --locked -p git-khronos-git-core --lib --') {
+    gitCoreModules.add('summary').add('recap');
+    nativeSuites.add('native-working-tree-recaps');
+    plan = 'working-tree line count and timeout checks';
   } else if (gitCoreTestModules.has(gitCoreModule) && existsSync(join(cwd, path))) {
     gitCoreModules.add(gitCoreModule + '::');
     plan = 'focused Git core Rust test module';
