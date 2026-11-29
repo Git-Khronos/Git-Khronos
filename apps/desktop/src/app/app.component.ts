@@ -4294,7 +4294,11 @@ export class AppComponent implements OnInit, OnDestroy {
     if (this.git.restoringStartupRepository()) {
       // Warm the module while Git opens the saved checkout. The defer
       // block still owns mounting and reporting a failed module load.
-      void import('./graph-viewport.component').catch(() => undefined);
+      performance.mark('gk:startup:graph-module-start');
+      void import('./graph-viewport.component').then(
+        () => performance.mark('gk:startup:graph-module-ready'),
+        () => performance.mark('gk:startup:graph-module-failed'),
+      );
     }
     await initialization;
     if (!this.git.browserPreview()) {

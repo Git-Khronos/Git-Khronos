@@ -144,7 +144,8 @@ test('restores a saved repository without mounting the welcome launcher', { tag:
   await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.success)).toBe('function');
   await expect(startup).toBeVisible();
   const phases = () => page.evaluate(() => performance.getEntriesByType('mark')
-    .filter(entry => entry.name.startsWith('gk:startup:')).map(entry => entry.name.slice('gk:startup:'.length)));
+    .filter(entry => entry.name.startsWith('gk:startup:') && !entry.name.startsWith('gk:startup:graph-module-'))
+    .map(entry => entry.name.slice('gk:startup:'.length)));
   expect(await phases()).toEqual([
     'workspace-import-start', 'workspace-import-ready', 'workspace-created',
     'system-info-ready', 'incoming-links-ready', 'repository-open-start',
@@ -191,6 +192,10 @@ test('requests the graph module during a saved restore without mounting it early
   await page.evaluate(() => (window as any).__savedStartup.start());
   await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.success)).toBe('function');
   await expect.poll(() => graphRequested).toBe(true);
+  await expect.poll(() => page.evaluate(() => performance.getEntriesByName('gk:startup:graph-module-ready').length)).toBe(1);
+  const marks = await page.evaluate(() => performance.getEntriesByType('mark')
+    .filter(entry => entry.name.startsWith('gk:startup:graph-module-')).map(entry => entry.name));
+  expect(marks).toEqual(['gk:startup:graph-module-start', 'gk:startup:graph-module-ready']);
   await expect(page.locator('gk-graph-viewport')).toHaveCount(0);
   await page.evaluate(() => (window as any).__savedStartup.success());
   await expect(page.locator('gk-graph-viewport .commit-row').first()).toBeVisible();
