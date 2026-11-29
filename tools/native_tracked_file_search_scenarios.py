@@ -44,7 +44,9 @@ def tracked_file_search_during_merge(driver, fixtures, report):
     ignored_for_search = repository / 'scoped-search-untracked.txt'
     conflict.write_text('common line\n')
     neighbour.write_text('unrelated tracked contents\n')
-    fixtures.git(repository, 'add', '--', conflict.name, neighbour.name)
+    unicode_path = repository / 'École [2026].txt'
+    unicode_path.write_text('exact tracked Unicode path\n')
+    fixtures.git(repository, 'add', '--', conflict.name, neighbour.name, unicode_path.name)
     fixtures.git(repository, 'commit', '-qm', 'Record search fixture')
     fixtures.git(repository, 'checkout', '-qb', 'search-side')
     conflict.write_text('side change\n')
@@ -67,13 +69,17 @@ def tracked_file_search_during_merge(driver, fixtures, report):
             'indexEntries': fixtures.git(repository, '--no-optional-locks', 'ls-files', '--stage', '-z'),
             'refs': fixtures.git(repository, 'show-ref'),
             'mergeHead': (repository / '.git/MERGE_HEAD').read_bytes(),
-            'files': [path.read_bytes() for path in (conflict, neighbour, ignored_for_search)],
+            'files': [path.read_bytes() for path in (conflict, neighbour, ignored_for_search, unicode_path)],
         }
     before = footprint()
     paths = [conflict.name, neighbour.name]
     result = driver.invoke('search_tracked_files', repoId=repo_id, query='scoped-search-', limit=2)
     assert result == {'paths': paths, 'truncated': False}, result
     report['scenarios'].append('native-tracked-file-search-uses-distinct-unmerged-paths-before-the-result-limit')
+    unicode_result = driver.invoke('search_tracked_files', repoId=repo_id, query='éCOLE [2026]', limit=10)
+    assert unicode_result == {'paths': [unicode_path.name], 'truncated': False}, unicode_result
+    report['scenarios'].append('native-tracked-file-search-matches-literal-unicode-case-variants')
+
 
     _chord(driver, 'h', shift=True)
     driver.wait("""const field = document.querySelector('gk-command-palette input[aria-label="Search tracked files"]');

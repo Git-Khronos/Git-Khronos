@@ -983,6 +983,9 @@ const MAX_INTERACTIVE_REBASE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_COMMIT_FILES: usize = 300;
 const COMMIT_RENAME_LIMIT: usize = 200;
 const MAX_TRACKED_FILE_SEARCH_BYTES: usize = 1_000_000;
+// Unicode queries cannot use Git's ASCII-only case-insensitive pathspec.
+// Bound the raw path inventory independently of the result list.
+const MAX_UNICODE_FILE_SEARCH_BYTES: usize = 16 * 1024 * 1024;
 const TRACKED_FILE_SEARCH_BUDGET: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Serialize, Deserialize, thiserror::Error, specta::Type)]
@@ -1880,34 +1883,32 @@ pub fn search_tracked_files(
             None,
         ));
     }
-    let pathspec = format!(
-        ":(icase,glob)**/*{}*",
-        query.chars().fold(String::new(), |mut escaped, character| {
-            match character {
-                '*' => escaped.push_str("[*]"),
-                '?' => escaped.push_str("[?]"),
-                '[' => escaped.push_str("[[]"),
-                ']' => escaped.push_str("[]]"),
-                '\\' => escaped.push_str("[\\\\]"),
-                _ => escaped.push(character),
-            }
-            escaped
-        })
-    );
+    let pathspec = query.is_ascii().then(|| {
+        format!(
+            ":(icase,glob)**/*{}*",
+            query.chars().fold(String::new(), |mut escaped, character| {
+                match character {
+                    '*' => escaped.push_str("[*]"),
+                    '?' => escaped.push_str("[?]"),
+                    '[' => escaped.push_str("[[]"),
+                    ']' => escaped.push_str("[]]"),
+                    '\\' => escaped.push_str("[\\\\]"),
+                    _ => escaped.push(character),
+                }
+                escaped
+            })
+        )
+    });
+    let mut arguments = vec!["ls-files", "-z", "--cached", "--deduplicate"];
+    let max_bytes = if let Some(pathspec) = pathspec.as_deref() {
+        arguments.extend(["--", pathspec]);
+        MAX_TRACKED_FILE_SEARCH_BYTES
+    } else {
+        MAX_UNICODE_FILE_SEARCH_BYTES
+    };
     let (output, output_truncated) =
         git_cancellation::inspect_within(TRACKED_FILE_SEARCH_BUDGET, || {
-            run_git_with_stdout_limit(
-                path,
-                &[
-                    "ls-files",
-                    "-z",
-                    "--cached",
-                    "--deduplicate",
-                    "--",
-                    &pathspec,
-                ],
-                MAX_TRACKED_FILE_SEARCH_BYTES,
-            )
+            run_git_with_stdout_limit(path, &arguments, max_bytes)
         })
         .map_err(|error| {
             if error.kind == "gitInspectionTimeout" {
@@ -1937,9 +1938,10 @@ pub fn search_tracked_files(
     let mut matches = complete_output
         .split(|byte| *byte == 0)
         .filter(|bytes| !bytes.is_empty())
-        .filter_map(|bytes| String::from_utf8(bytes.to_vec()).ok())
+        .filter_map(|bytes| std::str::from_utf8(bytes).ok())
         .filter(|candidate| candidate.to_lowercase().contains(&needle))
         .take(result_limit.saturating_add(1))
+        .map(str::to_owned)
         .collect::<Vec<_>>();
     let truncated = output_truncated || matches.len() > result_limit;
     matches.truncate(result_limit);
@@ -13708,6 +13710,24 @@ exec "$GIT_KHRONOS_OWNED_SLOW_LFS_REAL_GIT" "$@"
         let bracket = search_tracked_files(&repository.path, "[old]", 10)
             .expect("treat glob punctuation literally");
         assert_eq!(bracket.paths, vec!["docs/guide[old].md"]);
+    }
+
+    #[test]
+    fn searches_tracked_unicode_names_case_insensitively_and_literally() {
+        let repo = TestRepository::new();
+        // Stage before writing the untracked alias: these files may have
+        // distinct case but must not rely on a case-sensitive filesystem.
+        repo.write("École [2026].md", "staged\n");
+        repo.write("ÉCOLE [2026] notes.txt", "staged\n");
+        repo.write("école 2026.txt", "not a literal bracket match\n");
+        stage_all(&repo.path).unwrap();
+        repo.write("école [2026] untracked.txt", "untracked\n");
+        let result = search_tracked_files(&repo.path, "éCOLE [2026]", 10).unwrap();
+        assert_eq!(result.paths, ["ÉCOLE [2026] notes.txt", "École [2026].md"]);
+        assert!(!result.truncated);
+        let limited = search_tracked_files(&repo.path, "École [2026]", 1).unwrap();
+        assert_eq!(limited.paths, ["ÉCOLE [2026] notes.txt"]);
+        assert!(limited.truncated);
     }
 
     #[cfg(unix)]
