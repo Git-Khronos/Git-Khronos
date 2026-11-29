@@ -1,3 +1,5 @@
+import { compareNaturalNames } from './natural-name-order';
+
 export function buildRemoteNameOrder(
   configuredRemoteNames: readonly string[],
   upstream: string | null,
@@ -17,5 +19,5 @@ export function compareRemoteNames(
 ): number {
   return (order.get(left) ?? Number.MAX_SAFE_INTEGER)
     - (order.get(right) ?? Number.MAX_SAFE_INTEGER)
-    || left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' });
+    || compareNaturalNames(left, right);
 }

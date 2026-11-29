@@ -150,6 +150,7 @@ import {
 } from './graph-layout';
 import { graphScrollMarkerPosition, sampleGraphMarkers } from './graph-scroll-markers';
 import { createLoadedCommitSearch } from './graph-search';
+import { compareNaturalNames } from './natural-name-order';
 import {
   repositoryTabDropEdge,
   repositoryTabOverflowState,
@@ -8616,7 +8617,7 @@ export class AppComponent implements OnInit, OnDestroy {
       this.remoteLocationName(left.name),
       this.remoteLocationName(right.name),
       order,
-    ) || left.name.localeCompare(right.name, undefined, { numeric: true, sensitivity: 'base' });
+    ) || compareNaturalNames(left.name, right.name);
   }
 
   private remoteGroupBranchNames(remote: string): string[] {
@@ -16826,7 +16827,7 @@ interface CommitFileNode {
 
 function sortWorkingTreeEntries(entries: WorkingTreeEntry[], ascending: boolean): WorkingTreeEntry[] {
   return [...entries].sort((left, right) => {
-    const comparison = left.path.localeCompare(right.path, undefined, { numeric: true, sensitivity: 'base' });
+    const comparison = compareNaturalNames(left.path, right.path);
     return ascending ? comparison : -comparison;
   });
 }
@@ -16852,7 +16853,7 @@ function buildWorkingTreeRows(
   }
 
   const compare = (left: string, right: string) => {
-    const comparison = left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' });
+    const comparison = compareNaturalNames(left, right);
     return ascending ? comparison : -comparison;
   };
   const rows: WorkingTreeDisplayRow[] = [];
@@ -16879,7 +16880,7 @@ function buildWorkingTreeRows(
 
 function sortCommitFiles(files: CommitFile[], ascending: boolean): CommitFile[] {
   return [...files].sort((left, right) => {
-    const comparison = left.path.localeCompare(right.path, undefined, { numeric: true, sensitivity: 'base' });
+    const comparison = compareNaturalNames(left.path, right.path);
     return ascending ? comparison : -comparison;
   });
 }
@@ -16905,7 +16906,7 @@ function buildCommitFileRows(
   }
 
   const compare = (left: string, right: string) => {
-    const comparison = left.localeCompare(right, undefined, { numeric: true, sensitivity: 'base' });
+    const comparison = compareNaturalNames(left, right);
     return ascending ? comparison : -comparison;
   };
   const rows: CommitFileDisplayRow[] = [];
