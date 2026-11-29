@@ -356,6 +356,11 @@ for (const path of changed) {
     nativeSuites.add('native-lfs-diagnostics');
     nativeSuites.add('native-lfs-diagnostic-deadlines');
     plan = 'Git LFS core checks, including scenarios requiring Git LFS';
+  } else if (gitCoreModule === 'stash_options' && existsSync(join(cwd, path))
+    && targets()['git-core-unit-test']?.options?.command === 'cargo test --locked -p git-khronos-git-core --lib --') {
+    gitCoreModules.add('stash');
+    nativeSuites.add('native-stash-review').add('native-stash-selection');
+    plan = 'stash modes, literal selection, restoration and stale-state checks';
   } else if (gitCoreModule === 'working_tree_summary' && existsSync(join(cwd, path))
     && targets()['git-core-unit-test']?.options?.command === 'cargo test --locked -p git-khronos-git-core --lib --') {
     gitCoreModules.add('summary').add('recap');
@@ -418,6 +423,12 @@ for (const path of changed) {
     specs.add('e2e/renderer/bisect-review-scope.spec.ts');
     nativeSuites.add('native-bisect-start');
     plan = 'bisect review, stale checkout refusal and deferred dialog checks';
+  } else if (path === prefix + 'stash-options-dialog.component.ts' && existsSync(join(cwd, path))) {
+    for (const spec of ['stash-options', 'stash-review-scope', 'stash-file-restore']) {
+      specs.add(`e2e/renderer/${spec}.spec.ts`);
+    }
+    nativeSuites.add('native-stash-review').add('native-stash-selection');
+    plan = 'stash dialog, checkout ownership and individual-file restore browser checks';
   } else if (path === prefix + 'mail-patch-panel.component.ts' && existsSync(join(cwd, path))) {
     specs.add('e2e/renderer/mail-patch.spec.ts');
     nativeSuites.add('native-kernel-submission');

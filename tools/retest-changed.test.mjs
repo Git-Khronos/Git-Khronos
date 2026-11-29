@@ -1036,6 +1036,32 @@ test('changes to the shared launcher fixture retest browser and file manager han
   assert.doesNotMatch(plan, /"desktop:native-application-updates"|desktop:e2e|desktop:check/);
 });
 
+test('stash source edits select only matching Git, dialog and packaged regressions', t => {
+  const f = fixture(t);
+  const core = 'crates/git-core/src/stash_options.rs';
+  const dialog = 'apps/desktop/src/app/stash-options-dialog.component.ts';
+  f.write('candidate.deb');
+  const specs = ['stash-options', 'stash-review-scope', 'stash-file-restore'];
+  for (const spec of specs) f.write(`e2e/renderer/${spec}.spec.ts`);
+  f.commit();
+  f.write(core);
+  f.write(dialog);
+  const corePlan = f.run('--path', core, '--native-package', 'candidate.deb');
+  assert.match(corePlan, /"desktop:git-core-unit-test".*"stash"/);
+  assert.doesNotMatch(corePlan, /desktop:e2e|desktop:check|desktop:native-full/);
+  const uiPlan = f.run('--path', dialog, '--native-package', 'candidate.deb');
+  for (const spec of specs) {
+    assert.ok(uiPlan.includes(`e2e/renderer/${spec}[.]spec[.]ts$`), spec);
+  }
+  assert.doesNotMatch(uiPlan, /desktop:git-core-unit-test|desktop:check|desktop:native-full/);
+  for (const plan of [corePlan, uiPlan]) {
+    for (const target of ['native-stash-review', 'native-stash-selection']) {
+      assert.ok(plan.split('\n').some(line => line.includes(`"desktop:${target}"`)
+        && line.includes('"--expect-package-sha256"')), target);
+    }
+  }
+});
+
 test('stash scenario edits retest the two consumers without full native acceptance', t => {
   const f = fixture(t);
   f.write('candidate.deb');
