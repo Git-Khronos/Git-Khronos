@@ -28,7 +28,7 @@ from native_acceptance import (
     start_abstract_xvfb, start_private_dbus, stop_owned_process_group, terminal_csp_rendering, verified_installed_executable,
     verified_installed_file, menu_tab_focus, probe_git_toolchain, probe_lfs_count_toolchain, restore_ui, seed_commit_draft,
     wait_webdriver_ready, webdriver_ports, probe_signed_tag_toolchain, probe_signed_commit_toolchain,
-    headless_display_argument, startup_size_argument, verify_startup_size, STARTUP_GRAPH_PROBE,
+    headless_display_argument, startup_size_argument, verify_startup_size, verify_file_menu_zoom, STARTUP_GRAPH_PROBE,
 )
 
 
@@ -73,6 +73,27 @@ class StartupViewportTests(unittest.TestCase):
         self.assertIn("Math.abs(2 * screenY + innerHeight - screen.height) <= 2", predicate)
         self.assertEqual(report["startupViewport"], driver.script.return_value)
         self.assertEqual(report["scenarios"], [])
+
+
+    def test_file_menu_zoom_qualification_requires_wide_geometry_and_one_zoomed_right_click(self):
+        driver = MagicMock()
+        scenario = "native-file-menu-right-click-copies-at-130-percent-zoom"
+        viewport = {"width": 2122, "height": 1414, "screenWidth": 2496, "screenHeight": 1664}
+        for wrong, deliveries in (
+            (False, []),
+            (False, [{"clientPixelRatio": 1}]),
+            (False, [{"clientPixelRatio": 1.3}, {"clientPixelRatio": 1.3}]),
+            (True, [{"clientPixelRatio": 1.3}]),
+        ):
+            report = {"startupViewport": viewport | ({"height": 918} if wrong else {}), "scenarios": []}
+            driver.native_pointer_deliveries = deliveries
+            with self.assertRaisesRegex(AssertionError, "right click at 130%"):
+                verify_file_menu_zoom(driver, report)
+            self.assertEqual(report["scenarios"], [])
+        driver.native_pointer_deliveries = [{"clientPixelRatio": 1.2999999523162842}]
+        report = {"startupViewport": viewport, "scenarios": []}
+        verify_file_menu_zoom(driver, report)
+        self.assertEqual(report["scenarios"], [scenario])
 
 
 class RepositoryRestoreTimingTests(unittest.TestCase):

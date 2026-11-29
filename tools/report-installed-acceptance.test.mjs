@@ -812,15 +812,20 @@ test('release evidence must prove stash branch restoration preserves ignored loc
   }
 });
 
-test('file-menu release evidence must cover exact previous paths for renames', () => {
-  const scenario = 'native-rename-menus-copy-exact-previous-paths-without-git-mutation';
+test('file-menu release evidence must cover rename paths and wide-display right click', () => {
   const reports = matrixFixtures();
-  assert.ok(reports.find(report => report.suite === 'file-menu-copy').scenarios.includes(scenario));
-  const partial = reports.map(report => report.suite === 'file-menu-copy'
-    ? { ...report, scenarios: report.scenarios.filter(name => name !== scenario) } : report);
-  const matrix = summarizeReleaseMatrix(partial);
-  assert.equal(matrix.complete, false);
-  assert.deepEqual(matrix.checks.filter(check => check.report === null).map(check => check.suite), ['file-menu-copy']);
+  const fileMenu = reports.find(report => report.suite === 'file-menu-copy');
+  for (const scenario of [
+    'native-rename-menus-copy-exact-previous-paths-without-git-mutation',
+    'native-file-menu-right-click-copies-at-130-percent-zoom',
+  ]) {
+    assert.ok(fileMenu.scenarios.includes(scenario));
+    const partial = reports.map(report => report === fileMenu
+      ? { ...report, scenarios: report.scenarios.filter(name => name !== scenario) } : report);
+    const matrix = summarizeReleaseMatrix(partial);
+    assert.equal(matrix.complete, false);
+    assert.deepEqual(matrix.checks.filter(check => check.report === null).map(check => check.suite), ['file-menu-copy']);
+  }
 });
 
 test('file path copy evidence does not substitute for full Git ref clipboard verification', () => {

@@ -1905,6 +1905,12 @@ write from working-tree and commit menus. The fixture uses spaces, brackets,
 and accented characters and checks that copying leaves HEAD, the index,
 and the working files unchanged. Renderer tests check the exact clipboard
 argument, keyboard focus, clipboard refusal, and out-of-order feedback.
+The suite defaults to a centered 2122 × 1414 startup viewport on a
+2496 × 1664 Xvfb display, then verifies an actual clipboard copy from a
+trusted right click at automatic 130% zoom. The installed release gate
+requires this evidence without running another suite or rebuilding the
+package. For unzoomed diagnosis pass `--headless-display-size 1920x1080
+--expect-startup-size 1632x918`; such a run does not qualify the wide layout.
 The extracted Debian build at SHA-256
 `5e2e65a808668dd9ed4e4b7c7f75463d742a7d00cc49770f603adf170c90530d`
 passed both file-menu clipboard scenarios

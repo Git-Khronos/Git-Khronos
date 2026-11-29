@@ -37,6 +37,8 @@ from native_webdriver_errors import script_result_unavailable, stale_element_ref
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_HEADLESS_DISPLAY_SIZE = (1920, 1080)
+FILE_MENU_HEADLESS_DISPLAY_SIZE = (2496, 1664)
+FILE_MENU_STARTUP_SIZE = (2122, 1414)
 
 
 def startup_size_argument(value):
@@ -82,6 +84,18 @@ def verify_startup_size(driver, expected, report, *, center_on_private_display=F
         raise AssertionError(f"Expected a visible {width}x{height} startup viewport{placement}; observed {observed}") from error
     report["startupViewport"] = measured
     report["scenarios"].append("native-startup-viewport-matches-expected-display-size")
+
+
+def verify_file_menu_zoom(driver, report):
+    # The wide file-menu fixture issues one real right click and verifies its
+    # exact clipboard result. An ordinary unzoomed click must not satisfy it.
+    viewport = report.get("startupViewport", {})
+    deliveries = driver.native_pointer_deliveries
+    if ((viewport.get("width"), viewport.get("height")) != FILE_MENU_STARTUP_SIZE
+        or (viewport.get("screenWidth"), viewport.get("screenHeight")) != FILE_MENU_HEADLESS_DISPLAY_SIZE
+        or len(deliveries) != 1 or abs(deliveries[0].get("clientPixelRatio", 0) - 1.3) > 0.01):
+        raise AssertionError("Expected one trusted file-menu right click at 130% on the 2496x1664 private display")
+    report["scenarios"].append("native-file-menu-right-click-copies-at-130-percent-zoom")
 
 
 def linux_distribution():
@@ -1670,7 +1684,7 @@ def main():
     parser.add_argument("--performance-largest-first", action="store_true",
                         help="Run the 100,000-commit fixture first in large-repo-performance")
     parser.add_argument("--headless-display-size", metavar="WIDTHxHEIGHT", type=headless_display_argument,
-                        help="Override the private Xvfb display size (default 1920x1080)")
+                        help="Override the private Xvfb display size (default 1920x1080; file-menu-copy 2496x1664)")
     parser.add_argument("--expect-startup-size", metavar="WIDTHxHEIGHT", type=startup_size_argument,
                         help="Verify the initial visible webview content size before the suite changes the window")
     parser.add_argument("--delegate-file-tools", action="store_true",
@@ -1691,7 +1705,11 @@ def main():
     headless_display_size = getattr(args, "headless_display_size", None)
     if headless_display_size is not None and (not args.headless or args.describe_runner):
         parser.error("--headless-display-size requires --headless and a test suite run")
-    screen_width, screen_height = headless_display_size or DEFAULT_HEADLESS_DISPLAY_SIZE
+    default_display = FILE_MENU_HEADLESS_DISPLAY_SIZE if args.suite == "file-menu-copy" else DEFAULT_HEADLESS_DISPLAY_SIZE
+    screen_width, screen_height = headless_display_size or default_display
+    qualify_file_menu_zoom = args.suite == "file-menu-copy" and args.headless and (
+        screen_width, screen_height
+    ) == FILE_MENU_HEADLESS_DISPLAY_SIZE
     screen_geometry = f"{screen_width}x{screen_height}x24"
     expected_package_sha256 = getattr(args, "expect_package_sha256", None)
     if expected_package_sha256 is not None:
@@ -2004,6 +2022,8 @@ def main():
             driver.start(executable)
             progress.enter_phase("primary-scenarios")
             expected_startup_size = getattr(args, "expect_startup_size", None)
+            if qualify_file_menu_zoom and expected_startup_size is None:
+                expected_startup_size = FILE_MENU_STARTUP_SIZE
             if expected_startup_size is not None:
                 verify_startup_size(driver, expected_startup_size, report, center_on_private_display=bool(driver.owned_display))
             if args.suite == "workspace-restore":
@@ -2236,6 +2256,8 @@ def main():
             elif args.suite == "file-menu-copy":
                 from native_tracked_file_search_scenarios import copy_file_paths_from_native_menus
                 repository, repo_id = copy_file_paths_from_native_menus(driver, fixtures, report)
+                if qualify_file_menu_zoom:
+                    verify_file_menu_zoom(driver, report)
             elif args.suite == "tracked-file-search":
                 from native_tracked_file_search_scenarios import (
                     deleted_file_history_from_exact_path, tracked_file_search_during_merge, tracked_file_search_cancellation,
