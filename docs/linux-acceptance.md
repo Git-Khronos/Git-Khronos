@@ -4696,6 +4696,29 @@ publication, rather than tightening the already fast Git status command.
 The exact package, logs and derived `phase-summary.json` are under
 `target/local-review/dev-native-status-timing.w2DixD`.
 
+### Large diff opening and scrolling
+
+Run the opt-in `desktop:native-large-diff-performance` target with
+`--package "$archive" --expect-package-sha256 "$sha"`. It opens a real
+252,127-byte patch with 6,000 changed lines, verifies the exact text in
+Hunk, Inline and Split, and makes a programmatic jump between scroll
+edges in each layout. The fixture checks the Git checkout before and
+after. The opening probe starts at the trusted click dispatch and
+records first source-row DOM and the next animation frame; that frame
+is not an exact paint timestamp. The scroll sample includes geometry
+reads, scroll event delivery and the next animation frame, not a
+continuous scrolling frame-rate measurement.
+
+An interleaved comparison of `e133d8f` and `f133360` found that the
+newer package eliminated 6,000 token elements per layout. With two
+samples per package, first-row DOM medians were 367 → 348 ms, but
+click-to-next-frame medians were 1380 → 1400 ms. The first Hunk
+edge-to-edge scroll sample still took 1.2–1.8 seconds; the later
+Inline and Split samples took 78–121 ms. These measurements do not
+establish a consistent opening improvement. They point to work beyond
+token preparation and justify profiling or limiting mounted rows next.
+The four reports are under `target/local-review/dev-large-diff-open-profile.Jx1Q7y`.
+
 ### Selected stash: scope planning versus Git execution
 
 For 512 selections from a synthetic inventory of 100,000 paths, the

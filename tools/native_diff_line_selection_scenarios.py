@@ -102,11 +102,53 @@ def large_diff_file_picker(driver, fixtures, report):
     return repository, repo_id
 
 
-def large_plain_diff_rendering(driver, fixtures, report):
+def measure_diff_open(driver, selector):
+    """Arm a one-shot click-to-row probe in the app's own navigation clock."""
+    driver.script("""
+      const target = arguments[0];
+      const sample = window.__ownedDiffOpen = {click: null, row: null, nextFrame: null};
+      const observer = new MutationObserver(() => {
+        if (sample.click === null
+          || !document.querySelector('.diff-primary-view [data-diff-old-line="1"] code')) return;
+        observer.disconnect();
+        sample.row = performance.now() - sample.click;
+        requestAnimationFrame(() => { sample.nextFrame = performance.now() - sample.click; });
+      });
+      observer.observe(document.documentElement, {subtree: true, childList: true});
+      const onClick = event => {
+        if (!event.isTrusted || !event.target.closest(target)) return;
+        document.removeEventListener('click', onClick, true);
+        sample.click = performance.now();
+      };
+      document.addEventListener('click', onClick, true);
+    """, selector)
+
+
+def measure_diff_scroll(driver, mode):
+    driver.script("""
+      const root = document.querySelector(arguments[0]);
+      const start = performance.now();
+      const initial = root.scrollTop;
+      const maximum = root.scrollHeight - root.clientHeight;
+      const sample = window.__ownedDiffScroll = {delivery: null, nextFrame: null, initial, offset: null};
+      root.addEventListener('scroll', () => {
+        sample.delivery = performance.now() - start;
+        sample.offset = root.scrollTop;
+        requestAnimationFrame(() => { sample.nextFrame = performance.now() - start; });
+      }, {once: true});
+      root.scrollTop = initial > maximum / 2 ? 0 : maximum;
+    """, ".split-diff-body" if mode == "split" else ".focus-diff-view")
+    result = driver.wait("""const sample = window.__ownedDiffScroll;
+      return sample?.nextFrame != null && Math.abs(sample.offset - sample.initial) > 1 ? sample : null;""")
+    assert 0 <= result["delivery"] <= result["nextFrame"], result
+    return result
+
+
+def large_plain_diff_rendering(driver, fixtures, report, *, measure=False):
     """The exact Git patch is readable without allocating a syntax element for each line."""
     repository = fixtures.repository("large-plain-diff-rendering", commits=1)
     path = repository / "fixture.txt"
-    count = 800
+    count = 3_000 if measure else 800
     old = [f'const before_{i:04d} = "<before & context>";' for i in range(count)]
     new = [f'const after_{i:04d} = "<after & context>";' for i in range(count)]
     path.write_text("\n".join(old) + "\n", encoding="utf-8")
@@ -115,11 +157,22 @@ def large_plain_diff_rendering(driver, fixtures, report):
     path.write_text("\n".join(new) + "\n", encoding="utf-8")
     assert fixtures.git(repository, "diff", "--numstat", "--", path.name) == f"{count}\t{count}\t{path.name}"
 
+    patch_bytes = len(fixtures.git(repository, "diff", "--", path.name).encode()) + 1
+    assert patch_bytes < 256_000, patch_bytes
     repo_id = open_ui(driver, repository)
     before = checkout_footprint(fixtures, repository, (path.name,))
     driver.click_visible(".wip-nav")
-    driver.click_visible('[title="View changes in fixture.txt"]')
+    open_file = '[title="View changes in fixture.txt"]'
+    if measure:
+        measure_diff_open(driver, open_file)
+    driver.click_visible(open_file)
     driver.wait("return !!document.querySelector('.diff-primary-view')")
+    if measure:
+        observed = driver.wait("""const sample = window.__ownedDiffOpen;
+          return sample?.nextFrame != null ? {row: sample.row, nextFrame: sample.nextFrame} : null;""")
+        assert 0 <= observed["row"] <= observed["nextFrame"], observed
+        report["largeDiffPerformance"] = {"patchBytes": patch_bytes, "openMs": observed, "scrollMs": {}}
+
     report["largePlainDiffRendering"] = {}
     for mode in ("hunk", "inline", "split"):
         driver.click_visible(f'[data-diff-mode="{mode}"]')
@@ -135,14 +188,18 @@ def large_plain_diff_rendering(driver, fixtures, report):
             tokenElements: [...old, ...next].reduce((total, code) => total + code.children.length, 0),
           }};
         """)
-        assert observation["tokenElements"] == 0, (mode, observation["tokenElements"])
+        if not measure:
+            assert observation["tokenElements"] == 0, (mode, observation["tokenElements"])
         assert observation["old"] == ["-" + line for line in old], mode
         assert observation["next"] == ["+" + line for line in new], mode
+        if measure:
+            report["largeDiffPerformance"]["scrollMs"][mode] = measure_diff_scroll(driver, mode)
         report["largePlainDiffRendering"][mode] = {
             "changeLines": count * 2, "tokenElements": observation["tokenElements"],
         }
     assert checkout_footprint(fixtures, repository, (path.name,)) == before
-    report["scenarios"].append("native-large-plain-diff-keeps-exact-text-without-token-elements")
+    report["scenarios"].append("native-large-diff-performance-preserves-exact-patch" if measure
+                               else "native-large-plain-diff-keeps-exact-text-without-token-elements")
     return repository, repo_id
 
 

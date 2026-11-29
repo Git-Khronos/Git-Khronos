@@ -1688,7 +1688,7 @@ def main():
         "workspace-batch", "workspace-overview-parallel", "workspace-clone", "workspace-clone-recipe", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
         "workspace-locate-nearby", "workspace-reopen", "feature-rebase", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "sparse-checkout",
-        "stash-review", "stash-selection", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering",
+        "stash-review", "stash-selection", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "large-diff-performance",
         "watcher-checkout", "watcher-reftable", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "first-status", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
         "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-fork-ui", "hosted-fork-remote", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history",
@@ -2341,6 +2341,9 @@ def main():
                 bisect_start_rejects_a_stale_checkout(driver, fixtures, report)
                 repository, repo_id = bisect_can_start_without_switching_dirty_checkout(
                     driver, fixtures, report, verify_dialog_focus=True)
+            elif args.suite == "large-diff-performance":
+                from native_diff_line_selection_scenarios import large_plain_diff_rendering
+                repository, repo_id = large_plain_diff_rendering(driver, fixtures, report, measure=True)
             elif args.suite == "diff-rendering":
                 from native_diff_line_selection_scenarios import (
                     large_diff_file_picker, large_plain_diff_rendering, wrapped_diff_rendering,

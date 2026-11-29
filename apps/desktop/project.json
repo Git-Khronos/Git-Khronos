@@ -287,6 +287,11 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite diff-line-selection --headless" }
     },
+    "native-large-diff-performance": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite large-diff-performance --headless" }
+    },
     "native-diff-rendering": {
       "executor": "nx:run-commands",
       "cache": false,
