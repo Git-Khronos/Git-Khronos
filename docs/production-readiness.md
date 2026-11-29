@@ -190,6 +190,14 @@ test cannot establish their trust in the production publisher.
 
 ### Release operator checklist
 
+Use the newest stable tool versions that are verified on the supported
+runners; pin the versions for repeatable release qualification. Hosted Ubuntu
+jobs read Python from `.github/python-version`. Jammy container jobs use
+the same version from the checksum-pinned
+[Ubuntu 22.04 GitHub Actions build](https://github.com/actions/python-versions/releases/tag/3.15.2-40340363276)
+instead of the host's tool cache. This is CI tooling only: it is not bundled
+in the Debian installer and does not raise its runtime compatibility floor.
+
 Use the live preflight below rather than inferring readiness from an old
 qualification report. Before enabling publication, confirm that
 `signed-release` has required

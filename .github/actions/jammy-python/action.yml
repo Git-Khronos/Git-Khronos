@@ -1,0 +1,7 @@
+name: Set up pinned Python in the Jammy container
+description: Install the Ubuntu 22.04 build without reusing the Ubuntu 24.04 host tool cache.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: bash "$GITHUB_ACTION_PATH/setup.sh"

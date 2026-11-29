@@ -293,7 +293,7 @@ test('packaged CI gates both runtime lanes on one verified archive, not on each 
   assert.ok(regressionJob);
   assert.match(regressionJob, /runs-on: ubuntu-24\.04/);
   assert.doesNotMatch(regressionJob, /jammy-git/);
-  assert.match(regressionJob, /actions\/setup-python@v6\n\s+with:\n\s+python-version: "3\.12"/);
+  assert.match(regressionJob, /actions\/setup-python@v7\.1\.0\n\s+with:\n\s+python-version-file: \.github\/python-version/);
   assert.match(regressionJob, /sources=\/etc\/apt\/sources\.list\.d\/ubuntu\.sources/);
   assert.match(regressionJob, /sudo apt-get "\$\{apt_sources\[@\]\}" install --yes[^\n]*\bfile\b[^\n]*\bdbus\b[^\n]*\bdpkg-dev\b[^\n]*\bbuild-essential\b[^\n]*\bjq\b[^\n]*\blibatomic1\b/);
   assert.ok(regressionJob.indexOf('Install package fixture prerequisites') < regressionJob.indexOf('actions/setup-node@v6'));
@@ -311,9 +311,11 @@ test('packaged CI gates both runtime lanes on one verified archive, not on each 
   assert.ok(runtimeImage && producer.includes(`image: ${runtimeImage}`));
   assert.match(native, /runs-on: ubuntu-24\.04\n\s+container:/);
   assert.match(native, /GIT_KHRONOS_CI_NATIVE_USER: gk-native-ci/);
-  assert.match(native, /GIT_KHRONOS_ACCEPTANCE_PYTHON: \/usr\/bin\/python3/);
+  assert.match(native, /uses: \.\/\.github\/actions\/jammy-python/);
+  assert.match(producer, /uses: \.\/\.github\/actions\/jammy-python/);
   assert.match(native, /apt-get install --yes --no-install-recommends[^\n]*\bpython3\b/);
   assert.doesNotMatch(native, /actions\/setup-python/);
+  assert.doesNotMatch(producer, /actions\/setup-python/);
   assert.match(native, /install -d -o "\$GIT_KHRONOS_CI_NATIVE_USER" -g "\$GIT_KHRONOS_CI_NATIVE_USER" test-results\/native/);
   assert.match(native, /persist-credentials: false/);
   assert.match(producer, /node tools\/check-linux-abi\.mjs[\s\S]*?sha256sum --check SHA256SUMS\)[\s\S]*?name: ubuntu-package\n\s+path: ubuntu-package\/\*/);
@@ -433,6 +435,19 @@ test('publisher-enabled Jammy acceptance uses independent runtime and publisher 
   assert.match(ubuntu, /name: ubuntu-\$\{\{ matrix\.ubuntu \}\}-\$\{\{ matrix\.lane \}\}-/);
 });
 
+test('Jammy Python shares the release pin without reusing or modifying the host cache', async () => {
+  const version = (await readFile(join(repositoryRoot, '.github/python-version'), 'utf8')).trim();
+  const script = await readFile(join(repositoryRoot, '.github/actions/jammy-python/setup.sh'), 'utf8');
+  assert.ok(script.includes(`asset=python-${version}-linux-22.04-x64.tar.gz\n`));
+  assert.match(script, /\bubuntu:22\.04:amd64\b/);
+  assert.match(script, /\bdigest=[a-f0-9]{64}\b/);
+  assert.ok(script.indexOf('sha256sum --check') >= 0 && script.indexOf('sha256sum --check') < script.indexOf('tar --extract'));
+  assert.match(script, /mktemp -d "\$RUNNER_TEMP\/jammy-python/);
+  assert.match(script, /patchelf --set-rpath '\$ORIGIN\/\.\.\/lib'/);
+  assert.doesNotMatch(script, /LD_LIBRARY_PATH|RUNNER_TOOL_CACHE/);
+  assert.match(script, /GIT_KHRONOS_ACCEPTANCE_PYTHON=%s/);
+});
+
 test('release qualification refuses installer and native version drift before building', async t => {
   const workflow = (await readFile(join(repositoryRoot, '.github/workflows/release.yml'), 'utf8')).replaceAll('\r\n', '\n');
   const ci = (await readFile(join(repositoryRoot, '.github/workflows/ci.yml'), 'utf8')).replaceAll('\r\n', '\n');
@@ -444,6 +459,7 @@ test('release qualification refuses installer and native version drift before bu
   assert.match(workflow, /apt-get install --yes --no-install-recommends[^\n]*\bjq\b/);
   assert.match(workflow, /apt-get install --yes --no-install-recommends[^\n]*\bpython3\b/);
   assert.doesNotMatch(workflow, /actions\/setup-python/);
+  assert.match(workflow, /uses: \.\/\.github\/actions\/jammy-python/);
   assert.match(workflow, /apt-get install --yes --no-install-recommends[^\n]*\bgnupg\b[\s\S]*uses: \.\/\.github\/actions\/jammy-git/);
   assert.match(workflow, /pnpm nx run desktop:package-ubuntu[\s\S]*node tools\/check-linux-abi\.mjs[\s\S]*name: debian-candidate-/);
   assert.match(workflow, /- name: Check release tag matches installer and runtime versions\n\s+run: bash tools\/check-debian-release-version\.sh "\$RELEASE_TAG"\n\s+- name: Install Linux build prerequisites/);

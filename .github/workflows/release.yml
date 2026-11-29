@@ -62,6 +62,7 @@ jobs:
           git checkout --detach "$release_commit"
           echo "commit=$release_commit" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/jammy-git
+      - uses: ./.github/actions/jammy-python
       - uses: pnpm/action-setup@v6
         with:
           version: 12.23.0

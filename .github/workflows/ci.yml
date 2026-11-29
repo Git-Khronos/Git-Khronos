@@ -256,9 +256,9 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7.1.0
         with:
-          python-version: "3.12"
+          python-version-file: .github/python-version
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
@@ -293,9 +293,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
+      - uses: ./.github/actions/jammy-python
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
@@ -345,7 +343,6 @@ jobs:
     env:
       NATIVE_SUITE: ${{ github.event_name == 'pull_request' && 'smoke' || (github.event_name == 'workflow_dispatch' && inputs['native-suite'] || 'full') }}
       GIT_KHRONOS_CI_NATIVE_USER: gk-native-ci
-      GIT_KHRONOS_ACCEPTANCE_PYTHON: /usr/bin/python3
     steps:
       - name: Require a successful package build
         env:
@@ -363,13 +360,11 @@ jobs:
           export DEBIAN_FRONTEND=noninteractive
           apt-get -o APT::Update::Error-Mode=any update
           apt-get install --yes --no-install-recommends ca-certificates git sudo software-properties-common gnupg curl unzip xz-utils zstd libatomic1 build-essential python3
-          # The runner-host tool cache can contain Python builds linked against
-          # a newer glibc than the Jammy container.
-          "$GIT_KHRONOS_ACCEPTANCE_PYTHON" --version
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: ./.github/actions/jammy-git
+      - uses: ./.github/actions/jammy-python
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
