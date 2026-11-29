@@ -2005,6 +2005,11 @@ values explicitly, for example `--headless-display-size 1600x2000
 --expect-startup-size 1360x1700` for portrait. Native title-bar pixels are
 not part of the viewport check.
 
+Sizing and placement are separate. On WSLg, the app can request its initial
+size, but the Wayland compositor and Windows remote-app host place the
+window. Do not treat a successful viewport check as evidence that a window
+opened at the exact center of the physical display or its usable area.
+
 ## Focused diff line selection
 
 Use `--suite diff-line-selection --headless --installed --package "$PACKAGE"`
