@@ -3114,7 +3114,12 @@ For the time-budget regression, use `--suite lfs-snapshot-timeout` instead.
 An app-only helper stalls the listing for one owned checkout. The real
 Git oracle keeps its original PATH; opening the repository must complete
 without waiting for that helper, leave the counts unknown, and preserve the
-checkout.
+checkout. A separate held attribute scan must not erase the independently
+measured LFS executable version. A local controlled comparison injected
+270 ms into attribute discovery and 180 ms into the version helper. The
+median packaged native open went from 487 to 295 ms across ten samples
+per package. This measures overlap under intentionally delayed helpers;
+it is not typical startup latency.
 
 For watcher contention, run
 `python3 tools/native_acceptance.py --suite watcher-refresh --headless --installed --package "$PACKAGE"`
