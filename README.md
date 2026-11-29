@@ -148,9 +148,19 @@ CARGO_TARGET_DIR="/path/to/shared cargo output" task run
 Use `task preview` for browser-only UI changes or `task dev` for native
 development without building a release installer each time.
 
-Useful checks include `task test`, `task test:e2e`, `task check`, and `task ci`.
+Start with `task test` for the changed-file local checks. Preview the plan with
+`pnpm test:changed`. Unmapped changes that need a broad fallback require an
+explicit `task test -- --allow-full` or `task test:all`. Use `task test:e2e`
+for the complete renderer journeys and `task ci` for the full local CI checks.
 For desktop TypeScript unit tests without compiling Rust or opening a browser,
 run `pnpm nx run desktop:renderer-unit-test`.
+
+If the Linux app opens a large diff but stalls on the first scroll, try
+**Launch in Graphics Compatibility Mode** once, or compare
+`WEBKIT_DISABLE_COMPOSITING_MODE=1 git-khronos` with a normal launch.
+Normal graphics can be faster after Mesa's software shader cache warms up;
+neither launch path requires clearing your cache or changing driver settings.
+[Platform limits and benchmark results](docs/linux-acceptance.md#isolating-the-first-page-down-stall).
 
 ### Build a Linux package
 

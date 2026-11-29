@@ -4746,6 +4746,23 @@ pub fn run() {
                 .pubkey(option_env!("GIT_KHRONOS_UPDATER_PUBLIC_KEY").unwrap_or(""))
                 .build(),
         );
+    // The generic font stack is a measured startup optimization, but
+    // regresses Changed Files → Diff with default WebKit compositing.
+    #[cfg(target_os = "linux")]
+    let compatibility_fonts =
+        std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_some_and(|value| value == "1");
+    #[cfg(target_os = "linux")]
+    let builder = if compatibility_fonts {
+        builder.plugin(
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("compatibility-fonts")
+                .js_init_script(
+                    "Object.defineProperty(window, '__gkCompatibilityFonts', { value: true });",
+                )
+                .build(),
+        )
+    } else {
+        builder
+    };
     // Under WSL the saved theme is applied at document start, so the first
     // paint uses the saved theme instead of the default one.
     #[cfg(target_os = "linux")]
