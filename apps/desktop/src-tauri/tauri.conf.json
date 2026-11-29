@@ -18,8 +18,8 @@
       {
         "label": "main",
         "title": "Git Khronos",
-        "width": 1440,
-        "height": 900,
+        "width": 1600,
+        "height": 1000,
         "minWidth": 780,
         "minHeight": 560,
         "center": true,
