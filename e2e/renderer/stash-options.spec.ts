@@ -424,3 +424,27 @@ test('stash entry points explain why an unborn checkout cannot save a stash', as
   expect(await page.evaluate(() => (window as any).__stashCalls.some((call: any) =>
     call.command === 'stash_changes' || call.command === 'stash_selected'))).toBe(false);
 });
+
+test('an open stash review cannot submit after the current commit changes', async ({ page }) => {
+  const toggle = page.getByRole('button', { name: 'Stash options', exact: true });
+  await toggle.click();
+  await page.getByRole('menu', { name: 'Stash options' }).getByRole('menuitem', { name: /^Stash with options/ }).click();
+  const review = page.getByRole('dialog', { name: 'Stash with options' });
+  const create = review.getByRole('button', { name: 'Create stash', exact: true });
+  await expect(create).toBeEnabled();
+  await review.getByRole('textbox', { name: /Message/ }).fill('Keep this draft during the review');
+
+  await page.evaluate(() => {
+    const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const active = git.repository();
+    git.repositories.update((repositories: any[]) => repositories.map(repository => repository.id === active.id
+      ? { ...repository, headOid: 'f'.repeat(40) } : repository));
+  });
+  await expect(review.getByRole('status')).toHaveText('The current commit changed. Close this review and reopen it before stashing changes.');
+  await expect(create).toBeDisabled();
+  await expect(review.getByRole('textbox', { name: /Message/ })).toHaveValue('Keep this draft during the review');
+  await review.getByRole('button', { name: 'Cancel' }).click();
+  await expect(toggle).toBeFocused();
+  expect(await page.evaluate(() => (window as any).__stashCalls.some((call: any) =>
+    call.command === 'stash_changes' || call.command === 'stash_selected'))).toBe(false);
+});

@@ -98,8 +98,8 @@ export interface StashDialogRequest {
                 }
               }
             </details>
-            @if (git.repository()?.status?.conflicted) {
-              <p class="hint">Resolve conflicts before creating a stash.</p>
+            @if (saveUnavailableReason(); as reason) {
+              <p class="hint" role="status">{{ reason }}</p>
             } @else if (!selectedOnly() && !hasWholeScopeChanges()) {
               <p class="hint">No changes match these stash options.</p>
             }
@@ -226,10 +226,18 @@ export class StashOptionsDialogComponent {
   readonly actionLabel = computed(() => ({
     save: 'Create stash', apply: 'Apply and keep stash', 'apply-file': 'Apply file and keep stash', branch: 'Create branch and restore', switch: 'Stash and checkout',
   })[this.request()?.action ?? 'save']);
+  readonly saveUnavailableReason = computed(() => {
+    const target = this.request();
+    const reason = this.git.stashSaveUnavailableReason();
+    if (reason) return reason;
+    return this.git.repository()?.headOid !== target?.headOid
+      ? 'The current commit changed. Close this review and reopen it before stashing changes.'
+      : null;
+  });
   readonly canConfirm = computed(() => {
     const target = this.request();
     if (!this.owns(target)) return false;
-    if (target.action === 'save') return !this.git.repository()?.status.conflicted
+    if (target.action === 'save') return !this.saveUnavailableReason()
       && (this.selectedOnly() ? this.selectedEligiblePaths().length > 0 : this.hasWholeScopeChanges());
     if (target.action === 'apply-file') return !!target.stash && !!target.file;
     if (target.action === 'branch') return !!this.branchName().trim() && this.git.repository()?.status.entryCount === 0;
