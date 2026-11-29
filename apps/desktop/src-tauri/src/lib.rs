@@ -565,6 +565,19 @@ fn install_repository_watcher(
     }
 }
 
+// Opt-in timestamps for comparing the native snapshot boundary with WebView
+// performance.timeOrigin. Never include a repository path or request payload.
+fn trace_initial_status_phase(phase: &str) {
+    if let Ok(since_epoch) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        use std::io::Write;
+        let _ = writeln!(
+            std::io::stderr().lock(),
+            "gk:startup:native-status {phase} {}",
+            since_epoch.as_micros()
+        );
+    }
+}
+
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 async fn refresh_repository(
@@ -572,16 +585,26 @@ async fn refresh_repository(
     include_initial_file_status: Option<bool>,
     app: AppHandle,
 ) -> Result<RepositorySnapshot, AppError> {
-    tauri::async_runtime::spawn_blocking(move || {
+    let initial = include_initial_file_status.unwrap_or(false);
+    let trace = initial
+        && std::env::var_os("GIT_KHRONOS_TRACE_STARTUP_STATUS").is_some_and(|value| value == "1");
+    if trace {
+        trace_initial_status_phase("command-start");
+    }
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        snapshot_for_id(
-            &repo_id,
-            &state,
-            include_initial_file_status.unwrap_or(false),
-        )
+        let result = snapshot_for_id(&repo_id, &state, initial);
+        if trace && result.is_ok() {
+            trace_initial_status_phase("snapshot-ready");
+        }
+        result
     })
     .await
-    .map_err(background_task_error)?
+    .map_err(background_task_error)?;
+    if trace && result.is_ok() {
+        trace_initial_status_phase("command-ready");
+    }
+    result
 }
 
 #[tauri::command(rename_all = "camelCase")]

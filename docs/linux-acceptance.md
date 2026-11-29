@@ -4601,6 +4601,19 @@ movement), but did not consistently improve cold startup. It was not
 retained. The exact candidate patch, package and 16 run receipts are
 under `target/local-review/dev-eager-startup-status.3gV9jB`.
 
+With the normal startup scheduler, the next diagnostic aligned native
+status markers in `driver.log` with the WebView's navigation clock.
+The marker is off in ordinary launches; `--diagnose-startup` enables it
+without recording repository paths or request payloads. In one run per
+fixture order, the first snapshot took 43–79 ms to build, then took
+56–68 ms from native command return to the WebView resolving its IPC
+promise. The file-list DOM took another 216–259 ms after that reply.
+On the second fixture the corresponding post-reply interval was 47–74 ms.
+The measurements support prioritizing renderer work after snapshot
+publication, rather than tightening the already fast Git status command.
+The exact package, logs and derived `phase-summary.json` are under
+`target/local-review/dev-native-status-timing.w2DixD`.
+
 ### Selected stash: scope planning versus Git execution
 
 For 512 selections from a synthetic inventory of 100,000 paths, the

@@ -1951,6 +1951,7 @@ def main():
             if diagnose_startup:
                 trace_name = "startup-git-trace.jsonl"
                 application_env["GIT_TRACE2_EVENT"] = str((output / trace_name).resolve())
+                application_env["GIT_KHRONOS_TRACE_STARTUP_STATUS"] = "1"
                 report["startupGitTrace"] = trace_name
             if args.suite in ("performance", "large-repo-performance"):
                 report["performanceContext"] = {
