@@ -34,7 +34,7 @@ import { shouldDecorateDiff } from './diff-rendering';
         <div class="file-insight-loading" aria-hidden="true">Reading blame information…</div>
       } @else {
         @for (page of [git.fileBlame()]; track page) {
-          <div class="blame-lines" tabindex="0" role="region" aria-label="Blame source lines" (keydown.ArrowLeft)="$event.stopPropagation()" (keydown.ArrowRight)="$event.stopPropagation()">
+          <div class="blame-lines" tabindex="0" role="region" aria-label="Blame source lines" (keydown)="handleSourceNavigation($event)">
             @for (line of rows(); track line.lineNumber) {
               <div class="blame-line" title="{{ line.summary }} · {{ line.authorEmail }}">
                 <span>{{ line.lineNumber }}</span><button type="button" class="blame-sha" (click)="navigate.emit({oid: line.oid, path: line.path || path(), parent: false})" title="Open blamed commit">{{ line.oid.slice(0, 8) }}</button>
@@ -89,6 +89,21 @@ export class FileBlameComponent {
       this.jumpLine.set(this.git.fileBlameStart());
       this.invalidJump.set(false);
     });
+  }
+
+  handleSourceNavigation(event: KeyboardEvent): void {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.stopPropagation();
+      return;
+    }
+    if (event.target !== event.currentTarget || event.altKey || event.shiftKey
+      || !(event.ctrlKey || event.metaKey) || (event.key !== 'Home' && event.key !== 'End')) return;
+    // WebKit does not consistently perform the modified scroll for a
+    // focused region. Keep the action local to the loaded blame page.
+    event.preventDefault();
+    event.stopPropagation();
+    const source = event.currentTarget as HTMLElement;
+    source.scrollTop = event.key === 'Home' ? 0 : source.scrollHeight;
   }
 
   editJump(value: number | null): void {

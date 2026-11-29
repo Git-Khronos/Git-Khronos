@@ -19,9 +19,10 @@ gk-diff-workspace { display: contents; }
   .history-entry strong { color: #c9c8d5; font-size: 12px; font-weight: 600; }.history-entry small { color: #8d8d9e; font-size: 12px; }
   .history-entry > code { color: var(--muted); font-size: var(--font-size-caption); text-align: right; }
   .blame-lines { padding-bottom: 22px; font: var(--diff-font-size, 13px)/1.5 "SFMono-Regular", Consolas, monospace; tab-size: var(--diff-tab-size, 4); }
+  // Blame already caps each page. Lay out the whole page so jumping to its
+  // end does not expose rows that still have estimated heights.
   .blame-line { min-width: 900px; display: grid; grid-template-columns: 43px 76px 64px 120px 76px minmax(400px, 1fr); min-height: 22px; align-items: stretch; border-bottom: 1px solid #20202e; }
   .blame-line > button { border: 0; border-right: 1px solid var(--border); background: transparent; color: var(--accent); font: inherit; text-align: left; padding: 2px 7px; }
-  .blame-line { content-visibility: auto; contain-intrinsic-block-size: auto 22px; }
   .blame-line:hover { background: #20202f; }
   .blame-line > span:first-child, .blame-line > time, .blame-line > .blame-sha, .blame-line > .blame-author { display: flex; align-items: center; overflow: hidden; padding: 2px 7px; border-right: 1px solid #2b2a3b; color: #8d8c9e; text-overflow: ellipsis; white-space: nowrap; }
   .blame-line > span:first-child { justify-content: flex-end; color: #8d8ca1; }.blame-line > .blame-sha { color: #8179c5; }.blame-line > .blame-author { color: #9998aa; }.blame-line > time { color: #8d8c9e; }

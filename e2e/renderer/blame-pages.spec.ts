@@ -271,7 +271,9 @@ test('blame arrow scrolling and graph keys cannot navigate away from the display
     expect(await page.evaluate(() => (window as any).__blamePages.state.app.selectedCommit()), `${key} must not select a graph commit from Blame`).toBe(before);
   }
   await source.press('Control+End');
-  await expect.poll(() => source.evaluate(element => element.scrollTop)).toBeGreaterThan(500);
+  await expect.poll(() => source.evaluate(element =>
+    Math.abs(element.scrollHeight - element.clientHeight - element.scrollTop))).toBeLessThanOrEqual(1);
+  await expect(source).toBeFocused();
   await source.press('Control+Home');
   await expect.poll(() => source.evaluate(element => element.scrollTop)).toBe(0);
   expect(await page.evaluate(() => (window as any).__blamePages.state.app.selectedCommit())).toBe(before);
