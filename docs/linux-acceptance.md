@@ -4473,6 +4473,18 @@ observations are not paint times. The reviewed packages, candidate patch,
 per-round receipts and pooled comparison are under
 `target/local-review/dev-graph-module-overlap.J1FXcO`.
 
+A diagnostic candidate delayed only the saved checkout's initial metadata
+refresh from 150 to 550 ms. The earlier Git traces placed the first status
+scan after the graph viewport mounted. In packaged comparisons of both
+fixture orders, the delayed scan did not reliably improve first-row
+observations. With the 100,000-commit repository first, the median first-row
+observation went from 756 to 1082 ms, and line recaps after tab seeding from
+1207 to 1611 ms. The delay was removed. The patch, package and both comparison
+rounds are under `target/local-review/dev-startup-metadata-isolation.PAfQQE`.
+A separate probe on this WebKitGTK/Tauri backend exposed the Resource Timing
+entry type but returned no entries for the packaged renderer, so it did not
+measure chunk loading.
+
 ### Selected stash: scope planning versus Git execution
 
 For 512 selections from a synthetic inventory of 100,000 paths, the
