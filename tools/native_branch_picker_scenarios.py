@@ -49,6 +49,22 @@ def branch_picker_exact(driver, fixtures, report):
     assert checkout_footprint(fixtures, repository, ('fixture.txt',)) == before
     report['scenarios'].append('native-ambiguous-capped-branch-search-does-not-check-out-on-enter')
 
+    # Narrow to an eligible branch beyond the initial display cap, then remove
+    # characters and ensure the full result count and row cap are restored.
+    filter_branches('a08')
+    driver.wait("""return document.querySelector('#branch-picker-result-count')?.textContent.includes('10 of 10')
+        && [...document.querySelectorAll('#branch-picker button strong')].some(label => label.textContent === 'a089/release-candidate')
+        && ![...document.querySelectorAll('#branch-picker button strong')].some(label => label.textContent === 'a079/release-candidate')""")
+    filter_branches('a089')
+    driver.wait("""return document.querySelector('#branch-picker-result-count')?.textContent.includes('1 of 1')
+        && [...document.querySelectorAll('#branch-picker button strong')].some(label => label.textContent === 'a089/release-candidate')""")
+    filter_branches('a08')
+    driver.wait("""return document.querySelector('#branch-picker-result-count')?.textContent.includes('10 of 10')""")
+    filter_branches('release-cand')
+    driver.wait("""return document.querySelector('#branch-picker-result-count')?.textContent.includes('80 of 91')""")
+    assert checkout_footprint(fixtures, repository, ('fixture.txt',)) == before
+    report['scenarios'].append('native-branch-search-narrows-beyond-the-cap-and-widens-without-a-checkout')
+
     filter_branches(selected)
     driver.wait("""return document.querySelector('#branch-picker-result-count')?.textContent.includes('1 of 1')""")
     driver.key('\ue007')
