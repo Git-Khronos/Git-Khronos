@@ -26,6 +26,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True, help="new directory for logs and receipts")
     parser.add_argument("--diagnose-startup", action="store_true", help="trace Git and compare first-row DOM observations")
     parser.add_argument("--candidate-first", action="store_true", help="reverse the default ABBA run order")
+    parser.add_argument("--headless-display-size", metavar="WIDTHxHEIGHT", help="use the same private display size for all attempts")
     args = parser.parse_args()
     archives = {
         "baseline": (args.baseline_package.resolve(), args.baseline_sha256),
@@ -52,6 +53,7 @@ def main():
                         "pnpm", "nx", "run", "desktop:native-large-repo-performance", "--output-style=static", "--",
                         "--package", str(package), "--expect-package-sha256", digest, "--output", str(directory),
                         *(["--diagnose-startup"] if args.diagnose_startup else []),
+                        *(["--headless-display-size", args.headless_display_size] if args.headless_display_size else []),
                     ], cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, check=True)
                 except subprocess.CalledProcessError as error:
                     raise ValueError(f"{side} run {index} exited {error.returncode}; see {log}") from error

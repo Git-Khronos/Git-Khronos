@@ -4362,8 +4362,11 @@ different recorded display or startup diagnostic settings between cohorts.
 Use `--diagnose-startup` on the runner to collect first-row observations for
 all four attempts, and `--candidate-first` to repeat in reverse order. The
 comparison reports `rendererGraphDomMs` for a fixture only when every attempt
-observed newly inserted rows after installing its observer. It cannot verify the
-host was idle, or establish statistical significance. When every receipt
+observed newly inserted rows after installing its observer. Use
+`--headless-display-size 1600x2000` to compare packages at a fixed non-default
+resolution. New receipts record the private display dimensions; do not mix
+them with legacy receipts that recorded only the display backend. The runner
+cannot verify the host was idle or establish statistical significance. When every receipt
 records tab seeding, also examine `graphAfterSeedMs`, `fileListAfterSeedMs`
 and `lineTotalsAfterSeedMs`. These exclude the harness's setup write to
 localStorage but still include reload and WebDriver observation. In a

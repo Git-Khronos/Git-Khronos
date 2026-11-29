@@ -902,6 +902,7 @@ RENDER_PROBE = """return (() => {
     rows: rows.length, ids: rows.map(row => row.dataset.commitOid),
     absolute: rows.every(row => getComputedStyle(row).position === 'absolute'),
     bounded: !!box && box.height > 0 && box.bottom <= innerHeight + 1,
+    viewportHeightPx: list?.clientHeight ?? 0,
     blocked: [...document.querySelectorAll('style')].filter(style => !style.sheet).length,
     missingNonce: [...document.querySelectorAll('style')].filter(style => !style.nonce).length };
 })()"""
@@ -1532,7 +1533,11 @@ def performance(driver, fixtures, report, *, diagnose_startup=False):
                 "visibility": update["visibility"],
             })
             probe = driver.script(RENDER_PROBE)
-            assert 0 < probe["rows"] < 100 and probe["absolute"] and probe["bounded"], probe
+            # A tall display can legitimately show more than 100 rows with
+            # one viewport of overscan on each side. Keep the established
+            # ceiling on ordinary screens; scale only with visible 40px rows.
+            row_limit = max(99, 3 * ((probe["viewportHeightPx"] + 39) // 40))
+            assert 0 < probe["rows"] <= row_limit and probe["absolute"] and probe["bounded"], probe
             assert len(set(probe["ids"])) == probe["rows"], probe
             probes.append(probe)
         maximum = driver.script("clearInterval(window.__nativeTimer); return window.__nativeHeartbeat.max")
@@ -1866,6 +1871,7 @@ def main():
             if args.suite in ("performance", "large-repo-performance"):
                 report["performanceContext"] = {
                     "display": "private-xvfb" if args.headless else "existing-session",
+                    "headlessDisplaySizePx": [screen_width, screen_height] if args.headless else None,
                     "backend": application_env.get("GDK_BACKEND"),
                     "webkitCompositingDisabled": application_env.get("WEBKIT_DISABLE_COMPOSITING_MODE"),
                     "mesaSoftware": application_env.get("LIBGL_ALWAYS_SOFTWARE"),

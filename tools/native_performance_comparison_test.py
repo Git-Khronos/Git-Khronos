@@ -115,6 +115,20 @@ class NativePerformanceComparisonTest(unittest.TestCase):
             COMPARE([first], [self.report("nan.json", value=float("nan"))])
 
 
+    def test_private_display_dimensions_must_match(self):
+        def on_display(name, width, height):
+            return self.report(name, performanceContext={
+                "display": "private-xvfb", "headlessDisplaySizePx": [width, height],
+            })
+
+        before = on_display("landscape.json", 1920, 1080)
+        after = on_display("landscape-repeat.json", 1920, 1080)
+        self.assertEqual(COMPARE([before], [after])["candidateSamples"], 1)
+        with self.assertRaisesRegex(ValueError, "display or diagnostic context"):
+            COMPARE([before], [on_display("portrait.json", 1600, 2000)])
+        with self.assertRaisesRegex(ValueError, "display or diagnostic context"):
+            COMPARE([before], [self.report("old-unqualified-display.json")])
+
     @unittest.skipUnless(hasattr(os, "mkfifo"), "requires a platform with FIFOs")
     def test_fifo_cannot_stall_comparison(self):
         fifo = self.root / "receipt.json"
