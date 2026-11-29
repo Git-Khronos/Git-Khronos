@@ -501,8 +501,15 @@ def bisect_can_start_without_switching_dirty_checkout(driver, fixtures, report, 
     files = ('fixture.txt', 'staged.txt', 'untracked.txt')
     before = checkout_footprint(fixtures, repository, files)
     repo_id = open_ui(driver, repository)
-    driver.wait("return document.querySelector('.commit-row[data-commit-oid=" + json.dumps(good) + "]') !== null")
-    driver.context_click(f'.commit-row[data-commit-oid="{good}"]')
+    good_row = f'.commit-row[data-commit-oid="{good}"]'
+    # The first graph can be visible before the initial file scan adds the
+    # WIP row. Wait for this fixture's known dirty status and its graph row
+    # before capturing physical coordinates for the bisect starting point.
+    driver.wait(f"""const graph = document.querySelector('.commit-list');
+      return document.querySelector('.wip-nav small')?.textContent.trim() === '3 changed files'
+        && !!graph?.querySelector('.commit-row.wip-row')
+        && !!graph?.querySelector({json.dumps(good_row)});""")
+    driver.context_click(good_row)
     driver.click_scrolled_text('[role="menuitem"]', 'Start bisect from here…', wait_for_ready=True)
     dialog = '[role="alertdialog"][aria-labelledby="bisect-dialog-title"]'
     driver.wait("return document.querySelector(" + json.dumps(dialog + ' .confirm-action') + ")?.disabled")
@@ -512,7 +519,7 @@ def bisect_can_start_without_switching_dirty_checkout(driver, fixtures, report, 
         driver.wait("return !document.querySelector(" + json.dumps(dialog) + ") && document.activeElement?.dataset.commitOid === " + json.dumps(good))
         assert checkout_footprint(fixtures, repository, files) == before
         report['scenarios'].append('native-bisect-review-escape-returns-focus-to-the-original-commit')
-        driver.context_click(f'.commit-row[data-commit-oid="{good}"]')
+        driver.context_click(good_row)
         driver.click_scrolled_text('[role="menuitem"]', 'Start bisect from here…', wait_for_ready=True)
     driver.click_visible(dialog + ' input[aria-describedby="bisect-checkout-note"]')
     driver.click_scrolled_text(dialog + ' button', 'Start Bisect', wait_for_ready=True)

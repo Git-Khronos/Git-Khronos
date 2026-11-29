@@ -11977,17 +11977,31 @@ mod tests {
                 let pid = pid.trim().parse::<u32>().expect("owned Git LFS helper PID");
                 #[cfg(target_os = "linux")]
                 {
-                    // A killed helper can briefly remain a zombie while its
-                    // parent (Git) is also being terminated.
-                    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok();
-                    let state = stat
-                        .as_deref()
-                        .and_then(|stat| stat.rsplit_once(") "))
-                        .and_then(|(_, tail)| tail.split_whitespace().next());
-                    assert!(
-                        matches!(state, None | Some("Z" | "X")),
-                        "helper still running: {state:?}"
-                    );
+                    // SIGKILL is asynchronous: the group leader can be
+                    // reaped before a descendant is scheduled to exit.
+                    // This bound is shorter than the fixture's 8 s sleep,
+                    // so an un-killed helper still fails the test.
+                    let stat_path = format!("/proc/{pid}/stat");
+                    let exited_by = std::time::Instant::now() + Duration::from_secs(1);
+                    loop {
+                        let stat = match fs::read_to_string(&stat_path) {
+                            Ok(stat) => stat,
+                            Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+                            Err(error) => panic!("cannot read owned helper {pid} state: {error}"),
+                        };
+                        let state = stat
+                            .rsplit_once(") ")
+                            .and_then(|(_, tail)| tail.split_whitespace().next())
+                            .expect("owned Git LFS helper state");
+                        if matches!(state, "Z" | "X") {
+                            break;
+                        }
+                        assert!(
+                            std::time::Instant::now() < exited_by,
+                            "helper {pid} still running after cancellation: {state:?}"
+                        );
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
                 }
                 #[cfg(not(target_os = "linux"))]
                 assert!(pid > 1);

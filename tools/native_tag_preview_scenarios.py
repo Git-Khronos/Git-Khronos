@@ -58,9 +58,10 @@ def tag_preview(driver, fixtures, report):
         "return document.querySelector('#reference-section-tags button.sidebar-heading')?.getAttribute('aria-expanded')"
     ) == "false":
         driver.click("#reference-section-tags button.sidebar-heading")
-    tag_selector = '[aria-label="Tag release-base"]'
-    driver.wait(f"return !!document.querySelector({json.dumps(tag_selector)})")
-    driver.click(tag_selector)
+    # The sidebar button and a graph tag chip can have the same accessible
+    # name. Use the sidebar control for both navigation and its context menu.
+    tag_selector = '#reference-section-tags .tag-item[aria-label="Tag release-base"]'
+    driver.click_scrolled_text(tag_selector, wait_for_ready=True)
     selected_row = f'.commit-row[data-commit-oid="{target}"].selected'
     driver.wait(f"return !!document.querySelector({json.dumps(selected_row)})")
     report["scenarios"].append("native-clicking-a-tag-navigates-to-its-peeled-commit")
