@@ -1618,7 +1618,7 @@ def main():
         "stash-review", "stash-selection", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering",
         "watcher-checkout", "watcher-reftable", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "first-status", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
-        "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-fork-ui", "hosted-fork-remote", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy",
+        "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-fork-ui", "hosted-fork-remote", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history",
         "commit-responsiveness", "history-control-responsiveness", "local-mutation-responsiveness", "ignore-responsiveness", "conflict-navigation", "conflict-draft-copy", "revision-comparison", "comparison-patch", "branch-picker-exact", "previous-branch", "tag-preview", "history-depth",
     )
     forced_inherited = ("environment",)
@@ -2133,14 +2133,18 @@ def main():
                 from native_tracked_file_search_scenarios import deleted_file_history_from_exact_path
                 repository, repo_id = deleted_file_history_from_exact_path(
                     driver, fixtures, report, verify_search_copy=True)
+            elif args.suite == "working-file-history":
+                from native_working_file_history_scenarios import working_file_menu_reads_committed_rename
+                repository, repo_id = working_file_menu_reads_committed_rename(driver, fixtures, report)
             elif args.suite == "file-history":
                 from native_scenarios import (
                     blame_parent_follows_rename, blame_read_acceptance, bounded_file_history_reads, commit_preview_output,
-                    file_history_tracks_renames, working_file_menu_reads_committed_rename,
+                    file_history_tracks_renames,
                 )
                 from native_tracked_file_search_scenarios import (
                     deleted_file_history_from_exact_path, tracked_file_search_during_merge,
                 )
+                from native_working_file_history_scenarios import working_file_menu_reads_committed_rename
                 progress.enter_phase("commit-preview-output")
                 repository, repo_id = commit_preview_output(driver, fixtures, report)
                 progress.enter_phase("file-history-renames")

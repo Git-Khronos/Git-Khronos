@@ -1073,6 +1073,16 @@ test('stash scenario edits retest the two consumers without full native acceptan
   assert.doesNotMatch(plan, /desktop:native-full|desktop:e2e|desktop:check/);
 });
 
+test('working-file history fixture uses the focused packaged check rather than full history', t => {
+  const f = fixture(t);
+  f.write('candidate.deb');
+  f.commit();
+  f.write('tools/native_working_file_history_scenarios.py');
+  const plan = f.run('--native-package', 'candidate.deb');
+  assert.match(plan, /"desktop:native-working-file-history".*"--expect-package-sha256"/);
+  assert.doesNotMatch(plan, /"desktop:native-file-history"|desktop:e2e|desktop:check/);
+});
+
 test('history and blame changes share a focused browser boot and packaged file history', t => {
   const f = fixture(t);
   const core = 'crates/git-core/src/history_search.rs';

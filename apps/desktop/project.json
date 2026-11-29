@@ -192,6 +192,11 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite file-history-search-copy --headless" }
     },
+    "native-working-file-history": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite working-file-history --headless" }
+    },
     "native-file-history": {
       "executor": "nx:run-commands",
       "cache": false,

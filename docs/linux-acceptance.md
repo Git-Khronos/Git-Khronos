@@ -4180,6 +4180,15 @@ The previous package returned a nonexistent parent path and failed the new
 case. Both receipts are under
 `target/local-review/dev-blame-parent-introduction.QK8mMn`.
 
+The package from `420edba` also opens committed history and blame directly
+from the changed-file menu. On a staged rename with a separate unstaged
+edit, the native test verifies that both views read the literal source
+path at HEAD and that returning to the graph preserves refs, index, and
+working files. The complete file-history suite passed 29 scenarios; run
+`desktop:native-working-file-history` to repeat only this scenario against
+an exact package. Evidence is under
+`target/local-review/dev-changed-file-history.a680Ue`.
+
 The CRLF-pointer regression first asks Git LFS to accept the pointer, writes it
 as an unreachable Git blob, and verifies that cleanup retains the referenced
 object and rejects a stale pre-pointer removal preview without changing HEAD or
