@@ -137,6 +137,7 @@ mod renderer_recovery;
 mod repository_file_commands;
 mod repository_link_commands;
 mod repository_watcher;
+mod startup_window;
 mod terminal_profile_commands;
 mod windows_launcher;
 mod working_file_commands;
@@ -4763,6 +4764,7 @@ pub fn run() {
             app.state::<gitlab_commands::GitLabAccounts>()
                 .start_cleanup();
             incoming_repository_links::install_listener(app.handle())?;
+            startup_window::show_main_window(app.handle())?;
             Ok(())
         })
         .run(tauri::generate_context!())
