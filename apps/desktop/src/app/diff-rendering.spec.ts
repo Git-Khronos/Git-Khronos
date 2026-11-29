@@ -89,6 +89,18 @@ describe('diff rendering budget', () => {
     expect(shouldDecorateDiff(2_000, MAX_DETAILED_DIFF_LINES + 1)).toBe(false);
   });
 
+  it('keeps raw large-patch text and line selections without preparing token arrays', () => {
+    const long = '<source & text> '.repeat(Math.ceil(MAX_DETAILED_DIFF_CHARACTERS / 15));
+    const lines = renderDiffLines(`@@ -4 +8 @@\n-${long}\n+${long}after\n`, 'large.ts');
+    expect(lines[1]).toMatchObject({
+      text: '-' + long, tokens: null, segments: [], oldLine: 4, newLine: null, changeIndices: [0, 1],
+    });
+    expect(lines[2]).toMatchObject({
+      text: '+' + long + 'after', tokens: null, segments: [], oldLine: null, newLine: 8, changeIndices: [0, 1],
+    });
+    expect(splitRenderedDiff(lines)[1]).toMatchObject({ kind: 'pair', left: lines[1], right: lines[2] });
+  });
+
   describe('syntax token budget', () => {
     it('preserves syntax kinds and word-change flags for ordinary lines', () => {
       const segments = [

@@ -101,3 +101,31 @@ test('bounds syntax work for long and dense diff and blame lines without losing 
   await expect(splitDeletion.locator('span')).toHaveCount(2);
   await expect(splitAddition.locator('span')).toHaveCount(2);
 });
+
+test('renders a large undecorated patch as exact plain text in each diff layout', async ({ page }) => {
+  await page.goto('/?compare-commits&diff-viewer=hunk');
+  await expect(page.locator('.focus-diff-view')).toBeVisible();
+  const source = Array.from({ length: 1_600 }, (_, i) => ` const keep_${i} = "<text & punctuation>";`);
+  await page.evaluate(lines => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    app.git.comparisonFileDiff.update((diff: any) => ({
+      ...diff, path: 'large.ts', patch: `@@ -1,${lines.length} +1,${lines.length} @@\n` + lines.join('\n') + '\n',
+    }));
+  }, source);
+  const inlineCodes = page.locator('.focus-diff-line.context code');
+  const layout = page.getByRole('group', { name: 'Diff layout' });
+  for (const mode of ['Hunk', 'Inline']) {
+    await layout.getByRole('button', { name: mode, exact: true }).click();
+    await expect(inlineCodes).toHaveCount(source.length);
+    await expect(page.locator('.focus-diff-line.context code span')).toHaveCount(0);
+    expect(await inlineCodes.evaluateAll(nodes => nodes.map(node => node.textContent))).toEqual(source);
+  }
+  await layout.getByRole('button', { name: 'Split', exact: true }).click();
+  const split = page.locator('.split-diff-body');
+  await expect(split.locator('code')).toHaveCount(source.length * 2);
+  await expect(split.locator('code span')).toHaveCount(0);
+  for (const side of ['Before', 'After']) {
+    const codes = split.locator(`[data-side="${side}"] code`);
+    expect(await codes.evaluateAll(nodes => nodes.map(node => node.textContent))).toEqual(source);
+  }
+});
