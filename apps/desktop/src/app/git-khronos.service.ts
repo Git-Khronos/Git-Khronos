@@ -498,6 +498,10 @@ export class GitKhronosService implements OnDestroy {
 
   private async initializeWorkspace(initialization: number): Promise<void> {
     this.incomingRepositoryLinksReady.set(false);
+    // Fetch and evaluate the inert controller module alongside native startup.
+    // It must not construct a controller or subscribe until startup succeeds.
+    const incomingModule = isTauri() ? import('./incoming-links-controller') : undefined;
+    void incomingModule?.catch(() => undefined);
     try {
       const info = await ipc.system_info();
       if (initialization !== this.incomingInitializationRequest) return;
@@ -655,7 +659,7 @@ export class GitKhronosService implements OnDestroy {
       return;
     }
 
-    const incomingLinks = await this.loadIncomingLinksController();
+    const incomingLinks = await this.loadIncomingLinksController(incomingModule);
     if (initialization !== this.incomingInitializationRequest) return;
     await incomingLinks?.connect();
     if (initialization !== this.incomingInitializationRequest) return;
@@ -676,11 +680,13 @@ export class GitKhronosService implements OnDestroy {
     }
   }
 
-  private async loadIncomingLinksController(): Promise<IncomingLinksController | null> {
+  private async loadIncomingLinksController(
+    pendingModule?: Promise<typeof import('./incoming-links-controller')>,
+  ): Promise<IncomingLinksController | null> {
     if (this.incomingController) return this.incomingController;
     if (this.incomingControllerLoad) return this.incomingControllerLoad;
     const request = ++this.incomingControllerRequest;
-    const loading = import('./incoming-links-controller').then(({ IncomingLinksController }) => {
+    const loading = (pendingModule ?? import('./incoming-links-controller')).then(({ IncomingLinksController }) => {
       if (request !== this.incomingControllerRequest) return null;
       return this.incomingController = new IncomingLinksController({
         read: this.incomingLinksRead, pending: this.incomingRepositoryLinksPending,

@@ -149,6 +149,27 @@ test('restores a saved repository without mounting the welcome launcher', { tag:
   expect(await page.evaluate(() => (window as any).__savedStartup.mounts)).toBe(0);
 });
 
+test('loads incoming-link code during system detection without subscribing early', async ({ page }) => {
+  let moduleRequested = false;
+  await page.route('**/chunk-*.js', async route => {
+    const response = await route.fetch();
+    const body = await response.text();
+    if (body.includes('IncomingLinksController') && body.includes('confirmedDismissals')) moduleRequested = true;
+    await route.fulfill({ response, body });
+  });
+  await holdSavedRepositoryStartup(page);
+  await expect.poll(() => moduleRequested).toBe(true);
+  const startupCommands = () => page.evaluate(() => (window as any).__savedStartup.calls.map((entry: { command: string }) => entry.command));
+  expect(await startupCommands()).not.toContain('incoming_repository_links');
+  expect(await page.evaluate(() => (window as any).__savedStartup.calls.some((entry: any) =>
+    entry.command === 'plugin:event|listen' && entry.args.event === 'incoming-repository-links-changed'))).toBe(false);
+  await page.evaluate(() => (window as any).__savedStartup.start());
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.success)).toBe('function');
+  expect(await startupCommands()).toContain('incoming_repository_links');
+  await page.evaluate(() => (window as any).__savedStartup.success());
+  await expect(page.locator('.commit-row').first()).toBeVisible();
+});
+
 test('shows the welcome launcher after startup cannot restore a saved repository', async ({ page }) => {
   await holdSavedRepositoryStartup(page);
   await page.evaluate(() => (window as any).__savedStartup.start());
