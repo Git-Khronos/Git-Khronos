@@ -4358,7 +4358,11 @@ python3 tools/compare-native-performance.py \
 
 Use fresh, interleaved runs on the same host. The comparison reports medians,
 ranges, and sample counts; it rejects mixed archives within a cohort and
-different recorded display settings between cohorts. It cannot verify the
+different recorded display or startup diagnostic settings between cohorts.
+Use `--diagnose-startup` on the runner to collect first-row observations for
+all four attempts, and `--candidate-first` to repeat in reverse order. The
+comparison reports `rendererGraphDomMs` for a fixture only when every attempt
+observed newly inserted rows after installing its observer. It cannot verify the
 host was idle, or establish statistical significance. When every receipt
 records tab seeding, also examine `graphAfterSeedMs`, `fileListAfterSeedMs`
 and `lineTotalsAfterSeedMs`. These exclude the harness's setup write to

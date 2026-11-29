@@ -24,6 +24,8 @@ def main():
     parser.add_argument("--candidate-package", type=Path, required=True)
     parser.add_argument("--candidate-sha256", type=sha256, required=True)
     parser.add_argument("--output", type=Path, required=True, help="new directory for logs and receipts")
+    parser.add_argument("--diagnose-startup", action="store_true", help="trace Git and compare first-row DOM observations")
+    parser.add_argument("--candidate-first", action="store_true", help="reverse the default ABBA run order")
     args = parser.parse_args()
     archives = {
         "baseline": (args.baseline_package.resolve(), args.baseline_sha256),
@@ -37,7 +39,8 @@ def main():
     reports = {side: [] for side in archives}
     try:
         root.mkdir(parents=True, exist_ok=False)
-        for index, side in enumerate(("baseline", "candidate", "candidate", "baseline"), 1):
+        outer, inner = ("candidate", "baseline") if args.candidate_first else ("baseline", "candidate")
+        for index, side in enumerate((outer, inner, inner, outer), 1):
             package, digest = archives[side]
             directory = root / f"{index:02d}-{side}"
             directory.mkdir()
@@ -48,6 +51,7 @@ def main():
                     subprocess.run([
                         "pnpm", "nx", "run", "desktop:native-large-repo-performance", "--output-style=static", "--",
                         "--package", str(package), "--expect-package-sha256", digest, "--output", str(directory),
+                        *(["--diagnose-startup"] if args.diagnose_startup else []),
                     ], cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, check=True)
                 except subprocess.CalledProcessError as error:
                     raise ValueError(f"{side} run {index} exited {error.returncode}; see {log}") from error

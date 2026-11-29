@@ -26,6 +26,22 @@ def milliseconds(value):
     return value
 
 
+def graph_observation(phases):
+    observation = phases.get("rendererGraphObservation")
+    if observation is None:
+        return {}
+    if not isinstance(observation, dict) or type(observation.get("graphPresentAtInstall")) is not bool:
+        raise ValueError("invalid renderer graph observation")
+    # A late observer tells us only that rows existed, not when they appeared.
+    if observation["graphPresentAtInstall"] or observation.get("graphDomMs") is None:
+        return {}
+    dom = milliseconds(observation["graphDomMs"])
+    installed = milliseconds(observation.get("observerInstalledMs"))
+    if dom < installed:
+        raise ValueError("graph observation precedes observer installation")
+    return {"rendererGraphDomMs": dom}
+
+
 def cohort(paths):
     identity = None
     fixtures = {}
@@ -50,7 +66,7 @@ def cohort(paths):
         context = tuple(data.get(key) for key in ("platform", "linuxDistribution", "git", "performanceContext"))
         if any(value is None for value in context):
             raise ValueError("receipt lacks a complete performance context")
-        current = (digest, context)
+        current = (digest, (*context, "startupGitTrace" in data))
         if identity is None:
             identity = current
         elif identity != current:
@@ -69,6 +85,7 @@ def cohort(paths):
                 phases = row["restoreObservationPhases"]
                 if not isinstance(phases, dict):
                     raise ValueError("invalid restore observation phases")
+                numbers.update(graph_observation(phases))
                 seed = milliseconds(phases.get("seedPersistedTabsMs"))
                 numbers["seedPersistedTabsMs"] = seed
                 for name, total in AFTER_SEED_METRICS.items():
@@ -92,15 +109,15 @@ def compare(baseline, candidate):
     if set(path.resolve() for path in baseline) & set(path.resolve() for path in candidate):
         raise ValueError("baseline and candidate must use distinct receipts")
     if before[1] != after[1]:
-        raise ValueError("cohorts do not share the same platform, Git or display context")
+        raise ValueError("cohorts do not share the same platform, Git, display or diagnostic context")
     def summarize(values):
         return {"median": round(median(values), 1), "min": round(min(values), 1), "max": round(max(values), 1)}
     rows = []
     for fixture, samples in sorted(before_rows.items()):
         metrics = {}
         candidates = after_rows[fixture]
-        # Legacy receipts lack the seeding phase. Compare optional normalized
-        # timings only when every run in both cohorts recorded it.
+        # Compare optional metrics only when every run in both cohorts has
+        # a usable observation for this fixture.
         common = set.intersection(*(set(row) for row in [*samples, *candidates]))
         for name in samples[0]:
             if name not in common:

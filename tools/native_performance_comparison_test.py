@@ -69,6 +69,29 @@ class NativePerformanceComparisonTest(unittest.TestCase):
             self.assertNotIn("graphAfterSeedMs", fixture["metrics"])
             self.assertIn("firstGraphMs", fixture["metrics"])
 
+    def test_compares_only_timely_graph_observations(self):
+        def observed(path, dom, late=False):
+            data = json.loads(path.read_text())
+            for row in data["performance"]:
+                row["restoreObservationPhases"] = {
+                    "seedPersistedTabsMs": 5,
+                    "rendererGraphObservation": {
+                        "graphDomMs": dom, "graphPresentAtInstall": late, "observerInstalledMs": 7,
+                    },
+                }
+            path.write_text(json.dumps(data))
+            return path
+
+        baseline = observed(self.report("before.json"), 45)
+        candidate = observed(self.report("after.json"), 37)
+        late = observed(self.report("late.json"), 35, late=True)
+        for fixture in COMPARE([baseline], [candidate])["fixtures"]:
+            self.assertEqual(fixture["metrics"]["rendererGraphDomMs"]["delta"], -8)
+        for fixture in COMPARE([baseline], [candidate, late])["fixtures"]:
+            self.assertNotIn("rendererGraphDomMs", fixture["metrics"])
+        with self.assertRaisesRegex(ValueError, "precedes observer installation"):
+            COMPARE([baseline], [observed(self.report("invalid.json"), 6)])
+
     def test_impossible_seed_does_not_create_a_negative_startup_measurement(self):
         wrong = self.with_seed(self.report("wrong.json"), 51)
         with self.assertRaisesRegex(ValueError, "invalid timing"):
@@ -81,6 +104,7 @@ class NativePerformanceComparisonTest(unittest.TestCase):
             ({"expectedPackageSha256": "b" * 64}, "checksum"),
             ({"performanceContext": {"display": "existing-session"}}, "same platform"),
             ({"performance": []}, "required fixture"),
+            ({"startupGitTrace": "startup-git-trace.jsonl"}, "diagnostic context"),
         ]
         for index, (changes, error) in enumerate(bad_reports):
             with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, error):

@@ -17,14 +17,14 @@ spec.loader.exec_module(runner)
 
 
 class NativePerformanceRunnerTest(unittest.TestCase):
-    def exercise(self, root, run, compare, *, baseline_sha="a" * 64, suffix="result"):
+    def exercise(self, root, run, compare, *, baseline_sha="a" * 64, suffix="result", options=()):
         for side in ("baseline", "candidate"):
             (root / f"{side}.deb").touch()
         with patch.object(runner.sys, "argv", [
             "runner",
             "--baseline-package", str(root / "baseline.deb"), "--baseline-sha256", baseline_sha,
             "--candidate-package", str(root / "candidate.deb"), "--candidate-sha256", "b" * 64,
-            "--output", str(root / suffix),
+            "--output", str(root / suffix), *options,
         ]), patch.object(runner.subprocess, "run", side_effect=run) as calls, \
              patch.object(runner.subprocess, "check_output", return_value=compare) as comparison, \
              redirect_stdout(StringIO()), redirect_stderr(StringIO()):
@@ -55,6 +55,20 @@ class NativePerformanceRunnerTest(unittest.TestCase):
             self.assertEqual([Path(path).parents[1].name for path in compare_command[3:5]], ["01-baseline", "04-baseline"])
             self.assertEqual([Path(path).parents[1].name for path in compare_command[6:]], ["02-candidate", "03-candidate"])
             self.assertEqual((root / "result/comparison.json").read_text(), '{"verified":true}\n')
+
+    def test_candidate_first_startup_diagnostic_keeps_cohort_labels(self):
+        with TemporaryDirectory() as directory:
+            def emit(command, **kwargs):
+                self.assertIn("--diagnose-startup", command)
+                path = Path(command[command.index("--output") + 1]) / "large-repo-performance-test"
+                path.mkdir()
+                (path / "report.json").write_text("{}")
+
+            _, compare = self.exercise(Path(directory), emit, "{}",
+                                       options=("--candidate-first", "--diagnose-startup"))
+            command = compare.call_args.args[0]
+            self.assertEqual([Path(path).parents[1].name for path in command[3:5]], ["02-baseline", "03-baseline"])
+            self.assertEqual([Path(path).parents[1].name for path in command[6:]], ["01-candidate", "04-candidate"])
 
     def test_failed_suite_retains_log_and_does_not_run_later_suites(self):
         with TemporaryDirectory() as directory:
