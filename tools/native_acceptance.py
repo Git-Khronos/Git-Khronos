@@ -907,7 +907,7 @@ RENDER_PROBE = """return (() => {
 })()"""
 
 
-def restore_ui(driver, repository, *, measure=False):
+def restore_ui(driver, repository, *, measure=False, require_history=True):
     # Bootstrap via existing persisted tabs, then exercise the real renderer.
     # No Angular debug API, injected component state, or production test endpoint.
     started = time.monotonic() if measure else None
@@ -919,7 +919,11 @@ def restore_ui(driver, repository, *, measure=False):
     seeded = time.monotonic() if measure else None
     driver.reload()
     reloaded = time.monotonic() if measure else None
-    driver.wait("return document.querySelectorAll('.commit-row[data-commit-oid]').length > 0", 60)
+    if require_history:
+        driver.wait("return document.querySelectorAll('.commit-row[data-commit-oid]').length > 0", 60)
+    else:
+        driver.wait("return document.querySelector('.status-repository-path')?.textContent.trim() === "
+                    + json.dumps(str(repository)), 60)
     if measure:
         observed = time.monotonic()
         return {
@@ -2007,7 +2011,8 @@ def main():
                 from native_submodule_update_scenarios import update_one_submodule
                 repository, repo_id = update_one_submodule(driver, fixtures, report)
             elif args.suite == "stash-review":
-                from native_stash_review_scenarios import stash_review_workflows
+                from native_stash_review_scenarios import stash_review_workflows, stash_requires_initial_commit
+                stash_requires_initial_commit(driver, fixtures, report)
                 repository, repo_id = stash_review_workflows(driver, fixtures, report)
             elif args.suite == "stash-selection":
                 from native_stash_review_scenarios import (

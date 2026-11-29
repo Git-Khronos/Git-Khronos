@@ -6,6 +6,42 @@ from native_setup_keyboard_scenarios import _chord
 from native_worktree_scenarios import checkout_footprint
 
 
+def stash_requires_initial_commit(driver, fixtures, report):
+    from native_acceptance import restore_ui
+
+    repository = fixtures.root / 'stash-before-first-commit'
+    repository.mkdir()
+    fixtures.git(repository, 'init', '-q', '-b', 'main')
+    staged = repository / 'first-staged.txt'
+    unstaged = repository / 'first-untracked.txt'
+    staged.write_text('staged before first commit\n')
+    unstaged.write_text('untracked before first commit\n')
+    fixtures.git(repository, 'add', '--', staged.name)
+    index_tree = fixtures.git(repository, 'write-tree')
+    status = fixtures.git(repository, '--no-optional-locks', 'status', '--porcelain=v1')
+
+    restore_ui(driver, repository, require_history=False)
+    reason = 'Create the first commit before stashing changes.'
+    quick_button = '.toolbar-split button.split-main[aria-label="Stash all changes"]'
+    driver.wait(f"return document.querySelector({quick_button!r})?.getClientRects().length > 0")
+    driver.click_visible('[aria-label="Stash options"]')
+    driver.wait("""return document.querySelector('#stash-options-menu .toolbar-menu-context b')
+      ?.textContent.trim() === '2 changes';""")
+    quick_state = driver.script("""const button = document.querySelector(arguments[0]);
+      return {disabled: button.disabled, title: button.title};""", quick_button)
+    assert quick_state == {'disabled': True, 'title': reason}, quick_state
+    menu_state = driver.script("""return [...document.querySelectorAll('#stash-options-menu button[role=menuitem]')]
+      .map(button => [button.disabled, button.querySelector('small').textContent.trim()]);""")
+    assert menu_state == [[True, reason], [True, reason]], menu_state
+    driver.key('\ue00c')
+    assert not fixtures.git(repository, 'stash', 'list')
+    assert fixtures.git(repository, 'write-tree') == index_tree
+    assert fixtures.git(repository, '--no-optional-locks', 'status', '--porcelain=v1') == status
+    assert staged.read_text() == 'staged before first commit\n'
+    assert unstaged.read_text() == 'untracked before first commit\n'
+    report['scenarios'].append('native-stash-controls-explain-the-first-commit-requirement-without-changing-files')
+
+
 def stash_untracked_whole_checkout(driver, fixtures, report):
     """Whole-checkout save honors untracked inclusion without saving ignored files."""
     from native_acceptance import open_ui

@@ -440,7 +440,7 @@
           @if (branchMenuOpen()) { <ng-container [ngTemplateOutlet]="toolbarOptionsMenu" /> }
         </div>
         <div class="toolbar-split toolbar-secondary-direct" (click)="$event.stopPropagation()">
-          <button class="tool-button split-main" type="button" title="Stash all changes, including untracked files" aria-label="Stash all changes" (click)="stashCurrentChanges()" [disabled]="!repo.status.entryCount || git.busy()"><span><gk-icon name="archive" /></span><small>Stash</small></button>
+          <button class="tool-button split-main" type="button" [title]="git.stashSaveUnavailableReason() ?? 'Stash all changes, including untracked files'" aria-label="Stash all changes" (click)="stashCurrentChanges()" [disabled]="!!git.stashSaveUnavailableReason() || git.busy()"><span><gk-icon name="archive" /></span><small>Stash</small></button>
           <button class="split-toggle" type="button" title="Stash options" aria-label="Stash options" aria-haspopup="menu" [attr.aria-controls]="stashMenuOpen() ? 'stash-options-menu' : null" (click)="toggleToolbarOptions($event, 'stash')" [attr.aria-expanded]="stashMenuOpen()"><gk-icon name="chevron-down" [size]="10" /></button>
           @if (stashMenuOpen()) { <ng-container [ngTemplateOutlet]="toolbarOptionsMenu" /> }
         </div>

@@ -404,6 +404,9 @@ test('stash entry points explain why an unborn checkout cannot save a stash', as
   const quick = workingTree.getByRole('button', { name: 'Stash all changes' });
   await expect(quick).toBeDisabled();
   await expect(quick).toHaveAttribute('title', reason);
+  const toolbarQuick = page.locator('.toolbar-split button.split-main[aria-label="Stash all changes"]');
+  await expect(toolbarQuick).toBeDisabled();
+  await expect(toolbarQuick).toHaveAttribute('title', reason);
 
   await page.getByRole('button', { name: 'Stash options', exact: true }).click();
   const toolbar = page.getByRole('menu', { name: 'Stash options' });
