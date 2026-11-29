@@ -1722,7 +1722,12 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "test-results/native")
     parser.add_argument("--performance-dirty-files", metavar="COUNT", type=performance_dirty_file_count,
                         help="Use 2–1000 tracked dirty paths in each large-repo-performance startup fixture")
+    parser.add_argument("--performance-diff-first-input", action="store_true",
+                        help="Measure trusted Page Down immediately after a large diff opens")
     args = parser.parse_args()
+    diff_first_input = getattr(args, "performance_diff_first_input", False)
+    if diff_first_input and (args.suite != "large-diff-performance" or args.describe_runner):
+        parser.error("--performance-diff-first-input requires a large-diff-performance suite run")
     dirty_file_count = getattr(args, "performance_dirty_files", None)
     if dirty_file_count is not None and (args.suite != "large-repo-performance" or args.describe_runner):
         parser.error("--performance-dirty-files requires a large-repo-performance suite run")
@@ -2343,7 +2348,9 @@ def main():
                     driver, fixtures, report, verify_dialog_focus=True)
             elif args.suite == "large-diff-performance":
                 from native_diff_line_selection_scenarios import large_plain_diff_rendering
-                repository, repo_id = large_plain_diff_rendering(driver, fixtures, report, measure=True)
+                repository, repo_id = large_plain_diff_rendering(
+                    driver, fixtures, report, measure=True, first_input=diff_first_input,
+                )
             elif args.suite == "diff-rendering":
                 from native_diff_line_selection_scenarios import (
                     large_diff_file_picker, large_plain_diff_rendering, wrapped_diff_rendering,

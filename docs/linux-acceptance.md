@@ -4709,6 +4709,14 @@ is not an exact paint timestamp. The scroll sample includes geometry
 reads, scroll event delivery and the next animation frame, not a
 continuous scrolling frame-rate measurement.
 
+Add `--performance-diff-first-input` to capture a trusted Page Down
+as soon as the first row and next animation-frame callback are observed,
+before reading the entire DOM. The report records keydown on the page's
+navigation clock, scroll event latency, offset, and the following
+frame callback. This is opt-in because it changes the initial scroll
+position: do not compare its later Hunk edge-jump sample directly with
+an edge-jump-only run.
+
 An interleaved comparison of `e133d8f` and `f133360` found that the
 newer package eliminated 6,000 token elements per layout. With two
 samples per package, first-row DOM medians were 367 → 348 ms, but

@@ -124,6 +124,39 @@ def measure_diff_open(driver, selector):
     """, selector)
 
 
+def measure_first_diff_page_down(driver):
+    """Measure the first trusted scrolling input before scanning the diff DOM."""
+    driver.script("""
+      const root = document.querySelector('.diff-primary-view');
+      const scroller = root?.querySelector('.split-diff-body') ?? root;
+      if (!scroller) throw Error('Expected a diff scroll container');
+      scroller.focus({preventScroll:true});
+      if (document.activeElement !== scroller) throw Error('Diff scroller did not accept focus');
+      const sample = window.__ownedFirstDiffPageDown = {
+        keydown: null, initial: scroller.scrollTop, offset: null, scrollEvent: null, nextFrame: null,
+      };
+      const onKey = event => {
+        if (!event.isTrusted || event.key !== 'PageDown') return;
+        scroller.removeEventListener('keydown', onKey, true);
+        sample.keydown = performance.now();
+      };
+      const onScroll = () => {
+        if (sample.keydown === null || Math.abs(scroller.scrollTop - sample.initial) <= 1) return;
+        scroller.removeEventListener('scroll', onScroll);
+        sample.offset = scroller.scrollTop;
+        sample.scrollEvent = performance.now() - sample.keydown;
+        requestAnimationFrame(() => { sample.nextFrame = performance.now() - sample.keydown; });
+      };
+      scroller.addEventListener('keydown', onKey, true);
+      scroller.addEventListener('scroll', onScroll);
+    """)
+    driver.key('\ue00f')
+    result = driver.wait("""const sample = window.__ownedFirstDiffPageDown;
+      return sample?.nextFrame != null ? sample : null;""")
+    assert 0 <= result["scrollEvent"] <= result["nextFrame"], result
+    return result
+
+
 def measure_diff_scroll(driver, mode):
     driver.script("""
       const root = document.querySelector(arguments[0]);
@@ -144,7 +177,7 @@ def measure_diff_scroll(driver, mode):
     return result
 
 
-def large_plain_diff_rendering(driver, fixtures, report, *, measure=False):
+def large_plain_diff_rendering(driver, fixtures, report, *, measure=False, first_input=False):
     """The exact Git patch is readable without allocating a syntax element for each line."""
     repository = fixtures.repository("large-plain-diff-rendering", commits=1)
     path = repository / "fixture.txt"
@@ -172,6 +205,8 @@ def large_plain_diff_rendering(driver, fixtures, report, *, measure=False):
           return sample?.nextFrame != null ? {row: sample.row, nextFrame: sample.nextFrame} : null;""")
         assert 0 <= observed["row"] <= observed["nextFrame"], observed
         report["largeDiffPerformance"] = {"patchBytes": patch_bytes, "openMs": observed, "scrollMs": {}}
+        if first_input:
+            report["largeDiffPerformance"]["firstPageDownMs"] = measure_first_diff_page_down(driver)
 
     report["largePlainDiffRendering"] = {}
     for mode in ("hunk", "inline", "split"):
