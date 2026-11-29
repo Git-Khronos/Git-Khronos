@@ -4429,6 +4429,10 @@ The normal timing run has neither the trace nor the observer.
 Diagnostic receipts also split the interval at the history panel and graph
 viewport DOM insertions. When either was already present at installation,
 the comparator omits intervals that require its insertion time.
+It also records the first working-file list and the first populated staged
+and unstaged recap elements in the same navigation clock. These timings
+do not include the delay until WebDriver next polls. Exact counts and
+unchanged checkout state are still verified independently.
 
 Four runs of the same package at `affe7bd` observed a median 101 ms from
 repository activation to the history panel, 362 ms from panel to viewport,

@@ -913,6 +913,8 @@ STARTUP_GRAPH_PROBE = """const state = window.__ownedStartupGraphProbe = {
   graphPresentAtInstall: false, graphDomMs: null, graphAnimationFrameMs: null,
   historyPanelDomMs: null, graphViewportDomMs: null,
   historyPanelPresentAtInstall: false, graphViewportPresentAtInstall: false,
+  fileListDomMs: null, lineRecapsDomMs: null,
+  fileListPresentAtInstall: false, lineRecapsPresentAtInstall: false,
 };
 const capture = (atInstall = false) => {
   const now = performance.now();
@@ -924,15 +926,29 @@ const capture = (atInstall = false) => {
     state.graphViewportPresentAtInstall = atInstall;
     state.graphViewportDomMs = now;
   }
-  if (!document.querySelector('.commit-row[data-commit-oid]')) return false;
+  if (state.graphDomMs === null && document.querySelector('.commit-row[data-commit-oid]')) {
+    state.graphPresentAtInstall = atInstall;
+    state.graphDomMs = now;
+    requestAnimationFrame(() => { state.graphAnimationFrameMs = performance.now(); });
+  }
+  if (state.fileListDomMs === null && document.querySelector('#unstaged-files-list, #staged-files-list')) {
+    state.fileListPresentAtInstall = atInstall;
+    state.fileListDomMs = now;
+  }
+  if (state.lineRecapsDomMs === null
+    && document.querySelector('.unstaged-section gk-working-tree-summary .summary[role="img"]')
+    && document.querySelector('.staged-section gk-working-tree-summary .summary[role="img"]')) {
+    state.lineRecapsPresentAtInstall = atInstall;
+    state.lineRecapsDomMs = now;
+  }
+  if (state.graphDomMs === null || state.fileListDomMs === null || state.lineRecapsDomMs === null) return false;
   observer.disconnect();
-  state.graphPresentAtInstall = atInstall;
-  state.graphDomMs = now;
-  requestAnimationFrame(() => { state.graphAnimationFrameMs = performance.now(); });
   return true;
 };
 const observer = new MutationObserver(() => capture());
-if (!capture(true)) observer.observe(document.documentElement, {childList: true, subtree: true});"""
+if (!capture(true)) observer.observe(document.documentElement, {
+  childList: true, subtree: true, attributes: true, attributeFilter: ['role'],
+});"""
 
 
 def restore_ui(driver, repository, *, measure=False, require_history=True, diagnose_startup=False):

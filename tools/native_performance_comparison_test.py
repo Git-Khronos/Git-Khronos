@@ -140,6 +140,24 @@ class NativePerformanceComparisonTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate graph module"):
             observe(repeated)
 
+    def test_working_list_and_recaps_dom_observations_do_not_require_graph_order(self):
+        observation = {"observerInstalledMs": 8, "graphPresentAtInstall": False, "graphDomMs": 45,
+                       "fileListDomMs": 29, "fileListPresentAtInstall": False,
+                       "lineRecapsDomMs": 63, "lineRecapsPresentAtInstall": False}
+        observe = API["graph_observation"]
+        phases = {"rendererGraphObservation": observation}
+        metrics = observe(phases)
+        self.assertEqual(metrics["rendererFileListDomMs"], 29)
+        self.assertEqual(metrics["rendererLineRecapsDomMs"], 63)
+        observation.update(fileListDomMs=8, fileListPresentAtInstall=True)
+        self.assertNotIn("rendererFileListDomMs", observe(phases))
+        observation.update(graphPresentAtInstall=True)
+        self.assertNotIn("rendererGraphDomMs", observe(phases))
+        self.assertEqual(observe(phases)["rendererLineRecapsDomMs"], 63)
+        observation.update(lineRecapsDomMs=7)
+        with self.assertRaisesRegex(ValueError, "precedes observer"):
+            observe(phases)
+
     def test_impossible_seed_does_not_create_a_negative_startup_measurement(self):
         wrong = self.with_seed(self.report("wrong.json"), 51)
         with self.assertRaisesRegex(ValueError, "invalid timing"):

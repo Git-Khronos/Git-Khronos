@@ -50,20 +50,38 @@ def graph_module_observation(observation, viewport):
     return metrics
 
 
+def worktree_observation(observation, installed):
+    metrics = {}
+    for phase, metric in (("fileList", "rendererFileListDomMs"), ("lineRecaps", "rendererLineRecapsDomMs")):
+        timestamp = observation.get(phase + "DomMs")
+        if timestamp is None:
+            continue
+        present = observation.get(phase + "PresentAtInstall")
+        if type(present) is not bool:
+            raise ValueError(f"invalid {phase} observation")
+        if not present:
+            timestamp = milliseconds(timestamp)
+            if timestamp < installed:
+                raise ValueError(f"{phase} observation precedes observer installation")
+            metrics[metric] = timestamp
+    return metrics
+
+
 def graph_observation(phases):
     observation = phases.get("rendererGraphObservation")
     if observation is None:
         return {}
     if not isinstance(observation, dict) or type(observation.get("graphPresentAtInstall")) is not bool:
         raise ValueError("invalid renderer graph observation")
+    installed = milliseconds(observation.get("observerInstalledMs"))
+    metrics = worktree_observation(observation, installed)
     # A late observer tells us only that rows existed, not when they appeared.
     if observation["graphPresentAtInstall"] or observation.get("graphDomMs") is None:
-        return {}
+        return metrics
     dom = milliseconds(observation["graphDomMs"])
-    installed = milliseconds(observation.get("observerInstalledMs"))
     if dom < installed:
         raise ValueError("graph observation precedes observer installation")
-    metrics = {"rendererGraphDomMs": dom}
+    metrics["rendererGraphDomMs"] = dom
     for phase in ("historyPanel", "graphViewport"):
         name = phase + "DomMs"
         timestamp = observation.get(name)
