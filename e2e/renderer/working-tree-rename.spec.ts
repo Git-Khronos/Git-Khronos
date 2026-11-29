@@ -90,3 +90,25 @@ test('working-tree rename filtering and the diff use the source path without off
     { command: 'inspect_working_tree_file', args: { repoId, path: 'after.txt', staged: false, previousPath: 'before.txt' } },
   ]);
 });
+
+test('growing and shortening a changed-files filter follows a rename between sections', async ({ page }) => {
+  await installRename(page);
+  const filter = page.getByRole('searchbox', { name: 'Filter changed files' });
+  const stage = page.getByRole('button', { name: 'Stage after.txt', exact: true });
+  const unstage = page.getByRole('button', { name: 'Unstage after.txt', exact: true });
+  await filter.fill('before');
+  await expect(stage).toBeVisible();
+  await filter.fill('before.txt');
+  await expect(stage).toBeVisible();
+  await filter.fill('before.txtX');
+  await expect(stage).toHaveCount(0);
+  await filter.press('Backspace');
+  await expect(stage).toBeVisible();
+  await stage.click();
+  await expect(stage).toHaveCount(0);
+  await expect(unstage).toBeVisible();
+  await filter.fill('after');
+  await expect(unstage).toBeVisible();
+  await filter.clear();
+  await expect(unstage).toBeVisible();
+});

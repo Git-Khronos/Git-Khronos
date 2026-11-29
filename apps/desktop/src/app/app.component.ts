@@ -151,6 +151,7 @@ import {
 import { graphScrollMarkerPosition, sampleGraphMarkers } from './graph-scroll-markers';
 import { createLoadedCommitSearch } from './graph-search';
 import { compareNaturalNames } from './natural-name-order';
+import { createIncrementalQuery } from './incremental-query';
 import {
   repositoryTabDropEdge,
   repositoryTabOverflowState,
@@ -4123,8 +4124,9 @@ export class AppComponent implements OnInit, OnDestroy {
     (this.git.repository()?.status.entries ?? []).filter((entry) => entry.conflicted && this.matchesFileFilter(entry.path)),
   );
 
+  private readonly filterUnstagedPaths = createWorkingTreePathQuery(false);
   protected readonly filteredUnstagedEntries = computed(() =>
-    this.unstagedEntries().filter(entry => this.matchesFileFilter(entry.path, entry.worktreeStatus === 'R' ? entry.previousPath : null)),
+    this.filterUnstagedPaths(this.unstagedEntries(), this.fileFilterQuery()),
   );
 
   protected readonly selectedEligibleDiscardPaths = computed(() => {
@@ -4140,16 +4142,25 @@ export class AppComponent implements OnInit, OnDestroy {
     return this.selectedEligibleDiscardPaths().filter(path => !visible.has(path)).length;
   });
 
+  private readonly filterStagedPaths = createWorkingTreePathQuery(true);
   protected readonly filteredStagedEntries = computed(() =>
-    this.stagedEntries().filter(entry => this.matchesFileFilter(entry.path, entry.indexStatus === 'R' ? entry.previousPath : null)),
+    this.filterStagedPaths(this.stagedEntries(), this.fileFilterQuery()),
   );
 
+  private readonly unstagedEntriesInPathOrder = computed(() =>
+    sortWorkingTreeEntries(this.unstagedEntries(), this.workingTreeSortAscending()),
+  );
+  private readonly filterUnstagedInPathOrder = createWorkingTreePathQuery(false);
   protected readonly sortedUnstagedEntries = computed(() =>
-    sortWorkingTreeEntries(this.filteredUnstagedEntries(), this.workingTreeSortAscending()),
+    this.filterUnstagedInPathOrder(this.unstagedEntriesInPathOrder(), this.fileFilterQuery()),
   );
 
+  private readonly stagedEntriesInPathOrder = computed(() =>
+    sortWorkingTreeEntries(this.stagedEntries(), this.workingTreeSortAscending()),
+  );
+  private readonly filterStagedInPathOrder = createWorkingTreePathQuery(true);
   protected readonly sortedStagedEntries = computed(() =>
-    sortWorkingTreeEntries(this.filteredStagedEntries(), this.workingTreeSortAscending()),
+    this.filterStagedInPathOrder(this.stagedEntriesInPathOrder(), this.fileFilterQuery()),
   );
 
   protected readonly unstagedTreeRows = computed(() => buildWorkingTreeRows(
@@ -4194,9 +4205,11 @@ export class AppComponent implements OnInit, OnDestroy {
     });
   }
 
-  protected readonly visibleWorkingTreeFileCount = computed(() =>
-    this.conflictedEntries().length + this.sortedUnstagedEntries().length + this.sortedStagedEntries().length,
-  );
+  protected readonly visibleWorkingTreeFileCount = computed(() => this.conflictedEntries().length + (
+    this.workingTreeViewMode() === 'tree'
+      ? this.filteredUnstagedEntries().length + this.filteredStagedEntries().length
+      : this.sortedUnstagedEntries().length + this.sortedStagedEntries().length
+  ));
 
   protected readonly sortedCommitFiles = computed(() => sortCommitFiles(
     (this.git.commitDetails()?.files ?? []).filter((file) => this.matchesFileFilter(file.path, file.previousPath)),
@@ -8516,7 +8529,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private matchesFileFilter(path: string, previousPath?: string | null): boolean {
     const query = this.fileFilterQuery();
-    return !query || path.toLocaleLowerCase().includes(query) || !!previousPath?.toLocaleLowerCase().includes(query);
+    return !query || filePathMatches(query, path, previousPath);
   }
 
   protected statusDescription(entry: WorkingTreeEntry, staged: boolean): string {
@@ -16823,6 +16836,17 @@ interface WorkingTreeNode {
 interface CommitFileNode {
   directories: Map<string, CommitFileNode>;
   files: CommitFile[];
+}
+
+function filePathMatches(query: string, path: string, previousPath?: string | null): boolean {
+  return path.toLocaleLowerCase().includes(query) || !!previousPath?.toLocaleLowerCase().includes(query);
+}
+
+function createWorkingTreePathQuery(staged: boolean) {
+  return createIncrementalQuery<WorkingTreeEntry>((entry, query) => {
+    const status = staged ? entry.indexStatus : entry.worktreeStatus;
+    return filePathMatches(query, entry.path, status === 'R' ? entry.previousPath : null);
+  });
 }
 
 function sortWorkingTreeEntries(entries: WorkingTreeEntry[], ascending: boolean): WorkingTreeEntry[] {
