@@ -622,6 +622,34 @@ test('file pagination opens historical renamed paths and blame can open the firs
   await expect.poll(() => page.evaluate(() => (window as any).__historyFixture.calls.findLast((call: any) => call.command === 'inspect_commit_file')?.args.path)).toBe('before.txt');
 });
 
+test('blame stays on the current file when it was added after the first parent', async ({ page }) => {
+  await page.evaluate(() => {
+    const browser = window as any;
+    const { app, oldOid, parentOid, calls } = browser.__historyFixture;
+    const native = browser.__TAURI_INTERNALS__;
+    const invoke = native.invoke;
+    native.invoke = (command: string, args: any) => {
+      if (command !== 'inspect_blame_navigation') return invoke(command, args);
+      calls.push({ command, args });
+      return Promise.resolve({ oid: oldOid, path: 'introduced.txt', parents: [parentOid], parentPath: null });
+    };
+    app.changesOpen.set(false);
+    app.git.commitFileDiff.set({ oid: oldOid, path: 'introduced.txt', patch: '+new line', truncated: false });
+    app.openDiffViewer();
+    app.diffInsightMode.set('blame');
+    app.git.fileBlame.set([{ lineNumber: 1, oid: oldOid, path: 'introduced.txt', authorName: 'Fixture',
+      authorEmail: 'fixture@example.test', authoredAt: 1, summary: 'Introduce file', text: 'new line' }]);
+  });
+  const pane = page.getByRole('region', { name: 'File blame', exact: true });
+  await pane.getByRole('button', { name: 'Parent', exact: true }).press('Enter');
+  await expect(page.locator('.error-toast')).toContainText('This file did not exist in the first parent');
+  await expect(pane).toContainText('new line');
+  await expect(pane.getByRole('button', { name: 'Parent', exact: true })).toBeFocused();
+  expect(await page.evaluate(() => (window as any).__historyFixture.calls
+    .filter((call: any) => ['inspect_history_commit', 'inspect_commit', 'inspect_commit_file'].includes(call.command))))
+    .toEqual([]);
+});
+
 test('blame jump validates locally without offering to retry an unrelated read', async ({ page }) => {
   await page.evaluate(() => {
     const { app, oldOid } = (window as any).__historyFixture;

@@ -10978,7 +10978,11 @@ export class AppComponent implements OnInit, OnDestroy {
           this.git.error.set('This is a root commit; it has no parent.');
           return;
         }
-        await this.openHistoricalFile(navigation.parents[0], navigation.parentPath ?? path);
+        if (navigation.parentPath === null) {
+          this.git.error.set('This file did not exist in the first parent of the blamed commit.');
+          return;
+        }
+        await this.openHistoricalFile(navigation.parents[0], navigation.parentPath);
       } else {
         await this.openHistoricalFile(navigation.oid, navigation.path, navigation.parentPath === navigation.path ? null : navigation.parentPath);
       }

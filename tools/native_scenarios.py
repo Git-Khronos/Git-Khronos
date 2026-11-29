@@ -656,11 +656,27 @@ def blame_parent_follows_rename(driver, fixtures, report):
     assert not fixtures.git(repository, "status", "--porcelain=v1")
     report["scenarios"].append("native-blame-parent-opens-pre-rename-path-without-changing-checkout")
 
+    introduced = driver.invoke("inspect_blame_navigation", repoId=repo_id, oid=parent, path=old.name)
+    assert introduced["parents"] == [root] and introduced["parentPath"] is None, introduced
+    driver.click_navigation('.diff-insight-toggle button', 'Blame', wait_for_ready=True)
+    first = '.blame-line:first-child'
+    driver.wait(f"""return document.querySelector({json.dumps(first + ' .blame-sha')})?.textContent.trim() === {json.dumps(parent[:8])}""")
+    driver.click_visible(first + ' button[title="Open first parent of blamed commit"]')
+    driver.wait("return document.querySelector('.error-toast')?.textContent.includes('This file did not exist in the first parent')")
+    assert driver.script("""
+      return !!document.querySelector('.diff-copy-path[aria-label="Copy path for before rename.txt"]')
+        && !!document.querySelector('gk-file-blame .blame-lines')?.getClientRects().length
+    """), "An absent parent path changed the displayed file or closed blame"
+    assert fixtures.git(repository, "rev-parse", "HEAD") == tip
+    assert (repository / ".git/index").read_bytes() == index
+    assert not fixtures.git(repository, "status", "--porcelain=v1")
+    report["scenarios"].append("native-blame-file-introduction-keeps-the-displayed-file-and-checkout")
+
+
     driver.click_visible('[aria-label="Back to commit graph"]')
     driver.click_visible(f'.commit-row[data-commit-oid="{root}"]')
     driver.click_visible('.commit-file[aria-label="Open diff for fixture.txt"]')
     driver.click_navigation('.diff-insight-toggle button', 'Blame', wait_for_ready=True)
-    first = '.blame-line:first-child'
     driver.wait(f"""return document.querySelector({json.dumps(first + ' .blame-sha')})?.textContent.trim() === {json.dumps(root[:8])}""")
     driver.click_visible(first + ' button[title="Open first parent of blamed commit"]')
     driver.wait("return document.querySelector('.error-toast')?.textContent.includes('This is a root commit; it has no parent.')")

@@ -865,16 +865,21 @@ pub fn blame_navigation(
             &["diff-tree", "-r", "-M", "--name-status", "-z", parent, &oid],
             token,
         )?;
-        let fields = output.stdout.split(|b| *b == 0).collect::<Vec<_>>();
-        let mut index = 0;
-        while index < fields.len() {
-            if fields[index].starts_with(b"R") && index + 2 < fields.len() {
-                if fields[index + 2] == file.as_bytes() {
-                    parent_path = Some(String::from_utf8_lossy(fields[index + 1]).into_owned());
+        let mut fields = output.stdout.split(|b| *b == 0);
+        while let (Some(status), Some(source)) = (fields.next(), fields.next()) {
+            match status.first() {
+                Some(b'R' | b'C') => {
+                    if fields.next() == Some(file.as_bytes()) {
+                        parent_path = (status[0] == b'R')
+                            .then(|| String::from_utf8_lossy(source).into_owned());
+                        break;
+                    }
                 }
-                index += 3;
-            } else {
-                index += 2;
+                Some(b'A') if source == file.as_bytes() => {
+                    parent_path = None;
+                    break;
+                }
+                _ => {}
             }
         }
     }
@@ -1141,6 +1146,26 @@ mod tests {
         let summary = history_commit(&repo.0, &oldest, &token).unwrap();
         assert_eq!(summary.subject, "needle older than loaded pages");
         assert!(summary.parents.is_empty());
+    }
+
+    #[test]
+    fn blame_parent_distinguishes_added_file_from_existing_file_in_same_commit() {
+        let repo = Fixture::new();
+        fs::write(repo.0.join("existing.txt"), "before\n").unwrap();
+        repo.run(&["add", "--", "existing.txt"]);
+        repo.run(&["commit", "-qm", "Initial file"]);
+        let parent = repo.run(&["rev-parse", "HEAD"]);
+        let added = "new [literal] file.txt";
+        fs::write(repo.0.join(added), "introduction\n").unwrap();
+        fs::write(repo.0.join("existing.txt"), "after\n").unwrap();
+        repo.run(&["add", "--", added, "existing.txt"]);
+        repo.run(&["commit", "-qm", "Add and edit"]);
+        let token = CancellationToken::default();
+        let introduced = blame_navigation(&repo.0, "HEAD", added, &token).unwrap();
+        assert_eq!(introduced.parents, [parent]);
+        assert_eq!(introduced.parent_path, None);
+        let existing = blame_navigation(&repo.0, "HEAD", "existing.txt", &token).unwrap();
+        assert_eq!(existing.parent_path.as_deref(), Some("existing.txt"));
     }
 
     #[test]
