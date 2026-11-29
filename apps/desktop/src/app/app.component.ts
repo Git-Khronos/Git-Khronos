@@ -4199,7 +4199,10 @@ export class AppComponent implements OnInit, OnDestroy {
         (expanded?.section === section && expanded.height) || this.workingTreeFileListHeight(section),
         WORKING_TREE_FILE_ROW_HEIGHT, 0, WORKING_TREE_FILE_OVERSCAN_ROWS,
       );
-      untracked(() => this.git.markStartupWorkingTreeWindow('file-window-ready'));
+      untracked(() => {
+        this.git.markStartupWorkingTreeWindow('file-window-ready');
+        if (window.items.length) this.observeStartupFileRow(section);
+      });
       return window;
     }, { equal: sameVirtualWindow });
     const pathWindow = windowFor(entries);
@@ -4212,6 +4215,22 @@ export class AppComponent implements OnInit, OnDestroy {
         kind: 'file', key: `file:${entry.path}`, label: '', path: entry.path, depth: 0, entry,
       })) };
     });
+  }
+
+  private observeStartupFileRow(section: WorkingTreeFileListSection): void {
+    const mark = this.git.startupFileRowProbe();
+    if (!mark) return;
+    afterNextRender({
+      read: () => {
+        const list = (section === 'unstaged' ? this.unstagedFilesList : this.stagedFilesList)()?.nativeElement;
+        const row = list?.querySelector('.file-row');
+        if (!row || this.git.repository()?.status.filesUnscanned) return;
+        mark('file-row-after-render');
+        requestAnimationFrame(() => {
+          if (row.isConnected) mark('file-row-next-frame');
+        });
+      },
+    }, { injector: this.injector });
   }
 
   protected readonly visibleWorkingTreeFileCount = computed(() => this.conflictedEntries().length + (

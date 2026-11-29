@@ -48,6 +48,30 @@ def startup_size_argument(value):
     return tuple(map(int, match.groups()))
 
 
+def captures_native_screenshots(suite, headless):
+    # The interactive diff suite asserts the document and Git index directly.
+    # A Wayland snapshot can wait indefinitely for a compositor frame after
+    # all keyboard checks have passed. Keep private-display screenshots.
+    return suite != "windowed-diff-keyboard" or headless
+
+
+def performance_render_overrides(environment):
+    """Keep cold, warm-cache and driver diagnostics in distinct cohorts."""
+    settings = (
+        "WEBKIT_DMABUF_RENDERER_FORCE_SHM", "WEBKIT_SKIA_ENABLE_CPU_RENDERING",
+        "GALLIUM_DRIVER", "MESA_LOADER_DRIVER_OVERRIDE", "MESA_SHADER_CACHE_DISABLE",
+        "MESA_SHADER_CACHE_MAX_SIZE", "MESA_DISK_CACHE_SINGLE_FILE",
+        "MESA_DISK_CACHE_MULTI_FILE", "MESA_DISK_CACHE_DATABASE",
+    )
+    overrides = {key: environment[key] for key in settings if key in environment}
+    if "MESA_SHADER_CACHE_DIR" in environment:
+        # Identify a custom cache without putting its path in a report.
+        overrides["mesaShaderCacheDirectorySha256"] = hashlib.sha256(
+            os.fsencode(environment["MESA_SHADER_CACHE_DIR"]),
+        ).hexdigest()
+    return overrides
+
+
 def headless_display_argument(value):
     width, height = startup_size_argument(value)
     if not (640 <= width <= 8192 and 480 <= height <= 8192 and width * height <= 36_000_000):
@@ -796,7 +820,7 @@ class Driver:
             self.request("DELETE", f"/session/{self.session}")
             self.session = None
 
-    def restart_application(self, args=None):
+    def restart_application(self, args=None, *, measure=False):
         """Close and relaunch only this fixture's exact packaged executable."""
         if not self.session or self.executable is None or not self.session_bus_address:
             raise RuntimeError("Application restart requires an active owned Linux session and private bus")
@@ -816,6 +840,7 @@ class Driver:
             time.sleep(.02)
         # Process exit and bus name release are separate observable events.
         self.wait_single_instance_release()
+        launch_started = time.monotonic() if measure else None
         if args is None:
             self.start(executable)
         else:
@@ -834,7 +859,10 @@ class Driver:
             time.sleep(.02)
         if new_pid == old_pid:
             raise RuntimeError("Application restart did not create a different process")
-        return {"oldPid": old_pid, "newPid": new_pid}
+        result = {"oldPid": old_pid, "newPid": new_pid}
+        if launch_started is not None:
+            result["launchStartedMonotonic"] = launch_started
+        return result
 
 
 class Fixtures:
@@ -957,11 +985,18 @@ RENDER_PROBE = """return (() => {
 
 STARTUP_GRAPH_PROBE = """const state = window.__ownedStartupGraphProbe = {
   timeOrigin: performance.timeOrigin, observerInstalledMs: performance.now(),
-  graphPresentAtInstall: false, graphDomMs: null, graphAnimationFrameMs: null,
+  graphPresentAtInstall: false, graphDomMs: null, graphAnimationFrameMs: null, graphTimerMs: null,
   historyPanelDomMs: null, graphViewportDomMs: null,
   historyPanelPresentAtInstall: false, graphViewportPresentAtInstall: false,
-  fileListDomMs: null, firstFileRowDomMs: null, lineRecapsDomMs: null,
+  fileListDomMs: null, firstFileRowDomMs: null, firstFileRowAnimationFrameMs: null, lineRecapsDomMs: null,
   fileListPresentAtInstall: false, firstFileRowPresentAtInstall: false, lineRecapsPresentAtInstall: false,
+  firstFileRowTimerMs: null, lineRecapsAnimationFrameMs: null, lineRecapsTimerMs: null,
+  visibilityAtInstall: document.visibilityState, focusedAtInstall: document.hasFocus(),
+};
+const probeDispatch = (name, atInstall) => {
+  if (atInstall) return;
+  setTimeout(() => { state[name + 'TimerMs'] = performance.now(); }, 0);
+  requestAnimationFrame(() => { state[name + 'AnimationFrameMs'] = performance.now(); });
 };
 const capture = (atInstall = false) => {
   const now = performance.now();
@@ -976,7 +1011,7 @@ const capture = (atInstall = false) => {
   if (state.graphDomMs === null && document.querySelector('.commit-row[data-commit-oid]')) {
     state.graphPresentAtInstall = atInstall;
     state.graphDomMs = now;
-    requestAnimationFrame(() => { state.graphAnimationFrameMs = performance.now(); });
+    probeDispatch('graph', atInstall);
   }
   if (state.fileListDomMs === null && document.querySelector('#unstaged-files-list, #staged-files-list')) {
     state.fileListPresentAtInstall = atInstall;
@@ -986,12 +1021,14 @@ const capture = (atInstall = false) => {
     && document.querySelector('#unstaged-files-list .file-row, #staged-files-list .file-row')) {
     state.firstFileRowPresentAtInstall = atInstall;
     state.firstFileRowDomMs = now;
+    probeDispatch('firstFileRow', atInstall);
   }
   if (state.lineRecapsDomMs === null
     && document.querySelector('.unstaged-section gk-working-tree-summary .summary[role="img"]')
     && document.querySelector('.staged-section gk-working-tree-summary .summary[role="img"]')) {
     state.lineRecapsPresentAtInstall = atInstall;
     state.lineRecapsDomMs = now;
+    probeDispatch('lineRecaps', atInstall);
   }
   if (state.graphDomMs === null || state.fileListDomMs === null || state.firstFileRowDomMs === null
     || state.lineRecapsDomMs === null) return false;
@@ -1004,7 +1041,8 @@ if (!capture(true)) observer.observe(document.documentElement, {
 });"""
 
 
-def restore_ui(driver, repository, *, measure=False, require_history=True, diagnose_startup=False):
+def restore_ui(driver, repository, *, measure=False, require_history=True, diagnose_startup=False,
+               cold_process=False, diagnose_dom_costs=False, cpu_probe=None):
     # Bootstrap via existing persisted tabs, then exercise the real renderer.
     # No Angular debug API, injected component state, or production test endpoint.
     started = time.monotonic() if measure else None
@@ -1014,10 +1052,18 @@ def restore_ui(driver, repository, *, measure=False, require_history=True, diagn
       localStorage.setItem('git-khronos.active-repository.v1', arguments[0]);
     """, str(repository))
     seeded = time.monotonic() if measure else None
-    driver.reload()
+    restart = driver.restart_application(measure=measure) if cold_process else None
+    if not cold_process:
+        driver.reload()
     reloaded = time.monotonic() if measure else None
+    if cpu_probe is not None:
+        cpu_probe.start(restart["newPid"])
     if diagnose_startup:
-        driver.script(STARTUP_GRAPH_PROBE)
+        if diagnose_dom_costs:
+            from native_startup_dom_costs import INSTALL
+            driver.script(INSTALL + "\n" + STARTUP_GRAPH_PROBE)
+        else:
+            driver.script(STARTUP_GRAPH_PROBE)
     if require_history:
         driver.wait("return document.querySelectorAll('.commit-row[data-commit-oid]').length > 0", 60)
     else:
@@ -1025,11 +1071,17 @@ def restore_ui(driver, repository, *, measure=False, require_history=True, diagn
                     + json.dumps(str(repository)), 60)
     if measure:
         observed = time.monotonic()
-        return {
+        timings = {
             "seedPersistedTabsMs": (seeded - started) * 1000,
-            "reloadCommandMs": (reloaded - seeded) * 1000,
             "graphProbeMs": (observed - reloaded) * 1000,
         }
+        if cold_process:
+            launched = restart["launchStartedMonotonic"]
+            timings["relaunchPreparationMs"] = (launched - seeded) * 1000
+            timings["newProcessCommandMs"] = (reloaded - launched) * 1000
+        else:
+            timings["reloadCommandMs"] = (reloaded - seeded) * 1000
+        return timings
 
 
 def open_ui(driver, repository):
@@ -1539,10 +1591,14 @@ def performance_dirty_file_count(value):
 
 
 def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_order=PERFORMANCE_FIXTURE_ORDER,
-                dirty_file_count=PERFORMANCE_DIRTY_FILES_DEFAULT):
+                dirty_file_count=PERFORMANCE_DIRTY_FILES_DEFAULT, interactions=False, cold_process=False,
+                diagnose_dom_costs=False, diagnose_process_cpu=False):
     from native_worktree_scenarios import checkout_footprint
     from native_working_tree_recaps import wait_for_line_recaps
 
+    if interactions:
+        from native_interaction_performance import measure_interactions
+        secondary = fixtures.repository("interaction-secondary", 2)
     report["performance"] = []
     for count in fixture_order:
         repository = fixtures.repository(f"history-{count}", count)
@@ -1566,22 +1622,59 @@ def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_ord
             (repository / name).write_text("modified line\n")
         unstaged_totals = (dirty_file_count, dirty_file_count - 1)
         before = checkout_footprint(fixtures, repository, dirty_files)
-        start = time.monotonic()
-        restore_phases = restore_ui(driver, repository, measure=True, diagnose_startup=diagnose_startup)
-        loaded_ms = (time.monotonic() - start) * 1000
-        driver.wait(f"""
-          return document.querySelector('.wip-nav small')?.textContent.trim() === '{dirty_file_count} changed files'
-            && !!document.querySelector('#unstaged-files-list .file-row, #staged-files-list .file-row');
-        """)
-        file_list_ms = (time.monotonic() - start) * 1000
-        wait_for_line_recaps(driver, unstaged_totals, (1, 0), changed_files=dirty_file_count)
-        status_ready_ms = (time.monotonic() - start) * 1000
-        if diagnose_startup:
-            restore_phases["rendererGraphObservation"] = driver.script("""return {
-              ...window.__ownedStartupGraphProbe,
-              marks: performance.getEntriesByType('mark').filter(entry => entry.name.startsWith('gk:startup:'))
-                .map(entry => ({phase: entry.name.slice('gk:startup:'.length), ms: entry.startTime})),
-            };""")
+        if diagnose_process_cpu:
+            from native_startup_process_cpu import StartupProcessCpu
+            probe_context = StartupProcessCpu()
+        else:
+            probe_context = nullcontext()
+        with probe_context as cpu_probe:
+            start = time.monotonic()
+            restore_phases = restore_ui(driver, repository, measure=True, diagnose_startup=diagnose_startup,
+                                        cold_process=cold_process, diagnose_dom_costs=diagnose_dom_costs,
+                                        cpu_probe=cpu_probe)
+            loaded_ms = (time.monotonic() - start) * 1000
+            driver.wait(f"""
+              return document.querySelector('.wip-nav small')?.textContent.trim() === '{dirty_file_count} changed files'
+                && !!document.querySelector('#unstaged-files-list .file-row, #staged-files-list .file-row');
+            """)
+            file_list_ms = (time.monotonic() - start) * 1000
+            wait_for_line_recaps(driver, unstaged_totals, (1, 0), changed_files=dirty_file_count)
+            status_ready_ms = (time.monotonic() - start) * 1000
+            if diagnose_dom_costs:
+                from native_startup_dom_costs import FINISH
+                restore_phases["rendererDomCosts"] = driver.script(FINISH)
+            if diagnose_startup:
+                # DOM and line recaps can be ready before the WebView dispatches
+                # its next frame. This grace period is outside the startup totals.
+                try:
+                    driver.wait("""const probe = window.__ownedStartupGraphProbe;
+                      return !probe || ['graph', 'firstFileRow', 'lineRecaps'].every(name =>
+                        probe[name + 'PresentAtInstall'] ||
+                          (probe[name + 'AnimationFrameMs'] !== null && probe[name + 'TimerMs'] !== null));
+                    """, timeout=5)
+                except TimeoutError:
+                    restore_phases["rendererDispatchProbeIncomplete"] = True
+                restore_phases["rendererGraphObservation"] = driver.script("""
+                  const fonts = getComputedStyle(document.documentElement);
+                  return {
+                    ...window.__ownedStartupGraphProbe,
+                    marks: performance.getEntriesByType('mark').filter(entry => entry.name.startsWith('gk:startup:'))
+                      .map(entry => ({phase: entry.name.slice('gk:startup:'.length), ms: entry.startTime})),
+                    fontUi: fonts.getPropertyValue('--font-ui').trim(),
+                    fontMono: fonts.getPropertyValue('--font-mono').trim(),
+                  };
+                """)
+        if cpu_probe is not None:
+            cpu_data = cpu_probe.result()
+            filename = f"startup-process-cpu-{count}.json"
+            evidence = Path(report["artifactsDirectory"]) / filename
+            evidence.write_text(json.dumps(cpu_data, separators=(",", ":")) + "\n")
+            restore_phases["startupProcessCpu"] = {
+                "file": filename,
+                "sampleCount": len(cpu_data["samples"]),
+                "error": cpu_data["error"],
+                "limitReached": cpu_data["limitReached"],
+            }
         driver.script("window.__nativeHeartbeat = {last: performance.now(), max: 0}; window.__nativeTimer = setInterval(() => { const h = window.__nativeHeartbeat; const now = performance.now(); h.max = Math.max(h.max, now - h.last); h.last = now; }, 50);")
         probes = []
         scroll_updates = []
@@ -1670,6 +1763,13 @@ def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_ord
                                       "graphScrollFrameMs": scroll_updates,
                                       "graphScrollPhases": scroll_phases,
                                       "maxRenderedRows": max(probe["rows"] for probe in probes)})
+        if interactions:
+            report["performance"][-1]["interactions"] = measure_interactions(driver, fixtures, repository, secondary)
+            after = checkout_footprint(fixtures, repository, dirty_files)
+            # A stage/unstage cycle can rewrite equivalent raw index metadata.
+            assert {k: v for k, v in after.items() if k != "indexSha256"} == {
+                k: v for k, v in before.items() if k != "indexSha256"
+            }
     report["scenarios"].append("large-history-responsiveness")
     report["scenarios"].append("large-history-working-tree-recaps-ready-without-writes")
     return repository, repo_id
@@ -1688,7 +1788,7 @@ def main():
         "workspace-batch", "workspace-overview-parallel", "workspace-clone", "workspace-clone-recipe", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
         "workspace-locate-nearby", "workspace-reopen", "feature-rebase", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "sparse-checkout",
-        "stash-review", "stash-selection", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "large-diff-performance",
+        "stash-review", "stash-selection", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "windowed-diff-keyboard", "large-diff-performance",
         "watcher-checkout", "watcher-reftable", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "first-status", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
         "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-fork-ui", "hosted-fork-remote", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history",
@@ -1707,6 +1807,10 @@ def main():
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--diagnose-startup", action="store_true",
                         help="Record native Git Trace2 events and early DOM graph timing for large-repo-performance")
+    parser.add_argument("--diagnose-startup-dom-costs", action="store_true",
+                        help="Record synchronous layout/text read costs in an owned diagnostic run")
+    parser.add_argument("--diagnose-startup-process-cpu", action="store_true",
+                        help="Sample the owned Linux process tree during a pinned cold restore")
     parser.add_argument("--performance-largest-first", action="store_true",
                         help="Run the 100,000-commit fixture first in large-repo-performance")
     parser.add_argument("--headless-display-size", metavar="WIDTHxHEIGHT", type=headless_display_argument,
@@ -1722,12 +1826,50 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "test-results/native")
     parser.add_argument("--performance-dirty-files", metavar="COUNT", type=performance_dirty_file_count,
                         help="Use 2–1000 tracked dirty paths in each large-repo-performance startup fixture")
+    parser.add_argument("--performance-cold-process", action="store_true",
+                        help="Restore saved tabs in a new owned app process instead of reloading the WebView")
+    parser.add_argument("--performance-interactions", action="store_true",
+                        help="Measure typing, graph navigation, tab switching, and stage/unstage after large-repo reads")
     parser.add_argument("--performance-diff-first-input", action="store_true",
                         help="Measure trusted Page Down immediately after a large diff opens")
+    parser.add_argument("--performance-diff-explicit-page-down", action="store_true",
+                        help="Diagnostic: prevent default Page Down and set the scroll offset in the input handler")
+    parser.add_argument("--performance-diff-plain-scroll-control", action="store_true",
+                        help="Diagnostic: send Page Down to a DOM-light scroll pane in the same packaged WebView")
+    parser.add_argument("--performance-diff-keyboard-activation", action="store_true",
+                        help="Use keyboard activation instead of mouse coordinates and leave the clipboard untouched")
+    parser.add_argument("--performance-diff-settled-entry", action="store_true",
+                        help="Wait for two frame callbacks after opening Changed Files before the diff click")
     args = parser.parse_args()
+    if args.suite == "windowed-diff-keyboard" and not args.describe_runner and (
+        not args.package or not getattr(args, "expect_package_sha256", None)
+    ):
+        parser.error("windowed-diff-keyboard requires a pinned package")
+    cold_process = getattr(args, "performance_cold_process", False)
+    if cold_process and (args.suite != "large-repo-performance" or args.describe_runner
+                         or not args.package or not getattr(args, "expect_package_sha256", None)):
+        parser.error("--performance-cold-process requires a pinned large-repo-performance run")
+    interactions = getattr(args, "performance_interactions", False)
+    if interactions and (args.suite != "large-repo-performance" or args.describe_runner):
+        parser.error("--performance-interactions requires a large-repo-performance suite run")
     diff_first_input = getattr(args, "performance_diff_first_input", False)
     if diff_first_input and (args.suite != "large-diff-performance" or args.describe_runner):
         parser.error("--performance-diff-first-input requires a large-diff-performance suite run")
+    settled_diff_entry = getattr(args, "performance_diff_settled_entry", False)
+    if settled_diff_entry and not (args.suite == "large-diff-performance" and not args.describe_runner
+                                   and args.package and getattr(args, "expect_package_sha256", None)):
+        parser.error("--performance-diff-settled-entry requires a pinned large-diff-performance run")
+    explicit_page_down = getattr(args, "performance_diff_explicit_page_down", False)
+    plain_scroll_control = getattr(args, "performance_diff_plain_scroll_control", False)
+    if (explicit_page_down or plain_scroll_control) and not (
+        diff_first_input and args.headless and args.package and getattr(args, "expect_package_sha256", None)
+    ):
+        parser.error("diagnostic diff scroll variants require the first-input probe, private Xvfb and a pinned package")
+    keyboard_activation = getattr(args, "performance_diff_keyboard_activation", False)
+    if keyboard_activation and not (
+        diff_first_input and args.package and getattr(args, "expect_package_sha256", None)
+    ):
+        parser.error("--performance-diff-keyboard-activation requires the first-input probe and a pinned package")
     dirty_file_count = getattr(args, "performance_dirty_files", None)
     if dirty_file_count is not None and (args.suite != "large-repo-performance" or args.describe_runner):
         parser.error("--performance-dirty-files requires a large-repo-performance suite run")
@@ -1735,6 +1877,13 @@ def main():
     diagnose_startup = getattr(args, "diagnose_startup", False)
     if diagnose_startup and (args.suite != "large-repo-performance" or args.describe_runner):
         parser.error("--diagnose-startup requires a large-repo-performance suite run")
+    diagnose_dom_costs = getattr(args, "diagnose_startup_dom_costs", False)
+    if diagnose_dom_costs and not (diagnose_startup and args.headless and args.package
+                                   and getattr(args, "expect_package_sha256", None)):
+        parser.error("--diagnose-startup-dom-costs requires startup diagnostics, private Xvfb and a pinned package")
+    diagnose_process_cpu = getattr(args, "diagnose_startup_process_cpu", False)
+    if diagnose_process_cpu and not (diagnose_startup and cold_process and args.headless):
+        parser.error("--diagnose-startup-process-cpu requires cold-process startup diagnostics and private Xvfb")
     largest_first = getattr(args, "performance_largest_first", False)
     if largest_first and (args.suite != "large-repo-performance" or args.describe_runner):
         parser.error("--performance-largest-first requires a large-repo-performance suite run")
@@ -1990,7 +2139,7 @@ def main():
                 application_env["GIT_TRACE2_EVENT"] = str((output / trace_name).resolve())
                 application_env["GIT_KHRONOS_TRACE_STARTUP_STATUS"] = "1"
                 report["startupGitTrace"] = trace_name
-            if args.suite in ("performance", "large-repo-performance"):
+            if args.suite in ("performance", "large-repo-performance", "large-diff-performance"):
                 report["performanceContext"] = {
                     "display": "private-xvfb" if args.headless else "existing-session",
                     "headlessDisplaySizePx": [screen_width, screen_height] if args.headless else None,
@@ -2000,8 +2149,30 @@ def main():
                     "fixtureOrder": fixture_order,
                     "scrollOffsetsPx": PERFORMANCE_SCROLL_OFFSETS,
                 }
-                if dirty_file_count != PERFORMANCE_DIRTY_FILES_DEFAULT:
-                    report["performanceContext"]["dirtyFiles"] = dirty_file_count
+                report["performanceContext"].update(performance_render_overrides(application_env))
+                if args.suite == "large-diff-performance":
+                    del report["performanceContext"]["fixtureOrder"], report["performanceContext"]["scrollOffsetsPx"]
+                    report["performanceContext"]["trustedFirstPageDown"] = diff_first_input
+                    if explicit_page_down:
+                        report["performanceContext"]["explicitPageDown"] = True
+                    if plain_scroll_control:
+                        report["performanceContext"]["plainScrollControl"] = True
+                    if keyboard_activation:
+                        report["performanceContext"]["keyboardActivation"] = True
+                    if settled_diff_entry:
+                        report["performanceContext"]["settledDiffEntry"] = True
+                else:
+                    if dirty_file_count != PERFORMANCE_DIRTY_FILES_DEFAULT:
+                        report["performanceContext"]["dirtyFiles"] = dirty_file_count
+                    if interactions:
+                        report["performanceContext"]["trustedInteractions"] = True
+                        report["performanceContext"]["interactionFeedback"] = "progress-or-confirmed-result"
+                    if cold_process:
+                        report["performanceContext"]["coldProcessRestore"] = True
+                    if diagnose_dom_costs:
+                        report["performanceContext"]["domCostProbe"] = True
+                    if diagnose_process_cpu:
+                        report["performanceContext"]["processCpuProbe"] = True
             if args.suite == "integrity-ui":
                 from native_integrity_scenarios import integrity_cancellation_environment
                 application_env.update(integrity_cancellation_environment(fixtures))
@@ -2350,6 +2521,17 @@ def main():
                 from native_diff_line_selection_scenarios import large_plain_diff_rendering
                 repository, repo_id = large_plain_diff_rendering(
                     driver, fixtures, report, measure=True, first_input=diff_first_input,
+                    explicit_page_down=explicit_page_down, plain_scroll_control=plain_scroll_control,
+                    keyboard_activation=keyboard_activation, verify_clipboard=not keyboard_activation,
+                    settled_entry=settled_diff_entry,
+                )
+            elif args.suite == "windowed-diff-keyboard":
+                from native_diff_line_selection_scenarios import large_plain_diff_rendering
+                repository, repo_id = large_plain_diff_rendering(
+                    driver, fixtures, report, keyboard_activation=True, verify_clipboard=False,
+                )
+                assert "native-windowed-diff-stages-recycled-row-selections-only" in report["scenarios"], (
+                    "Expected a windowed diff renderer with real partial staging"
                 )
             elif args.suite == "diff-rendering":
                 from native_diff_line_selection_scenarios import (
@@ -2426,7 +2608,10 @@ def main():
             elif args.suite == "large-repo-performance":
                 progress.enter_phase("performance")
                 repository, repo_id = performance(driver, fixtures, report, diagnose_startup=diagnose_startup,
-                                                  fixture_order=fixture_order, dirty_file_count=dirty_file_count)
+                                                  fixture_order=fixture_order, dirty_file_count=dirty_file_count,
+                                                  interactions=interactions, cold_process=cold_process,
+                                                  diagnose_dom_costs=diagnose_dom_costs,
+                                                  diagnose_process_cpu=diagnose_process_cpu)
             elif args.suite == "configured-tools":
                 repository = fixtures.repository("configured-tools-home")
                 repo_id = open_ui(driver, repository)
@@ -2558,12 +2743,15 @@ def main():
                 progress.enter_phase("performance")
                 performance(driver, fixtures, report)
                 progress.enter_phase("final-evidence")
-            driver.screenshot(output / "desktop.png")
+            if captures_native_screenshots(args.suite, args.headless):
+                driver.screenshot(output / "desktop.png")
+            else:
+                report["screenshotOmitted"] = "Interactive keyboard suite verifies DOM and Git without a compositor snapshot"
             report["passed"] = True
     except Exception:
         progress.note_failure()
         report["failure"] = traceback.format_exc()
-        if driver and driver.session:
+        if driver and driver.session and captures_native_screenshots(args.suite, args.headless):
             try:
                 driver.screenshot(output / "failure.png")
             except Exception:

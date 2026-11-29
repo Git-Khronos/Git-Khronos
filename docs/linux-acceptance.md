@@ -4700,22 +4700,57 @@ The exact package, logs and derived `phase-summary.json` are under
 
 Run the opt-in `desktop:native-large-diff-performance` target with
 `--package "$archive" --expect-package-sha256 "$sha"`. It opens a real
-252,127-byte patch with 6,000 changed lines, verifies the exact text in
-Hunk, Inline and Split, and makes a programmatic jump between scroll
-edges in each layout. The fixture checks the Git checkout before and
-after. The opening probe starts at the trusted click dispatch and
-records first source-row DOM and the next animation frame; that frame
-is not an exact paint timestamp. The scroll sample includes geometry
-reads, scroll event delivery and the next animation frame, not a
-continuous scrolling frame-rate measurement.
+252,127-byte patch with 6,000 changed lines. It checks mounted source text in
+Hunk, Inline and Split, verifies the raw patch and clipboard when Full view
+is available, and compares the checkout before and after. The renderer
+measures trusted click dispatch to the first source row and next animation-frame
+callback, not paint. It records edge jumps and six repeated Hunk viewport
+scrolls separately from opening.
 
-Add `--performance-diff-first-input` to capture a trusted Page Down
-as soon as the first row and next animation-frame callback are observed,
-before reading the entire DOM. The report records keydown on the page's
-navigation clock, scroll event latency, offset, and the following
-frame callback. This is opt-in because it changes the initial scroll
-position: do not compare its later Hunk edge-jump sample directly with
-an edge-jump-only run.
+Add `--performance-diff-first-input` to send trusted Page Down immediately
+after the opening observation, before inspecting the full patch. This probe
+uses the renderer clock for key dispatch, scroll-event delivery and the next
+frame callback. Use the same scenario options for both packages.
+
+For a separate control, `--performance-diff-settled-entry` waits for
+two frame callbacks after opening Changed Files before clicking the file.
+The report retains both click-to-diff and the end-to-end interval from
+before that Changed Files activation, including harness and wait time.
+Do not mix settled and immediate receipts or use the control to hide
+the cost of the immediate workflow.
+
+For a comparison on one host and private display, retain both reviewed archives
+and their source receipts, then run:
+
+```sh
+python3 tools/run-native-performance-comparison.py \
+  --suite large-diff-performance --samples-per-variant 10 \
+  --baseline-package "$baseline" --baseline-sha256 "$baseline_sha" \
+  --candidate-package "$candidate" --candidate-sha256 "$candidate_sha" \
+  --output "$new_evidence_directory"
+```
+
+Two samples per variant are diagnostic only; use at least 10 for a median
+decision and at least 30 for the report to include a p95. Keep WSLg session,
+private Xvfb, Windows and macOS results separate. Check the packaged
+`desktop:native-diff-rendering` and `desktop:native-diff-line-selection`
+journeys before treating a faster viewport as usable. Reuse a pinned archive
+only when its source receipt covers the code under test; its checksum alone
+does not establish source freshness.
+
+For cold startup, pair `--diagnose-startup` with
+`--performance-dirty-files 1000 --performance-largest-first` in the
+large-repository suite. Separate snapshot publication, the first Changed Files
+window, Angular's after-render observation and the next frame callback. A large
+interval is not by itself evidence that Git or layout owns it. The existing
+500 ms graph and 750 ms line totals goals are optimization targets, not CI gates.
+Use `--performance-interactions` on the same large fixture to measure
+typing, keyboard graph navigation, tab switching, and stage/unstage. The suite
+reports visible feedback separately from the confirmed mutation result, and
+checks the Git index for stage/unstage. First feedback is whichever is
+observed first: the pending state or the confirmed result. A mutation
+that completes before the pending state is observed has a feedback
+sample, but no progress sample.
 
 An interleaved comparison of `e133d8f` and `f133360` found that the
 newer package eliminated 6,000 token elements per layout. With two
@@ -4799,6 +4834,112 @@ full diff interaction model. Keep the native surface an experiment
 until an integrated candidate can prove those behaviors and a lower
 end-to-end latency. Sources, diagnostics and receipts:
 `target/local-review/dev-diff-first-mount-prototype.CCUm7s`.
+
+### Windowed large-diff candidate
+
+The windowed viewer mounts a bounded set of rows from the first render.
+Hunk, Inline, and Split share source-based navigation; wrapping uses measured
+row heights. Full view exposes the entire patch for Find and text selection.
+Copy patch and partial staging remain independent of which rows are mounted.
+Against `fa185ea`, 10 interleaved runs per archive reduced click-to-first-row
+DOM from 434 to 107 ms and click-to-next-frame callback from 703 to 226 ms.
+Windowing alone did not fix the first Page Down stall.
+
+The standalone GTK probe in `tools/probe-native-diff-surface.py` uses the same
+real patch and private Xvfb. It has no packaged shell, Split view, or staging
+workflow, so it does not qualify a native replacement. Review artifacts:
+`target/local-review/large-diff-viewport.fE6gFW` and
+`target/local-review/dev-copy-diff-patch.G5KjM4`.
+
+### Isolating the first Page Down stall
+
+On the scoped Linux archive (`301ab7cb…`), 30 interleaved runs per mode on
+private Xvfb changed only Graphics Compatibility Mode:
+
+| Observation | Normal launch | Graphics Compatibility Mode |
+| --- | ---: | ---: |
+| Opening callback, median | 138 ms | 121 ms |
+| First Page Down, three quarters of a viewport, p95 | 3,505 ms | 159 ms |
+| Repeated Hunk scroll, median of per-run medians | 67 ms | 4 ms |
+
+These are animation-frame callbacks, not measured paint. In a separate
+10-per-archive normal-mode comparison against the pre-font archive, opening
+was 147.5 → 144.5 ms, and Changed Files-to-diff was 230 → 227 ms. Default
+first scroll still missed the target. The per-archive and same-archive
+comparisons are separate and must not be pooled.
+
+A default-mode stack capture put most work on the Skia paint workers, not the
+Angular handler or Rust app: their CPU times were about 1,488 and 1,459 ms
+during a 1,961 ms interval. A key-handler timer ran after 4 ms. Most of 575
+paint-worker stack samples included LLVM. On this software-rendered host,
+private Mesa cache reuse reduced 1,842 ms with eight misses to 230 and
+195 ms with eight hits; disabling that cache returned to 2,283 ms.
+These are diagnostic samples, not p95s. Tests that reduced the scroll spacer
+or simplified the surrounding effects did not remove the cold stall.
+A D3D12 control reduced first scroll to 281–353 ms, but increased opening to
+293–358 ms. Neither control justifies changing the default graphics path.
+
+Use **Launch in Graphics Compatibility Mode** only when needed. The
+compatibility font aliases are also scoped to that opt-in Linux launch:
+applying them to default graphics regressed diff opening. No system driver
+or cache settings need changing. Keep cold and warm cache cohorts separate;
+the harness records active graphics overrides and fingerprints custom cache
+paths. See Mesa's [shader cache controls](https://docs.mesa3d.org/envvars.html).
+
+The scoped archive passed packaged first-status and diff-rendering suites,
+32 focused Chromium/WebKit startup and diff checks, and native keyboard
+diff checks under WSLg in both graphics modes. The WSLg keyboard suite
+checks exact Full view text, an unchanged review checkout, and real partial
+staging. On an existing display it omits only a final compositor screenshot
+that could hang after behavior had passed. These WSLg checks were not p95
+samples. Browser OS fixtures verify font-policy selection, not native
+Windows or macOS behavior. Native baselines for those OSes are open.
+
+The comparison, exact package, and diagnostics are retained in
+`target/local-review/compatibility-font-scope.uhVbgF`, including
+`large-diff-requalification`, `default-diff`, `diff-thread-profile`,
+`diff-shader-cache-control`, and both `wslg-keyboard-proof-*` runs.
+
+### Startup and ordinary interaction limits
+
+On the 100,000-commit, 1,000-dirty-path fixture, the scoped fonts in
+compatibility mode reduced median process-to-graph from 1,171 to 792 ms
+and authoritative line totals from 1,533 to 1,126 ms (10 runs per archive).
+That is still above the 500/750 ms optimization targets. The first render
+must report unscanned changes as loading, never clean.
+
+The smaller startup graph buffer didn't help: process-to-graph changed
+from 843 to 855 ms and line totals from 1,175 to 1,199 ms. Earlier native
+status dispatch cut line totals from 1,208 to 1,079 ms in a separate
+comparison, but graph readiness changed from 819 to 824 ms. It missed both
+targets and changed startup ordering on platforms without native validation.
+Neither experiment was retained. The original Git timer and status behavior
+remain in place. Evidence: `target/local-review/startup-graph-viewport.MK0WEz`
+and `target/local-review/startup-status-dispatch.Xbbaec`.
+
+For deeper localization, add `--diagnose-startup-dom-costs` with an exact
+package in private Xvfb. The separate `--diagnose-startup-process-cpu` probe
+requires a cold-process launch and samples only the owned process tree.
+Neither probe measures paint; compare like-for-like samples.
+
+An earlier archive (`fc0edb77…`) was used for the routine-action comparison:
+30 runs per graphics mode, 100,000 commits, private Xvfb. Its event-to-first-
+feedback p95 values are useful as a diagnostic, not default-mode qualification
+of the final scoped build:
+
+| Action | Normal launch | Graphics Compatibility Mode |
+| --- | ---: | ---: |
+| Arrow Down in graph | 210 ms | 82 ms |
+| Switch repository tab | 123 ms | 63 ms |
+| Type into Changed Files filter | 68 ms | 27 ms |
+| Stage one file | 125 ms | 71 ms |
+| Unstage one file | 91 ms | 52 ms |
+
+These are feedback times, distinct from confirmed Git completion; both
+mutations were verified against the index. See
+`target/local-review/linux-native-font-stack.qe6sRE/routine-interactions-qualification`.
+For the optional local-only package build profile, see
+[the README](../README.md#build-a-linux-package).
 
 ### Selected stash: scope planning versus Git execution
 

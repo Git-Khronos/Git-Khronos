@@ -55,6 +55,19 @@ def graph_module_observation(observation, viewport):
     return metrics
 
 
+def renderer_dispatch_observation(observation, phase, dom):
+    """Frame callbacks and zero-delay timers requested from the same DOM observation."""
+    label = "renderer" + phase[0].upper() + phase[1:]
+    metrics = {}
+    for field, name in (("AnimationFrameMs", "NextFrameCallbackMs"), ("TimerMs", "NextTimerMs")):
+        value = observation.get(phase + field)
+        if value is not None:
+            observed = milliseconds(value)
+            metrics[label + name] = observed
+            metrics[label + "DomTo" + name] = milliseconds(observed - dom)
+    return metrics
+
+
 def worktree_observation(observation, installed):
     metrics = {}
     for phase, metric in (("fileList", "rendererFileListDomMs"), ("firstFileRow", "rendererFirstFileRowDomMs"),
@@ -70,17 +83,23 @@ def worktree_observation(observation, installed):
             if timestamp < installed:
                 raise ValueError(f"{phase} observation precedes observer installation")
             metrics[metric] = timestamp
+            metrics.update(renderer_dispatch_observation(observation, phase, timestamp))
     return metrics
 
 
 def status_observation(observation, file_list, first_file_row):
     intervals = {
         "rendererStatusTimerMs": ("status-timer-scheduled", "status-timer-fired"),
+        "rendererActivationToStatusDispatchMs": ("repository-active", "status-ipc-dispatch"),
+        "rendererActivationToStatusPublishMs": ("repository-active", "status-snapshot-published"),
         "rendererStatusRefreshToIpcMs": ("status-refresh-begin", "status-ipc-dispatch"),
         "rendererStatusIpcMs": ("status-ipc-dispatch", "status-ipc-ready"),
         "rendererStatusReplyToPublishMs": ("status-ipc-ready", "status-snapshot-published"),
         "rendererStatusPublishToFileWindowMs": ("status-snapshot-published", "status-file-window-start"),
         "rendererFileWindowComputeMs": ("status-file-window-start", "status-file-window-ready"),
+        "rendererStatusPublishToAfterRenderMs": ("status-snapshot-published", "status-file-row-after-render"),
+        "rendererFileWindowToAfterRenderMs": ("status-file-window-ready", "status-file-row-after-render"),
+        "rendererAfterRenderToNextFrameCallbackMs": ("status-file-row-after-render", "status-file-row-next-frame"),
     }
     selected = startup_marks(observation, {phase for pair in intervals.values() for phase in pair}, "status")
     metrics = {}
@@ -118,6 +137,10 @@ def graph_observation(phases):
     if dom < installed:
         raise ValueError("graph observation precedes observer installation")
     metrics["rendererGraphDomMs"] = dom
+    active = startup_marks(observation, ("repository-active",), "repository").get("repository-active")
+    if active is not None and active <= dom:
+        metrics["rendererActivationToGraphDomMs"] = dom - active
+    metrics.update(renderer_dispatch_observation(observation, "graph", dom))
     for phase in ("historyPanel", "graphViewport"):
         name = phase + "DomMs"
         timestamp = observation.get(name)
@@ -142,7 +165,54 @@ def graph_observation(phases):
     return metrics
 
 
-def cohort(paths):
+def diff_measurements(data):
+    result = data.get("largeDiffPerformance")
+    if not isinstance(result, dict) or type(result.get("patchBytes")) is not int:
+        raise ValueError("receipt is missing the large-diff fixture")
+    fixture = (result["patchBytes"],)
+    if not 0 < fixture[0] < 256_000:
+        raise ValueError("invalid large-diff patch size")
+    jumps = result.get("scrollMs")
+    steady = result.get("steadyScrollMs")
+    if not isinstance(jumps, dict) or not isinstance(steady, list) or len(steady) != 6:
+        raise ValueError("receipt is missing the large-diff scroll samples")
+    metrics = {}
+    for phase, readings, event in [
+        ("open", result.get("openMs"), "row"),
+        ("firstPageDown", result.get("firstPageDownMs"), "scrollEvent"),
+        *((mode + "EdgeJump", jumps.get(mode), "delivery")
+          for mode in ("hunk", "inline", "split")),
+    ]:
+        if not isinstance(readings, dict):
+            raise ValueError(f"receipt is missing the {phase} observation")
+        observed = milliseconds(readings.get(event))
+        frame = milliseconds(readings.get("nextFrame"))
+        if observed > frame:
+            raise ValueError(f"{phase} was observed after the next-frame callback")
+        metrics[f"{phase}{event[0].upper()}{event[1:]}Ms"] = observed
+        metrics[f"{phase}NextFrameCallbackMs"] = frame
+        if phase == "open" and readings.get("worktreeToFrame") is not None:
+            entry_to_frame = milliseconds(readings["worktreeToFrame"])
+            if entry_to_frame < frame:
+                raise ValueError("worktree entry cannot follow the diff click")
+            metrics["worktreeEntryToDiffFrameCallbackMs"] = entry_to_frame
+        if phase == "firstPageDown":
+            for name in ("inputDelivery", "sourceInViewport", "webdriverRoundTrip", "keyFrame", "keyTimer", "offsetWrite", "pageFrame"):
+                if readings.get(name) is not None:
+                    metrics[f"{phase}{name[0].upper()}{name[1:]}Ms"] = milliseconds(readings[name])
+    offsets = []
+    for reading in steady:
+        if not isinstance(reading, dict):
+            raise ValueError("invalid steady scroll sample")
+        frame = milliseconds(reading.get("nextFrame"))
+        if milliseconds(reading.get("delivery")) > frame:
+            raise ValueError("steady scroll event was observed after the callback")
+        offsets.append(frame)
+    metrics["steadyScrollRunMedianFrameCallbackMs"] = median(offsets)
+    return fixture, metrics
+
+
+def cohort(paths, *, large_diff=False):
     identity = None
     fixtures = {}
     if len(set(path.resolve() for path in paths)) != len(paths):
@@ -157,7 +227,7 @@ def cohort(paths):
             raise ValueError("receipt exceeds 1 MiB")
         data = json.loads(raw)
         if not isinstance(data, dict) or data.get("passed") is not True or data.get("suite") not in (
-            "performance", "large-repo-performance",
+            ("large-diff-performance",) if large_diff else ("performance", "large-repo-performance")
         ):
             raise ValueError("expected a passed native performance receipt")
         digest = data.get("packageSha256")
@@ -171,6 +241,12 @@ def cohort(paths):
             identity = current
         elif identity != current:
             raise ValueError("each cohort must use one package checksum and performance context")
+        if large_diff:
+            fixture, metrics = diff_measurements(data)
+            fixtures.setdefault(fixture, []).append(metrics)
+            if len(fixtures) != 1:
+                raise ValueError("each large-diff cohort must share the same fixture")
+            continue
         records = {}
         if not isinstance(data.get("performance"), list):
             raise ValueError("receipt is missing fixture measurements")
@@ -190,6 +266,24 @@ def cohort(paths):
                 numbers["seedPersistedTabsMs"] = seed
                 for name, total in AFTER_SEED_METRICS.items():
                     numbers[name] = milliseconds(numbers[total] - seed)
+                if "relaunchPreparationMs" in phases:
+                    preparation = milliseconds(phases["relaunchPreparationMs"])
+                    numbers["relaunchPreparationMs"] = preparation
+                    numbers["newProcessCommandMs"] = milliseconds(phases.get("newProcessCommandMs"))
+                    for name, total in (("graphAfterProcessLaunchMs", "firstGraphMs"),
+                                        ("fileListAfterProcessLaunchMs", "firstFileListMs"),
+                                        ("lineTotalsAfterProcessLaunchMs", "workingTreeReadyMs")):
+                        numbers[name] = milliseconds(numbers[total] - seed - preparation)
+            interactions = row.get("interactions", {})
+            if not isinstance(interactions, dict):
+                raise ValueError("invalid interaction measurements")
+            for action, measurement in interactions.items():
+                if action not in ("typeFileFilter", "graphArrow", "switchTab", "stage", "unstage") or not isinstance(measurement, dict):
+                    raise ValueError("invalid interaction measurement")
+                for phase in ("deliveryMs", "feedbackMs", "feedbackFromEventMs", "progressDomMs",
+                              "confirmedResultDomMs"):
+                    if measurement.get(phase) is not None:
+                        numbers[f"{action}{phase[0].upper()}{phase[1:]}"] = milliseconds(measurement[phase])
             jumps = row.get("graphScrollFrameMs")
             if not isinstance(jumps, list) or len(jumps) != 6:
                 raise ValueError("expected six scroll jump measurements")
@@ -208,15 +302,32 @@ def cohort(paths):
     return identity, fixtures
 
 
-def compare(baseline, candidate):
-    before, before_rows = cohort(baseline)
-    after, after_rows = cohort(candidate)
+def compare(baseline, candidate, *, large_diff=False, graphics_compatibility=False):
+    before, before_rows = cohort(baseline, large_diff=large_diff)
+    after, after_rows = cohort(candidate, large_diff=large_diff)
     if set(path.resolve() for path in baseline) & set(path.resolve() for path in candidate):
         raise ValueError("baseline and candidate must use distinct receipts")
-    if before[1] != after[1]:
+    before_context, after_context = before[1], after[1]
+    if graphics_compatibility:
+        control, changed = before_context[3], after_context[3]
+        if (before[0] != after[0] or not isinstance(control, dict) or not isinstance(changed, dict)
+                or control.get("display") != "private-xvfb" or changed.get("display") != "private-xvfb"
+                or control.get("webkitCompositingDisabled") is not None
+                or changed.get("webkitCompositingDisabled") != "1"):
+            raise ValueError("graphics comparison requires one package, private Xvfb and only the candidate override")
+        def without_compositing(context):
+            result = {key: value for key, value in context[3].items() if key != "webkitCompositingDisabled"}
+            return (*context[:3], result, *context[4:])
+        before_context, after_context = map(without_compositing, (before_context, after_context))
+    if before_context != after_context:
         raise ValueError("cohorts do not share the same platform, Git, display or diagnostic context")
+    if before_rows.keys() != after_rows.keys():
+        raise ValueError("cohorts do not share the same fixture")
     def summarize(values):
-        return {"median": round(median(values), 1), "min": round(min(values), 1), "max": round(max(values), 1)}
+        result = {"median": round(median(values), 1), "min": round(min(values), 1), "max": round(max(values), 1)}
+        if len(values) >= 30:
+            result["p95"] = round(sorted(values)[math.ceil(len(values) * .95) - 1], 1)
+        return result
     rows = []
     for fixture, samples in sorted(before_rows.items()):
         metrics = {}
@@ -231,18 +342,24 @@ def compare(baseline, candidate):
             second = summarize([row[name] for row in candidates])
             metrics[name] = {"baseline": first, "candidate": second,
                              "delta": round(second["median"] - first["median"], 1)}
-        rows.append(dict(zip(("commits", "branches", "linkedWorktrees"), fixture)) | {"metrics": metrics})
-    return {"unit": "ms", "baselineSha256": before[0], "candidateSha256": after[0],
+        keys = ("patchBytes",) if large_diff else ("commits", "branches", "linkedWorktrees")
+        rows.append(dict(zip(keys, fixture)) | {"metrics": metrics})
+    return ({"comparisonAxis": "WEBKIT_DISABLE_COMPOSITING_MODE"} if graphics_compatibility else {}) | {
+            "unit": "ms", "baselineSha256": before[0], "candidateSha256": after[0],
             "baselineSamples": len(baseline), "candidateSamples": len(candidate), "fixtures": rows}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--large-diff", action="store_true", help="compare large-diff receipts with the first-input probe")
+    parser.add_argument("--compare-graphics-compatibility", action="store_true",
+                        help="permit only the candidate compositing override with the same package and context")
     parser.add_argument("--baseline", type=Path, nargs="+", required=True)
     parser.add_argument("--candidate", type=Path, nargs="+", required=True)
     args = parser.parse_args()
     try:
-        result = compare(args.baseline, args.candidate)
+        result = compare(args.baseline, args.candidate, large_diff=args.large_diff,
+                         graphics_compatibility=args.compare_graphics_compatibility)
     except (OSError, ValueError) as error:
         parser.exit(2, f"Cannot compare performance: {error}\n")
     print(json.dumps(result, indent=2))

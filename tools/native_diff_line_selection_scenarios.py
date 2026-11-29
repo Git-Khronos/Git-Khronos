@@ -1,5 +1,6 @@
 """Exercise exact partial changes against real index and worktree bytes."""
 import json
+import time
 
 from native_acceptance import open_ui
 from native_worktree_scenarios import checkout_footprint
@@ -121,7 +122,11 @@ def measure_diff_open(driver, selector):
           || !document.querySelector('.diff-primary-view [data-diff-old-line="1"] code')) return;
         observer.disconnect();
         sample.row = performance.now() - sample.click;
-        requestAnimationFrame(() => { sample.nextFrame = performance.now() - sample.click; });
+        requestAnimationFrame(() => {
+          const now = performance.now();
+          sample.nextFrame = now - sample.click;
+          sample.worktreeToFrame = now - window.__ownedDiffWorktreeEntry;
+        });
       });
       observer.observe(document.documentElement, {subtree: true, childList: true});
       const onClick = event => {
@@ -133,40 +138,98 @@ def measure_diff_open(driver, selector):
     """, selector)
 
 
-def measure_first_diff_page_down(driver):
+def measure_first_diff_page_down(driver, *, explicit=False, plain=False):
     """Measure the first trusted scrolling input before scanning the diff DOM."""
     driver.script("""
+      const [explicit, plain] = arguments;
       const root = document.querySelector('.diff-primary-view');
-      const scroller = root?.querySelector('.split-diff-body') ?? root;
+      let scroller = root?.querySelector('.split-diff-body') ?? root;
       if (!scroller) throw Error('Expected a diff scroll container');
+      if (plain) {
+        // Same process, shell, geometry and timing relative to opening, but
+        // no Angular scroll listener or diff rows on the scrolled surface.
+        const bounds = scroller.getBoundingClientRect();
+        const simple = document.createElement('div');
+        simple.id = 'owned-plain-scroll-control';
+        simple.style.cssText = 'position:fixed;z-index:2147483647;overflow:auto;background:#171722;'
+          + `top:${bounds.top}px;left:${bounds.left}px;width:${bounds.width}px;height:${bounds.height}px`;
+        const contents = document.createElement('div');
+        contents.style.height = scroller.scrollHeight + 'px';
+        contents.style.background = 'repeating-linear-gradient(#171722 0 20px,#22223a 20px 40px)';
+        simple.append(contents);
+        simple.tabIndex = 0;
+        document.body.append(simple);
+        scroller = simple;
+      }
       scroller.focus({preventScroll:true});
       if (document.activeElement !== scroller) throw Error('Diff scroller did not accept focus');
+      const initial = scroller.scrollTop;
+      const pageThreshold = Math.min(scroller.scrollHeight - scroller.clientHeight, initial + scroller.clientHeight * .75);
       const sample = window.__ownedFirstDiffPageDown = {
-        keydown: null, initial: scroller.scrollTop, offset: null, scrollEvent: null, nextFrame: null,
+        keydown: null, initial, offset: null, scrollEvent: null, nextFrame: null,
+        pageThreshold, pageFrame: null, pageOffset: null,
+        inputDelivery: null, sourceInViewport: null,
+        keyFrame: null, keyTimer: null, explicitOffset: null, offsetWrite: null,
+        plain, visibility: document.visibilityState, focusedDocument: document.hasFocus(),
       };
       const onKey = event => {
         if (!event.isTrusted || event.key !== 'PageDown') return;
         scroller.removeEventListener('keydown', onKey, true);
         sample.keydown = performance.now();
+        if (event.timeStamp > 0 && event.timeStamp <= sample.keydown) {
+          sample.inputDelivery = sample.keydown - event.timeStamp;
+        }
+        // Independent of scroll delivery: a delayed scroll event alone does
+        // not tell us whether a timer, frame callback, or offset could run.
+        requestAnimationFrame(() => { sample.keyFrame = performance.now() - sample.keydown; });
+        setTimeout(() => { sample.keyTimer = performance.now() - sample.keydown; }, 0);
+        if (explicit) {
+          event.preventDefault();
+          scroller.scrollTo({top: sample.initial + scroller.clientHeight * .875, behavior: 'instant'});
+          sample.explicitOffset = scroller.scrollTop;
+          sample.offsetWrite = performance.now() - sample.keydown;
+        }
       };
       const onScroll = () => {
         if (sample.keydown === null || Math.abs(scroller.scrollTop - sample.initial) <= 1) return;
         scroller.removeEventListener('scroll', onScroll);
         sample.offset = scroller.scrollTop;
         sample.scrollEvent = performance.now() - sample.keydown;
-        requestAnimationFrame(() => { sample.nextFrame = performance.now() - sample.keydown; });
+        const observe = () => {
+          const elapsed = performance.now() - sample.keydown;
+          sample.nextFrame ??= elapsed;
+          const bounds = scroller.getBoundingClientRect();
+          const target = document.elementFromPoint(bounds.left + bounds.width * .6, bounds.top + bounds.height / 2);
+          const source = plain ? target : target?.closest('[data-diff-old-line], [data-diff-new-line]');
+          if (source && scroller.contains(source)) {
+            sample.sourceInViewport ??= elapsed;
+            if (scroller.scrollTop >= pageThreshold - 1) {
+              sample.pageOffset = scroller.scrollTop;
+              sample.pageFrame = elapsed;
+            }
+          }
+          if (sample.pageFrame === null && elapsed < 5_000) requestAnimationFrame(observe);
+        };
+        requestAnimationFrame(observe);
       };
       scroller.addEventListener('keydown', onKey, true);
       scroller.addEventListener('scroll', onScroll);
-    """)
+    """, explicit, plain)
+    started = time.monotonic()
     driver.key('\ue00f')
+    webdriver_round_trip = (time.monotonic() - started) * 1000
     result = driver.wait("""const sample = window.__ownedFirstDiffPageDown;
-      return sample?.nextFrame != null ? sample : null;""")
-    assert 0 <= result["scrollEvent"] <= result["nextFrame"], result
+      return sample?.pageFrame != null ? sample : null;""", timeout=8)
+    result["webdriverRoundTrip"] = webdriver_round_trip
+    assert 0 <= result["scrollEvent"] <= result["nextFrame"] <= result["pageFrame"], result
+    if explicit:
+        assert result["explicitOffset"] > result["initial"] + 1, result
+    if plain:
+        driver.script("document.querySelector('#owned-plain-scroll-control')?.remove()")
     return result
 
 
-def measure_diff_scroll(driver, mode):
+def measure_diff_scroll(driver, mode, *, step=False):
     driver.script("""
       const root = document.querySelector(arguments[0]);
       const start = performance.now();
@@ -178,19 +241,21 @@ def measure_diff_scroll(driver, mode):
         sample.offset = root.scrollTop;
         requestAnimationFrame(() => { sample.nextFrame = performance.now() - start; });
       }, {once: true});
-      root.scrollTop = initial > maximum / 2 ? 0 : maximum;
-    """, ".split-diff-body" if mode == "split" else ".focus-diff-view")
+      const page = Math.round(root.clientHeight * .75);
+      root.scrollTop = arguments[1]
+        ? (initial + page <= maximum ? initial + page : Math.max(0, initial - page))
+        : (initial > maximum / 2 ? 0 : maximum);
+    """, ".split-diff-body" if mode == "split" else ".focus-diff-view", step)
     result = driver.wait("""const sample = window.__ownedDiffScroll;
       return sample?.nextFrame != null && Math.abs(sample.offset - sample.initial) > 1 ? sample : null;""")
     assert 0 <= result["delivery"] <= result["nextFrame"], result
     return result
 
 
-def large_plain_diff_rendering(driver, fixtures, report, *, measure=False, first_input=False):
-    """The exact Git patch is readable without allocating a syntax element for each line."""
+def large_plain_diff_fixture(fixtures, count):
+    """Build the same real Git patch for the packaged and standalone measurements."""
     repository = fixtures.repository("large-plain-diff-rendering", commits=1)
     path = repository / "fixture.txt"
-    count = 3_000 if measure else 800
     old = [f'const before_{i:04d} = "<before & context>";' for i in range(count)]
     new = [f'const after_{i:04d} = "<after & context>";' for i in range(count)]
     path.write_text("\n".join(old) + "\n", encoding="utf-8")
@@ -199,49 +264,150 @@ def large_plain_diff_rendering(driver, fixtures, report, *, measure=False, first
     path.write_text("\n".join(new) + "\n", encoding="utf-8")
     assert fixtures.git(repository, "diff", "--numstat", "--", path.name) == f"{count}\t{count}\t{path.name}"
 
+    return repository, path, old, new
+
+def activate_diff_control_with_keyboard(driver, selector, text):
+    # Interactive WSLg WebDriver pointer coordinates can miss controls at host
+    # scaling. Exercise keyboard activation instead, without synthetic click
+    # events, selector retries after dispatch, or clipboard modifications.
+    driver.wait(f"""const matches = [...document.querySelectorAll({json.dumps(selector)})]
+      .filter(element => element.matches('button, [role="button"]')
+        && !element.matches(':disabled, [aria-disabled="true"]')
+        && !element.closest('[inert]') && element.getClientRects().length > 0
+        && getComputedStyle(element).visibility === 'visible'
+        && ({json.dumps(text)} === null || element.textContent.trim() === {json.dumps(text)}));
+      if (matches.length !== 1) return false;
+      matches[0].focus({{preventScroll: true}});
+      return document.activeElement === matches[0];""")
+    driver.key('\ue007')
+
+
+def large_plain_diff_rendering(driver, fixtures, report, *, measure=False, first_input=False, explicit_page_down=False,
+                               plain_scroll_control=False, keyboard_activation=False, verify_clipboard=True,
+                               settled_entry=False):
+    """The exact Git patch is readable without allocating a syntax element for each line."""
+    def activate(selector, label=None):
+        if keyboard_activation:
+            activate_diff_control_with_keyboard(driver, selector, label)
+        else:
+            driver.click_visible(selector, label)
+
+    count = 3_000 if measure else 800
+    repository, path, old, new = large_plain_diff_fixture(fixtures, count)
     patch_bytes = len(fixtures.git(repository, "diff", "--", path.name).encode()) + 1
     assert patch_bytes < 256_000, patch_bytes
     repo_id = open_ui(driver, repository)
     before = checkout_footprint(fixtures, repository, (path.name,))
-    driver.click_visible(".wip-nav")
+    if measure:
+        driver.script("window.__ownedDiffWorktreeEntry = performance.now()")
+    activate(".wip-nav")
+    if settled_entry:
+        driver.script("""window.__ownedDiffWorktreeSettled = false;
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            window.__ownedDiffWorktreeSettled = true;
+          }));""")
+        driver.wait("return window.__ownedDiffWorktreeSettled")
     open_file = '[title="View changes in fixture.txt"]'
     if measure:
         measure_diff_open(driver, open_file)
-    driver.click_visible(open_file)
+    activate(open_file)
     driver.wait("return !!document.querySelector('.diff-primary-view')")
     if measure:
         observed = driver.wait("""const sample = window.__ownedDiffOpen;
-          return sample?.nextFrame != null ? {row: sample.row, nextFrame: sample.nextFrame} : null;""")
-        assert 0 <= observed["row"] <= observed["nextFrame"], observed
-        report["largeDiffPerformance"] = {"patchBytes": patch_bytes, "openMs": observed, "scrollMs": {}}
+          return sample?.nextFrame != null ? {row: sample.row, nextFrame: sample.nextFrame,
+            worktreeToFrame: sample.worktreeToFrame} : null;""")
+        assert 0 <= observed["row"] <= observed["nextFrame"] <= observed["worktreeToFrame"], observed
+        report["largeDiffPerformance"] = {"patchBytes": patch_bytes, "openMs": observed, "scrollMs": {}, "steadyScrollMs": []}
         if first_input:
-            report["largeDiffPerformance"]["firstPageDownMs"] = measure_first_diff_page_down(driver)
+            report["largeDiffPerformance"]["firstPageDownMs"] = measure_first_diff_page_down(
+                driver, explicit=explicit_page_down, plain=plain_scroll_control,
+            )
 
+    windowed_package = driver.script("return !!document.querySelector('.diff-document-toggle')")
     report["largePlainDiffRendering"] = {}
     for mode in ("hunk", "inline", "split"):
-        driver.click_visible(f'[data-diff-mode="{mode}"]')
+        activate(f'[data-diff-mode="{mode}"]')
+        if windowed_package:
+            mounted = driver.wait("""const viewport = document.querySelector('.diff-windowed');
+              const rows = viewport?.querySelectorAll('[data-diff-row]').length;
+              if (!rows || viewport.clientHeight === 0) return null;
+              return {rows, height: viewport.clientHeight};""")
+            assert mounted["rows"] <= (mounted["height"] + 480) // 22 + 4, mounted
+        if measure:
+            report["largeDiffPerformance"]["scrollMs"][mode] = measure_diff_scroll(driver, mode)
+            if mode == "hunk":
+                report["largeDiffPerformance"]["steadyScrollMs"] = [
+                    measure_diff_scroll(driver, mode, step=True) for _ in range(6)
+                ]
         observation = driver.wait(f"""const mode = {json.dumps(mode)};
           if (document.querySelector('[data-diff-mode="' + mode + '"]')?.getAttribute('aria-pressed') !== 'true') return null;
           const split = mode === 'split';
           const old = [...document.querySelectorAll(split ? '.split-side.deletion code' : '.focus-diff-line.deletion code')];
           const next = [...document.querySelectorAll(split ? '.split-side.addition code' : '.focus-diff-line.addition code')];
-          if (old.length !== {count} || next.length !== {count}) return null;
+          if ({json.dumps(windowed_package)} ? !(old.length || next.length) : (old.length !== {count} || next.length !== {count})) return null;
           return {{
-            old: old.map(code => code.textContent),
-            next: next.map(code => code.textContent),
+            old: old.map(code => [Number(code.closest('[data-diff-old-line]').dataset.diffOldLine), code.textContent]),
+            next: next.map(code => [Number(code.closest('[data-diff-new-line]').dataset.diffNewLine), code.textContent]),
             tokenElements: [...old, ...next].reduce((total, code) => total + code.children.length, 0),
           }};
         """)
-        if not measure:
+        if not measure or windowed_package:
             assert observation["tokenElements"] == 0, (mode, observation["tokenElements"])
-        assert observation["old"] == ["-" + line for line in old], mode
-        assert observation["next"] == ["+" + line for line in new], mode
-        if measure:
-            report["largeDiffPerformance"]["scrollMs"][mode] = measure_diff_scroll(driver, mode)
+        for index, text in observation["old"]:
+            assert 1 <= index <= count and text == "-" + old[index - 1], (mode, index, text)
+        for index, text in observation["next"]:
+            assert 1 <= index <= count and text == "+" + new[index - 1], (mode, index, text)
         report["largePlainDiffRendering"][mode] = {
             "changeLines": count * 2, "tokenElements": observation["tokenElements"],
+            "sampledLines": len(observation["old"]) + len(observation["next"]),
         }
+    if windowed_package:
+        exact = driver.invoke("inspect_working_tree_file", repoId=repo_id, path=path.name, staged=False)
+        assert exact["patch"] and not exact["truncated"]
+        if verify_clipboard:
+            from native_clipboard_fixture import assert_private_clipboard
+            activate('.diff-copy-patch[aria-label="Copy patch"]')
+            driver.wait("""return [...document.querySelectorAll('.diff-workspace-footer [role="status"]')]
+              .some(status => status.textContent.trim() === 'Patch copied.');""")
+            assert_private_clipboard(driver, exact["patch"], '.diff-workspace-footer')
+        activate('.diff-document-toggle[aria-pressed="false"]')
+        assert driver.wait("return document.querySelector('.diff-full-document')?.textContent") == exact["patch"]
+        activate('.diff-document-toggle[aria-pressed="true"]')
+
     assert checkout_footprint(fixtures, repository, (path.name,)) == before
+    if measure:
+        report["largeDiffPerformance"]["fontPolicy"] = driver.script("""
+          const root = getComputedStyle(document.documentElement);
+          return {ui: root.getPropertyValue('--font-ui').trim(),
+            mono: root.getPropertyValue('--font-mono').trim()};
+        """)
+    if windowed_package and not measure:
+        activate('[data-diff-mode="inline"]')
+        activate('[aria-label="Jump to change 1"]')
+        activate('[aria-label="Select removed line 1"]')
+        driver.script("const list = document.querySelector('.focus-diff-view'); list.scrollTop = list.scrollHeight")
+        try:
+            driver.wait("""return !!document.querySelector('[aria-label="Select added line 800"]')
+              && !document.querySelector('[aria-label="Deselect removed line 1"]');""")
+            activate('[aria-label="Select added line 800"]')
+        except TimeoutError:
+            report["endScrollProbe"] = driver.script("""const list = document.querySelector('.focus-diff-view');
+              const rows = list.querySelectorAll('[data-diff-row]');
+              const last = rows[rows.length - 1];
+              return {top: list.scrollTop, extent: list.scrollHeight, height: list.clientHeight,
+                first: rows[0]?.dataset.diffRow, last: last?.dataset.diffRow,
+                lastRowBottom: last?.getBoundingClientRect().bottom, viewportBottom: list.getBoundingClientRect().bottom,
+                activeControl: document.activeElement?.getAttribute('aria-label')};
+            """)
+            raise
+        driver.wait("return document.querySelector('.selected-line-actions span')?.textContent === '4 selected';")
+        activate('[aria-label="Selected line actions"] button:not(:disabled)', 'Stage')
+        driver.wait("""return !!document.querySelector('[aria-label="Unstage fixture.txt"]:not(:disabled)');""")
+        staged = fixtures.git(repository, "show", f":{path.name}")
+        assert staged.splitlines() == [new[0], *old[1:-1], new[-1]]
+        assert path.read_text(encoding="utf-8").splitlines() == new
+        assert fixtures.git(repository, "rev-parse", "HEAD") == before["head"]
+        report["scenarios"].append("native-windowed-diff-stages-recycled-row-selections-only")
     report["scenarios"].append("native-large-diff-performance-preserves-exact-patch" if measure
                                else "native-large-plain-diff-keeps-exact-text-without-token-elements")
     return repository, repo_id

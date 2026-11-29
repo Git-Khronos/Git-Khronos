@@ -45,6 +45,70 @@ class NativePerformanceComparisonTest(unittest.TestCase):
             "candidate": {"median": 15, "min": 15, "max": 15}, "delta": -15,
         })
 
+    def test_compares_stage_feedback_when_only_the_confirmed_result_was_visible(self):
+        def stage(path, feedback, progress, result):
+            data = json.loads(path.read_text())
+            for row in data["performance"]:
+                row["interactions"] = {"stage": {
+                    "feedbackFromEventMs": feedback,
+                    "progressDomMs": progress,
+                    "confirmedResultDomMs": result,
+                }}
+            path.write_text(json.dumps(data))
+            return path
+
+        before = stage(self.report("stage-before.json"), 65, 60, 120)
+        after = stage(self.report("stage-after.json", "b" * 64), 35, None, 30)
+        metrics = COMPARE([before], [after])["fixtures"][0]["metrics"]
+        self.assertEqual(metrics["stageFeedbackFromEventMs"]["delta"], -30)
+        self.assertEqual(metrics["stageConfirmedResultDomMs"]["delta"], -90)
+        self.assertNotIn("stageProgressDomMs", metrics)
+
+    def test_large_diff_keeps_open_first_input_and_steady_scroll_separate(self):
+        def diff(name, digest, frame, patch=252_127):
+            jump = {"delivery": 5, "nextFrame": frame}
+            return self.report(name, digest, suite="large-diff-performance", largeDiffPerformance={
+                "patchBytes": patch,
+                "openMs": {"row": 8, "nextFrame": frame, "worktreeToFrame": frame + 20},
+                "firstPageDownMs": {"scrollEvent": 4, "nextFrame": frame},
+                "scrollMs": dict.fromkeys(("hunk", "inline", "split"), jump),
+                "steadyScrollMs": [jump] * 6,
+            })
+
+        baseline = [diff(f"before{i}.json", "a" * 64, 100 + i) for i in range(30)]
+        candidate = [diff(f"after{i}.json", "b" * 64, 30 + i) for i in range(30)]
+        result = COMPARE(baseline, candidate, large_diff=True)
+        case = result["fixtures"][0]
+        self.assertEqual(case["patchBytes"], 252_127)
+        self.assertEqual(case["metrics"]["openNextFrameCallbackMs"]["baseline"]["p95"], 128)
+        self.assertEqual(case["metrics"]["worktreeEntryToDiffFrameCallbackMs"]["baseline"]["p95"], 148)
+        self.assertEqual(case["metrics"]["firstPageDownNextFrameCallbackMs"]["candidate"]["p95"], 58)
+        self.assertEqual(case["metrics"]["steadyScrollRunMedianFrameCallbackMs"]["delta"], -70)
+        self.assertNotIn("p95", COMPARE(baseline[:10], candidate[:10], large_diff=True)
+                         ["fixtures"][0]["metrics"]["openNextFrameCallbackMs"]["candidate"])
+        wrong = diff("wrong.json", "b" * 64, 30, patch=500)
+        with self.assertRaisesRegex(ValueError, "same fixture"):
+            COMPARE(baseline, [wrong], large_diff=True)
+
+    def test_graphics_comparison_allows_only_one_environment_axis_for_one_package(self):
+        unchanged = {"display": "private-xvfb", "backend": "x11", "webkitCompositingDisabled": None}
+        changed = unchanged | {"webkitCompositingDisabled": "1"}
+        before = self.report("composited.json", performanceContext=unchanged)
+        after = self.report("non-composited.json", performanceContext=changed)
+        with self.assertRaisesRegex(ValueError, "same platform"):
+            COMPARE([before], [after])
+        result = COMPARE([before], [after], graphics_compatibility=True)
+        self.assertEqual(result["comparisonAxis"], "WEBKIT_DISABLE_COMPOSITING_MODE")
+        wrong_backend = self.report("wrong-backend.json", performanceContext=changed | {"backend": "wayland"})
+        with self.assertRaisesRegex(ValueError, "same platform"):
+            COMPARE([before], [wrong_backend], graphics_compatibility=True)
+        warm = self.report("warm.json", performanceContext=changed | {"mesaShaderCacheDirectorySha256": "c" * 64})
+        with self.assertRaisesRegex(ValueError, "same platform"):
+            COMPARE([before], [warm], graphics_compatibility=True)
+        wrong_package = self.report("wrong-package.json", digest="b" * 64, performanceContext=changed)
+        with self.assertRaisesRegex(ValueError, "one package"):
+            COMPARE([before], [wrong_package], graphics_compatibility=True)
+
     def with_seed(self, path, seed):
         data = json.loads(path.read_text())
         for row in data["performance"]:
@@ -60,6 +124,23 @@ class NativePerformanceComparisonTest(unittest.TestCase):
             self.assertEqual(fixture["metrics"]["seedPersistedTabsMs"]["delta"], -500)
             self.assertEqual(fixture["metrics"]["graphAfterSeedMs"]["delta"], 0)
             self.assertEqual(fixture["metrics"]["lineTotalsAfterSeedMs"]["candidate"]["median"], 300)
+
+    def test_cold_process_metrics_exclude_seed_and_prelaunch_teardown(self):
+        def cold(path, preparation):
+            data = json.loads(path.read_text())
+            for row in data["performance"]:
+                row["restoreObservationPhases"] = {
+                    "seedPersistedTabsMs": 50, "relaunchPreparationMs": preparation,
+                    "newProcessCommandMs": 100, "graphProbeMs": 20,
+                }
+            path.write_text(json.dumps(data))
+            return path
+        before = cold(self.report("before-cold.json", value=970), 800)
+        after = cold(self.report("after-cold.json", value=370), 200)
+        metrics = COMPARE([before], [after])["fixtures"][0]["metrics"]
+        self.assertEqual(metrics["graphAfterProcessLaunchMs"]["baseline"]["median"], 120)
+        self.assertEqual(metrics["graphAfterProcessLaunchMs"]["delta"], 0)
+        self.assertEqual(metrics["relaunchPreparationMs"]["delta"], -600)
 
     def test_omits_normalized_timings_when_even_one_receipt_is_legacy(self):
         legacy = self.report("legacy.json")
@@ -91,6 +172,25 @@ class NativePerformanceComparisonTest(unittest.TestCase):
             self.assertNotIn("rendererGraphDomMs", fixture["metrics"])
         with self.assertRaisesRegex(ValueError, "precedes observer installation"):
             COMPARE([baseline], [observed(self.report("invalid.json"), 6)])
+
+    def test_exposes_independent_startup_timer_and_frame_intervals(self):
+        observation = {
+            "observerInstalledMs": 5, "graphDomMs": 50, "graphPresentAtInstall": False,
+            "graphAnimationFrameMs": 250, "graphTimerMs": 53,
+            "firstFileRowDomMs": 300, "firstFileRowPresentAtInstall": False,
+            "firstFileRowAnimationFrameMs": 312, "firstFileRowTimerMs": 302,
+            "lineRecapsDomMs": 410, "lineRecapsPresentAtInstall": True,
+            "lineRecapsAnimationFrameMs": 420,
+        }
+        metrics = API["graph_observation"]({"rendererGraphObservation": observation})
+        self.assertEqual(metrics["rendererGraphDomToNextFrameCallbackMs"], 200)
+        self.assertEqual(metrics["rendererGraphDomToNextTimerMs"], 3)
+        self.assertEqual(metrics["rendererFirstFileRowDomToNextFrameCallbackMs"], 12)
+        self.assertEqual(metrics["rendererFirstFileRowDomToNextTimerMs"], 2)
+        self.assertNotIn("rendererLineRecapsNextFrameCallbackMs", metrics)
+        observation["graphTimerMs"] = 40
+        with self.assertRaisesRegex(ValueError, "invalid timing"):
+            API["graph_observation"]({"rendererGraphObservation": observation})
 
     def test_reports_mount_intervals_only_when_both_endpoints_were_observed(self):
         def add_phases(path, shell_late=False, viewport=35):
@@ -148,6 +248,7 @@ class NativePerformanceComparisonTest(unittest.TestCase):
             "marks": [{"phase": "status-" + phase, "ms": ms} for phase, ms in [
                 ("timer-scheduled", 96), ("refresh-begin", 220), ("ipc-dispatch", 225),
                 ("ipc-ready", 380), ("timer-fired", 500), ("snapshot-published", 387), ("file-window-start", 700), ("file-window-ready", 704),
+                ("file-row-after-render", 729), ("file-row-next-frame", 743),
             ]],
         }
         observe = API["graph_observation"]
@@ -163,6 +264,9 @@ class NativePerformanceComparisonTest(unittest.TestCase):
         self.assertEqual(metrics["rendererStatusPublishToFileWindowMs"], 313)
         self.assertEqual(metrics["rendererFileWindowComputeMs"], 4)
         self.assertEqual(metrics["rendererFileWindowReadyToFirstFileRowDomMs"], 26)
+        self.assertEqual(metrics["rendererStatusPublishToAfterRenderMs"], 342)
+        self.assertEqual(metrics["rendererFileWindowToAfterRenderMs"], 25)
+        self.assertEqual(metrics["rendererAfterRenderToNextFrameCallbackMs"], 14)
         observation["firstFileRowPresentAtInstall"] = True
         self.assertNotIn("rendererStatusPublishToFirstFileRowDomMs", observe(phases))
         self.assertNotIn("rendererGraphDomMs", metrics)
@@ -177,6 +281,33 @@ class NativePerformanceComparisonTest(unittest.TestCase):
         observation["marks"].append({"phase": "status-ipc-ready", "ms": 450})
         with self.assertRaisesRegex(ValueError, "duplicate status"):
             observe(phases)
+
+    def test_compares_activation_to_status_across_dispatch_paths(self):
+        def observe(path, dispatch, publish, graph, trigger):
+            data = json.loads(path.read_text())
+            for row in data["performance"]:
+                row["restoreObservationPhases"] = {
+                    "seedPersistedTabsMs": 10,
+                    "rendererGraphObservation": {
+                        "observerInstalledMs": 20, "graphPresentAtInstall": False, "graphDomMs": graph,
+                        "marks": [
+                            {"phase": "repository-active", "ms": 50},
+                            {"phase": "status-timer-scheduled", "ms": 50},
+                            {"phase": trigger, "ms": dispatch - 2},
+                            {"phase": "status-ipc-dispatch", "ms": dispatch},
+                            {"phase": "status-snapshot-published", "ms": publish},
+                        ],
+                    },
+                }
+            path.write_text(json.dumps(data))
+            return path
+        before = observe(self.report("timer.json"), 175, 230, 90, "status-timer-fired")
+        after = observe(self.report("overlap.json", digest="b" * 64), 55, 185, 95, "status-restore-dispatch")
+        metrics = COMPARE([before], [after])["fixtures"][0]["metrics"]
+        self.assertEqual(metrics["rendererActivationToStatusDispatchMs"]["delta"], -120)
+        self.assertEqual(metrics["rendererActivationToStatusPublishMs"]["delta"], -45)
+        self.assertEqual(metrics["rendererActivationToGraphDomMs"]["delta"], 5)
+        self.assertNotIn("rendererStatusTimerMs", metrics)
 
     def test_working_list_and_recaps_dom_observations_do_not_require_graph_order(self):
         observation = {"observerInstalledMs": 8, "graphPresentAtInstall": False, "graphDomMs": 45,

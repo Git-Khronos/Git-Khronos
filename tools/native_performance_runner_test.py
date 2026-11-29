@@ -74,6 +74,39 @@ class NativePerformanceRunnerTest(unittest.TestCase):
             self.assertEqual([Path(path).parents[1].name for path in command[3:5]], ["02-baseline", "03-baseline"])
             self.assertEqual([Path(path).parents[1].name for path in command[6:]], ["01-candidate", "04-candidate"])
 
+    def test_large_diff_runs_balanced_rounds_with_trusted_first_input(self):
+        with TemporaryDirectory() as directory:
+            def emit(command, **kwargs):
+                self.assertIn("desktop:native-large-diff-performance", command)
+                self.assertIn("--performance-diff-first-input", command)
+                self.assertIn("--performance-diff-settled-entry", command)
+                path = Path(command[command.index("--output") + 1]) / "large-diff-performance-test"
+                path.mkdir()
+                (path / "report.json").write_text("{}")
+
+            calls, comparison = self.exercise(Path(directory), emit, "{}",
+                options=("--suite", "large-diff-performance", "--samples-per-variant", "10",
+                         "--performance-diff-settled-entry"))
+            self.assertEqual(calls.call_count, 20)
+            command = comparison.call_args.args[0]
+            self.assertIn("--large-diff", command)
+            self.assertEqual(command.index("--candidate") - command.index("--baseline"), 11)
+
+    def test_graphics_comparison_clears_ambient_override_in_control_only(self):
+        with TemporaryDirectory() as directory, patch.dict(runner.os.environ, {"WEBKIT_DISABLE_COMPOSITING_MODE": "old"}):
+            actual = []
+
+            def emit(command, **kwargs):
+                actual.append(kwargs["env"].get("WEBKIT_DISABLE_COMPOSITING_MODE"))
+                path = Path(command[command.index("--output") + 1]) / "large-repo-performance-test"
+                path.mkdir()
+                (path / "report.json").write_text("{}")
+
+            _, compare = self.exercise(Path(directory), emit, "{}", baseline_sha="b" * 64,
+                                       options=("--compare-graphics-compatibility",))
+            self.assertEqual(actual, [None, "1", "1", None])
+            self.assertIn("--compare-graphics-compatibility", compare.call_args.args[0])
+
     def test_failed_suite_retains_log_and_does_not_run_later_suites(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

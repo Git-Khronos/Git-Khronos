@@ -2,6 +2,7 @@
 """Run interleaved packaged performance tests and keep all receipts."""
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -24,7 +25,17 @@ def main():
     parser.add_argument("--candidate-package", type=Path, required=True)
     parser.add_argument("--candidate-sha256", type=sha256, required=True)
     parser.add_argument("--output", type=Path, required=True, help="new directory for logs and receipts")
+    parser.add_argument("--suite", choices=("large-repo-performance", "large-diff-performance"),
+                        default="large-repo-performance")
+    parser.add_argument("--samples-per-variant", type=int, default=2,
+                        help="even sample count from 2 to 100; use 10+ for a median decision, 30+ for p95")
+    parser.add_argument("--performance-interactions", action="store_true")
+    parser.add_argument("--performance-cold-process", action="store_true")
     parser.add_argument("--diagnose-startup", action="store_true", help="trace Git and compare first-row DOM observations")
+    parser.add_argument("--performance-diff-settled-entry", action="store_true",
+                        help="Use the separate settled Changed Files control in both diff cohorts")
+    parser.add_argument("--compare-graphics-compatibility", action="store_true",
+                        help="Use one pinned package; change only WEBKIT_DISABLE_COMPOSITING_MODE for the candidate")
     parser.add_argument("--candidate-first", action="store_true", help="reverse the default ABBA run order")
     parser.add_argument("--headless-display-size", metavar="WIDTHxHEIGHT", help="use the same private display size for all attempts")
     parser.add_argument("--performance-largest-first", action="store_true", help="measure the 100,000-commit fixture before warm-up")
@@ -33,44 +44,73 @@ def main():
     args = parser.parse_args()
     if args.performance_dirty_files is not None and not 2 <= args.performance_dirty_files <= 1000:
         parser.error("--performance-dirty-files requires 2–1000")
+    if not 2 <= args.samples_per_variant <= 100 or args.samples_per_variant % 2:
+        parser.error("--samples-per-variant must be even and between 2 and 100")
+    diff = args.suite == "large-diff-performance"
+    if diff and (args.performance_cold_process or args.performance_interactions or args.diagnose_startup or args.performance_largest_first or args.performance_dirty_files is not None):
+        parser.error("startup and dirty-file options require large-repo-performance")
+    if not diff and args.performance_diff_settled_entry:
+        parser.error("--performance-diff-settled-entry requires large-diff-performance")
     archives = {
         "baseline": (args.baseline_package.resolve(), args.baseline_sha256),
         "candidate": (args.candidate_package.resolve(), args.candidate_sha256),
     }
+    if args.compare_graphics_compatibility and args.baseline_sha256 != args.candidate_sha256:
+        parser.error("--compare-graphics-compatibility requires the same pinned package in both cohorts")
     # Equal digests are useful: compare the same package to estimate host noise.
     for path, _ in archives.values():
         if not path.is_file() or path.suffix != ".deb":
             parser.error(f"not a Debian archive: {path}")
+    shared_options = [
+        flag for flag, enabled in (
+            ("--performance-diff-first-input", diff),
+            ("--performance-diff-settled-entry", args.performance_diff_settled_entry),
+            ("--performance-interactions", args.performance_interactions),
+            ("--performance-cold-process", args.performance_cold_process),
+            ("--diagnose-startup", args.diagnose_startup),
+            ("--performance-largest-first", args.performance_largest_first),
+        ) if enabled
+    ]
+    if args.performance_dirty_files is not None:
+        shared_options.extend(("--performance-dirty-files", str(args.performance_dirty_files)))
+    if args.headless_display_size:
+        shared_options.extend(("--headless-display-size", args.headless_display_size))
     root = args.output.resolve()
     reports = {side: [] for side in archives}
     try:
         root.mkdir(parents=True, exist_ok=False)
         outer, inner = ("candidate", "baseline") if args.candidate_first else ("baseline", "candidate")
-        for index, side in enumerate((outer, inner, inner, outer), 1):
+        order = (outer, inner, inner, outer) * (args.samples_per_variant // 2)
+        for index, side in enumerate(order, 1):
             package, digest = archives[side]
             directory = root / f"{index:02d}-{side}"
             directory.mkdir()
             log = directory / "run.log"
-            print(f"{index}/4: {side} ({log})", file=sys.stderr, flush=True)
+            print(f"{index}/{len(order)}: {side} ({log})", file=sys.stderr, flush=True)
+            launch = {}
+            if args.compare_graphics_compatibility:
+                env = dict(os.environ)
+                env.pop("WEBKIT_DISABLE_COMPOSITING_MODE", None)
+                if side == "candidate":
+                    env["WEBKIT_DISABLE_COMPOSITING_MODE"] = "1"
+                launch["env"] = env
             with log.open("x") as stream:
                 try:
                     subprocess.run([
-                        "pnpm", "nx", "run", "desktop:native-large-repo-performance", "--output-style=static", "--",
+                        "pnpm", "nx", "run", f"desktop:native-{args.suite}", "--output-style=static", "--",
                         "--package", str(package), "--expect-package-sha256", digest, "--output", str(directory),
-                        *(["--diagnose-startup"] if args.diagnose_startup else []),
-                        *(["--performance-largest-first"] if args.performance_largest_first else []),
-                        *(["--performance-dirty-files", str(args.performance_dirty_files)]
-                          if args.performance_dirty_files is not None else []),
-                        *(["--headless-display-size", args.headless_display_size] if args.headless_display_size else []),
-                    ], cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, check=True)
+                        *shared_options,
+                    ], cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, check=True, **launch)
                 except subprocess.CalledProcessError as error:
                     raise ValueError(f"{side} run {index} exited {error.returncode}; see {log}") from error
-            found = list(directory.glob("large-repo-performance-*/report.json"))
+            found = list(directory.glob(f"{args.suite}-*/report.json"))
             if len(found) != 1:
                 raise ValueError(f"expected exactly one performance receipt under {directory}")
             reports[side].append(str(found[0]))
         result = subprocess.check_output([
             sys.executable, str(ROOT / "tools/compare-native-performance.py"),
+            *(["--large-diff"] if diff else []),
+            *(["--compare-graphics-compatibility"] if args.compare_graphics_compatibility else []),
             "--baseline", *reports["baseline"], "--candidate", *reports["candidate"],
         ], text=True)
         comparison = root / "comparison.json"

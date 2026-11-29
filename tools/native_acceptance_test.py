@@ -29,8 +29,31 @@ from native_acceptance import (
     verified_installed_file, menu_tab_focus, probe_git_toolchain, probe_lfs_count_toolchain, restore_ui, seed_commit_draft,
     wait_webdriver_ready, webdriver_ports, probe_signed_tag_toolchain, probe_signed_commit_toolchain,
     headless_display_argument, startup_size_argument, verify_startup_size, verify_file_menu_zoom, STARTUP_GRAPH_PROBE,
-    performance_dirty_file_count,
+    captures_native_screenshots, performance_dirty_file_count, performance_render_overrides,
 )
+
+
+class ScreenshotPolicyTests(unittest.TestCase):
+    def test_interactive_keyboard_diff_does_not_wait_for_a_compositor_snapshot(self):
+        self.assertFalse(captures_native_screenshots("windowed-diff-keyboard", headless=False))
+        self.assertTrue(captures_native_screenshots("windowed-diff-keyboard", headless=True))
+        self.assertTrue(captures_native_screenshots("diff-rendering", headless=False))
+
+
+class PerformanceRenderContextTests(unittest.TestCase):
+    def test_records_graphics_cache_controls_without_recording_paths(self):
+        path = "/owned/private/cache-a"
+        self.assertEqual(performance_render_overrides({"HOME": "/owned/home"}), {})
+        options = performance_render_overrides({
+            "GALLIUM_DRIVER": "llvmpipe", "MESA_SHADER_CACHE_DIR": path,
+            "MESA_SHADER_CACHE_DISABLE": "false", "MESA_SHADER_CACHE_MAX_SIZE": "64M",
+        })
+        self.assertEqual(options, {
+            "GALLIUM_DRIVER": "llvmpipe", "MESA_SHADER_CACHE_DISABLE": "false",
+            "MESA_SHADER_CACHE_MAX_SIZE": "64M",
+            "mesaShaderCacheDirectorySha256": hashlib.sha256(os.fsencode(path)).hexdigest(),
+        })
+        self.assertNotIn(path, json.dumps(options))
 
 
 class StartupViewportTests(unittest.TestCase):
@@ -104,6 +127,21 @@ class RepositoryRestoreTimingTests(unittest.TestCase):
         for value in ("1", "1001", "99999", "-1", "7.0", "hello"):
             with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
                 performance_dirty_file_count(value)
+
+    def test_cold_restore_separates_process_shutdown_from_launch(self):
+        driver = MagicMock()
+        driver.restart_application.return_value = {"oldPid": 1, "newPid": 2,
+                                                   "launchStartedMonotonic": 1.25}
+        with patch('native_acceptance.time.monotonic', side_effect=(1, 1.125, 1.375, 1.5)):
+            phases = restore_ui(driver, Path('/owned/checkout'), measure=True, cold_process=True)
+        self.assertEqual(phases, {
+            'seedPersistedTabsMs': 125,
+            'relaunchPreparationMs': 125,
+            'newProcessCommandMs': 125,
+            'graphProbeMs': 125,
+        })
+        driver.restart_application.assert_called_once_with(measure=True)
+        driver.reload.assert_not_called()
 
     def test_records_command_intervals_without_extra_browser_calls(self):
         driver = MagicMock()

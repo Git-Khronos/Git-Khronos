@@ -299,7 +299,7 @@ interface ClosedRepository {
   preview: RepositorySnapshot | null;
 }
 
-type StartupStatusPhase = 'timer-scheduled' | 'timer-fired' | 'refresh-begin' | 'ipc-dispatch' | 'ipc-ready' | 'snapshot-published' | 'file-window-start' | 'file-window-ready';
+type StartupStatusPhase = 'timer-scheduled' | 'timer-fired' | 'refresh-begin' | 'ipc-dispatch' | 'ipc-ready' | 'snapshot-published' | 'file-window-start' | 'file-window-ready' | 'file-row-after-render' | 'file-row-next-frame';
 type DeferredMetadataPhase = 'loading' | 'failed';
 
 @Injectable({ providedIn: 'root' })
@@ -4565,6 +4565,18 @@ export class GitKhronosService implements OnDestroy {
     if (!trace?.phases.has('snapshot-published') || trace.phases.has(phase)) return;
     const repositoryId = this.activeRepositoryId();
     if (repositoryId) this.markStartupStatus(repositoryId, phase);
+  }
+
+  /** Scope delayed renderer observations to the original startup checkout visit. */
+  startupFileRowProbe(): ((phase: 'file-row-after-render' | 'file-row-next-frame') => void) | null {
+    const trace = this.startupStatusTrace;
+    if (!trace?.phases.has('snapshot-published') || trace.phases.has('file-row-after-render')
+      || trace.repositoryId !== this.activeRepositoryId() || trace.visit !== this.workspaceVisit) return null;
+    return phase => {
+      if (this.startupStatusTrace === trace && this.activeRepositoryId() === trace.repositoryId) {
+        this.markStartupStatus(trace.repositoryId, phase);
+      }
+    };
   }
 
   private markStartupStatus(repositoryId: string, phase: StartupStatusPhase): void {

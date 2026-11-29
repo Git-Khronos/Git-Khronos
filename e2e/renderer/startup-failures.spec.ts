@@ -172,9 +172,15 @@ test('measures startup status dispatch separately from its reply', async ({ page
     .filter(entry => entry.name.startsWith('gk:startup:status-'))
     .map(entry => entry.name.slice('gk:startup:status-'.length)));
   const dispatched = ['timer-scheduled', 'timer-fired', 'refresh-begin', 'ipc-dispatch'];
+  await expect(page.locator('.commit-row[data-commit-oid]').first()).toBeVisible();
+  await expect(page.locator('.wip-nav small')).toHaveText('Loading changes…');
+  await expect(page.locator('#unstaged-files-list .file-row, #staged-files-list .file-row')).toHaveCount(0);
   expect(await phases()).toEqual(dispatched);
   await page.evaluate(() => (window as any).__savedStartup.statusReady());
-  await expect.poll(phases).toEqual([...dispatched, 'ipc-ready']);
+  await expect.poll(phases).toEqual([
+    ...dispatched, 'ipc-ready', 'snapshot-published', 'file-window-start',
+    'file-window-ready', 'file-row-after-render', 'file-row-next-frame',
+  ]);
 });
 
 test('loads incoming-link code during system detection without subscribing early', async ({ page }) => {
