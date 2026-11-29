@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { createLoadedCommitSearch } from './graph-search';
+
+const commit = {
+  subject: 'Resolve Café',
+  description: 'Body has a DETAIL',
+  authorName: 'Alex Example',
+  authorEmail: 'Author@Example.test',
+  oid: 'ABCD1234',
+};
+
+describe('loaded commit search', () => {
+  it('keeps fields independent and matches only prefixes of object IDs', () => {
+    const search = createLoadedCommitSearch();
+    const rows = [{ commit }];
+    for (const query of ['café', 'detail', 'alex example', 'author@example.test', 'abcd1']) {
+      expect(search(rows, query), query).toEqual(rows);
+    }
+    for (const query of ['café body', 'example author', 'cd12', 'missing', '']) {
+      expect(search(rows, query), query).toEqual([]);
+    }
+  });
+
+  it('does not rescan excluded rows as the query grows', () => {
+    const search = createLoadedCommitSearch();
+    let excludedReads = 0;
+    const hit = { commit: { ...commit, subject: 'incremental marker' } };
+    const excluded = { commit: { ...commit, get description() {
+      excludedReads += 1;
+      return 'Not a result';
+    } } };
+    const rows = [hit, excluded];
+    expect(search(rows, 'incremental')).toEqual([hit]);
+    expect(excludedReads).toBe(1);
+    expect(search(rows, 'incremental marker')).toEqual([hit]);
+    expect(excludedReads).toBe(1);
+  });
+
+  it('restarts after backspace, clearing, or replacing graph rows', () => {
+    const search = createLoadedCommitSearch();
+    const old = { commit };
+    const other = { commit: { ...commit, subject: 'Resolve corner' } };
+    const rows = [old, other];
+    expect(search(rows, 'resolve')).toEqual(rows);
+    expect(search(rows, 'resolve ca')).toEqual([old]);
+    expect(search(rows, 'resolve')).toEqual(rows);
+    expect(search(rows, '')).toEqual([]);
+    expect(search(rows, 'resolve co')).toEqual([other]);
+    const replacement = { commit: { ...commit, description: 'A'.repeat(10_000) + ' Resolve corner case' } };
+    expect(search([replacement], 'resolve corner')).toEqual([replacement]);
+  });
+});

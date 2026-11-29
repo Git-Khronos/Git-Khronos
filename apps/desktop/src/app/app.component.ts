@@ -149,6 +149,7 @@ import {
   type GraphSegmentGeometry,
 } from './graph-layout';
 import { graphScrollMarkerPosition, sampleGraphMarkers } from './graph-scroll-markers';
+import { createLoadedCommitSearch } from './graph-search';
 import {
   repositoryTabDropEdge,
   repositoryTabOverflowState,
@@ -3991,15 +3992,10 @@ export class AppComponent implements OnInit, OnDestroy {
     });
   });
 
+  private readonly loadedCommitSearch = createLoadedCommitSearch<GraphRow>();
   protected readonly commitSearchMatches = computed(() => {
     const query = this.commitFilter().trim().toLocaleLowerCase();
-    if (!query) return [];
-    return this.visibleGraphRows().filter(({ commit }) =>
-      commit.subject.toLocaleLowerCase().includes(query)
-      || commit.description.toLocaleLowerCase().includes(query)
-      || commit.authorName.toLocaleLowerCase().includes(query)
-      || commit.authorEmail.toLocaleLowerCase().includes(query)
-      || commit.oid.toLocaleLowerCase().startsWith(query));
+    return this.loadedCommitSearch(query ? this.visibleGraphRows() : [], query);
   });
 
   protected readonly commitSearchMatchOids = computed(() =>
