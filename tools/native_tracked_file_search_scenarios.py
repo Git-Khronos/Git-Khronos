@@ -138,11 +138,23 @@ def tracked_file_search_during_merge(driver, fixtures, report):
         *(prefix + path for prefix in ('File History: ', 'Blame: ') for path in paths),
         'File history for exact path: scoped-search-',
     ]), options
-    driver.key('\ue00c')
-    driver.wait("return !document.querySelector('gk-command-palette')")
-    assert footprint() == before, 'Reading tracked-file results changed an active merge or its files'
-    report['trackedFileSearchPaths'] = paths
     report['scenarios'].append('native-tracked-file-palette-keeps-one-history-and-blame-per-path-without-changing-merge-state')
+    driver.script("""const field = document.querySelector('gk-command-palette input');
+      field.value = arguments[0]; field.dispatchEvent(new Event('input', { bubbles: true }));""", 'SRC/feature[OLD]/')
+    history_label = f'File History: {nested_path.as_posix()}'
+    driver.wait("""return [...document.querySelectorAll('gk-command-palette [role=option] strong')]
+      .some(node => node.textContent.trim() === """ + json.dumps(history_label) + ');')
+    assert driver.script("""return [...document.querySelectorAll('gk-command-palette [role=option] strong')]
+      .some(node => node.textContent.trim() === arguments[0]);""", f'Blame: {nested_path.as_posix()}')
+    assert not driver.script("""return [...document.querySelectorAll('gk-command-palette [role=option] strong')]
+      .some(node => node.textContent.includes('scoped-search-'));""")
+    driver.click_scrolled_text('gk-command-palette [role=option] strong', history_label, wait_for_ready=True)
+    driver.wait("return !document.querySelector('gk-command-palette')")
+    driver.wait("""return document.querySelector('gk-file-history .history-entry .history-subject')
+      ?.textContent.trim() === 'Record search fixture';""")
+    assert footprint() == before, 'Searching and opening nested file history changed an active merge or its files'
+    report['trackedFileSearchPaths'] = paths
+    report['scenarios'].append('native-tracked-file-palette-opens-history-for-a-descendant-of-a-literal-parent-path')
     return repository, repo_id
 
 def deleted_file_history_from_exact_path(driver, fixtures, report, *, verify_search_copy=False):
