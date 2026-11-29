@@ -397,6 +397,9 @@ for (const path of changed) {
     nativeHarnessTests = true;
     isolatedMailTargets.add(path.endsWith('-smtp.sh') ? 'native-kernel-smtp' : 'native-kernel-system-sendmail');
     plan = 'mail fixture wrapper input guards; isolated delivery validation is separate';
+  } else if (path === 'tools/probe-native-diff-surface.py' && existsSync(join(cwd, path))) {
+    nativeHarnessTests = true;
+    plan = 'native fixture guards; the opt-in GTK probe runs separately on a private Xvfb display';
   } else if (['tools/compare-native-performance.py', 'tools/native_performance_comparison_test.py',
     'tools/run-native-performance-comparison.py', 'tools/native_performance_runner_test.py'].includes(path)
     && existsSync(join(cwd, path))
@@ -497,10 +500,11 @@ for (const path of changed) {
     selected.add('branch-picker');
     nativeSuites.add('native-branch-picker-exact');
     plan = 'branch picker matching, repository breadcrumb and command palette';
-  } else if (path.startsWith(prefix) && /^diff-(?:rendering\.ts|workspace\.component\.(?:ts|html|scss))$/.test(path.slice(prefix.length))
+  } else if (path.startsWith(prefix) && /^diff-(?:rendering\.ts|viewport\.ts|workspace\.component\.(?:ts|html|scss))$/.test(path.slice(prefix.length))
     && existsSync(join(cwd, path))) {
     unitSpecs.add(prefix + 'diff-rendering.spec.ts');
     selected.add('diff-workspace');
+    if (existsSync(join(cwd, prefix + 'diff-viewport.spec.ts'))) unitSpecs.add(prefix + 'diff-viewport.spec.ts');
     nativeSuites.add('native-diff-rendering').add('native-diff-line-selection');
     plan = 'diff layouts, large patches, file and hunk navigation, and packaged partial staging';
   } else if (path === prefix + 'working-tree-viewport.component.ts' && existsSync(join(cwd, path))) {
@@ -629,7 +633,14 @@ const tagBatch = tagProfiles.size > 1 ? ['desktop:e2e'] : null;
 const tagPattern = [...new Set(tagProfiles.values())].join('|');
 const remainingProfiles = tagBatch ? selectedProfiles.filter(profile => !tagProfiles.has(profile)) : selectedProfiles;
 const patterns = broad ? [] : filtersFor(selectedProfiles);
-const directSpecs = [...specs].filter(path => !patterns.some(({ filter }) => filter.test(path)));
+// These complete specs use the diff-workspace tag on every case. Do not
+// infer file coverage for mixed-tag files such as diff-action-lifecycle.
+const diffTaggedSpecs = new Set(['diff-performance', 'diff-keyboard-scroll', 'diff-toolbar-bounds']
+  .map(name => `e2e/renderer/${name}.spec.ts`));
+const diffTagSelected = selected.has('diff-workspace')
+  && targets().e2e.configurations?.['diff-workspace']?.command === 'playwright test --grep @diff-workspace';
+const directSpecs = [...specs].filter(path => !patterns.some(({ filter }) => filter.test(path))
+  && !(diffTagSelected && diffTaggedSpecs.has(path)));
 const unbatched = remainingProfiles.filter(profile => !plainProfilePattern(profile));
 const canBatchRenderer = canBatchRendererOptions && patterns.length + Number(directSpecs.length > 0) > 1;
 const directPatterns = directSpecs.map(path => path.replaceAll('.', '[.]') + '$');

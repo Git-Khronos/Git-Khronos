@@ -1521,6 +1521,21 @@ test('batching renderer checks shares one exact file-filter run and keeps flagge
   assert.doesNotMatch(batched, /desktop:check|desktop:e2e:(worktrees|updates)/);
 });
 
+test('windowed diff changes retest geometry, browser interaction and optional native staging', t => {
+  const f = fixture(t);
+  const prefix = 'apps/desktop/src/app/';
+  f.write(prefix + 'diff-viewport.ts');
+  f.write(prefix + 'diff-viewport.spec.ts');
+  const keyboard = 'e2e/renderer/diff-keyboard-scroll.spec.ts';
+  f.write(keyboard);
+  const plan = f.run('--path', prefix + 'diff-viewport.ts', '--path', keyboard);
+  assert.match(plan, /desktop:renderer-unit-test:focused.*diff-viewport[.]spec[.]ts/);
+  assert.equal((plan.match(/pnpm nx run "desktop:e2e/g) ?? []).length, 1);
+  assert.match(plan, /desktop:e2e:diff-workspace/);
+  assert.match(plan, /Add --native-package/);
+  assert.doesNotMatch(plan, /desktop:check|desktop:package/);
+});
+
 test('diff and branch picker production edits select direct unit, browser and packaged checks', t => {
   const f = fixture(t);
   const branch = 'apps/desktop/src/app/branch-picker.ts';

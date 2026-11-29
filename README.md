@@ -337,6 +337,22 @@ renderer files and package notices, so only one Task build can write to the
 checkout at a time, even with different `CARGO_TARGET_DIR` values. If a build
 reports contention, let the other build finish before retrying.
 
+For repeated **local package smoke tests**, an opt-in faster Rust profile
+can use its own Cargo output directory:
+
+```sh
+fast_target="$PWD/target/fast-local-package"
+CARGO_TARGET_DIR="$fast_target" CARGO_PROFILE_RELEASE_LTO=false \
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 task package:deb
+```
+
+On one host this took **2m 38s** for a rebuild with warm dependencies,
+versus **4m 50s** for the standard build. Filling the separate cache first
+took **6m** and the executable grew from **27.1 to 31.9 MB**. Reuse an
+already verified matching package when you can; it is faster than either
+build. Use this profile only when you need a fresh local smoke-test package,
+not for signed releases or release performance baselines.
+
 #### Experimental WSL display defaults on dev
 
 If the window opens and redraws normally, `libEGL`, DRI3, or Mesa/Zink
@@ -472,7 +488,7 @@ you need a browser-accessible, sample-data development server at
 `http://127.0.0.1:4200`. Add `?welcome-preview` to inspect the welcome screen.
 System Git operations are available only in the native Tauri application.
 
-`task test` includes an IPC contract check
+`task test:all` includes an IPC contract check
 (`apps/desktop/src/app/ipc-contract.spec.ts`). It reads the native command
 registrations and signatures, plus renderer calls, from source. It fails when a
 command is unregistered or unused, when argument names differ, or when a

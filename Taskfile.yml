@@ -274,7 +274,13 @@ tasks:
       - tools/manage-linux-package.sh uninstall
 
   test:
-    desc: Run the workspace test suite
+    desc: Run focused local checks for changed files (use test:all for the full suite)
+    deps: [doctor]
+    cmds:
+      - pnpm test:changed --run {{.CLI_ARGS}}
+
+  test:all:
+    desc: Run the full workspace test suite
     deps: [doctor]
     cmds:
       - pnpm test
@@ -312,7 +318,7 @@ tasks:
     cmds:
       - task: fmt:check
       - task: check
-      - task: test
+      - task: test:all
 
   clean:archives:
     desc: Preview old archived Linux build caches; pass --apply to remove them without removing packages or reports
