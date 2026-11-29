@@ -27,6 +27,7 @@ def main():
     parser.add_argument("--diagnose-startup", action="store_true", help="trace Git and compare first-row DOM observations")
     parser.add_argument("--candidate-first", action="store_true", help="reverse the default ABBA run order")
     parser.add_argument("--headless-display-size", metavar="WIDTHxHEIGHT", help="use the same private display size for all attempts")
+    parser.add_argument("--performance-largest-first", action="store_true", help="measure the 100,000-commit fixture before warm-up")
     args = parser.parse_args()
     archives = {
         "baseline": (args.baseline_package.resolve(), args.baseline_sha256),
@@ -53,6 +54,7 @@ def main():
                         "pnpm", "nx", "run", "desktop:native-large-repo-performance", "--output-style=static", "--",
                         "--package", str(package), "--expect-package-sha256", digest, "--output", str(directory),
                         *(["--diagnose-startup"] if args.diagnose_startup else []),
+                        *(["--performance-largest-first"] if args.performance_largest_first else []),
                         *(["--headless-display-size", args.headless_display_size] if args.headless_display_size else []),
                     ], cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, check=True)
                 except subprocess.CalledProcessError as error:

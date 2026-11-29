@@ -119,6 +119,11 @@ def cohort(paths):
             records[fixture] = numbers
         if records.keys() != FIXTURES:
             raise ValueError("receipt is missing a required fixture")
+        perf_context = data["performanceContext"]
+        if not isinstance(perf_context, dict):
+            raise ValueError("invalid performance context")
+        if "fixtureOrder" in perf_context and perf_context["fixtureOrder"] != [key[0] for key in records]:
+            raise ValueError("receipt fixture order does not match the measurements")
         for fixture, values in records.items():
             fixtures.setdefault(fixture, []).append(values)
     return identity, fixtures

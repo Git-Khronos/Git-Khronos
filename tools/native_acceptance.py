@@ -1457,15 +1457,16 @@ def smoke(driver, fixtures, report, *, hold_packed_status=False):
     return repository, repo_id
 
 
+PERFORMANCE_FIXTURE_ORDER = (20_000, 100_000)
 PERFORMANCE_SCROLL_OFFSETS = (400, 1_200, 1_800, 0, 1_600, 0)
 
 
-def performance(driver, fixtures, report, *, diagnose_startup=False):
+def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_order=PERFORMANCE_FIXTURE_ORDER):
     from native_worktree_scenarios import checkout_footprint
     from native_working_tree_recaps import wait_for_line_recaps
 
     report["performance"] = []
-    for count in (20_000, 100_000):
+    for count in fixture_order:
         repository = fixtures.repository(f"history-{count}", count)
         for index in range(64):
             fixtures.git(repository, "branch", f"fixture-{index:02d}", f"HEAD~{index}")
@@ -1617,6 +1618,8 @@ def main():
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--diagnose-startup", action="store_true",
                         help="Record native Git Trace2 events and early DOM graph timing for large-repo-performance")
+    parser.add_argument("--performance-largest-first", action="store_true",
+                        help="Run the 100,000-commit fixture first in large-repo-performance")
     parser.add_argument("--headless-display-size", metavar="WIDTHxHEIGHT", type=headless_display_argument,
                         help="Override the private Xvfb display size (default 1920x1080)")
     parser.add_argument("--expect-startup-size", metavar="WIDTHxHEIGHT", type=startup_size_argument,
@@ -1632,6 +1635,10 @@ def main():
     diagnose_startup = getattr(args, "diagnose_startup", False)
     if diagnose_startup and (args.suite != "large-repo-performance" or args.describe_runner):
         parser.error("--diagnose-startup requires a large-repo-performance suite run")
+    largest_first = getattr(args, "performance_largest_first", False)
+    if largest_first and (args.suite != "large-repo-performance" or args.describe_runner):
+        parser.error("--performance-largest-first requires a large-repo-performance suite run")
+    fixture_order = PERFORMANCE_FIXTURE_ORDER[::-1] if largest_first else PERFORMANCE_FIXTURE_ORDER
     headless_display_size = getattr(args, "headless_display_size", None)
     if headless_display_size is not None and (not args.headless or args.describe_runner):
         parser.error("--headless-display-size requires --headless and a test suite run")
@@ -1885,6 +1892,7 @@ def main():
                     "backend": application_env.get("GDK_BACKEND"),
                     "webkitCompositingDisabled": application_env.get("WEBKIT_DISABLE_COMPOSITING_MODE"),
                     "mesaSoftware": application_env.get("LIBGL_ALWAYS_SOFTWARE"),
+                    "fixtureOrder": fixture_order,
                     "scrollOffsetsPx": PERFORMANCE_SCROLL_OFFSETS,
                 }
             if args.suite == "integrity-ui":
@@ -2291,7 +2299,8 @@ def main():
                 repo_id = driver.invoke("open_repository", path=str(repository))["id"]
             elif args.suite == "large-repo-performance":
                 progress.enter_phase("performance")
-                repository, repo_id = performance(driver, fixtures, report, diagnose_startup=diagnose_startup)
+                repository, repo_id = performance(driver, fixtures, report, diagnose_startup=diagnose_startup,
+                                                  fixture_order=fixture_order)
             elif args.suite == "configured-tools":
                 repository = fixtures.repository("configured-tools-home")
                 repo_id = open_ui(driver, repository)

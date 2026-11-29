@@ -4427,6 +4427,15 @@ not isolate repository size from warm-up. They show where to profile the
 first restore, not that all that time was spent loading code. See
 `target/local-review/startup-mount-control.rij9Ox`.
 
+To measure the larger fixture first, add `--performance-largest-first` to
+the runner or the native suite. In another four runs of that same package
+with the order reversed, the panel-to-viewport median was 304 ms on the
+first (100,000-commit) fixture and 36 ms on the second (20,000-commit)
+fixture. This supports a warm-up effect rather than an effect specific to
+the smaller repository. Keep order fixed across the packages within a
+comparison and read the two orders separately. The receipts record and
+validate the order; see `target/local-review/startup-largest-first-control.q0LgqB`.
+
 A local trace of the package built at `c08ff5f` correlated Git Trace2 timestamps
 with the webview's navigation clock. On two separate cold restores of the
 20,000-commit fixture, the harness observed the first graph around 0.84 s.
