@@ -184,7 +184,7 @@ import {
   type CompactReferenceSummary,
   type ReferenceGroup,
 } from './reference-summary';
-import { indexBranchPicker, isQualifiedBranchSearch, searchBranchPicker, type BranchPickerMatches } from './branch-picker';
+import { createBranchPickerSearch, indexBranchPicker, isQualifiedBranchSearch } from './branch-picker';
 import { orderBranchesCurrentFirst } from './branch-order';
 import { describeWorkingTreeStatus } from './working-tree-status';
 import { buildRemoteNameOrder, compareRemoteNames } from './remote-order';
@@ -3137,8 +3137,10 @@ export class AppComponent implements OnInit, OnDestroy {
     return parts.join(' · ');
   });
 
+  private readonly searchBranchIndex = createBranchPickerSearch();
+  private readonly searchPaletteBranchIndex = createBranchPickerSearch();
   protected readonly toolbarBranchMatches = computed(() =>
-    this.branchPickerMatches(this.toolbarBranchQuery()));
+    this.searchBranchIndex(this.branchPickerIndex(), this.toolbarBranchQuery()));
 
   private readonly branchPickerIndex = computed(() => {
     const branches = this.graphBranches();
@@ -3146,10 +3148,6 @@ export class AppComponent implements OnInit, OnDestroy {
     return indexBranchPicker(branches, name => this.remoteBranchLabel(name),
       (left, right) => this.compareRemoteBranches(left, right, remoteOrder));
   });
-
-  private branchPickerMatches(query: string): BranchPickerMatches {
-    return searchBranchPicker(this.branchPickerIndex(), query);
-  }
 
   protected readonly toolbarBranchCreationName = computed(() => {
     const name = this.toolbarBranchQuery().trim();
@@ -4326,7 +4324,7 @@ export class AppComponent implements OnInit, OnDestroy {
     appTheme: () => this.appTheme(),
     autoZoom: () => this.autoZoom(),
     branchPickerDescription: this.branchPickerDescription.bind(this),
-    branchPickerMatches: this.branchPickerMatches.bind(this),
+    branchPickerMatches: (query: string) => this.searchPaletteBranchIndex(this.branchPickerIndex(), query),
     changesOpen: () => this.changesOpen(),
     currentBranch: () => this.currentBranch(),
     fetchAllUnavailableReason: () => this.fetchAllUnavailableReason(),

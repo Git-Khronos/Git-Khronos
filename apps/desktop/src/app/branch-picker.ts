@@ -82,7 +82,39 @@ export function isQualifiedBranchSearch(query: string): boolean {
   return query.trim().startsWith('refs/');
 }
 
-export function searchBranchPicker(index: BranchPickerIndex, input: string): BranchPickerMatches {
+type PartialSearch = (index: BranchPickerIndex, term: string) => BranchPickerMatches;
+
+export function createBranchPickerSearch() {
+  let previousIndex: BranchPickerIndex | undefined;
+  let previousTerm = '';
+  let previousLocal: readonly SearchRow<Branch>[] = [];
+  let previousRemote: readonly SearchRow<PickerRemoteBranch>[] = [];
+  const partialSearch: PartialSearch = (catalog, term) => {
+    const narrower = catalog === previousIndex && term.startsWith(previousTerm);
+    const find = <T>(rows: readonly SearchRow<T>[]): readonly SearchRow<T>[] => {
+      if (!term || (narrower && previousTerm === term)) return rows;
+      const matches = (row: SearchRow<T>) => row.terms.some(text => text.includes(term));
+      const firstMiss = rows.findIndex(row => !matches(row));
+      if (firstMiss < 0) return rows;
+      const result = rows.slice(0, firstMiss);
+      for (let index = firstMiss + 1; index < rows.length; index++) {
+        if (matches(rows[index])) result.push(rows[index]);
+      }
+      return result;
+    };
+    previousLocal = find(narrower ? previousLocal : catalog.locals);
+    previousRemote = find(narrower ? previousRemote : catalog.remotes);
+    previousIndex = catalog;
+    previousTerm = term;
+    const local = previousLocal.slice(0, DISPLAY_LIMIT).map(row => row.value);
+    const remote = previousRemote.slice(0, DISPLAY_LIMIT).map(row => row.value);
+    return { local, remote, total: previousLocal.length + previousRemote.length,
+      shown: local.length + remote.length, exact: false };
+  };
+  return (index: BranchPickerIndex, input: string) => searchBranchPicker(index, input, partialSearch);
+}
+
+export function searchBranchPicker(index: BranchPickerIndex, input: string, partialSearch?: PartialSearch): BranchPickerMatches {
   const query = input.trim();
   const exactLocal = (branch: Branch): BranchPickerMatches =>
     ({ local: [branch], remote: [], total: 1, shown: 1, exact: true });
@@ -128,6 +160,7 @@ export function searchBranchPicker(index: BranchPickerIndex, input: string): Bra
     return { local: [...local.values()].slice(0, DISPLAY_LIMIT), remote: remote.slice(0, DISPLAY_LIMIT),
       total, shown: Math.min(local.size, DISPLAY_LIMIT) + Math.min(remote.length, DISPLAY_LIMIT), exact: false };
   }
+  if (partialSearch) return partialSearch(index, term);
   let total = 0;
   const pick = <T>(rows: readonly SearchRow<T>[]): T[] => {
     const visible: T[] = [];

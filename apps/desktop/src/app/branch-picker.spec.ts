@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Branch } from '@git-khronos/contracts';
-import { indexBranchPicker, searchBranchPicker } from './branch-picker';
+import { createBranchPickerSearch, indexBranchPicker, searchBranchPicker } from './branch-picker';
 
 const branch = (name: string, remote = false, current = false): Branch => ({
   name, remote, current, oid: 'a'.repeat(40), upstream: null, upstreamTarget: null, tracking: null,
@@ -11,6 +11,21 @@ const index = (branches: Branch[]) => indexBranchPicker(
 );
 
 describe('branch picker search', () => {
+  it('narrows matches without truncating membership and resets on widening or a new index', () => {
+    const first = index([
+      ...Array.from({ length: 140 }, (_, i) => branch(`origin/topic-${i}/feature`, true)),
+      branch('refs-test'), branch('origin/topic-14', true), branch('upstream/topic-14', true),
+    ]);
+    const second = index([branch('origin/topic-14/fresh', true)]);
+    const search = createBranchPickerSearch();
+    for (const [catalog, queries] of [[first, [
+      'topic-', 'topic-1', 'topic-14', 'topic-14/', 'topic-14/f', 'topic-14/F', 'topic-1',
+      'UPSTREAM/TOPIC-14', 'refs/remotes/upstream/topic-14', 'topic-', '', 'refs-',
+    ]], [second, ['refs-', 'topic-', 'topic-14/', 'topic-14/f']]] as const) {
+      for (const query of queries) expect(search(catalog, query)).toEqual(searchBranchPicker(catalog, query));
+    }
+  });
+
   it('finds an exact local name beyond the display limit and reports partial counts accurately', () => {
     const target = branch('release');
     const catalog = index([...Array.from({ length: 150 }, (_, i) => branch(`a${i}/release`)), target]);
