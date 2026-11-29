@@ -655,3 +655,50 @@ test('keeps commit graph geometry when only a dirty worktree file count changes'
   });
   expect(result).toEqual({ identityPreserved: true, visibleCount: 2, tipChangeRebuilds: true });
 });
+
+test('graph shortcuts traverse hidden first parents and refresh connections after history changes', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.commit-row[data-commit-oid]').first()).toBeVisible();
+  await page.evaluate(() => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const repo = app.git.repository();
+    const template = repo.commits[0];
+    const commit = (oid: string, parents: string[], hidden = false) => ({
+      ...template, oid, parents, subject: oid, decorations: [],
+      authorEmail: hidden ? 'other@example.test' : 'shown@example.test',
+    });
+    const commits = [commit('merge', ['middle', 'side']), commit('middle', ['base'], true),
+      commit('side', ['base']), commit('base', [])];
+    app.smartBranchVisibility.set(false);
+    app.hiddenBranches.set([]);
+    app.soloBranches.set([]);
+    app.pinnedBranch.set(null);
+    app.authorFilter.set('shown@example.test');
+    app.git.repositories.update((items: any[]) => items.map(item => item.id === repo.id
+      ? { ...item, worktrees: [], branches: [], stashes: [], commits } : item));
+    (window as any).__keyboardGraph = { app, repo, commit };
+  });
+  const row = (oid: string) => page.locator(`.commit-row[data-commit-oid="${oid}"]`);
+  const selected = (oid: string) => expect(row(oid)).toHaveAttribute('aria-pressed', 'true');
+  await row('merge').click();
+  await page.keyboard.press('Shift+J');
+  await selected('base');
+  await page.keyboard.press('Shift+K');
+  await selected('side'); // closer visible child than the hidden first-parent chain
+  await row('merge').click();
+  await page.keyboard.press('ArrowRight');
+  await selected('side');
+  await page.keyboard.press('ArrowLeft');
+  await selected('base'); // parent wins when both adjacent rows are equally close
+  await row('merge').click();
+  await page.evaluate(() => {
+    const { app, repo, commit } = (window as any).__keyboardGraph;
+    const commits = [commit('merge', ['middle', 'added-side']), commit('middle', ['base'], true),
+      commit('added-side', ['base']), commit('base', [])];
+    app.git.repositories.update((items: any[]) => items.map(item => item.id === repo.id
+      ? { ...item, commits } : item));
+  });
+  await expect(row('added-side')).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await selected('added-side');
+});

@@ -3675,6 +3675,23 @@ export class AppComponent implements OnInit, OnDestroy {
     return null;
   });
 
+  // Build adjacency lazily on the first connection shortcut, then reuse it
+  // until the graph itself changes. Selection and author filters do not rebuild it.
+  private readonly graphKeyboardRowsByOid = computed(() => new Map(
+    this.graphRows().map((row) => [row.commit.oid, row] as const),
+  ));
+  private readonly graphKeyboardChildren = computed(() => {
+    const children = new Map<string, GraphRow[]>();
+    for (const row of this.graphRows()) {
+      for (const parent of row.commit.parents) {
+        const adjacent = children.get(parent);
+        if (!adjacent) children.set(parent, [row]);
+        else if (adjacent.at(-1) !== row) adjacent.push(row);
+      }
+    }
+    return children;
+  });
+
   protected readonly visibleGraphRows = computed(() => {
     const author = this.authorFilter();
     const rows = this.graphRows();
@@ -8328,7 +8345,7 @@ export class AppComponent implements OnInit, OnDestroy {
     const rows = this.visibleGraphRows();
     if (!rows.length) return;
     const selected = this.selectedCommit();
-    const current = selected ? rows.findIndex((row) => row.commit.oid === selected) : -1;
+    const current = selected ? this.visibleGraphRowIndexByOid().get(selected) ?? -1 : -1;
     const next = current < 0
       ? (offset > 0 ? 0 : rows.length - 1)
       : Math.max(0, Math.min(rows.length - 1, current + offset));
@@ -8350,37 +8367,36 @@ export class AppComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const allRows = this.graphRows();
-    const rowsByOid = new Map(allRows.map((row) => [row.commit.oid, row]));
-    const visibleOids = new Set(visibleRows.map((row) => row.commit.oid));
+    const rowsByOid = this.graphKeyboardRowsByOid();
+    const visible = this.visibleGraphRowByOid();
     let nextOid: string | undefined;
     if (direction > 0) {
       let candidate = rowsByOid.get(selected)?.commit.parents[0];
-      while (candidate && !visibleOids.has(candidate)) candidate = rowsByOid.get(candidate)?.commit.parents[0];
+      while (candidate && !visible.has(candidate)) candidate = rowsByOid.get(candidate)?.commit.parents[0];
       nextOid = candidate;
     } else {
-      const children = new Map<string, string[]>();
-      for (const row of allRows) {
-        const parent = row.commit.parents[0];
-        if (parent) children.set(parent, [...(children.get(parent) ?? []), row.commit.oid]);
-      }
-      const pending = (children.get(selected) ?? []).map((oid) => ({ oid, distance: 1 }));
+      const children = this.graphKeyboardChildren();
+      const pending: Array<{ row: GraphRow; distance: number }> = [];
+      const visitChildren = (parent: string, distance: number) => {
+        for (const row of children.get(parent) ?? []) {
+          if (row.commit.parents[0] === parent) pending.push({ row, distance });
+        }
+      };
+      visitChildren(selected, 1);
       const visited = new Set<string>();
       const candidates: Array<{ oid: string; distance: number; laneDistance: number }> = [];
       const selectedLane = rowsByOid.get(selected)?.nodeOffset ?? 0;
-      while (pending.length) {
-        const candidate = pending.shift()!;
-        if (visited.has(candidate.oid)) continue;
-        if (candidates.length && candidate.distance > candidates[0].distance) break;
-        visited.add(candidate.oid);
-        if (visibleOids.has(candidate.oid)) {
-          candidates.push({
-            ...candidate,
-            laneDistance: Math.abs((rowsByOid.get(candidate.oid)?.nodeOffset ?? selectedLane) - selectedLane),
-          });
+      for (let index = 0; index < pending.length; index += 1) {
+        const { row, distance } = pending[index];
+        const oid = row.commit.oid;
+        if (visited.has(oid)) continue;
+        if (candidates.length && distance > candidates[0].distance) break;
+        visited.add(oid);
+        if (visible.has(oid)) {
+          candidates.push({ oid, distance, laneDistance: Math.abs(row.nodeOffset - selectedLane) });
           continue;
         }
-        pending.push(...(children.get(candidate.oid) ?? []).map((oid) => ({ oid, distance: candidate.distance + 1 })));
+        visitChildren(oid, distance + 1);
       }
       nextOid = candidates.sort((left, right) => left.laneDistance - right.laneDistance)[0]?.oid;
     }
@@ -8394,20 +8410,23 @@ export class AppComponent implements OnInit, OnDestroy {
       this.selectRelativeCommit(direction);
       return;
     }
-    const currentIndex = visibleRows.findIndex((row) => row.commit.oid === selected);
-    if (currentIndex < 0) return;
+    const indices = this.visibleGraphRowIndexByOid();
+    const currentIndex = indices.get(selected);
+    if (currentIndex === undefined) return;
     const current = visibleRows[currentIndex];
-    const children = visibleRows.filter((row) => row.commit.parents.includes(selected));
+    const visible = this.visibleGraphRowByOid();
+    const children = (this.graphKeyboardChildren().get(selected) ?? [])
+      .filter((row) => visible.has(row.commit.oid));
     const parents = current.commit.parents
-      .map((oid) => visibleRows.find((row) => row.commit.oid === oid))
+      .map((oid) => visible.get(oid))
       .filter((row): row is GraphRow => !!row);
     const candidate = [...parents, ...children]
       .filter((row) => direction < 0 ? row.nodeOffset < current.nodeOffset : row.nodeOffset > current.nodeOffset)
       .sort((left, right) => {
         const horizontal = Math.abs(left.nodeOffset - current.nodeOffset) - Math.abs(right.nodeOffset - current.nodeOffset);
         if (horizontal) return horizontal;
-        const leftIndex = visibleRows.findIndex((row) => row.commit.oid === left.commit.oid);
-        const rightIndex = visibleRows.findIndex((row) => row.commit.oid === right.commit.oid);
+        const leftIndex = indices.get(left.commit.oid)!;
+        const rightIndex = indices.get(right.commit.oid)!;
         return Math.abs(leftIndex - currentIndex) - Math.abs(rightIndex - currentIndex);
       })[0];
     if (candidate) this.selectGraphCommit(candidate.commit.oid);
@@ -10192,8 +10211,8 @@ export class AppComponent implements OnInit, OnDestroy {
     }
 
     const rows = this.visibleGraphRows();
-    const currentIndex = rows.findIndex((row) => row.commit.oid === oid);
-    if (currentIndex < 0 || !rows.length) return;
+    const currentIndex = this.visibleGraphRowIndexByOid().get(oid);
+    if (currentIndex === undefined) return;
 
     if (event.key === 'ArrowUp' && currentIndex === 0 && !event.shiftKey) {
       const worktreeRows = Array.from(
