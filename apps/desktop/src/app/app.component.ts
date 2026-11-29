@@ -3004,13 +3004,17 @@ export class AppComponent implements OnInit, OnDestroy {
     this.remoteOnlyBranchGroups().flatMap((group) => group.locations.slice(1).map((branch) => branch.fullName)),
   ));
 
+  private readonly localSidebarBranches = computed(() =>
+    orderBranchesCurrentFirst(this.graphBranches().filter(branch => !branch.remote)),
+  );
+
   protected readonly visibleBranches = computed(() => {
     const query = this.branchFilter().trim().toLocaleLowerCase();
-    return orderBranchesCurrentFirst((this.git.repository()?.branches ?? []).filter(
-      (branch) => !branch.remote && (!query
-        || branch.name.toLocaleLowerCase().includes(query)
-        || this.remoteLocationsForLocalBranch(branch).some((remote) => remote.name.toLocaleLowerCase().includes(query))),
-    ));
+    const branches = this.localSidebarBranches();
+    return query ? branches.filter(branch =>
+      branch.name.toLocaleLowerCase().includes(query)
+        || this.remoteLocationsForLocalBranch(branch).some(remote => remote.name.toLocaleLowerCase().includes(query)),
+    ) : branches;
   });
   protected readonly virtualBranches = computed(() => this.virtualReferenceWindow('local', this.visibleBranches()));
 
@@ -3161,18 +3165,6 @@ export class AppComponent implements OnInit, OnDestroy {
     return `${context}${upstream}${tracking}`;
   }
 
-  protected readonly remoteBranches = computed(() => {
-    const query = this.branchFilter().trim().toLocaleLowerCase();
-    return (this.git.repository()?.branches ?? []).filter(
-      (branch) => branch.remote
-        && !this.groupedRemoteBranchFullNames().has(branch.fullName)
-        && !this.remoteOnlyBranchPeerFullNames().has(branch.fullName)
-        && (!query
-          || branch.name.toLocaleLowerCase().includes(query)
-          || this.remoteOnlyBranchLocations(branch).some((location) => location.name.toLocaleLowerCase().includes(query))),
-    );
-  });
-
   protected readonly visibleTags = computed(() => {
     const query = this.branchFilter().trim().toLocaleLowerCase();
     return (this.git.repository()?.tags ?? []).filter((tag) =>
@@ -3191,26 +3183,26 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly virtualTags = computed(() => this.virtualReferenceWindow('tags', this.visibleTags()));
   protected readonly virtualStashes = computed(() => this.virtualReferenceWindow('stashes', this.visibleStashes()));
 
-  protected readonly remoteBranchGroups = computed<RemoteBranchGroup[]>(() => {
+  private readonly remoteSidebarGroups = computed<RemoteBranchGroup[]>(() => {
     const repository = this.git.repository();
     const remotes = repository?.remotes ?? [];
     const remoteOrder = this.remoteNameOrder(
       repository?.branches.find((branch) => branch.current)?.upstream ?? null,
     );
-    const groups = new Map(remotes.map((remote) => [remote.name, [] as Branch[]]));
+    const groups = new Map(remotes.map(remote => [remote.name, [] as Branch[]]));
+    const remotesByName = new Map(remotes.map(remote => [remote.name, remote]));
     const branchCounts = new Map<string, number>();
-    for (const branch of this.git.repository()?.branches ?? []) {
+    const attached = this.groupedRemoteBranchFullNames();
+    const peers = this.remoteOnlyBranchPeerFullNames();
+    for (const branch of this.graphBranches()) {
       if (!branch.remote) continue;
       const remote = this.remoteLocationName(branch.name);
       branchCounts.set(remote, (branchCounts.get(remote) ?? 0) + 1);
+      if (attached.has(branch.fullName) || peers.has(branch.fullName)) continue;
+      const branches = groups.get(remote);
+      if (branches) branches.push(branch);
+      else groups.set(remote, [branch]);
     }
-    for (const branch of this.remoteBranches()) {
-      const remote = this.remoteLocationName(branch.name);
-      const branches = groups.get(remote) ?? [];
-      branches.push(branch);
-      groups.set(remote, branches);
-    }
-    const filtering = !!this.branchFilter().trim();
     return [...groups]
       .sort(([left], [right]) =>
         (remoteOrder.get(left) ?? Number.MAX_SAFE_INTEGER)
@@ -3218,22 +3210,30 @@ export class AppComponent implements OnInit, OnDestroy {
           || left.localeCompare(right),
       )
       .map(([name, branches]) => {
-        const remote = remotes.find((candidate) => candidate.name === name);
+        const remote = remotesByName.get(name);
+        const labels = new Map(branches.map(branch => [branch, this.remoteBranchLabel(branch.name)]));
         return {
           name,
           fetchUrl: remote?.fetchUrl ?? '',
           pushUrl: remote?.pushUrl ?? '',
-          branches: branches.sort((left, right) =>
-            this.remoteBranchLabel(left.name).localeCompare(
-              this.remoteBranchLabel(right.name),
-              undefined,
-              { numeric: true, sensitivity: 'base' },
-            ),
-          ),
+          branches: branches.sort((left, right) => compareNaturalNames(labels.get(left)!, labels.get(right)!)),
           branchCount: branchCounts.get(name) ?? 0,
         };
-      })
-      .filter((group) => !filtering || group.branches.length > 0);
+      });
+  });
+  protected readonly remoteBranchGroups = computed(() => {
+    const groups = this.remoteSidebarGroups();
+    const query = this.branchFilter().trim().toLocaleLowerCase();
+    if (!query) return groups;
+    const matches: RemoteBranchGroup[] = [];
+    for (const group of groups) {
+      const branches = group.branches.filter(branch =>
+        branch.name.toLocaleLowerCase().includes(query)
+          || this.remoteOnlyBranchLocations(branch).some(location => location.name.toLocaleLowerCase().includes(query)),
+      );
+      if (branches.length) matches.push({ ...group, branches });
+    }
+    return matches;
   });
   protected readonly remoteSidebarRows = computed(() => {
     const rows: VirtualRemoteBranchRow[] = [];

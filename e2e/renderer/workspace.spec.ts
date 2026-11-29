@@ -3067,6 +3067,29 @@ test('navigates pane and remote-group context menus from the keyboard', async ({
   }).toEqual({ right: viewport.width - 8, bottom: viewport.height - 8 });
 });
 
+test('preserves natural remote branch order while narrowing and widening the sidebar filter', async ({ page }) => {
+  await page.evaluate(() => {
+    const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const repo = git.repository();
+    const template = repo.branches.find((branch: any) => branch.name === 'origin/docs');
+    const additions = ['ticket-10', 'ticket-2', 'ticket-1'].map(name => ({
+      ...template, name: 'origin/' + name, fullName: 'refs/remotes/origin/' + name,
+    }));
+    git.repositories.update((repositories: any[]) => repositories.map(repository => repository.id === repo.id
+      ? { ...repository, branches: [...repository.branches, ...additions] } : repository));
+  });
+  const filter = page.getByRole('searchbox', { name: 'Filter references' });
+  const origin = page.getByRole('region', { name: 'Remote origin' });
+  const branches = origin.getByRole('button', { name: /^Remote branch origin\/ticket-/ });
+  const order = () => branches.evaluateAll(rows => rows.map(row => row.getAttribute('aria-label')));
+  await filter.fill('origin/ticket-');
+  await expect.poll(order).toEqual(['Remote branch origin/ticket-1', 'Remote branch origin/ticket-2', 'Remote branch origin/ticket-10']);
+  await filter.fill('TICKET-1');
+  await expect.poll(order).toEqual(['Remote branch origin/ticket-1', 'Remote branch origin/ticket-10']);
+  await filter.fill('ticket-');
+  await expect.poll(order).toEqual(['Remote branch origin/ticket-1', 'Remote branch origin/ticket-2', 'Remote branch origin/ticket-10']);
+});
+
 test('filters every reference type and clears without closing the Left Panel', async ({ page }) => {
   const sidebar = page.locator('.sidebar');
   const filter = sidebar.getByRole('searchbox', { name: 'Filter references' });
