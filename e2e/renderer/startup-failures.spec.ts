@@ -321,6 +321,26 @@ test('discloses an unavailable LFS count without reporting zero or blocking LFS 
   await expect(settings.getByRole('button', { name: 'Manage tracking patterns…' })).toBeEnabled();
 });
 
+test('an incomplete LFS configuration read does not offer initialization', async ({ page }) => {
+  await page.goto('/?lfs-preview');
+  const setEnablement = (enablementUnknown: boolean) => page.evaluate(enablementUnknown => {
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    git.repositories.update((repositories: any[]) => repositories.map(repo => ({
+      ...repo, lfs: { ...repo.lfs, enabled: false, available: true, enablementUnknown },
+    })));
+  }, enablementUnknown);
+  await page.getByRole('button', { name: 'Preferences', exact: true }).click();
+  await page.getByRole('tab', { name: /^Git Features/ }).click();
+  const settings = page.locator('#preference-lfs');
+  const initialize = settings.getByRole('button', { name: 'Initialize Git LFS' });
+  await setEnablement(true);
+  await expect(settings.getByRole('status')).toContainText('configuration could not be checked');
+  await expect(initialize).toHaveCount(0);
+  await setEnablement(false);
+  await expect(settings.getByRole('status')).toHaveCount(0);
+  await expect(initialize).toBeEnabled();
+});
+
 test('LFS toolbar distinguishes a measured zero from an unavailable executable', async ({ page }) => {
   await page.goto('/?lfs-preview');
   const pull = page.getByRole('button', { name: 'Pull Git LFS objects', exact: true });

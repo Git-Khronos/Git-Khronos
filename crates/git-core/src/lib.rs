@@ -396,6 +396,9 @@ pub struct RepositoryData {
 #[serde(rename_all = "camelCase")]
 pub struct LfsInfo {
     pub enabled: bool,
+    /// No positive LFS settings were found before discovery failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enablement_unknown: Option<bool>,
     pub available: bool,
     pub version: Option<String>,
     pub tracked_files: Option<usize>,
@@ -9967,16 +9970,22 @@ fn read_submodules(path: &Path) -> Result<Vec<Submodule>, AppError> {
 }
 
 fn lfs_enabled(path: &Path) -> bool {
+    read_lfs_enablement(path) == Some(true)
+}
+
+fn read_lfs_enablement(path: &Path) -> Option<bool> {
     if path.join(".lfsconfig").is_file() {
-        return true;
+        return Some(true);
     }
     // A local LFS configuration is enough; don't scan attributes first.
-    if run_git(path, &["config", "--local", "--get", "filter.lfs.process"])
-        .is_ok_and(|output| output.status.success() && !output.stdout.is_empty())
+    let config = run_git(path, &["config", "--local", "--get", "filter.lfs.process"]).ok();
+    if config
+        .as_ref()
+        .is_some_and(|output| output.status.success() && !output.stdout.is_empty())
     {
-        return true;
+        return Some(true);
     }
-    run_git(
+    let attributes = run_git(
         path,
         &[
             "grep",
@@ -9989,7 +9998,15 @@ fn lfs_enabled(path: &Path) -> bool {
             ":(glob)**/.gitattributes",
         ],
     )
-    .is_ok_and(|output| output.status.success())
+    .ok()?;
+    if attributes.status.success() {
+        return Some(true);
+    }
+    // Git reports an absent configuration key or no matches with exit 1.
+    // Other failures (including a deadline) do not prove LFS is disabled.
+    (attributes.status.code() == Some(1)
+        && config.is_some_and(|output| output.status.success() || output.status.code() == Some(1)))
+    .then_some(false)
 }
 
 // LFS counts are optional snapshot data. A slow helper must not hold up the
@@ -10010,7 +10027,7 @@ fn read_lfs_info(path: &Path, include_counts: bool) -> LfsInfo {
                         scope,
                         git_cancellation::inherit(|| without_lazy_fetch(probe_version)),
                     );
-                let enabled = lfs_enabled(path);
+                let enabled = read_lfs_enablement(path);
                 let version = match probe {
                     Ok(probe) => probe
                         .join()
@@ -10026,7 +10043,7 @@ fn read_lfs_info(path: &Path, include_counts: bool) -> LfsInfo {
 
 fn build_lfs_info(
     path: &Path,
-    enabled: bool,
+    enablement: Option<bool>,
     include_counts: bool,
     version_output: Result<(Output, bool), AppError>,
 ) -> LfsInfo {
@@ -10038,6 +10055,7 @@ fn build_lfs_info(
         .filter(|(output, truncated)| !truncated && output.status.success())
         .map(|(output, _)| String::from_utf8_lossy(&output.stdout).trim().to_owned())
         .filter(|value| !value.is_empty());
+    let enabled = enablement == Some(true);
     let counts = if include_counts && enabled && available {
         lfs_objects::checkout_counts(path)
     } else {
@@ -10047,6 +10065,7 @@ fn build_lfs_info(
     let pointer_files = counts.map(|(_, pointers)| pointers);
     LfsInfo {
         enabled,
+        enablement_unknown: enablement.is_none().then_some(true),
         available,
         version,
         tracked_files,
@@ -11889,6 +11908,7 @@ mod tests {
                     read_lfs_info(&repository.path, false)
                 });
                 assert!(!info.enabled);
+                assert_eq!(info.enablement_unknown, Some(true));
                 assert!(info.available && info.version.is_some());
                 assert_eq!((info.tracked_files, info.pointer_files), (None, None));
                 assert_eq!(

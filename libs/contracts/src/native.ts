@@ -296,7 +296,11 @@ export type LfsAttribute = { name: string; working: string; index: string }
 export type LfsCheckoutPreview = { file: string; oid: string; size: number; state: string }
 export type LfsFetchPreview = { file: string; remote: string; head: string; oid: string; size: number; settings: string }
 export type LfsFileAttributes = { path: string; attributes: LfsAttribute[] }
-export type LfsInfo = { enabled: boolean; available: boolean; version: string | null; trackedFiles: number | null;
+export type LfsInfo = { enabled: boolean;
+/**
+ * No positive LFS settings were found before discovery failed.
+ */
+enablementUnknown?: boolean | null; available: boolean; version: string | null; trackedFiles: number | null;
 /**
  * Entries Git LFS did not report as full objects in the working tree.
  */

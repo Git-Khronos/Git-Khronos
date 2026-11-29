@@ -133,6 +133,7 @@ def lfs_snapshot_timeout(driver, fixtures, report):
         f'Optional LFS attribute detection held repository opening for {seconds:.2f}s')
     info = snapshot['lfs']
     assert info['available'] and info['version'], 'Stalled attribute discovery hid the working LFS helper'
+    assert info.get('enablementUnknown') is True and not info['enabled'], info
     assert info['trackedFiles'] is None and info['pointerFiles'] is None, info
     attribute_pid = int((fixtures.root / ATTR_STARTED).read_text())
     try:
