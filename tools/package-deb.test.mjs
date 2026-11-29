@@ -1162,6 +1162,12 @@ if (process.argv[2] === '--version') {
   }
   mkdirSync('apps/desktop/src-tauri/gen/schemas', { recursive: true });
   writeFileSync('apps/desktop/src-tauri/gen/schemas/capabilities.json', Date.now().toString());
+  if (process.env.EDIT_BUILD_WRAPPER) {
+    const script = 'tools/build-linux-package.sh';
+    const source = readFileSync(script, 'utf8');
+    // Shift Bash's saved read offset while this child still owns the bundle step.
+    writeFileSync(script, '#!/bin/bash\\n# ' + 'padding '.repeat(source.length) + '\\nexit 11\\n');
+  }
 }
 `);
   await put('bin/rustc', '#!/bin/sh\nprintf "rustc fixture\\n"\n');
@@ -2511,6 +2517,23 @@ test('package lock setup failures do not claim an install or build is running', 
   assert.match(failed.stderr, /could not acquire the Linux package lock.*flock exit 71.*filesystem locking support/);
   assert.doesNotMatch(failed.stderr, /another Linux package build/);
   await assert.rejects(stat(join(f.root, 'calls')), { code: 'ENOENT' });
+});
+
+test('rewriting the live packaging wrapper leaves its candidate unqualified', async t => {
+  const f = await fixture(t);
+  const wrapper = join(f.root, 'tools/build-linux-package.sh');
+  const original = await readFile(wrapper);
+  const result = f.run(['--force', 'package:deb'], { EDIT_BUILD_WRAPPER: '1' });
+  assert.notEqual(result.status, 0, result.stdout);
+  assert.match(result.stderr, /Linux packaging script changed during the build.*No completed package receipt/);
+  assert.deepEqual(await f.calls(), ['build']);
+  const receipt = join(f.root, 'target/release/.git-khronos-package-build.v1.json');
+  await assert.rejects(stat(receipt), { code: 'ENOENT' });
+  await stat(receipt + '.pending');
+  await writeFile(wrapper, original);
+  f.ok(['package:deb']);
+  await stat(receipt);
+  assert.equal(await f.builds(), 2);
 });
 
 test('returning to a prior Cargo target rebuilds outputs associated with an older source', async (t) => {
