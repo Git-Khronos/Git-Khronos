@@ -37,15 +37,47 @@ pub fn working_tree_summaries(path: &Path) -> Result<WorkingTreeSummaries, AppEr
         let status = read_summary_status(path)?;
         let Some(status) = status else {
             // A full status stream isn't necessary for either line count.
-            // Use independent bounded sources under the same deadline.
-            let unstaged = read_unstaged_without_status(path).ok();
-            let staged = read_staged_summary(path, true).ok();
-            return Ok(WorkingTreeSummaries { staged, unstaged });
+            return Ok(read_both_recaps(
+                || read_staged_summary(path, true),
+                || read_unstaged_without_status(path),
+            ));
         };
+        if status.has_staged && !status.unstaged_paths.is_empty() {
+            return Ok(read_both_recaps(
+                || read_staged_summary(path, true),
+                || read_unstaged_summary(path, &status),
+            ));
+        }
         Ok(WorkingTreeSummaries {
             staged: read_staged_summary(path, status.has_staged).ok(),
             unstaged: read_unstaged_summary(path, &status).ok(),
         })
+    })
+}
+
+fn read_both_recaps(
+    staged: impl Fn() -> Result<WorkingTreeChangeSummary, AppError> + Sync,
+    unstaged: impl FnOnce() -> Result<WorkingTreeChangeSummary, AppError>,
+) -> WorkingTreeSummaries {
+    std::thread::scope(|scope| {
+        // A slow side must not spend the other side's entire budget. The
+        // child inherits the deadline and token, and explicitly opts out of
+        // lazy fetching rather than relying on the parent's thread-local flag.
+        let child = std::thread::Builder::new()
+            .name("staged-line-recap".into())
+            .spawn_scoped(
+                scope,
+                git_cancellation::inherit(|| without_lazy_fetch(&staged)),
+            );
+        let unstaged = unstaged().ok();
+        let staged = match child {
+            Ok(child) => child
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            Err(_) => staged(),
+        }
+        .ok();
+        WorkingTreeSummaries { staged, unstaged }
     })
 }
 
@@ -362,4 +394,52 @@ fn count_untracked<'a>(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::no_lazy_fetch;
+    use std::sync::{Mutex, mpsc};
+
+    #[test]
+    fn recap_sides_overlap_under_one_fetch_free_deadline() {
+        let (started, staged_start) = mpsc::channel();
+        let (release, released) = mpsc::channel();
+        let released = Mutex::new(released);
+        let result = inspect_recap(|| {
+            let deadline = git_cancellation::deadline();
+            let token = git_cancellation::current().unwrap();
+            Ok(read_both_recaps(
+                || {
+                    assert_eq!(git_cancellation::deadline(), deadline);
+                    assert!(no_lazy_fetch::enabled());
+                    started.send(()).unwrap();
+                    released
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(2))
+                        .unwrap();
+                    assert!(git_cancellation::current().unwrap().is_cancelled());
+                    Err(AppError::new(
+                        "ownedStagedFailure",
+                        "Owned staged failure",
+                        None,
+                    ))
+                },
+                || {
+                    staged_start.recv_timeout(Duration::from_secs(2)).unwrap();
+                    token.cancel();
+                    release.send(()).unwrap();
+                    Ok(WorkingTreeChangeSummary {
+                        additions: 2,
+                        ..Default::default()
+                    })
+                },
+            ))
+        })
+        .unwrap();
+        assert!(result.staged.is_none());
+        assert_eq!(result.unstaged.unwrap().additions, 2);
+    }
 }

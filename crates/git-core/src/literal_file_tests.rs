@@ -2478,6 +2478,15 @@ fn working_tree_recaps_reap_stalled_git_without_misreporting_counts() {
                     (1, 1, false)
                 );
             }
+            "staged" => {
+                let recaps = result.unwrap();
+                let unstaged = recaps.unstaged.unwrap();
+                assert_eq!(
+                    (unstaged.additions, unstaged.deletions, unstaged.partial),
+                    (1, 1, false)
+                );
+                assert!(recaps.staged.is_none());
+            }
             "unstaged" => {
                 let recaps = result.unwrap();
                 let staged = recaps.staged.unwrap();
@@ -2549,6 +2558,10 @@ case "$GIT_KHRONOS_RECAP_FIXTURE_MODE:$3:$4" in
   untracked:diff:--numstat)
     printf '%s\n' "$$" >"$GIT_KHRONOS_RECAP_FIXTURE_MARKER"
     exit 1 ;;
+  staged:diff:--cached)
+    printf '%s\n' "$$" >"$GIT_KHRONOS_RECAP_FIXTURE_MARKER"
+    printf '99\t99\ttracked.txt\000'
+    exec sleep 10 ;;
   unstaged:diff:--numstat)
     printf '%s\n' "$$" >"$GIT_KHRONOS_RECAP_FIXTURE_MARKER"
     printf '99\t99\ttracked.txt\000'
@@ -2568,7 +2581,14 @@ exec "$GIT_KHRONOS_RECAP_FIXTURE_REAL_GIT" "$@"
         std::iter::once(fixture.0.clone()).chain(std::env::split_paths(&original_path)),
     )
     .unwrap();
-    for mode in ["untracked_grew", "untracked", "status", "unstaged", "limit"] {
+    for mode in [
+        "untracked_grew",
+        "untracked",
+        "status",
+        "unstaged",
+        "staged",
+        "limit",
+    ] {
         let result = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "literal_file_tests::working_tree_recaps_reap_stalled_git_without_misreporting_counts", "--nocapture"])
             .env("PATH", &path)

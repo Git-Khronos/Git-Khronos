@@ -70,6 +70,12 @@ pub(super) fn inspect_within<T>(timeout: Duration, action: impl FnOnce() -> T) -
     )
 }
 
+/// Capture the current inspection context for one explicitly owned worker.
+pub(super) fn inherit<T>(action: impl FnOnce() -> T) -> impl FnOnce() -> T {
+    let context = CURRENT.with(|slot| slot.borrow().clone());
+    move || scoped(context, action)
+}
+
 fn scoped<T>(context: Option<Context>, action: impl FnOnce() -> T) -> T {
     struct Restore(Option<Context>);
     impl Drop for Restore {
