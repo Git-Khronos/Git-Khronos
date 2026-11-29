@@ -5603,10 +5603,23 @@ test('keeps graph headers aligned while wide histories scroll horizontally', asy
   ]);
   expect(Math.abs(headerMessageX - rowMessageX)).toBeLessThanOrEqual(1);
 
-  await list.evaluate((element) => {
-    element.scrollLeft = element.scrollWidth;
-    element.dispatchEvent(new Event('scroll'));
+  const styleReadsDuringScroll = await list.evaluate(element => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const readStyle = window.getComputedStyle;
+    let listStyleReads = 0;
+    window.getComputedStyle = (target, pseudo) => {
+      if (target === element) listStyleReads++;
+      return readStyle.call(window, target, pseudo);
+    };
+    try {
+      element.scrollLeft = element.scrollWidth;
+      app.updateGraphViewport(element);
+      return listStyleReads;
+    } finally {
+      window.getComputedStyle = readStyle;
+    }
   });
+  expect(styleReadsDuringScroll).toBe(0);
   await expect(shell).not.toHaveClass(/can-scroll-right/);
   await expect.poll(() => shell.evaluate((element) => getComputedStyle(element, '::after').opacity)).toBe('0');
   const settingsBoxAtEnd = (await settingsButton.boundingBox())!;

@@ -9159,13 +9159,13 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Vertical scrolling only moves the virtualized rows. Horizontal metrics are re-read only when the
-   * list scrolled sideways; resizes and column changes re-sync them through their own paths.
+   * Vertical scrolling only moves the virtualized rows. Sideways scrolling mirrors
+   * the offset without remeasuring scrollbar chrome; resize/column paths do that.
    */
   private updateGraphViewport(list: HTMLElement, resized = false): void {
     this.graphScrollTop.set(list.scrollTop);
     if (resized) this.graphViewportHeight.set(Math.max(COMMIT_ROW_HEIGHT, list.clientHeight));
-    if (resized || list.scrollLeft !== this.graphHeaderScrollLeft) this.syncGraphHeader(list);
+    if (resized || list.scrollLeft !== this.graphHeaderScrollLeft) this.syncGraphHeader(list, resized);
   }
 
   /** The header strip mirrors the history's horizontal scroll and never scrolls vertically. */
@@ -9175,33 +9175,37 @@ export class AppComponent implements OnInit, OnDestroy {
     if (!list || Math.abs(header.scrollLeft - list.scrollLeft) < 1) return;
     // A queued header scroll can arrive after the history has already moved again.
     if (Math.abs(list.scrollLeft - this.graphHeaderScrollLeft) >= 1) {
-      this.syncGraphHeader(list);
+      this.syncGraphHeader(list, false);
       return;
     }
     // Focus moved horizontally into a heading outside the view (for example a resize handle reached
     // with Tab), so scroll the history with it; the list then keeps both aligned within its range.
     if (document.activeElement && header.contains(document.activeElement)) {
       list.scrollLeft = header.scrollLeft;
-      this.syncGraphHeader(list);
+      this.syncGraphHeader(list, false);
     }
     if (Math.abs(header.scrollLeft - list.scrollLeft) >= 1) header.scrollLeft = list.scrollLeft;
   }
 
-  private syncGraphHeader(list = this.commitListElement): void {
+  private syncGraphHeader(list = this.commitListElement, measure = true): void {
     if (!list) {
       this.graphCanScrollLeft.set(false);
       this.graphCanScrollRight.set(false);
       return;
     }
-    const style = getComputedStyle(list);
-    const borders = (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.borderRightWidth) || 0);
-    this.graphScrollbarGutter.set(Math.max(0, list.offsetWidth - list.clientWidth - borders));
-    this.graphViewportWidth.set(list.clientWidth);
-    this.graphHeaderScrollLeft = list.scrollLeft;
+    const width = list.clientWidth;
+    if (measure) {
+      const style = getComputedStyle(list);
+      const borders = (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.borderRightWidth) || 0);
+      this.graphScrollbarGutter.set(Math.max(0, list.offsetWidth - width - borders));
+      this.graphViewportWidth.set(width);
+    }
+    const left = list.scrollLeft;
+    this.graphHeaderScrollLeft = left;
     const header = this.graphColumns()?.nativeElement;
-    if (header && header.scrollLeft !== list.scrollLeft) header.scrollLeft = list.scrollLeft;
-    this.graphCanScrollLeft.set(list.scrollLeft > 1);
-    this.graphCanScrollRight.set(list.scrollLeft + list.clientWidth < list.scrollWidth - 1);
+    if (header && header.scrollLeft !== left) header.scrollLeft = left;
+    this.graphCanScrollLeft.set(left > 1);
+    this.graphCanScrollRight.set(left + width < list.scrollWidth - 1);
   }
 
   private scrollGraphCommitIntoView(
