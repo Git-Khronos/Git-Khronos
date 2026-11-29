@@ -141,7 +141,7 @@ pub fn stash_with_options(path: &Path, options: &StashOptions) -> Result<(), App
             return stash_selected_index(path, &args, &status, paths);
         }
         let selection = selected_stash_paths(path, &status, paths, options.include_untracked)?;
-        let scope = stash_selection_scope(path, &status, &selection)?;
+        let scope = stash_selection_scope(path, &status, &selection, options.mode == "all")?;
         args.extend(["--pathspec-from-file=-", "--pathspec-file-nul"]);
         let output = run_git_with_input_output(path, &args, &scope)?;
         return ensure_success("stash the selected changes", &output);
@@ -233,7 +233,7 @@ fn stash_selected_index(
         ));
     }
     let selection = selected_stash_paths(path, &current, selected, false)?;
-    let scope = stash_selection_scope(path, &current, &selection)?;
+    let scope = stash_selection_scope(path, &current, &selection, false)?;
     let capture = owned.directory.join("index");
     fs::write(&capture, &original).map_err(storage_error)?;
     let capture_env = [("GIT_INDEX_FILE", capture.as_os_str())];
@@ -521,10 +521,52 @@ fn has_selected_descendant(paths: &[String], file: &[u8]) -> bool {
     })
 }
 
+fn ordinary_selected_stash_paths(
+    status: &RepositoryStatus,
+    selection: &StashSelection,
+    index_paths: &HashSet<Vec<u8>>,
+) -> bool {
+    if status.entries_truncated || selection.paths.len() < 48 || !selection.origins.is_empty() {
+        return false;
+    }
+    let modifications: HashSet<_> = status
+        .entries
+        .iter()
+        .filter(|entry| {
+            !entry.conflicted
+                && matches!(entry.index_status.as_str(), " " | "M")
+                && matches!(entry.worktree_status.as_str(), " " | "M")
+                && (entry.index_status == "M" || entry.worktree_status == "M")
+        })
+        .map(|entry| entry.path.as_bytes())
+        .collect();
+    selection.paths.iter().all(|path| {
+        let bytes = path.as_bytes();
+        !path.ends_with('/') && modifications.contains(bytes) && index_paths.contains(bytes)
+    })
+}
+
+fn guarded_stash_inclusions(paths: &[String]) -> Vec<u8> {
+    let mut input = Vec::new();
+    for path in paths {
+        input.extend_from_slice(b":(top,literal)");
+        input.extend_from_slice(path.as_bytes());
+        input.push(0);
+        // Git treats a literal file path as a directory prefix too. Exclude
+        // descendants even if a selected file turns into a directory after
+        // status was read. The index entry itself is not excluded.
+        input.extend_from_slice(b":(top,exclude,literal)");
+        input.extend_from_slice(path.as_bytes());
+        input.extend_from_slice(b"/\0");
+    }
+    input
+}
+
 fn stash_selection_scope(
     path: &Path,
     status: &RepositoryStatus,
     selection: &StashSelection,
+    allow_guarded_inclusions: bool,
 ) -> Result<Vec<u8>, AppError> {
     let output = run_git(path, &["ls-files", "--cached", "-z"])?;
     ensure_success("inspect the selected stash scope", &output)?;
@@ -534,6 +576,8 @@ fn stash_selection_scope(
         .filter(|file| !file.is_empty())
         .map(<[u8]>::to_vec)
         .collect();
+    let guarded =
+        allow_guarded_inclusions && ordinary_selected_stash_paths(status, selection, &known);
     known.extend(
         status
             .entries
@@ -611,12 +655,21 @@ fn stash_selection_scope(
             .unwrap_or(file.as_slice());
         excluded.insert(exclusion.to_vec());
     }
+    if guarded
+        && excluded.len() > paths.len().saturating_mul(2)
+        && paths.iter().all(|file| {
+            fs::symlink_metadata(path.join(file))
+                .is_ok_and(|metadata| metadata.file_type().is_file())
+        })
+    {
+        return Ok(guarded_stash_inclusions(paths));
+    }
     let mut excluded: Vec<_> = excluded.into_iter().collect();
     excluded.sort();
     let mut input = Vec::new();
-    // Only exclusions avoid Git's validation against the current index, which
-    // cannot match an explicitly named staged-deleted path. Their implicit
-    // positive scope is all paths; every unselected indexed/status path and
+    // For complex selections, only exclusions avoid Git's validation against
+    // the current index, which cannot match a staged-deleted path. Their
+    // implicit positive scope is all paths; every unselected index/status path and
     // rename origin above is excluded. NUL framing preserves literal names.
     for file in excluded {
         input.extend_from_slice(b":(top,exclude,literal)");
@@ -814,6 +867,59 @@ fn require_stash_checkout_ready(path: &Path) -> Result<(), AppError> {
 #[cfg(test)]
 mod stash_scope_tests {
     use super::*;
+
+    #[test]
+    fn compact_stash_scope_requires_ordinary_indexed_modifications() {
+        let paths: Vec<_> = (0..48).map(|n| format!("path-{n}")).collect();
+        let mut selection = StashSelection {
+            paths,
+            origins: Vec::new(),
+        };
+        let mut index: HashSet<_> = selection
+            .paths
+            .iter()
+            .map(|path| path.as_bytes().to_vec())
+            .collect();
+        let mut status = RepositoryStatus {
+            entries: selection
+                .paths
+                .iter()
+                .map(|path| WorkingTreeEntry {
+                    path: path.clone(),
+                    previous_path: None,
+                    index_status: " ".into(),
+                    worktree_status: "M".into(),
+                    conflicted: false,
+                })
+                .collect(),
+            ..Default::default()
+        };
+        assert!(ordinary_selected_stash_paths(&status, &selection, &index));
+        for code in ["D", "A", "R", "T", "?"] {
+            status.entries[0].index_status = code.into();
+            assert!(
+                !ordinary_selected_stash_paths(&status, &selection, &index),
+                "{code}"
+            );
+        }
+        status.entries[0].index_status = " ".into();
+        status.entries_truncated = true;
+        assert!(!ordinary_selected_stash_paths(&status, &selection, &index));
+        status.entries_truncated = false;
+        selection.origins.push(b"rename-source".to_vec());
+        assert!(!ordinary_selected_stash_paths(&status, &selection, &index));
+        selection.origins.clear();
+        assert!(index.remove(selection.paths[0].as_bytes()));
+        assert!(!ordinary_selected_stash_paths(&status, &selection, &index));
+    }
+
+    #[test]
+    fn guarded_stash_literals_do_not_grant_directory_prefixes() {
+        assert_eq!(
+            guarded_stash_inclusions(&["a [*]/file?".into(), ":under\nroot".into()]),
+            b":(top,literal)a [*]/file?\0:(top,exclude,literal)a [*]/file?/\0:(top,literal):under\nroot\0:(top,exclude,literal):under\nroot/\0",
+        );
+    }
 
     #[test]
     fn lookup_preserves_literal_stash_scope_boundaries() {
