@@ -1785,7 +1785,7 @@ export class AppComponent implements OnInit, OnDestroy {
       case 'branch': return { ...identity(kind, 'Branch'), kind, branchName: this.currentBranch()?.name ?? null,
         head: this.checkoutDisplayName(), headState: this.currentBranchStateLabel(), branches: this.visibleBranches(),
         previousAvailable: !!repo.headOid && !repo.bare && !this.git.browserPreview() };
-      case 'stash': return { ...identity(kind, 'Stash'), kind, head: this.checkoutDisplayName(), changeCount: repo.status.entryCount };
+      case 'stash': return { ...identity(kind, 'Stash'), kind, head: this.checkoutDisplayName(), changeCount: repo.status.entryCount, stashSaveUnavailable: this.git.stashSaveUnavailableReason() };
       case 'lfs': return repo.lfs.enabled ? { ...identity(kind, 'Git LFS'), kind, lfs: repo.lfs } : null;
       case 'sparseCheckout': return repo.sparseCheckout.enabled
         ? { ...identity('sparse-checkout', 'Sparse checkout', 'sparse'), kind, sparse: repo.sparseCheckout } : null;
@@ -1809,7 +1809,7 @@ export class AppComponent implements OnInit, OnDestroy {
       undoLabel: this.git.undoLabel(), redoLabel: this.git.redoLabel(),
       undoShortcut: this.undoShortcut, redoShortcut: this.redoShortcut,
       primaryShortcut: this.primaryShortcutKey, alternateShortcut: this.alternateShortcutKey,
-      hasChanges: !!repo.status.entryCount, hasStashes: !!repo.stashes.length,
+      stashSaveUnavailable: this.git.stashSaveUnavailableReason(), hasStashes: !!repo.stashes.length,
       lfsEnabled: repo.lfs.enabled, lfsAvailable: repo.lfs.available,
       sparseEnabled: repo.sparseCheckout.enabled,
     };
@@ -8020,7 +8020,8 @@ export class AppComponent implements OnInit, OnDestroy {
 
   protected async stashCurrentChanges(expectedOwner?: RepositoryEditorOwner): Promise<void> {
     const repository = this.git.repository();
-    if (!repository?.status.entryCount || this.git.busy() || (expectedOwner && !this.ownsRepositoryScope(expectedOwner))) return;
+    if (!repository || this.git.stashSaveUnavailableReason() || this.git.busy()
+      || (expectedOwner && !this.ownsRepositoryScope(expectedOwner))) return;
     const owner = { repositoryId: repository.id, repositoryPath: repository.path };
     const message = this.stashMessage();
     const revision = this.stashMessageRevision;
@@ -12604,7 +12605,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if (action === 'stashOptions') {
       // Open a live review, not a Git command. A status refresh can replace
       // the view object while keeping the menu lease and checkout unchanged.
-      if (currentView?.kind === 'stash' && currentView.visit === view.visit && currentView.changeCount > 0) {
+      if (currentView?.kind === 'stash' && currentView.visit === view.visit && !currentView.stashSaveUnavailable) {
         this.openStashOptionsFromToolbar();
       }
       return;
@@ -13583,7 +13584,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   protected openStashOptions(action: StashDialogRequest['action'], stash?: StashEntry, explicitReturnFocus?: HTMLElement | null): void {
     const repository = this.git.repository();
-    if (!repository || this.git.busy()) return;
+    if (!repository || this.git.busy() || (action === 'save' && this.git.stashSaveUnavailableReason())) return;
     if (stash && !this.git.requireRecoveryRepository(this.stashActionRepositoryId(stash) ?? '')) return;
     const menu = this.contextMenu();
     const branch = action === 'switch' ? repository.branches.find(candidate =>

@@ -24,7 +24,7 @@ export interface CompactRepositoryActionsView {
   readonly redoShortcut: string;
   readonly primaryShortcut: string;
   readonly alternateShortcut: string;
-  readonly hasChanges: boolean;
+  readonly stashSaveUnavailable: string | null;
   readonly hasStashes: boolean;
   readonly lfsEnabled: boolean;
   readonly lfsAvailable: boolean;

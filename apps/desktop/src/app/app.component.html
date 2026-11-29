@@ -1220,7 +1220,7 @@
             </div>
             @if (workingTreeOptionsOpen()) {
               <div #workingTreeOptionsMenu class="toolbar-menu panel-options-menu" role="menu" aria-label="Working directory options" (keydown)="handleWorkingTreeOptionsKeydown($event)">
-                <button type="button" role="menuitem" [disabled]="!git.repository()?.status?.entryCount || git.busy()" (click)="openStashOptions('save')"><gk-icon name="archive" [size]="13" /><span><strong>Stash with options…</strong><small>Selected files, keep staged contents, or staged-only</small></span></button>
+                <button type="button" role="menuitem" [disabled]="!!git.stashSaveUnavailableReason() || git.busy()" (click)="openStashOptions('save')"><gk-icon name="archive" [size]="13" /><span><strong>Stash with options…</strong><small>{{ git.stashSaveUnavailableReason() ?? 'Selected files, keep staged contents, or staged-only' }}</small></span></button>
                 <button type="button" role="menuitem" [disabled]="!(repo.status.unstaged + repo.status.untracked) || git.busy()" (click)="workingTreeOptionsOpen.set(false); requestBulkDiscard(false, workingTreeOptionsToggle)"><gk-icon name="trash" [size]="13" /><span><strong>Discard all unstaged…</strong><small>Preview all files; preserve staged changes</small></span></button>
                 <button type="button" role="menuitem" [disabled]="!unstagedEntries().length || git.busy()" (click)="startDiscardSelection()"><gk-icon name="check" [size]="13" /><span><strong>Select files for discard</strong><small>Choose only the unstaged files to discard</small></span></button>
                 <button type="button" role="menuitem" [disabled]="git.busy()" (click)="workingTreeOptionsOpen.set(false); openSavedDiscards()"><gk-icon name="archive-restore" [size]="13" /><span><strong>Recover discarded…</strong><small>Restore or remove saved bulk-discard captures</small></span></button>
@@ -1361,7 +1361,7 @@
           <div class="commit-action-tabs" role="toolbar" aria-label="Working tree actions">
             <span class="commit-action-heading"><gk-icon name="git-commit" [size]="12" /><strong>Commit</strong></span>
             <span class="commit-action-spacer"></span>
-            <button type="button" title="Stash all changes" aria-label="Stash all changes" [disabled]="!repo.status.entryCount || git.busy()" (click)="stashCurrentChanges()"><gk-icon name="archive" [size]="13" /><span>Stash</span></button>
+            <button type="button" [title]="git.stashSaveUnavailableReason() ?? 'Stash all changes, including untracked files'" aria-label="Stash all changes" [disabled]="!!git.stashSaveUnavailableReason() || git.busy()" (click)="stashCurrentChanges()"><gk-icon name="archive" [size]="13" /><span>Stash</span></button>
             <button type="button" title="Pop latest stash" aria-label="Pop latest stash" [disabled]="!repo.stashes.length || git.busy()" (click)="git.popStash(repo.stashes[0], repo.id)"><gk-icon name="archive-restore" [size]="13" /><span>Pop</span></button>
           </div>
           <form novalidate class="commit-form" (submit)="$event.preventDefault(); commit()">

@@ -391,3 +391,36 @@ test('stash-and-switch is explicit and leases both branch tips', async ({ page }
   expect(args).toMatchObject({ name: 'feature/partial-staging', expectedHead: expect.stringMatching(/^[0-9a-f]{40}$/),
     expectedTarget: expect.stringMatching(/^[0-9a-f]{40}$/) });
 });
+
+test('stash entry points explain why an unborn checkout cannot save a stash', async ({ page }) => {
+  await page.evaluate(() => {
+    const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const active = git.repository();
+    git.repositories.update((repositories: any[]) => repositories.map(repository => repository.id === active.id
+      ? { ...repository, headOid: null, commits: [] } : repository));
+  });
+  const reason = 'Create the first commit before stashing changes.';
+  const workingTree = page.getByRole('toolbar', { name: 'Working tree actions' });
+  const quick = workingTree.getByRole('button', { name: 'Stash all changes' });
+  await expect(quick).toBeDisabled();
+  await expect(quick).toHaveAttribute('title', reason);
+
+  await page.getByRole('button', { name: 'Stash options', exact: true }).click();
+  const toolbar = page.getByRole('menu', { name: 'Stash options' });
+  for (const name of [/^Stash all changes/, /^Stash with options/]) {
+    const item = toolbar.getByRole('menuitem', { name });
+    await expect(item).toBeDisabled();
+    await expect(item).toContainText(reason);
+  }
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  await palette.getByRole('combobox').fill('stash');
+  for (const name of [/^Stash Changes/, /^Stash with options/]) {
+    const option = palette.getByRole('option', { name });
+    await expect(option).toBeDisabled();
+    await expect(option).toContainText(reason);
+  }
+  expect(await page.evaluate(() => (window as any).__stashCalls.some((call: any) =>
+    call.command === 'stash_changes' || call.command === 'stash_selected'))).toBe(false);
+});

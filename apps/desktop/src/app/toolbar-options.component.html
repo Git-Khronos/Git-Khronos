@@ -65,8 +65,8 @@
       <span><small>Working directory</small><strong>{{ menu.head }}</strong></span>
       <b>{{ menu.changeCount }} {{ menu.changeCount === 1 ? 'change' : 'changes' }}</b>
     </header>
-    <button type="button" role="menuitem" (click)="activate.emit('stashAll')" [disabled]="!menu.changeCount || menu.busy"><gk-icon name="archive" [size]="13" /><span><strong>Stash all changes</strong><small>Save staged, unstaged, and untracked files</small></span></button>
-    <button type="button" role="menuitem" (click)="activate.emit('stashOptions')" [disabled]="!menu.changeCount || menu.busy"><gk-icon name="settings" [size]="13" /><span><strong>Stash with options…</strong><small>Choose which changes and files to save</small></span></button>
+    <button type="button" role="menuitem" (click)="activate.emit('stashAll')" [disabled]="!!menu.stashSaveUnavailable || menu.busy"><gk-icon name="archive" [size]="13" /><span><strong>Stash all changes</strong><small>{{ menu.stashSaveUnavailable ?? 'Save staged, unstaged, and untracked files' }}</small></span></button>
+    <button type="button" role="menuitem" (click)="activate.emit('stashOptions')" [disabled]="!!menu.stashSaveUnavailable || menu.busy"><gk-icon name="settings" [size]="13" /><span><strong>Stash with options…</strong><small>{{ menu.stashSaveUnavailable ?? 'Choose which changes and files to save' }}</small></span></button>
   }
   @case ('lfs') {
     <div class="lfs-menu-status"><gk-icon name="server" [size]="15" /><span><strong>Git LFS</strong><small>{{ lfsCheckoutSummary(menu.lfs) }}</small></span></div>

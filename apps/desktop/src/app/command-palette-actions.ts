@@ -32,6 +32,7 @@ export function buildCommandActions(source: CommandPaletteActionSources, search:
   const busy = source.git.busy();
   const fetchUnavailable = source.fetchAllUnavailableReason();
   const repositoryReadScope = source.git.activeRepositoryReadScope();
+  const stashSaveUnavailable = source.git.stashSaveUnavailableReason();
   const canReviewStash = !!repository?.headOid && !repository.bare && !repository.status.conflicted && !busy;
   const bisectTarget = source.bisectVoteTarget();
   const bisectOid = bisectTarget ? bisectTarget.candidate.oid.slice(0, 7) : 'unavailable';
@@ -96,8 +97,8 @@ export function buildCommandActions(source: CommandPaletteActionSources, search:
     { id: 'stage-all', group: 'Working Tree', label: 'Stage All Changes', detail: repository?.status.conflicted ? 'Resolve conflicts before staging all files' : 'Add every current working-tree change to the index', enabled: !!repository && !repository.bare && repository.status.unstaged + repository.status.untracked > 0 && !repository.status.conflicted && !busy, icon: 'check', workingTreeScope: repositoryReadScope },
     { id: 'unstage-all', group: 'Working Tree', label: 'Unstage All Changes', detail: repository?.status.conflicted ? 'Resolve conflicts before unstaging all files' : 'Move every staged change back to the working tree', enabled: !!repository && !repository.bare && repository.status.staged > 0 && !repository.status.conflicted && !busy, icon: 'reset', workingTreeScope: repositoryReadScope },
     { id: 'discard-all-unstaged', group: 'Working Tree', label: 'Discard All Unstaged Changes…', detail: 'Preview all unstaged files, including filtered files; preserve staged changes', enabled: !!repository && !repository.bare && !busy && repository.status.unstaged + repository.status.untracked > 0, icon: 'trash', workingTreeScope: repositoryReadScope },
-    { id: 'stash', group: 'Working Tree', label: 'Stash Changes', detail: 'Stash tracked and untracked changes', enabled: !!repository?.status.entryCount && !busy, icon: 'archive' },
-    { id: 'stash-review', group: 'Working Tree', label: 'Stash with options…', detail: 'Review files, untracked changes, and staged-only or keep-index mode', enabled: canReviewStash && !!repository?.status.entryCount, icon: 'archive', stashReview: { scope: repositoryReadScope, action: 'save' } },
+    { id: 'stash', group: 'Working Tree', label: 'Stash Changes', detail: stashSaveUnavailable ?? 'Stash tracked and untracked changes', enabled: !stashSaveUnavailable && !busy, icon: 'archive' },
+    { id: 'stash-review', group: 'Working Tree', label: 'Stash with options…', detail: stashSaveUnavailable ?? 'Review files, untracked changes, and staged-only or keep-index mode', enabled: !stashSaveUnavailable && !busy, icon: 'archive', stashReview: { scope: repositoryReadScope, action: 'save' } },
     { id: 'apply-stash', group: 'Working Tree', label: 'Apply Latest Stash', detail: 'Apply the newest stash without removing it', enabled: !!repository?.stashes.length && !busy, icon: 'archive-restore', stashTarget: repository?.stashes[0] ? { repositoryId: repository.id, stash: repository.stashes[0] } : undefined },
     { id: 'pop', group: 'Working Tree', label: 'Pop Latest Stash', detail: 'Apply and remove the newest stash', enabled: !!repository?.stashes.length && !busy, icon: 'archive-restore', stashTarget: repository?.stashes[0] ? { repositoryId: repository.id, stash: repository.stashes[0] } : undefined },
     { id: 'working-tree', group: 'Working Tree', label: 'View Working Directory Changes', detail: 'Return to staging and commit preparation', enabled: !!repository, icon: 'file' },

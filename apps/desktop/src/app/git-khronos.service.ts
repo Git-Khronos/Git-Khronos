@@ -317,6 +317,14 @@ export class GitKhronosService implements OnDestroy {
   readonly repository = computed(
     () => this.repositories().find((repository) => repository.id === this.activeRepositoryId()) ?? null,
   );
+  readonly stashSaveUnavailableReason = computed(() => {
+    const repository = this.repository();
+    if (!repository || repository.bare) return 'Open a working checkout before creating a stash.';
+    if (!repository.headOid) return 'Create the first commit before stashing changes.';
+    if (repository.status.conflicted) return 'Resolve conflicts before stashing changes.';
+    if (!repository.status.entryCount) return 'There are no changes to stash.';
+    return null;
+  });
   // Set before the first render as well as on explicit initialization, so
   // restoring a saved native checkout does not eagerly instantiate Welcome.
   private readonly startupRestoreWorkspace = signal(this.savedStartupWorkspace());
