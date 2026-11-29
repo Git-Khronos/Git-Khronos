@@ -51,6 +51,10 @@ Edits confined to Angular's production bundle budgets run the budget tests
 and a production build, without starting browsers. Other Angular workspace
 configuration changes still require broad validation and a production build.
 This plan never replaces hosted CI or exact-artifact release qualification.
+For file-menu changes, `pnpm nx run desktop:e2e:file-actions` checks
+keyboard focus, clipboard, rename paths and committed-history navigation
+without running the full workspace suite.
+
 
 For repeated browser-only checks during an edit, reuse a known local
 development server instead of starting Angular for every run. In one shell:

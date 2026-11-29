@@ -24,7 +24,7 @@ const profiles = [
   [/^graph-viewport\.component\.(?:ts|html|scss)$/, 'graph'],
   [/^(?:discard-recovery-display\.ts|saved-discard-list\.component\.(?:ts|html|scss))$/, 'discard'],
   [/^stash-(?:options|delete|clear)-dialog\.component\.(?:ts|html|scss)$/, 'stash'],
-  [/^(?:file-history|history-search)\.component\.(?:ts|html|scss)$/, 'history-search'],
+  [/^history-search\.component\.(?:ts|html|scss)$/, 'history-search'],
   [/^fetch-options-dialog\.component\.(?:ts|html|scss)$/, 'transport'],
   [/^git-documentation(?:-dialog\.component|\.service)\.(?:ts|html|scss)$/, 'git-documentation'],
   [/^application-updates-dialog\.component\./, 'updates'],
@@ -39,6 +39,7 @@ const rendererSourceChecks = [
   [/^git-documentation-topics\.ts$/, 'git-documentation', 'git-documentation-topics.spec.ts'],
 ];
 const rendererFixtureSpecs = new Map([
+  ['e2e/renderer/history-search-fixture.ts', ['file-action-menu', 'history-search']],
   ['e2e/renderer/preview-repository-ready.ts', [
     'branch-rename-scope', 'branch-workflows', 'confirmation-keyboard', 'history-review-loading', 'lfs-tracking', 'mainline-replay', 'operation-recovery',
     'ordered-revert', 'rebase-split', 'repository-confirmation-scope', 'stash-action-lifecycle', 'stash-delete-lifecycle', 'stash-review-scope',
@@ -59,7 +60,7 @@ const mailFixtureTargets = new Map([
 const packagedScenarios = new Map([
   ['tools/native_authentication_scenarios.py', ['native-authentication-prompt']],
   ['tools/native_application_updates_scenarios.py', ['native-application-updates', 'native-application-update-release-link']],
-  ['tools/native_clipboard_fixture.py', ['native-application-updates', 'native-kernel-submission']],
+  ['tools/native_clipboard_fixture.py', ['native-application-updates', 'native-kernel-submission', 'native-file-menu-copy']],
   ['tools/native_desktop_launcher_fixture.py', ['native-git-documentation', 'native-application-update-release-link', 'native-file-manager-launch']],
   ['tools/native_file_manager_scenarios.py', ['native-file-manager-launch']],
   ['tools/native_setup_keyboard_scenarios.py', ['native-setup-keyboard']],
@@ -370,7 +371,7 @@ for (const path of changed) {
   } else if (gitCoreModule === 'history_search' && existsSync(join(cwd, path))
     && targets()['git-core-unit-test']?.options?.command === 'cargo test --locked -p git-khronos-git-core --lib --') {
     gitCoreModules.add('history_search::');
-    for (const spec of ['history-search', 'history-search-lifecycle', 'history-comparison-lifecycle', 'blame-pages']) {
+    for (const spec of ['history-search', 'history-search-lifecycle', 'history-comparison-lifecycle', 'blame-pages', 'file-action-menu']) {
       specs.add(`e2e/renderer/${spec}.spec.ts`);
     }
     nativeSuites.add('native-file-history');
@@ -448,9 +449,20 @@ for (const path of changed) {
     nativeSuites.add('native-application-updates');
     nativeSuites.add('native-application-update-release-link');
     plan = 'updates renderer and optional packaged dialog checks';
+  } else if (/^file-action-menu\.component\.(?:ts|html|scss)$/.test(path.slice(prefix.length))
+    && path.startsWith(prefix) && existsSync(join(cwd, path))) {
+    selected.add('file-actions');
+    nativeSuites.add('native-file-menu-copy').add('native-working-file-history');
+    plan = 'file menu keyboard and clipboard checks; optional packaged clipboard and committed history';
+  } else if (/^file-history\.component\.(?:ts|html|scss)$/.test(path.slice(prefix.length))
+    && path.startsWith(prefix) && existsSync(join(cwd, path))) {
+    selected.add('file-actions').add('history-search');
+    nativeSuites.add('native-file-history');
+    plan = 'committed file actions, history pagination and optional packaged file history';
   } else if (path === prefix + 'file-blame.component.ts' && existsSync(join(cwd, path))) {
     specs.add('e2e/renderer/blame-pages.spec.ts');
     specs.add('e2e/renderer/history-search.spec.ts');
+    specs.add('e2e/renderer/file-action-menu.spec.ts');
     nativeSuites.add('native-file-history');
     plan = 'blame pagination, navigation and optional packaged file history';
   } else if (path === prefix + 'authentication.component.ts' && existsSync(join(cwd, path))) {

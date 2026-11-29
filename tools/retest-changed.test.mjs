@@ -400,7 +400,8 @@ test('file and repository history panels share one focused search retest', t => 
   f.write('apps/desktop/src/app/history-search.component.ts');
   f.write('e2e/renderer/history-search-lifecycle.spec.ts');
   const plan = f.run();
-  assert.equal(plan.match(/"desktop:e2e:history-search"/g)?.length, 1);
+  assert.equal(plan.match(/"desktop:e2e"/g)?.length, 1);
+  assert.match(plan, /"desktop:e2e".*file-action-menu.*history-search/);
   assert.ok(!plan.includes('e2e/renderer/history-search-lifecycle[.]spec[.]ts$'));
   assert.doesNotMatch(plan, /"desktop:e2e:history"|desktop:check/);
 });
@@ -1087,7 +1088,7 @@ test('history and blame changes share a focused browser boot and packaged file h
   const f = fixture(t);
   const core = 'crates/git-core/src/history_search.rs';
   const blame = 'apps/desktop/src/app/file-blame.component.ts';
-  const specs = ['history-search', 'history-search-lifecycle', 'history-comparison-lifecycle', 'blame-pages'];
+  const specs = ['history-search', 'history-search-lifecycle', 'history-comparison-lifecycle', 'blame-pages', 'file-action-menu'];
   f.write('candidate.deb');
   for (const spec of specs) f.write(`e2e/renderer/${spec}.spec.ts`);
   f.commit();
@@ -1103,6 +1104,26 @@ test('history and blame changes share a focused browser boot and packaged file h
   const blameOnly = f.run('--path', blame);
   assert.match(blameOnly, /blame-pages\[\.\]spec/);
   assert.doesNotMatch(blameOnly, /history-comparison-lifecycle|desktop:git-core-unit-test|desktop:check/);
+});
+
+test('file action menu changes select focused keyboard and package checks', t => {
+  const f = fixture(t);
+  f.write('candidate.deb');
+  f.write('e2e/renderer/file-action-menu.spec.ts');
+  f.write('e2e/renderer/history-search.spec.ts');
+  f.commit();
+  const menu = 'apps/desktop/src/app/file-action-menu.component.html';
+  const shared = 'e2e/renderer/history-search-fixture.ts';
+  f.write(menu);
+  f.write(shared);
+  const plan = f.run('--path', menu, '--native-package', 'candidate.deb');
+  assert.match(plan, /"desktop:e2e:file-actions"/);
+  assert.match(plan, /"desktop:native-file-menu-copy".*"--expect-package-sha256"/);
+  assert.match(plan, /"desktop:native-working-file-history".*"--expect-package-sha256"/);
+  assert.doesNotMatch(plan, /"desktop:e2e"|workspace[.]spec|desktop:check|desktop:native-full/);
+  const fixturePlan = f.run('--path', shared);
+  assert.match(fixturePlan, /"desktop:e2e".*file-action-menu.*history-search/);
+  assert.doesNotMatch(fixturePlan, /workspace[.]spec|desktop:check|desktop:native-full/);
 });
 
 test('tracked-file fixture edits select search, rename history, and clipboard acceptance', t => {
@@ -1433,6 +1454,7 @@ test('Updates dialog and shared clipboard edits select their packaged consumers'
   const clipboardPlan = f.run('--path', clipboard, ...args);
   assert.match(clipboardPlan, /"desktop:native-application-updates"/);
   assert.match(clipboardPlan, /"desktop:native-kernel-submission"/);
+  assert.match(clipboardPlan, /"desktop:native-file-menu-copy".*"--expect-package-sha256"/);
   assert.doesNotMatch(clipboardPlan, /desktop:native-application-update-release-link/);
 });
 
