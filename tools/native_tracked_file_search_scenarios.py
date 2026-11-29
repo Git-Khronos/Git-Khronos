@@ -47,7 +47,7 @@ def tracked_file_search_cancellation(driver, fixtures, report):
     gate = fixtures.history_gate
     operation = str(uuid.uuid4())
     (gate / 'target').write_text(str(repository))
-    (gate / 'mode').write_text(':(icase,glob)**/*obsolete-search*')
+    (gate / 'mode').write_text(':(icase)*obsolete-search*')
     (gate / 'hold').touch()
     try:
         driver.script("""window.__ownedCancelledSearch = null;

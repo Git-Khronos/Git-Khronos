@@ -1883,9 +1883,11 @@ pub fn search_tracked_files(
             None,
         ));
     }
+    // Default Git pathspec wildcards span directory separators. Unlike
+    // glob magic, one pattern therefore covers names and descendants.
     let pathspec = query.is_ascii().then(|| {
         format!(
-            ":(icase,glob)**/*{}*",
+            ":(icase)*{}*",
             query.chars().fold(String::new(), |mut escaped, character| {
                 match character {
                     '*' => escaped.push_str("[*]"),
@@ -1899,14 +1901,9 @@ pub fn search_tracked_files(
             })
         )
     });
-    // A glob's terminal * cannot cross a slash. Include descendants when
-    // the last part of the query matches a directory, not just a filename.
-    let descendants = pathspec.as_ref().map(|pathspec| format!("{pathspec}/**"));
     let mut arguments = vec!["ls-files", "-z", "--cached", "--deduplicate"];
-    let max_bytes = if let (Some(pathspec), Some(descendants)) =
-        (pathspec.as_deref(), descendants.as_deref())
-    {
-        arguments.extend(["--", pathspec, descendants]);
+    let max_bytes = if let Some(pathspec) = pathspec.as_deref() {
+        arguments.extend(["--", pathspec]);
         MAX_TRACKED_FILE_SEARCH_BYTES
     } else {
         MAX_UNICODE_FILE_SEARCH_BYTES
@@ -13740,6 +13737,23 @@ exec "$GIT_KHRONOS_OWNED_SLOW_LFS_REAL_GIT" "$@"
         let limited = search_tracked_files(&repo.path, "app[old]", 2).unwrap();
         assert_eq!(limited.paths, expected[..2]);
         assert!(limited.truncated);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn tracked_file_search_treats_wildcards_and_backslashes_literally() {
+        let repo = TestRepository::new();
+        for path in [r"odd[*]?\.txt", "odd[s]x.txt", "odd.txt"] {
+            repo.write(path, "tracked");
+        }
+        stage_all(&repo.path).unwrap();
+
+        let expected = [r"odd[*]?\.txt"];
+        for query in ["[*]", "*]?", r"?\", r"odd[*]?\.txt"] {
+            let result = search_tracked_files(&repo.path, query, 10).unwrap();
+            assert_eq!(result.paths, expected, "query {query}");
+            assert!(!result.truncated);
+        }
     }
 
     #[test]
