@@ -30,6 +30,10 @@ def copy_file_paths_from_native_menus(driver, fixtures, report):
             driver.wait('return !!document.querySelector(' + json.dumps(opener) + ')')
             driver.script('document.querySelector(arguments[0]).focus()', opener)
             driver.key('\ue03a', modifiers=('\ue008',))  # Shift+F10: native keyboard context menu.
+        if previous:
+            heading = driver.wait("""const node = document.querySelector('gk-file-action-menu .previous-path');
+              return node ? {text: node.textContent.trim(), path: node.title} : null;""")
+            assert heading == {'text': 'Previous: ' + path, 'path': path}, heading
         title = 'Copy previous file path' if previous else 'Copy file path'
         driver.activate_visible_by_key('gk-file-action-menu [role=menuitem]', title)
         driver.wait("return document.querySelector('[data-git-operation-status]')?.textContent.includes("

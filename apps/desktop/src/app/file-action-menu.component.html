@@ -1,7 +1,11 @@
 @let request = context();
 @if (request.kind === 'file') {
   @let menu = request.value;
-  <div class="context-heading"><span>{{ menu.conflicted ? 'Conflicted file' : menu.staged ? 'Staged file' : menu.untracked ? 'Untracked file' : 'Modified file' }}</span><strong>{{ menu.path }}</strong></div>
+  <div class="context-heading"><span>{{ menu.conflicted ? 'Conflicted file' : menu.staged ? 'Staged file' : menu.untracked ? 'Untracked file' : 'Modified file' }}</span><strong [title]="menu.path">{{ menu.path }}</strong>
+    @if (menu.renameSource && menu.renameSource !== menu.path) {
+      <small class="previous-path" [title]="menu.renameSource">Previous: {{ menu.renameSource }}</small>
+    }
+  </div>
   @if (menu.conflicted) {
     <button type="button" role="menuitem" (click)="choose('merge-tool')"><span><gk-icon name="merge" [size]="13" /></span>Open Merge Tool</button>
     <button type="button" role="menuitem" [disabled]="!menu.content" (click)="choose('content')"><span><gk-icon name="file" [size]="13" /></span>Preview file content</button>
@@ -31,7 +35,11 @@
   }
 } @else {
   @let menu = request.value;
-  <div class="context-heading"><span>{{ menu.paths.length === 1 ? 'File' : menu.paths.length + ' files selected' }} at {{ menu.oid.slice(0, 8) }}</span><strong>{{ menu.paths.length === 1 ? menu.file.path : 'Restore or inspect the focused file' }}</strong></div>
+  <div class="context-heading"><span>{{ menu.paths.length === 1 ? 'File' : menu.paths.length + ' files selected' }} at {{ menu.oid.slice(0, 8) }}</span><strong [attr.title]="menu.paths.length === 1 ? menu.file.path : null">{{ menu.paths.length === 1 ? menu.file.path : 'Restore or inspect the focused file' }}</strong>
+    @if (menu.paths.length === 1 && menu.file.previousPath && menu.file.previousPath !== menu.file.path) {
+      <small class="previous-path" [title]="menu.file.previousPath">Previous: {{ menu.file.previousPath }}</small>
+    }
+  </div>
   <button type="button" role="menuitem" (click)="choose('changes')"><span><gk-icon name="file" [size]="13" /></span>View changes</button>
   <button type="button" role="menuitem" [disabled]="!menu.content" (click)="choose('content')"><span><gk-icon name="file" [size]="13" /></span>Preview file content</button>
   <button type="button" role="menuitem" (click)="choose('history')"><span><gk-icon name="history" [size]="13" /></span>View file history</button>

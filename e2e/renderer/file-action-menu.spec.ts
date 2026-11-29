@@ -234,6 +234,9 @@ test.describe('committed file actions', () => {
     const row = page.getByRole('button', { name: `View staged changes in ${renamed}`, exact: true });
     for (const label of ['Copy previous file path', 'Copy file path']) {
       await row.press('Shift+F10');
+      const heading = page.getByRole('menu').locator('.context-heading');
+      await expect(heading.getByText(renamed, { exact: true })).toHaveAttribute('title', renamed);
+      await expect(heading.getByText(`Previous: ${original}`, { exact: true })).toHaveAttribute('title', original);
       await page.getByRole('menuitem', { name: label, exact: true }).press('Enter');
       await expect(row).toBeFocused();
     }
@@ -262,6 +265,9 @@ test.describe('committed file actions', () => {
     await page.locator(`.commit-row[data-commit-oid="${oid}"]`).first().click();
     const row = page.getByRole('button', { name: `Open diff for ${original} renamed to ${renamed}`, exact: true });
     await row.press('Shift+F10');
+    const heading = page.getByRole('menu').locator('.context-heading');
+    await expect(heading.getByText(renamed, { exact: true })).toHaveAttribute('title', renamed);
+    await expect(heading.getByText(`Previous: ${original}`, { exact: true })).toHaveAttribute('title', original);
     await page.getByRole('menuitem', { name: 'Copy previous file path', exact: true }).press('Enter');
     await expect(row).toBeFocused();
     expect(await page.evaluate(() => (window as any).__renameClipboard)).toEqual([original]);
