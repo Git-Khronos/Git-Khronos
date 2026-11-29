@@ -4388,6 +4388,22 @@ suite checks no checkout mutations and exercises opening a matching
 descendant's history through the palette. The timing fixture and exact-package
 receipts are retained under `target/local-review/native-150k-tracked-search.Ri5WJZ`.
 
+### Selected stash: scope planning versus Git execution
+
+For 512 selections from a synthetic inventory of 100,000 paths, the
+optimized Rust scope builder produced the same literal exclusions in about
+25 ms instead of 410 ms. With one selected path, the linear scan was faster,
+so the app still uses it for small selections.
+
+Do not infer an end-to-end speedup from that microbenchmark. In a packaged
+20,000-path fixture with 512 selected changes, IPC timings varied widely.
+A separate Git Trace2 run measured 11.72 seconds of an 11.87-second IPC in
+`git stash push` itself. Both packages saved exactly the requested files
+and retained unselected tracked and untracked changes. Reducing Git
+execution time without weakening path isolation is the larger remaining
+opportunity. The fixture, package checksums and receipts are under
+`target/local-review/native-stash-scope-performance.ZITQN9`.
+
 Shared-reference fixtures create local branches, remote-tracking branches, and
 tags with matching names. Under both `core.warnAmbiguousRefs` settings, native
 snapshots must retain namespace-relative names and the correct upstream. Tag
