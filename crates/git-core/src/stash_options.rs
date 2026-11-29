@@ -467,6 +467,60 @@ fn selected_stash_paths(
     })
 }
 
+fn ancestors(path: &[u8]) -> impl Iterator<Item = &[u8]> {
+    path.iter()
+        .enumerate()
+        .filter(|&(_, byte)| *byte == b'/')
+        .map(|(offset, _)| &path[..offset])
+}
+
+struct IndexedStashPaths<'a> {
+    raw: HashSet<&'a [u8]>,
+    raw_parents: HashSet<&'a [u8]>,
+    normalized: HashSet<&'a [u8]>,
+    normalized_parents: HashSet<&'a [u8]>,
+}
+
+impl<'a> IndexedStashPaths<'a> {
+    fn new(paths: &'a [String]) -> Self {
+        let raw: HashSet<_> = paths.iter().map(|path| path.as_bytes()).collect();
+        let raw_parents = raw.iter().copied().flat_map(ancestors).collect();
+        let normalized: HashSet<_> = raw
+            .iter()
+            .map(|path| path.strip_suffix(b"/").unwrap_or(path))
+            .collect();
+        let normalized_parents = normalized.iter().copied().flat_map(ancestors).collect();
+        Self {
+            raw,
+            raw_parents,
+            normalized,
+            normalized_parents,
+        }
+    }
+
+    fn selected(&self, file: &[u8]) -> bool {
+        self.raw.contains(file)
+            || ancestors(file).any(|parent| self.raw.contains(&file[..=parent.len()]))
+    }
+
+    fn has_selected_descendant(&self, file: &[u8]) -> bool {
+        self.raw_parents.contains(file)
+    }
+
+    fn intersects(&self, file: &[u8]) -> bool {
+        let file = file.strip_suffix(b"/").unwrap_or(file);
+        self.normalized.contains(file)
+            || self.normalized_parents.contains(file)
+            || ancestors(file).any(|parent| self.normalized.contains(parent))
+    }
+}
+
+fn has_selected_descendant(paths: &[String], file: &[u8]) -> bool {
+    paths.iter().any(|selected| {
+        selected.as_bytes().starts_with(file) && selected.as_bytes().get(file.len()) == Some(&b'/')
+    })
+}
+
 fn stash_selection_scope(
     path: &Path,
     status: &RepositoryStatus,
@@ -527,32 +581,35 @@ fn stash_selection_scope(
             );
         }
     }
+    // Keep the cheap linear scan for small sets. On a large index, each
+    // file and its directory prefixes would otherwise scan every selection.
+    let paths = &selection.paths;
+    let lookup = (known.len() >= 1_024 && paths.len() >= 48).then(|| IndexedStashPaths::new(paths));
     let mut excluded = HashSet::new();
     for file in known {
-        if selected_path(&selection.paths, &file) {
+        if lookup.as_ref().map_or_else(
+            || selected_path(paths, &file),
+            |index| index.selected(&file),
+        ) {
             continue;
         }
         // Excluding a parent would also exclude a selected descendant. Such a
         // file/directory transition needs the linked change selected too.
-        if selection.paths.iter().any(|selected| {
-            selected.as_bytes().starts_with(&file)
-                && selected.as_bytes().get(file.len()) == Some(&b'/')
-        }) {
+        if lookup.as_ref().map_or_else(
+            || has_selected_descendant(paths, &file),
+            |index| index.has_selected_descendant(&file),
+        ) {
             return Err(overlapping_selection());
         }
-        let mut exclusion = file.clone();
-        for (offset, _) in file.iter().enumerate().filter(|(_, byte)| **byte == b'/') {
-            let prefix = &file[..offset];
-            if !selection
-                .paths
-                .iter()
-                .any(|selected| intersects(selected.as_bytes(), prefix))
-            {
-                exclusion = prefix.to_vec();
-                break;
-            }
-        }
-        excluded.insert(exclusion);
+        let exclusion = ancestors(&file)
+            .find(|prefix| {
+                !lookup.as_ref().map_or_else(
+                    || paths.iter().any(|path| intersects(path.as_bytes(), prefix)),
+                    |index| index.intersects(prefix),
+                )
+            })
+            .unwrap_or(file.as_slice());
+        excluded.insert(exclusion.to_vec());
     }
     let mut excluded: Vec<_> = excluded.into_iter().collect();
     excluded.sort();
@@ -752,4 +809,64 @@ fn require_stash_checkout_ready(path: &Path) -> Result<(), AppError> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod stash_scope_tests {
+    use super::*;
+
+    #[test]
+    fn lookup_preserves_literal_stash_scope_boundaries() {
+        let paths = [
+            "selected",
+            "some/child/file",
+            "other/dir/",
+            "weird [*]\n/name",
+            "two//slashes//",
+        ]
+        .map(str::to_owned);
+        let lookup = IndexedStashPaths::new(&paths);
+        for file in [
+            &b"selected"[..],
+            b"selected/child",
+            b"selected-neighbor",
+            b"some",
+            b"some/child",
+            b"some/child/file",
+            b"some/child/file/another",
+            b"some/childish",
+            b"other",
+            b"other/dir",
+            b"other/dir/",
+            b"other/dir/descendant",
+            b"other/dirty",
+            b"weird [*]\n/name",
+            b"weird [*]\n/\xff",
+            b"two/",
+            b"two//slashes",
+            b"two//slashes//child",
+            b"two//slashes/child",
+        ] {
+            assert_eq!(
+                lookup.selected(file),
+                selected_path(&paths, file),
+                "{file:?}"
+            );
+            assert_eq!(
+                lookup.has_selected_descendant(file),
+                paths.iter().any(|selected| {
+                    selected.as_bytes().starts_with(file)
+                        && selected.as_bytes().get(file.len()) == Some(&b'/')
+                }),
+                "{file:?}"
+            );
+            assert_eq!(
+                lookup.intersects(file),
+                paths
+                    .iter()
+                    .any(|selected| intersects(selected.as_bytes(), file)),
+                "{file:?}"
+            );
+        }
+    }
 }

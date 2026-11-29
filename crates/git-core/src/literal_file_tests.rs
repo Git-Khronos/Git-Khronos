@@ -1411,6 +1411,55 @@ fn keep_index_selected_rename_leaves_staged_contents_and_captures_complete_chang
 }
 
 #[test]
+fn large_selected_stash_preserves_literal_scope_and_unselected_changes() {
+    let repository = Repository::new();
+    let paths: Vec<_> = (0..1100)
+        .map(|index| format!("group-{}/file [x]-{index:04}.txt", index % 11))
+        .collect();
+    for path in &paths {
+        fs::create_dir_all(repository.0.join(path).parent().unwrap()).unwrap();
+        repository.write(path, b"initial\n");
+    }
+    repository.commit("Large selection base");
+    let head = repository.git(&["rev-parse", "HEAD"]);
+    let selected = paths[..64].to_vec();
+    for path in &selected {
+        repository.write(path, b"save this\n");
+    }
+    let neighbor = &paths[64];
+    repository.write(neighbor, b"leave this change\n");
+    repository.write("group-0/untracked-neighbor.txt", b"leave untracked\n");
+    stash_with_options(
+        &repository.0,
+        &StashOptions {
+            mode: "all".into(),
+            include_untracked: true,
+            paths: Some(selected.clone()),
+            message: "Many selected files".into(),
+        },
+    )
+    .unwrap();
+    let saved = repository.git(&["diff", "--name-only", "-z", "refs/stash^1", "refs/stash"]);
+    let saved: HashSet<_> = saved
+        .split(|byte| *byte == 0)
+        .filter(|path| !path.is_empty())
+        .collect();
+    assert_eq!(saved, selected.iter().map(|path| path.as_bytes()).collect());
+    for path in &selected {
+        assert_eq!(fs::read(repository.0.join(path)).unwrap(), b"initial\n");
+    }
+    assert_eq!(
+        fs::read(repository.0.join(neighbor)).unwrap(),
+        b"leave this change\n"
+    );
+    assert_eq!(
+        fs::read(repository.0.join("group-0/untracked-neighbor.txt")).unwrap(),
+        b"leave untracked\n"
+    );
+    assert_eq!(repository.git(&["rev-parse", "HEAD"]), head);
+}
+
+#[test]
 fn explicit_stash_index_option_overrides_repository_default() {
     for configured in ["true", "false"] {
         for restore_index in [false, true] {
