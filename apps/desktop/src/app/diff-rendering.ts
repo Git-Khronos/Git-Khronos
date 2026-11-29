@@ -259,24 +259,44 @@ function diffReplacementRun(lines: readonly DiffLine[], start: number) {
 function wordDiffSegments(left: string, right: string): [DiffTextSegment[], DiffTextSegment[]] {
   const leftMarker = left.slice(0, 1);
   const rightMarker = right.slice(0, 1);
-  const leftWords = splitDiffWords(left.slice(1));
-  const rightWords = splitDiffWords(right.slice(1));
+  let leftWords = splitDiffWords(left.slice(1));
+  let rightWords = splitDiffWords(right.slice(1));
   if (leftWords.length * rightWords.length > 16_000) {
     return [
       [{ text: leftMarker, changed: false }, { text: left.slice(1), changed: true }],
       [{ text: rightMarker, changed: false }, { text: right.slice(1), changed: true }],
     ];
   }
-  const table = Array.from({ length: leftWords.length + 1 }, () => new Uint16Array(rightWords.length + 1));
-  for (let leftIndex = leftWords.length - 1; leftIndex >= 0; leftIndex -= 1) {
-    for (let rightIndex = rightWords.length - 1; rightIndex >= 0; rightIndex -= 1) {
-      table[leftIndex][rightIndex] = leftWords[leftIndex] === rightWords[rightIndex]
-        ? table[leftIndex + 1][rightIndex + 1] + 1
-        : Math.max(table[leftIndex + 1][rightIndex], table[leftIndex][rightIndex + 1]);
-    }
-  }
+  // The original walk always consumes equal leading words first. Skip
+  // those cells, and allocate one matrix rather than a typed array per row.
+  let prefix = 0;
+  const sharedLength = Math.min(leftWords.length, rightWords.length);
+  while (prefix < sharedLength && leftWords[prefix] === rightWords[prefix]) prefix++;
   const leftSegments: DiffTextSegment[] = [{ text: leftMarker, changed: false }];
   const rightSegments: DiffTextSegment[] = [{ text: rightMarker, changed: false }];
+  if (prefix) {
+    const common = leftWords.slice(0, prefix).join('');
+    appendDiffSegment(leftSegments, common, false);
+    appendDiffSegment(rightSegments, common, false);
+    leftWords = leftWords.slice(prefix);
+    rightWords = rightWords.slice(prefix);
+  }
+  if (!leftWords.length || !rightWords.length) {
+    appendDiffSegment(leftSegments, leftWords.join(''), true);
+    appendDiffSegment(rightSegments, rightWords.join(''), true);
+    return [leftSegments, rightSegments];
+  }
+  const width = rightWords.length + 1;
+  const table = new Uint16Array((leftWords.length + 1) * width);
+  for (let leftIndex = leftWords.length - 1; leftIndex >= 0; leftIndex -= 1) {
+    const row = leftIndex * width;
+    for (let rightIndex = rightWords.length - 1; rightIndex >= 0; rightIndex -= 1) {
+      const cell = row + rightIndex;
+      table[cell] = leftWords[leftIndex] === rightWords[rightIndex]
+        ? table[cell + width + 1] + 1
+        : Math.max(table[cell + width], table[cell + 1]);
+    }
+  }
   let leftIndex = 0;
   let rightIndex = 0;
   while (leftIndex < leftWords.length || rightIndex < rightWords.length) {
@@ -285,7 +305,8 @@ function wordDiffSegments(left: string, right: string): [DiffTextSegment[], Diff
       appendDiffSegment(rightSegments, rightWords[rightIndex], false);
       leftIndex += 1;
       rightIndex += 1;
-    } else if (rightIndex >= rightWords.length || (leftIndex < leftWords.length && table[leftIndex + 1][rightIndex] >= table[leftIndex][rightIndex + 1])) {
+    } else if (rightIndex >= rightWords.length || (leftIndex < leftWords.length
+        && table[(leftIndex + 1) * width + rightIndex] >= table[leftIndex * width + rightIndex + 1])) {
       appendDiffSegment(leftSegments, leftWords[leftIndex++], true);
     } else {
       appendDiffSegment(rightSegments, rightWords[rightIndex++], true);

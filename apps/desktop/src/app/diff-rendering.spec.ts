@@ -51,6 +51,19 @@ describe('diff presentation', () => {
     ]);
   });
 
+  it('keeps exact word change boundaries after a shared prefix and across repeated words', () => {
+    const segments = (before: string, after: string) =>
+      renderDiffLines(`@@ -1 +1 @@\n-${before}\n+${after}\n`, 'example.ts').slice(1).map(line => line.segments);
+    expect(segments('prefix a b a', 'prefix b a b')).toEqual([
+      [{ text: '-prefix ', changed: false }, { text: 'a ', changed: true }, { text: 'b a', changed: false }],
+      [{ text: '+prefix b a', changed: false }, { text: ' b', changed: true }],
+    ]);
+    expect(segments('prefix shared', 'prefix shared suffix')).toEqual([
+      [{ text: '-prefix shared', changed: false }],
+      [{ text: '+prefix shared', changed: false }, { text: ' suffix', changed: true }],
+    ]);
+  });
+
   it('keeps both sides of an unterminated replacement in one split row', () => {
     const patch = [
       '@@ -1 +1 @@', '-old tail', '\\ No newline at end of file',
