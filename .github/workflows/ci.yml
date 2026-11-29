@@ -380,6 +380,8 @@ jobs:
           for tool in WebKitWebDriver dbus-daemon dbus-send dbus-run-session; do
             command -v "$tool"
           done
+      - name: Provision JSON-capable Git LFS for packaged acceptance
+        uses: ./.github/actions/qualification-git-lfs
       - name: Install pinned Tauri WebDriver bridge
         run: |
           cargo install tauri-driver --locked --version 2.0.6

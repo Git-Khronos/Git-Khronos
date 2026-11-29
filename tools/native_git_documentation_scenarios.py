@@ -36,7 +36,9 @@ def git_documentation(driver, fixtures, repository, report):
                 '&& document.activeElement.textContent.includes("could not be opened")', 8)
     assert capture.read_bytes() == expected * 2
     refusal.unlink()
-    driver.click_visible(manual)
+    # Focusing the refusal above can scroll the manual below the dialog's
+    # visible area. Scroll back normally and hit-test before one native click.
+    driver.click_scrolled_text(manual, wait_for_ready=True)
     driver.wait('return !!document.querySelector("gk-git-documentation-dialog [data-docs-close]:enabled") '
                 '&& !document.querySelector("gk-git-documentation-dialog [role=alert]")')
     assert capture.read_bytes() == expected * 3

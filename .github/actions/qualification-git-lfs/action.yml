@@ -1,0 +1,7 @@
+name: Set up Git LFS for qualification
+description: Install a checksum-pinned Git LFS with JSON listing support into the runner's private tool path.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: bash "$GITHUB_ACTION_PATH/setup.sh"

@@ -322,6 +322,8 @@ test('packaged CI gates both runtime lanes on one verified archive, not on each 
   assert.match(native, /needs: packaged-build\n\s+if: \$\{\{ !cancelled\(\) \}\}/);
   assert.match(native, /fail-fast: false\n\s+matrix:\n\s+lane: \[primary, supplemental\]/);
   assert.match(native, /Run packaged WebKitGTK acceptance\n\s+if: matrix\.lane == 'primary'/);
+  assert.match(native, /uses: \.\/\.github\/actions\/qualification-git-lfs/);
+  assert.ok(native.indexOf('uses: ./.github/actions/qualification-git-lfs') < native.indexOf('Run packaged WebKitGTK acceptance'));
   assert.match(native, /if \[\[ "\$NATIVE_SUITE" == full \]\]; then args\+=\(--delegate-file-tools\); fi/);
   assert.doesNotMatch(native, /pnpm|actions\/setup-node/);
   const dispatched = [...native.matchAll(/bash tools\/run-packaged-ci-native\.sh ([a-z-]+) "\$PACKAGE" "\$PACKAGE_SHA256"/g)]
@@ -431,8 +433,20 @@ test('publisher-enabled Jammy acceptance uses independent runtime and publisher 
   assert.match(ubuntu, /Exercise the installed executable[^\n]*\n\s+if: matrix\.lane == 'runtime'\n\s+run: .* smoke gitlab/);
   assert.match(ubuntu, /Verify installed packed-ref refresh[^\n]*\n\s+if: [^\n]*matrix\.lane == 'runtime'/);
   assert.match(ubuntu, /Exercise Git LFS snapshots[^\n]*\n\s+if: [^\n]*matrix\.lane == 'runtime'/);
+  assert.match(ubuntu, /id: qualification_lfs\n[\s\S]*?inputs\.expect-update-trust[^\n]*matrix\.ubuntu == '22\.04'[^\n]*\n\s+uses: \.\/\.github\/actions\/qualification-git-lfs/);
+  assert.ok(ubuntu.indexOf('Exercise the installed executable') < ubuntu.indexOf('uses: ./.github/actions/qualification-git-lfs'));
   assert.match(ubuntu, /Qualify publisher trust[^\n]*\n\s+if: [^\n]*matrix\.lane == 'publisher'/);
   assert.match(ubuntu, /name: ubuntu-\$\{\{ matrix\.ubuntu \}\}-\$\{\{ matrix\.lane \}\}-/);
+});
+
+test('Git LFS qualification pins the Linux archive and probes the feature before exporting it', async () => {
+  const script = await readFile(join(repositoryRoot, '.github/actions/qualification-git-lfs/setup.sh'), 'utf8');
+  assert.match(script, /\bversion=\d+\.\d+\.\d+\b/);
+  assert.match(script, /\bsha256=[a-f0-9]{64}\b/);
+  assert.match(script, /github\.com\/git-lfs\/git-lfs\/releases\/download\//);
+  assert.match(script, /chmod 0755 "\$bin"/);
+  assert.ok(script.indexOf('sha256sum --check --strict') < script.indexOf('tar -xOzf'));
+  assert.ok(script.indexOf('lfs ls-files --json') < script.indexOf('>> "$GITHUB_PATH"'));
 });
 
 test('Jammy Python shares the release pin without reusing or modifying the host cache', async () => {

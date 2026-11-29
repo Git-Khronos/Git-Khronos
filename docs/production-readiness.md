@@ -197,6 +197,10 @@ the same version from the checksum-pinned
 [Ubuntu 22.04 GitHub Actions build](https://github.com/actions/python-versions/releases/tag/3.15.2-40340363276)
 instead of the host's tool cache. This is CI tooling only: it is not bundled
 in the Debian installer and does not raise its runtime compatibility floor.
+Full Jammy acceptance and publisher qualification likewise share a
+checksum-pinned [Git LFS 3.8.1](https://github.com/git-lfs/git-lfs/releases/tag/v3.8.1)
+tool that supports JSON diagnostics. The installed runtime smoke check
+still runs first with the distribution-provided Git LFS.
 
 Use the live preflight below rather than inferring readiness from an old
 qualification report. Before enabling publication, confirm that
