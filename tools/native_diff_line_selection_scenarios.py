@@ -22,6 +22,15 @@ def wrapped_diff_rendering(driver, fixtures, report):
     if not driver.script("return document.querySelector('.diff-workspace').classList.contains('word-wrap')"):
         driver.click_visible('.diff-wrap-toggle, .diff-footer-wrap-toggle')
     driver.wait("return !!document.querySelector('.diff-workspace.word-wrap')")
+    from native_clipboard_fixture import assert_private_clipboard
+
+    exact = driver.invoke("inspect_working_tree_file", repoId=repo_id, path=file.name, staged=False)
+    assert exact["patch"] and not exact["truncated"]
+    driver.click_visible('.diff-copy-patch[aria-label="Copy patch"]')
+    driver.wait("""return [...document.querySelectorAll('.diff-workspace-footer [role="status"]')]
+      .some(status => status.textContent.trim() === 'Patch copied.');""")
+    assert_private_clipboard(driver, exact["patch"], '.diff-workspace-footer')
+    report["scenarios"].append("native-diff-copies-the-exact-git-patch-without-layout-formatting")
     report["wrappedDiffRendering"] = {}
     for mode in ("split", "hunk", "inline"):
         driver.click_visible(f'[data-diff-mode="{mode}"]')

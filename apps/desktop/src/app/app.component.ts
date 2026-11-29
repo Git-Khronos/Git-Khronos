@@ -1010,6 +1010,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private filePathCopyGeneration = 0;
   private sidebarCopyGeneration = 0;
   private diffPathCopyGeneration = 0;
+  private diffPatchCopyGeneration = 0;
   private commitOidCopyGeneration = 0;
   private sidebarActionMenuReturnFocus: HTMLElement | null = null;
   protected readonly sidebarActionMenuPosition = signal({ x: 8, y: 8 });
@@ -2868,6 +2869,9 @@ export class AppComponent implements OnInit, OnDestroy {
   ]);
   private readonly diffPathCopyFeedback = signal<readonly unknown[] | null>(null);
   private readonly diffPathCopied = computed(() => this.diffPathCopyFeedback() === this.fileActionView());
+
+  private readonly diffPatchCopyFeedback = signal<readonly unknown[] | null>(null);
+  private readonly diffPatchCopied = computed(() => this.diffPatchCopyFeedback() === this.fileActionView());
 
   private workingMediaSelection(path: string, staged: boolean, previousPath = this.git.renameSourceForPath(path, staged)): FileMediaSelection | null {
     const repoId = this.git.activeRepositoryId();
@@ -10818,6 +10822,8 @@ export class AppComponent implements OnInit, OnDestroy {
     returnsToWorkingFiles: this.returnsToWorkingFiles,
     copyDiffPath: this.copyDiffPath.bind(this),
     diffPathCopied: this.diffPathCopied,
+    copyDiffPatch: this.copyDiffPatch.bind(this),
+    diffPatchCopied: this.diffPatchCopied,
     diffFileStatusLabel: this.diffFileStatusLabel.bind(this),
     diffFileTargetContext: this.diffFileTargetContext.bind(this),
     diffFileTargetKey: this.diffFileTargetKey.bind(this),
@@ -14742,6 +14748,18 @@ export class AppComponent implements OnInit, OnDestroy {
     if (generation !== this.diffPathCopyGeneration || this.fileActionView() !== view) return;
     if (copied) this.diffPathCopyFeedback.set(view);
     else this.git.error.set('Could not copy the diff path. Clipboard access is unavailable.');
+  }
+
+  private async copyDiffPatch(): Promise<void> {
+    const diff = this.activeDiff();
+    if (!this.diffViewerOpen() || this.diffInsightMode() !== 'diff' || !diff?.patch) return;
+    const generation = ++this.diffPatchCopyGeneration;
+    const view = this.fileActionView();
+    this.diffPatchCopyFeedback.set(null);
+    const copied = await this.copyText(diff.patch);
+    if (generation !== this.diffPatchCopyGeneration || this.fileActionView() !== view) return;
+    if (copied) this.diffPatchCopyFeedback.set(view);
+    else this.git.error.set('Could not copy the patch. Clipboard access is unavailable.');
   }
 
   protected async copyContextValue(value: string): Promise<void> {

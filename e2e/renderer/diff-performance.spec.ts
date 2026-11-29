@@ -183,3 +183,29 @@ test('jumps to a distant hunk in a grouped diff and keeps exact source text', { 
   await expect(diff).toHaveClass(/word-wrap/);
   await expect(diff.locator('.diff-row-group.chunked').first()).toHaveCSS('display', 'contents');
 });
+
+test('copies the exact patch and labels a truncated preview explicitly', { tag: '@diff-workspace' }, async ({ page }) => {
+  await page.goto('/?compare-commits&diff-viewer=hunk');
+  const diff = page.getByRole('region', { name: 'Diff viewer' });
+  await expect(diff.locator('.focus-diff-view')).toBeVisible();
+  const patch = 'diff --git a/fixture b/fixture\n@@ -1 +1 @@\n-<before>\n+after: Voilà\n';
+  await page.evaluate(value => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async (text: string) => { (window as any).__copiedPatch = text; },
+    } });
+    const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    git.comparisonFileDiff.update((current: any) => ({ ...current, patch: value, truncated: false }));
+  }, patch);
+  await diff.getByRole('button', { name: 'Copy patch', exact: true }).click();
+  await expect(diff.getByRole('status').filter({ hasText: /^Patch copied[.]$/ })).toBeAttached();
+  expect(await page.evaluate(() => (window as any).__copiedPatch)).toBe(patch);
+  const truncated = patch.slice(0, -2);
+  await page.evaluate(value => {
+    const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    git.comparisonFileDiff.update((current: any) => ({ ...current, patch: value, truncated: true }));
+  }, truncated);
+  await expect(diff.getByRole('button', { name: 'Copy patch', exact: true })).toHaveCount(0);
+  await diff.getByRole('button', { name: 'Copy truncated patch preview' }).click();
+  await expect(diff.getByRole('status').filter({ hasText: /^Truncated patch preview copied[.]$/ })).toBeAttached();
+  expect(await page.evaluate(() => (window as any).__copiedPatch)).toBe(truncated);
+});

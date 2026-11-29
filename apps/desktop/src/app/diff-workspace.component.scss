@@ -203,6 +203,10 @@ gk-diff-workspace { display: contents; }
 .diff-minimap-track button:focus-visible { outline: 2px solid #b6adff; outline-offset: -2px; }
 .diff-workspace-footer { display: flex; align-items: center; gap: 10px; padding: 0 11px; border-top: 1px solid #343348; background: #20202e; color: var(--muted); font-size: 12px; }
 .diff-workspace-footer .diff-additions { color: #60c8a8; }.diff-workspace-footer .diff-deletions { color: #df8297; }
+.diff-copy-patch { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 4px; min-width: 24px; min-height: 24px; padding: 0 5px; border: 1px solid transparent; border-radius: 3px; color: var(--muted); background: transparent; font: inherit; }
+.diff-copy-patch:hover { background: #35334b; color: white; }
+.diff-copy-patch:focus-visible { outline: 2px solid color-mix(in srgb, var(--purple) 78%, white); outline-offset: -2px; }
+@container (max-width: 600px) { .diff-copy-patch > span { display: none; } }
 .diff-workspace-footer strong { color: #e0a55a; font-size: 12px; }
 .diff-workspace-footer i { flex: 1; }
 .diff-workspace-footer kbd { margin-right: 2px; padding: 1px 3px; border: 1px solid #44435a; border-radius: 2px; background: #2b2a3c; color: #aaa9bb; font-size: 12px; }

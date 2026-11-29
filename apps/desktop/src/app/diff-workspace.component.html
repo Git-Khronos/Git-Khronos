@@ -199,6 +199,13 @@
           <span>{{ diffHunks().length ? view.activeDiffHunk() + 1 : 0 }} / {{ diffHunks().length }}</span>
           <button type="button" aria-label="Next change" aria-keyshortcuts="F7" [disabled]="!diffHunks().length || view.activeDiffHunk() === diffHunks().length - 1" (click)="view.navigateDiffHunk(1)" title="Next change (F7)"><gk-icon name="chevron-down" [size]="9" /></button>
         </nav>
+        @if (diff.patch) {
+          <button class="diff-copy-patch" type="button" [attr.aria-label]="diff.truncated ? 'Copy truncated patch preview' : 'Copy patch'"
+            [title]="diff.truncated ? 'Copy truncated patch preview (not the full patch)' : 'Copy the complete patch for this file'" (click)="view.copyDiffPatch()">
+            <gk-icon [name]="view.diffPatchCopied() ? 'check' : 'copy'" [size]="12" /><span>{{ diff.truncated ? 'Copy preview' : 'Copy patch' }}</span>
+          </button>
+          <span class="sr-only" role="status" aria-live="polite">{{ view.diffPatchCopied() ? (diff.truncated ? 'Truncated patch preview copied.' : 'Patch copied.') : '' }}</span>
+        }
         <button class="diff-footer-wrap-toggle" type="button" [class.active]="view.diffWordWrap()" [attr.aria-pressed]="view.diffWordWrap()" (click)="view.setDiffPreference('word-wrap', !view.diffWordWrap())" title="Toggle word wrap">Wrap</button>
       }
       <i></i><span><kbd>{{ view.primaryShortcutKey }}</kbd><kbd>D</kbd> Open</span><span><kbd>Esc</kbd> Close</span>
