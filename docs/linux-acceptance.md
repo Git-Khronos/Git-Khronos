@@ -4344,6 +4344,19 @@ improved restore timings across the two history fixtures. The faster build
 profiles were not retained; this comparison does not qualify Jammy release
 builds or establish runtime regressions from its small samples.
 
+A local-only build experiment preserved Git core's release cache using a
+source-content fingerprint while still recompiling the desktop crate. In
+one back-to-back forced Debian build pair, Cargo compiled both workspace
+crates in 4m25s on the first build and compiled only the desktop crate in
+4m13s on the second. Total times were 298 and 267 seconds, including an
+18-second renderer build that hit its Nx cache the second time. Focused
+tests verified backdated core edits invalidated the cache, and the warm
+package passed 21 native smoke scenarios. The Rust saving was too small
+in this sample to add a second cache variant and extra fingerprinting
+logic. Keep the full workspace clean policy for changed package inputs.
+The candidate patch, timing receipts and verified warm archive are under
+`target/local-review/dev-local-core-cache.olF4sF`.
+
 To run a fresh interleaved comparison of two reviewed packages, use a new
 output directory and avoid running package builds at the same time:
 

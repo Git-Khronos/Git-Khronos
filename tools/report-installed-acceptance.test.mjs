@@ -490,11 +490,19 @@ test('local release checks include every installed Ubuntu 24.04 workflow review 
   const consentSuite = consent.match(/--suite (application-update-consent) --headless --installed/)?.[1];
   assert.ok(consentSuite, 'Missing installed update-consent suite');
   assert.match(consent, /matrix\.lane == 'runtime'/);
-  const ciSuites = [consentSuite, ...plans.flat()];
+  const portrait = workflow.match(/- name: Verify portrait startup sizing and installed tracked-file search\r?\n([\s\S]*?)(?=      - name:)/)?.[1];
+  assert.ok(portrait, 'Missing CI portrait startup and tracked-file search step');
+  assert.match(portrait, /matrix\.ubuntu == '24\.04' && matrix\.lane == 'file-review'/);
+  assert.match(portrait, /--headless-display-size 1600x2000 --expect-startup-size 1360x1700/);
+  assert.match(portrait, /--package "\$PACKAGE" --expect-package-sha256 "\$PACKAGE_SHA256"/);
+  const portraitSuite = portrait.match(/--suite (tracked-file-search) --headless --installed/)?.[1];
+  assert.ok(portraitSuite, 'Missing installed tracked-file search suite');
+  const ciSuites = [consentSuite, ...plans[0], ...plans[1], portraitSuite, ...plans[2]];
   const localSuites = summarizeReleaseMatrix([]).checks.filter(check =>
     check.distribution.id === 'ubuntu' && check.distribution.versionId === '24.04' &&
     !['smoke', 'gitlab'].includes(check.suite)).map(check => check.suite);
-  assert.deepEqual(localSuites, ciSuites);
+  // The standalone portrait step may run elsewhere in the same lane.
+  assert.deepEqual(localSuites.sort(), ciSuites.sort());
 });
 
 test('the CLI lists requirements without a package and cannot pass them off as evidence', () => {
