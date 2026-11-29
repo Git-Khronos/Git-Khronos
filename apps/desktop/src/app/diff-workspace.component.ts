@@ -5,7 +5,7 @@ import { FileHistoryComponent } from './file-history.component';
 import { FileMediaComponent } from './file-media.component';
 import { IconComponent } from './icon.component';
 import { calculateVirtualWindow } from './virtual-list';
-import { diffMinimapMarks, renderDiffLines, splitRenderedDiff, tokenizeDiffLine } from './diff-rendering';
+import { renderDiffLines, splitRenderedDiff, summarizeRenderedDiff, tokenizeDiffLine } from './diff-rendering';
 
 @Component({
   selector: 'gk-diff-workspace',
@@ -109,20 +109,7 @@ export class DiffWorkspaceComponent {
   protected readonly splitDiffRows = computed(() => splitRenderedDiff(this.diffLines()));
   protected readonly tokenizeBlame = (text: string, path: string) => tokenizeDiffLine([{ text, changed: false }], path);
 
-  protected readonly diffStats = computed(() => this.diffLines().reduce(
-    (stats, line) => ({
-      additions: stats.additions + (line.kind === 'addition' ? 1 : 0),
-      deletions: stats.deletions + (line.kind === 'deletion' ? 1 : 0),
-    }),
-    { additions: 0, deletions: 0 },
-  ));
-
-  readonly diffHunks = computed(() => {
-    const lines = this.diffLines();
-    return lines.flatMap((line, lineIndex) => line.kind === 'hunk' && line.hunkIndex !== null
-      ? [{ index: line.hunkIndex, position: lines.length <= 1 ? 0 : lineIndex / (lines.length - 1) * 100 }]
-      : []);
-  });
-
-  protected readonly diffMapMarks = computed(() => diffMinimapMarks(this.diffLines()));
+  protected readonly diffStats = computed(() => summarizeRenderedDiff(this.diffLines()));
+  readonly diffHunks = computed(() => this.diffStats().hunks);
+  protected readonly diffMapMarks = computed(() => this.diffStats().marks);
 }

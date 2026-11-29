@@ -4,7 +4,7 @@ import {
   MAX_DETAILED_DIFF_LINES,
   MAX_SYNTAX_LINE_CHARACTERS,
   MAX_SYNTAX_TOKENS_PER_LINE,
-  diffMinimapMarks,
+  summarizeRenderedDiff,
   renderDiffLines,
   shouldDecorateDiff,
   splitRenderedDiff,
@@ -13,20 +13,32 @@ import {
 
 describe('diff presentation', () => {
   it('keeps exact minimap positions in a small patch and skips unchanged rows', () => {
-    expect(diffMinimapMarks([])).toEqual([]);
-    expect(diffMinimapMarks([{ kind: 'addition' }])).toEqual([{ kind: 'addition', position: 0 }]);
-    expect(diffMinimapMarks(['context', 'deletion', 'addition', 'hunk', 'addition'].map(kind => ({ kind })))).toEqual([
+    expect(summarizeRenderedDiff([]).marks).toEqual([]);
+    expect(summarizeRenderedDiff([{ kind: 'addition' }]).marks).toEqual([{ kind: 'addition', position: 0 }]);
+    expect(summarizeRenderedDiff(['context', 'deletion', 'addition', 'hunk', 'addition'].map(kind => ({ kind }))).marks).toEqual([
       { kind: 'deletion', position: 25 },
       { kind: 'addition', position: 50 },
       { kind: 'addition', position: 100 },
     ]);
   });
 
+  it('keeps exact line counts and hunk positions alongside coarse marks', () => {
+    expect(summarizeRenderedDiff([
+      { kind: 'hunk', hunkIndex: 0 }, { kind: 'deletion' },
+      { kind: 'context' }, { kind: 'hunk', hunkIndex: 1 }, { kind: 'addition' },
+    ])).toEqual({
+      additions: 1, deletions: 1,
+      hunks: [{ index: 0, position: 0 }, { index: 1, position: 75 }],
+      marks: [{ kind: 'deletion', position: 25 }, { kind: 'addition', position: 100 }],
+    });
+  });
+
   it('bounds decorative marks on large patches without hiding overlapping change kinds', () => {
     const lines = Array.from({ length: 100_000 }, (_, index) => ({
       kind: index % 2 === 0 ? 'addition' : 'deletion',
     }));
-    const marks = diffMinimapMarks(lines);
+    const { additions, deletions, marks, hunks } = summarizeRenderedDiff(lines);
+    expect([additions, deletions, hunks.length]).toEqual([50_000, 50_000, 0]);
     expect(marks).toHaveLength(512);
     expect(marks[0]).toEqual({ kind: 'mixed', position: 0 });
     expect(marks.at(-1)).toEqual({ kind: 'mixed', position: 100 });

@@ -6,23 +6,35 @@ export const MAX_SYNTAX_TOKENS_PER_LINE = 256;
 const MAX_MINIMAP_MARKS = 512;
 type MinimapMark = { kind: 'addition' | 'deletion' | 'mixed'; position: number };
 
-export function diffMinimapMarks(lines: readonly { kind: string }[]): MinimapMark[] {
+export function summarizeRenderedDiff(lines: readonly { kind: string; hunkIndex?: number | null }[]) {
+  let additions = 0;
+  let deletions = 0;
+  const hunks: { index: number; position: number }[] = [];
+  const marks: MinimapMark[] = [];
   const last = lines.length - 1;
-  const marks = new Map<number, MinimapMark['kind']>();
-  // Marks are decorative; exact hunk navigation is rendered independently.
-  // On a dense patch, keep both kinds of changes in each coarse position.
   const slots = Math.min(last, MAX_MINIMAP_MARKS - 1);
+  let previousSlot = -1;
   for (let index = 0; index < lines.length; index++) {
-    const kind = lines[index].kind;
-    if (kind !== 'addition' && kind !== 'deletion') continue;
+    const { kind, hunkIndex } = lines[index];
+    if (kind === 'hunk' && hunkIndex != null) {
+      hunks.push({ index: hunkIndex, position: last > 0 ? index / last * 100 : 0 });
+    }
+    if (kind === 'addition') additions++;
+    else if (kind === 'deletion') deletions++;
+    else continue;
+
+    // The slot index only increases as we walk the patch. Update the last
+    // mark in place if additions and deletions share its coarse position.
     const slot = last > slots ? Math.round(index / last * slots) : index;
-    const previous = marks.get(slot);
-    marks.set(slot, previous && previous !== kind ? 'mixed' : kind);
+    if (slot === previousSlot) {
+      const previous = marks[marks.length - 1];
+      if (previous.kind !== kind) previous.kind = 'mixed';
+    } else {
+      marks.push({ kind, position: slots > 0 ? slot / slots * 100 : 0 });
+      previousSlot = slot;
+    }
   }
-  return Array.from(marks, ([slot, kind]) => ({
-    kind,
-    position: slots > 0 ? slot / slots * 100 : 0,
-  }));
+  return { additions, deletions, hunks, marks };
 }
 
 export interface DiffTextSegment {
