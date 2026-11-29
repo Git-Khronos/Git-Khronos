@@ -4298,6 +4298,16 @@ separate experiment. It was not retained: although the 20,000-commit graph
 median improved by 33 ms, the 100,000-commit line-totals median moved from
 619 to 775 ms in that paired run, and the eager bundle grew by 25 kB.
 
+Local Debian package compilation was also compared with one, two, and
+eight codegen units for the two workspace crates. Dependencies and ThinLTO
+were unchanged. Cargo's optimized build phase took 4m17s, 3m00s, and 2m16s
+respectively on the same host, with dependency caches already populated.
+The stripped installed executable grew from 27.0 MB to 40.9 MB and 44.9 MB.
+Both variants passed 21 packaged smoke scenarios, but neither consistently
+improved restore timings across the two history fixtures. The faster build
+profiles were not retained; this comparison does not qualify Jammy release
+builds or establish runtime regressions from its small samples.
+
 To run a fresh interleaved comparison of two reviewed packages, use a new
 output directory and avoid running package builds at the same time:
 
