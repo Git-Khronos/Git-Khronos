@@ -154,7 +154,13 @@ jobs:
         run: >-
           bash tools/run-native-suites.sh --expect-package-sha256 "$PACKAGE_SHA256" "$PACKAGE"
           discard-large-compact discard-limit submodule-initialize submodule-update stash-selection patch-export
-          tracked-file-search file-menu-copy reference-copy feature-rebase comparison-responsiveness merge-rebase-review
+          file-menu-copy reference-copy feature-rebase comparison-responsiveness merge-rebase-review
+      - name: Verify portrait startup sizing and installed tracked-file search
+        if: ${{ !cancelled() && steps.package_install.outcome == 'success' && matrix.ubuntu == '24.04' && matrix.lane == 'file-review' }}
+        run: >-
+          python3 tools/native_acceptance.py --suite tracked-file-search --headless --installed
+          --headless-display-size 1600x2000 --expect-startup-size 1360x1700
+          --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
       - name: Verify installed workspace and Git workflow reviews (history)
         if: ${{ !cancelled() && steps.package_install.outcome == 'success' && matrix.ubuntu == '24.04' && matrix.lane == 'history-review' }}
         run: >-

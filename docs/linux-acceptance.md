@@ -2004,6 +2004,9 @@ including on a mismatch. To exercise another private display, set both
 values explicitly, for example `--headless-display-size 1600x2000
 --expect-startup-size 1360x1700` for portrait. Native title-bar pixels are
 not part of the viewport check.
+The exact-artifact Ubuntu 24.04 file-review lane uses this portrait setting
+for the installed tracked-file search suite without adding another build or
+running the suite twice.
 
 Sizing and placement are separate. On WSLg, the app can request its initial
 size, but the Wayland compositor and Windows remote-app host place the
