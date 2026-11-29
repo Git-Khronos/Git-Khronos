@@ -109,6 +109,44 @@ test('Cancel returns focus to Discard selected and keeps the file selection', as
   await expect(file).toBeChecked();
 });
 
+for (const selected of [false, true]) {
+  test(`the ${selected ? 'selected' : 'whole-worktree'} discard opener keeps focus while preparing a preview`, async ({ page }) => {
+    if (selected) {
+      await page.getByRole('button', { name: 'Working directory options', exact: true }).click();
+      await page.getByRole('menuitem', { name: /^Select files for discard/ }).press('Enter');
+      await page.getByRole('checkbox', { name: `Select ${path} for discard` }).check();
+    }
+    await page.evaluate(() => {
+      const browser = window as any;
+      const { git } = browser.ng.getComponent(document.querySelector('gk-app'));
+      git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer test' }));
+      browser.__bulkDiscardCalls = 0;
+      browser.__TAURI_INTERNALS__ = { invoke: (command: string) => {
+        if (command !== 'preview_discard') return Promise.reject(new Error(`Unexpected command ${command}`));
+        ++browser.__bulkDiscardCalls;
+        return new Promise((_resolve, reject) => {
+          browser.__refuseBulkDiscard = () => reject({
+            kind: 'repositoryFileRefused', message: 'Owned fixture refused the delayed preview.',
+          });
+        });
+      } };
+    });
+    const opener = page.getByRole('button', {
+      name: selected ? 'Discard selected…' : 'Discard all unstaged changes', exact: true,
+    });
+    await opener.press('Enter');
+    await expect(opener).toBeDisabled();
+    await expect(opener).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate(() => (window as any).__bulkDiscardCalls)).toBe(1);
+    await page.evaluate(() => (window as any).__refuseBulkDiscard());
+    await expect(page.locator('.error-toast')).toContainText('Owned fixture refused the delayed preview.');
+    await expect(opener).toBeEnabled();
+    await expect(opener).toBeFocused();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  });
+}
+
 test('discard selection explains hidden rows and keeps selections while collapsed', async ({ page }) => {
   const disclosure = page.getByRole('button', { name: /^Unstaged Files \(/ });
   const guidance = page.getByRole('group', { name: 'Select unstaged files for discard' });

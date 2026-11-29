@@ -616,7 +616,8 @@
 :is(.unstaged-section, .staged-section) > .file-section-title { height: auto; min-height: 33px; flex-wrap: wrap; gap: 0 8px; }
 .file-section-actions { display: inline-flex; align-items: center; gap: 8px; margin-inline-start: auto; white-space: nowrap; }
 .file-section-title button.discard-all-unstaged { display: inline-grid; place-items: center; min-width: 26px; min-height: 26px; color: var(--danger); }
-.file-section-title button.discard-all-unstaged:disabled { opacity: 0.45; }
+.file-section-title button.discard-all-unstaged:is(:disabled, [aria-disabled="true"]),
+.discard-actions button[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 .file-section-heading { flex: 1 0 min(100%, 10rem); min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 .collapsed-file-matches { color: var(--muted); white-space: nowrap; }
 
