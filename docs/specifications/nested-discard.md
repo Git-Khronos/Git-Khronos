@@ -57,6 +57,14 @@ The v2 header can use up to 192 MiB, within the existing 256 MiB total
 capture limit and 64 MiB per-file limit. Older builds cannot Undo v2
 captures; keep the capture and reopen it with a build that supports v2.
 Existing captures are not rewritten.
+When a Git operation is in progress, the working-tree row and both bulk
+discard controls remain focusable, announce that they are unavailable, and
+do not start a second operation. A packaged regression holds an owned
+`git add`, exercises Enter on all three controls, and verifies unchanged
+working bytes and no recovery capture. The older package fails the bulk
+control focus guard. Both receipts and the tested Debian archive are under
+`target/local-review/dev-discard-focus.JNd5dY`.
+
 Native code remains responsible for the reviewed target and the mutation;
 the renderer must not infer that a path is writable from its spelling.
 

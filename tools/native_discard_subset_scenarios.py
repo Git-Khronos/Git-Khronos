@@ -695,7 +695,7 @@ def discard_file_size_limit(driver, fixtures, report):
 
 
 def discard_row_during_stage(driver, fixtures, report):
-    """A real held stage explains why another file's discard cannot start."""
+    """A real held stage temporarily disables all three discard openers."""
     import threading
     import time
     from native_acceptance import open_ui
@@ -711,6 +711,13 @@ def discard_row_during_stage(driver, fixtures, report):
     before = checkout_footprint(fixtures, repository, ('fixture.txt', selected.name))
     stage = '[aria-label="Stage fixture.txt"]'
     trash = '[aria-label="Discard changes in keep-edit.txt"]'
+    bulk = '[aria-label="Discard all unstaged changes"]'
+    selected_only = '.discard-actions button:first-of-type'
+    driver.click_visible('[aria-label="Working directory options"]')
+    driver.click_scrolled_text('[aria-label="Working directory options"] [role="menuitem"] strong',
+                               'Select files for discard', wait_for_ready=True)
+    driver.click_visible('[aria-label="Select keep-edit.txt for discard"]')
+    openers = (trash, bulk, selected_only)
     gate = fixtures.history_gate
     (gate / 'target').write_text(str(repository))
     (gate / 'mode').write_text('add')
@@ -730,14 +737,14 @@ def discard_row_during_stage(driver, fixtures, report):
         while not started.exists() and time.monotonic() < deadline:
             time.sleep(.05)
         assert started.exists() and not timeout.is_set(), 'The owned git add was not observed'
-        driver.wait("""return document.querySelector('[aria-label="Discard changes in keep-edit.txt"]')
-          ?.getAttribute('aria-disabled') === 'true'""", 5)
-        description = driver.script("return document.querySelector(arguments[0]).title", trash)
-        assert 'Wait for the current Git operation' in description
-        driver.script("document.querySelector(arguments[0]).focus()", trash)
-        driver.key('\ue007')
-        assert driver.script("return document.activeElement === document.querySelector(arguments[0])", trash)
-        assert not driver.script("return !!document.querySelector('[role=alertdialog]')")
+        for opener in openers:
+            driver.wait(f"""return document.querySelector({opener!r})?.getAttribute('aria-disabled') === 'true'""", 5)
+            description = driver.script("return document.querySelector(arguments[0]).title", opener)
+            assert 'Wait for the current Git operation' in description
+            driver.script("document.querySelector(arguments[0]).focus()", opener)
+            driver.key('\ue007')
+            assert driver.script("return document.activeElement === document.querySelector(arguments[0])", opener)
+            assert not driver.script("return !!document.querySelector('[role=alertdialog]')")
         assert not timeout.is_set() and checkout_footprint(fixtures, repository, ('fixture.txt', selected.name)) == before
     finally:
         watchdog.cancel()
@@ -747,6 +754,7 @@ def discard_row_during_stage(driver, fixtures, report):
     driver.wait("""return document.querySelector('[aria-label="Unstage fixture.txt"]')
       && !document.querySelector('[aria-label="Discard changes in keep-edit.txt"]')?.hasAttribute('aria-disabled')""")
     assert fixtures.git(repository, 'diff', '--cached', '--name-only') == 'fixture.txt'
+    assert not driver.invoke('load_discard_recoveries', repoId=repo_id)
     assert selected.read_bytes() == b'Unstaged data to preserve\n'
     driver.click_visible(trash)
     driver.wait("""return document.querySelector('[role=alertdialog]')?.textContent.includes('keep-edit.txt')""")
@@ -754,4 +762,5 @@ def discard_row_during_stage(driver, fixtures, report):
     driver.wait("return !document.querySelector('[role=alertdialog]')")
     assert selected.read_bytes() == b'Unstaged data to preserve\n'
     report['scenarios'].append('native-file-discard-explains-a-busy-stage-and-allows-a-fresh-review-without-discarding')
+    report['scenarios'].append('native-bulk-discard-openers-keep-keyboard-focus-and-do-not-act-during-stage')
     return repository, repo_id
