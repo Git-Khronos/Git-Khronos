@@ -1370,3 +1370,17 @@ maximum similarity to an existing proprietary application
   deleting release bundles or test evidence.
 - For an interrupted snapshot, verify that its runner is no longer live before
   reclaiming caches. Preserve terminal receipts and failure diagnostics.
+
+## Shared-checkout package builds
+
+- Before editing any packaging input, check whether a local Linux package
+  build or `task install:linux` is running in this checkout, including one
+  started from the user's terminal. Wait for the active build to finish;
+  while waiting, do read-only work or use owned scratch fixtures.
+- Do not rewrite a running build script in place. Bash can resume reading at
+  the previous byte offset after a long command, executing only part of an
+  unrelated line. Changes to other build inputs can also invalidate the
+  source identity of a package that is still being produced.
+- If a package has just been verified for the user's local install, leave its
+  inputs unchanged until the install has had a chance to reuse it. Do not
+  delete a workspace lock or start a competing build to bypass contention.
