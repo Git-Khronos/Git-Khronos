@@ -4440,6 +4440,20 @@ orders passed; the full phase summary and receipts are under
 `target/local-review/dev-startup-first-file.Wtyg65`. This isolates the
 gap to post-publication work or scheduling, but does not distinguish the two.
 
+Graph date formatting in `35273ef` reduced the compact-format median
+for 10,000 distinct dates from 36.4 to 21.5 ms in Chromium and from
+58.5 to 22 ms in WebKit. This isolated benchmark reads tooltips only for
+the first 34 rows and checks identical visible output. With 20 commits
+sharing each timestamp, the compact-format medians were 34.5 to 1.4 ms
+and 55 to 2 ms. All 12 focused renderer checks passed.
+
+The packaged comparison against `c6d8242` did not establish a startup
+gain with 1,000 dirty files. For the first restored fixture in each
+order, the first file row medians were 1069 → 1076 ms (20,000 commits)
+and 1275 → 1253 ms (100,000 commits), with two samples per package.
+All eight acceptance runs passed. The benchmark, packages and
+comparison reports are under `target/local-review/dev-graph-date-format.xEezxM`.
+
 Use `--diagnose-startup` on the runner to collect first-row observations for
 all four attempts, and `--candidate-first` to repeat in reverse order. The
 comparison reports `rendererGraphDomMs` for a fixture only when every attempt
