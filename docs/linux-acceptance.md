@@ -2000,8 +2000,10 @@ append `--expect-startup-size 1632x918` to a focused native run such as the
 one above. The probe checks the visible, unresized webview in CSS pixels,
 before any scenario opens repositories or changes window geometry. The JSON
 receipt records the observed viewport, display size, and device pixel ratio,
-including on a mismatch. On a different display, supply its expected size
-instead; native title-bar pixels are not part of this check.
+including on a mismatch. To exercise another private display, set both
+values explicitly, for example `--headless-display-size 1600x2000
+--expect-startup-size 1360x1700` for portrait. Native title-bar pixels are
+not part of the viewport check.
 
 ## Focused diff line selection
 

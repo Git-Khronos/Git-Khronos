@@ -28,7 +28,7 @@ from native_acceptance import (
     start_abstract_xvfb, start_private_dbus, stop_owned_process_group, terminal_csp_rendering, verified_installed_executable,
     verified_installed_file, menu_tab_focus, probe_git_toolchain, probe_lfs_count_toolchain, restore_ui, seed_commit_draft,
     wait_webdriver_ready, webdriver_ports, probe_signed_tag_toolchain, probe_signed_commit_toolchain,
-    startup_size_argument, verify_startup_size,
+    headless_display_argument, startup_size_argument, verify_startup_size,
 )
 
 
@@ -40,6 +40,14 @@ class StartupViewportTests(unittest.TestCase):
             with self.subTest(malformed=malformed):
                 with self.assertRaises(argparse.ArgumentTypeError):
                     startup_size_argument(malformed)
+
+    def test_headless_display_size_bounds_allocations(self):
+        self.assertEqual(headless_display_argument("1600x2000"), (1600, 2000))
+        self.assertEqual(headless_display_argument("7680x4320"), (7680, 4320))
+        for malformed in ("639x1080", "1920x479", "8193x480", "8192x8192"):
+            with self.subTest(malformed=malformed):
+                with self.assertRaises(argparse.ArgumentTypeError):
+                    headless_display_argument(malformed)
 
     def test_mismatch_retains_the_actual_viewport_in_failure_evidence(self):
         driver = MagicMock()
@@ -74,7 +82,7 @@ class AbstractDisplayTests(unittest.TestCase):
     def test_requires_xauth_before_starting_any_server(self):
         with patch('native_acceptance.shutil.which', return_value=None), patch('native_acceptance.subprocess.Popen') as launch:
             with self.assertRaisesRegex(RuntimeError, 'requires xauth'):
-                start_abstract_xvfb(MagicMock(), [], None, Path('/tmp/.X11-unix'))
+                start_abstract_xvfb(MagicMock(), [], None, Path('/tmp/.X11-unix'), '1920x1080x24')
             launch.assert_not_called()
 
     def test_honors_display_readiness_and_keeps_cookie_out_of_arguments(self):
@@ -91,12 +99,13 @@ class AbstractDisplayTests(unittest.TestCase):
                     patch('native_acceptance.secrets.token_hex', return_value='a' * 32), \
                     patch('native_acceptance.subprocess.run') as auth, \
                     patch('native_acceptance.subprocess.Popen', return_value=server) as launch:
-                number, owned, authority = start_abstract_xvfb(fixtures, children, None, root)
+                number, owned, authority = start_abstract_xvfb(fixtures, children, None, root, '1600x2000x24')
             self.assertEqual((number, owned, children), ('100', server, [server]))
             self.assertEqual(stat.S_IMODE(Path(authority).stat().st_mode), 0o600)
             self.assertNotIn('a' * 32, auth.call_args.args[0])
             self.assertIn('a' * 32, auth.call_args.kwargs['input'])
             self.assertEqual(launch.call_args.args[0][-6:], ['-nolisten', 'tcp', '-nolisten', 'unix', '-auth', authority])
+            self.assertIn('1600x2000x24', launch.call_args.args[0])
             self.assertTrue(launch.call_args.kwargs['start_new_session'])
 
     def test_reaps_failed_child_after_readiness_eof_and_tries_next_display(self):
@@ -114,7 +123,7 @@ class AbstractDisplayTests(unittest.TestCase):
                     patch('native_acceptance.select.select', return_value=([True], [], [])), \
                     patch('native_acceptance.subprocess.run'), \
                     patch('native_acceptance.subprocess.Popen', side_effect=[collision, server]) as launch:
-                number, owned, _ = start_abstract_xvfb(fixtures, children, None, root)
+                number, owned, _ = start_abstract_xvfb(fixtures, children, None, root, '1600x2000x24')
             collision.wait.assert_called_once_with(timeout=1)
             self.assertEqual((number, owned, children), ('101', server, [collision, server]))
             self.assertEqual([args.args[0][1] for args in launch.call_args_list], [':100', ':101'])

@@ -36,6 +36,7 @@ from native_webdriver_errors import script_result_unavailable, stale_element_ref
 
 
 ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_HEADLESS_DISPLAY_SIZE = (1920, 1080)
 
 
 def startup_size_argument(value):
@@ -43,6 +44,13 @@ def startup_size_argument(value):
     if not match:
         raise argparse.ArgumentTypeError("expected positive WIDTHxHEIGHT in CSS pixels")
     return tuple(map(int, match.groups()))
+
+
+def headless_display_argument(value):
+    width, height = startup_size_argument(value)
+    if not (640 <= width <= 8192 and 480 <= height <= 8192 and width * height <= 36_000_000):
+        raise argparse.ArgumentTypeError("display needs 640–8192 width, 480–8192 height and at most 36 million pixels")
+    return width, height
 
 
 def verify_startup_size(driver, expected, report):
@@ -142,7 +150,7 @@ def stop_owned_process_group(process, timeout=10):
     process.wait(timeout=timeout)
 
 
-def start_abstract_xvfb(fixtures, children, log, socket_directory):
+def start_abstract_xvfb(fixtures, children, log, socket_directory, screen_geometry):
     """Start on a private, authenticated high display without filesystem X11 sockets."""
     # WSLg owns the filesystem socket directory. Allocate a
     # high display using only Linux's abstract local socket;
@@ -163,7 +171,7 @@ def start_abstract_xvfb(fixtures, children, log, socket_directory):
                        timeout=5, check=True)
         attempt = subprocess.Popen(
             ["Xvfb", f":{candidate}", "-displayfd", "1", "-noreset", "-screen", "0",
-             "1920x1080x24", "-nolisten", "tcp", "-nolisten", "unix", "-auth", str(authority)],
+             screen_geometry, "-nolisten", "tcp", "-nolisten", "unix", "-auth", str(authority)],
             env=fixtures.env, stdout=subprocess.PIPE, stderr=log, start_new_session=True,
         )
         children.append(attempt)
@@ -1561,6 +1569,8 @@ def main():
     parser.add_argument("--describe-runner", action="store_true",
                         help="Print the local distribution and suite capabilities as JSON without running a test")
     parser.add_argument("--headless", action="store_true")
+    parser.add_argument("--headless-display-size", metavar="WIDTHxHEIGHT", type=headless_display_argument,
+                        help="Override the private Xvfb display size (default 1920x1080)")
     parser.add_argument("--expect-startup-size", metavar="WIDTHxHEIGHT", type=startup_size_argument,
                         help="Verify the initial visible webview content size before the suite changes the window")
     parser.add_argument("--delegate-file-tools", action="store_true",
@@ -1571,6 +1581,11 @@ def main():
                         help="Point inherited Git context variables at an owned outside repository for any suite")
     parser.add_argument("--output", type=Path, default=ROOT / "test-results/native")
     args = parser.parse_args()
+    headless_display_size = getattr(args, "headless_display_size", None)
+    if headless_display_size is not None and (not args.headless or args.describe_runner):
+        parser.error("--headless-display-size requires --headless and a test suite run")
+    screen_width, screen_height = headless_display_size or DEFAULT_HEADLESS_DISPLAY_SIZE
+    screen_geometry = f"{screen_width}x{screen_height}x24"
     expected_package_sha256 = getattr(args, "expect_package_sha256", None)
     if expected_package_sha256 is not None:
         if args.package is None or args.describe_runner:
@@ -1765,14 +1780,14 @@ def main():
                 socket_directory = Path("/tmp/.X11-unix")
                 abstract_only = socket_directory.is_dir() and bool(os.statvfs(socket_directory).f_flag & os.ST_RDONLY)
                 if abstract_only:
-                    number, display, authority = start_abstract_xvfb(fixtures, children, log, socket_directory)
+                    number, display, authority = start_abstract_xvfb(fixtures, children, log, socket_directory, screen_geometry)
                     fixtures.env["XAUTHORITY"] = authority
                     # In-process Xlib is used by the owned picker and pointer
                     # probes. Restore the caller's value during cleanup.
                     os.environ["XAUTHORITY"] = authority
                     private_xauthority_set = True
                 else:
-                    display = subprocess.Popen(["Xvfb", "-displayfd", "1", "-noreset", "-screen", "0", "1920x1080x24", "-nolisten", "tcp"],
+                    display = subprocess.Popen(["Xvfb", "-displayfd", "1", "-noreset", "-screen", "0", screen_geometry, "-nolisten", "tcp"],
                                                env=fixtures.env, stdout=subprocess.PIPE, stderr=log, start_new_session=True)
                     children.append(display)
                     if not select.select([display.stdout], [], [], 15)[0]:
@@ -1790,7 +1805,7 @@ def main():
                             if Path(f"/tmp/.X{candidate}-lock").exists() or Path(f"/tmp/.X11-unix/X{candidate}").exists():
                                 continue
                             attempt = subprocess.Popen(
-                                ["Xvfb", f":{candidate}", "-noreset", "-screen", "0", "1920x1080x24", "-nolisten", "tcp"],
+                                ["Xvfb", f":{candidate}", "-noreset", "-screen", "0", screen_geometry, "-nolisten", "tcp"],
                                 env=fixtures.env, stdout=subprocess.DEVNULL, stderr=log,
                                 start_new_session=True,
                             )
