@@ -1993,6 +1993,16 @@ file, and leave the merge, index entries, references and files unchanged.
 The exact-artifact Ubuntu 24.04 CI job and local release checklist require
 both scenarios.
 
+## Check startup window sizing
+
+To verify an exact package on the harness's private 1920 × 1080 Xvfb display,
+append `--expect-startup-size 1632x918` to a focused native run such as the
+one above. The probe checks the visible, unresized webview in CSS pixels,
+before any scenario opens repositories or changes window geometry. The JSON
+receipt records the observed viewport, display size, and device pixel ratio,
+including on a mismatch. On a different display, supply its expected size
+instead; native title-bar pixels are not part of this check.
+
 ## Focused diff line selection
 
 Use `--suite diff-line-selection --headless --installed --package "$PACKAGE"`

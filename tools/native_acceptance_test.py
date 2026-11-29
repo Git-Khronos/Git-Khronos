@@ -1,3 +1,4 @@
+import argparse
 import hashlib
 import io
 import json
@@ -27,7 +28,29 @@ from native_acceptance import (
     start_abstract_xvfb, start_private_dbus, stop_owned_process_group, terminal_csp_rendering, verified_installed_executable,
     verified_installed_file, menu_tab_focus, probe_git_toolchain, probe_lfs_count_toolchain, restore_ui, seed_commit_draft,
     wait_webdriver_ready, webdriver_ports, probe_signed_tag_toolchain, probe_signed_commit_toolchain,
+    startup_size_argument, verify_startup_size,
 )
+
+
+class StartupViewportTests(unittest.TestCase):
+    def test_expected_size_is_positive_and_bounded(self):
+        self.assertEqual(startup_size_argument("1632x918"), (1632, 918))
+        self.assertEqual(startup_size_argument("2122X1414"), (2122, 1414))
+        for malformed in ("0x918", "1632x0", "1632", "1632 x 918", "100000x1", "12x1; alert(1)"):
+            with self.subTest(malformed=malformed):
+                with self.assertRaises(argparse.ArgumentTypeError):
+                    startup_size_argument(malformed)
+
+    def test_mismatch_retains_the_actual_viewport_in_failure_evidence(self):
+        driver = MagicMock()
+        driver.wait.side_effect = TimeoutError("wrong size")
+        observed = {"width": 1600, "height": 1000, "visible": True}
+        driver.script.return_value = observed
+        report = {"scenarios": []}
+        with self.assertRaisesRegex(AssertionError, "Expected a visible 1632x918 startup viewport"):
+            verify_startup_size(driver, (1632, 918), report)
+        self.assertEqual(report["startupViewport"], observed)
+        self.assertEqual(report["scenarios"], [])
 
 
 class RepositoryRestoreTimingTests(unittest.TestCase):

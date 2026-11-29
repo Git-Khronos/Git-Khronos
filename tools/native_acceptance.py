@@ -38,6 +38,29 @@ from native_webdriver_errors import script_result_unavailable, stale_element_ref
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def startup_size_argument(value):
+    match = re.fullmatch(r"([1-9][0-9]{0,4})[xX]([1-9][0-9]{0,4})", value)
+    if not match:
+        raise argparse.ArgumentTypeError("expected positive WIDTHxHEIGHT in CSS pixels")
+    return tuple(map(int, match.groups()))
+
+
+def verify_startup_size(driver, expected, report):
+    viewport = """return {width: innerWidth, height: innerHeight,
+      visible: document.visibilityState === 'visible',
+      screenWidth: screen.width, screenHeight: screen.height, pixelRatio: devicePixelRatio};"""
+    width, height = expected
+    try:
+        measured = driver.wait(f"""if (innerWidth === {width} && innerHeight === {height}
+            && document.visibilityState === 'visible') {{ {viewport} }} return null;""", timeout=4)
+    except TimeoutError as error:
+        observed = driver.script(viewport, timeout=4)
+        report["startupViewport"] = observed
+        raise AssertionError(f"Expected a visible {width}x{height} startup viewport; observed {observed}") from error
+    report["startupViewport"] = measured
+    report["scenarios"].append("native-startup-viewport-matches-expected-display-size")
+
+
 def linux_distribution():
     """Identify userspace separately from the shared host/container kernel."""
     try:
@@ -1538,6 +1561,8 @@ def main():
     parser.add_argument("--describe-runner", action="store_true",
                         help="Print the local distribution and suite capabilities as JSON without running a test")
     parser.add_argument("--headless", action="store_true")
+    parser.add_argument("--expect-startup-size", metavar="WIDTHxHEIGHT", type=startup_size_argument,
+                        help="Verify the initial visible webview content size before the suite changes the window")
     parser.add_argument("--delegate-file-tools", action="store_true",
                         help="Omit file tools from the primary extracted CI suite; run file-tools separately")
     parser.add_argument("--installed", action="store_true",
@@ -1850,6 +1875,9 @@ def main():
             wait_webdriver_ready(driver, process, listen_port)
             driver.start(executable)
             progress.enter_phase("primary-scenarios")
+            expected_startup_size = getattr(args, "expect_startup_size", None)
+            if expected_startup_size is not None:
+                verify_startup_size(driver, expected_startup_size, report)
             if args.suite == "workspace-restore":
                 from native_workspace_edit_scenarios import saved_workspace_repository_workflow
                 repository = saved_workspace_repository_workflow(driver, fixtures, report)
