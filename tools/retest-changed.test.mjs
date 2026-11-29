@@ -1047,13 +1047,18 @@ test('stash scenario edits retest the two consumers without full native acceptan
   assert.doesNotMatch(plan, /desktop:native-full|desktop:e2e|desktop:check/);
 });
 
-test('rename history fixture edits select focused file history acceptance', t => {
+test('tracked-file fixture edits select search, rename history, and clipboard acceptance', t => {
   const f = fixture(t);
   f.write('candidate.deb');
   f.commit();
   f.write('tools/native_tracked_file_search_scenarios.py');
   const plan = f.run('--native-package', 'candidate.deb');
-  assert.match(plan, /"desktop:native-file-history"/);
+  assert.match(plan, /"desktop:native-harness-test"/);
+  const commands = plan.split('\n');
+  for (const target of ['native-tracked-file-search', 'native-file-history', 'native-file-history-search-copy']) {
+    assert.ok(commands.some(line =>
+      line.includes(`"desktop:${target}"`) && line.includes('"--expect-package-sha256"')), target);
+  }
   assert.doesNotMatch(plan, /desktop:native-full|desktop:e2e|desktop:check/);
 });
 
