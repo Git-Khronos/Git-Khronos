@@ -84,7 +84,11 @@ def tracked_file_search_during_merge(driver, fixtures, report):
     neighbour.write_text('unrelated tracked contents\n')
     unicode_path = repository / 'École [2026].txt'
     unicode_path.write_text('exact tracked Unicode path\n')
-    fixtures.git(repository, 'add', '--', conflict.name, neighbour.name, unicode_path.name)
+    nested_path = Path('src/Feature[old]/deep/details.txt')
+    nested_file = repository / nested_path
+    nested_file.parent.mkdir(parents=True)
+    nested_file.write_text('tracked beneath a search-matching directory\n')
+    fixtures.git(repository, 'add', '--', conflict.name, neighbour.name, unicode_path.name, nested_path.as_posix())
     fixtures.git(repository, 'commit', '-qm', 'Record search fixture')
     fixtures.git(repository, 'checkout', '-qb', 'search-side')
     conflict.write_text('side change\n')
@@ -107,7 +111,7 @@ def tracked_file_search_during_merge(driver, fixtures, report):
             'indexEntries': fixtures.git(repository, '--no-optional-locks', 'ls-files', '--stage', '-z'),
             'refs': fixtures.git(repository, 'show-ref'),
             'mergeHead': (repository / '.git/MERGE_HEAD').read_bytes(),
-            'files': [path.read_bytes() for path in (conflict, neighbour, ignored_for_search, unicode_path)],
+            'files': [path.read_bytes() for path in (conflict, neighbour, ignored_for_search, unicode_path, nested_file)],
         }
     before = footprint()
     paths = [conflict.name, neighbour.name]
@@ -117,7 +121,9 @@ def tracked_file_search_during_merge(driver, fixtures, report):
     unicode_result = driver.invoke('search_tracked_files', repoId=repo_id, query='éCOLE [2026]', limit=10)
     assert unicode_result == {'paths': [unicode_path.name], 'truncated': False}, unicode_result
     report['scenarios'].append('native-tracked-file-search-matches-literal-unicode-case-variants')
-
+    nested_result = driver.invoke('search_tracked_files', repoId=repo_id, query='SRC/feature[OLD]/', limit=10)
+    assert nested_result == {'paths': [nested_path.as_posix()], 'truncated': False}, nested_result
+    report['scenarios'].append('native-tracked-file-search-matches-descendants-of-a-literal-parent-path')
 
     _chord(driver, 'h', shift=True)
     driver.wait("""const field = document.querySelector('gk-command-palette input[aria-label="Search tracked files"]');

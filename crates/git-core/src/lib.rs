@@ -1899,9 +1899,14 @@ pub fn search_tracked_files(
             })
         )
     });
+    // A glob's terminal * cannot cross a slash. Include descendants when
+    // the last part of the query matches a directory, not just a filename.
+    let descendants = pathspec.as_ref().map(|pathspec| format!("{pathspec}/**"));
     let mut arguments = vec!["ls-files", "-z", "--cached", "--deduplicate"];
-    let max_bytes = if let Some(pathspec) = pathspec.as_deref() {
-        arguments.extend(["--", pathspec]);
+    let max_bytes = if let (Some(pathspec), Some(descendants)) =
+        (pathspec.as_deref(), descendants.as_deref())
+    {
+        arguments.extend(["--", pathspec, descendants]);
         MAX_TRACKED_FILE_SEARCH_BYTES
     } else {
         MAX_UNICODE_FILE_SEARCH_BYTES
@@ -13710,6 +13715,31 @@ exec "$GIT_KHRONOS_OWNED_SLOW_LFS_REAL_GIT" "$@"
         let bracket = search_tracked_files(&repository.path, "[old]", 10)
             .expect("treat glob punctuation literally");
         assert_eq!(bracket.paths, vec!["docs/guide[old].md"]);
+    }
+
+    #[test]
+    fn searches_tracked_files_when_the_query_matches_a_parent_directory() {
+        let repo = TestRepository::new();
+        let expected = [
+            "docs/source/App[old]/deep/guide.txt",
+            "source/App[old]/README.md",
+            "source/App[old]/ui/component.ts",
+        ];
+        for path in expected.into_iter().chain(["source/Appo/README.md"]) {
+            let path = repo.path.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "tracked").unwrap();
+        }
+        stage_all(&repo.path).unwrap();
+
+        for query in ["app[OLD]", "ource/app[old]", "source/app[old]/"] {
+            let result = search_tracked_files(&repo.path, query, 10).unwrap();
+            assert_eq!(result.paths, expected, "query {query}");
+            assert!(!result.truncated);
+        }
+        let limited = search_tracked_files(&repo.path, "app[old]", 2).unwrap();
+        assert_eq!(limited.paths, expected[..2]);
+        assert!(limited.truncated);
     }
 
     #[test]
