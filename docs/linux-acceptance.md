@@ -3783,6 +3783,13 @@ pnpm test:changed --run --webkit --workers=4 # Opt into WebKit and override brow
 pnpm test:changed --run --native-package "$archive" # Also run mapped packaged scenarios
 ```
 
+For branch-picker and diff renderer changes, the planner selects the
+dedicated `desktop:e2e:branch-picker` and `desktop:e2e:diff-workspace`
+profiles and direct unit specs. With an explicit Debian archive it also
+selects exact branch checkout, diff rendering, and partial staging as
+applicable; it does not build or install the archive.
+
+
 Recognized renderer components select their profile. Changed browser and
 renderer unit specs run directly unless already covered. By default,
 compatible Playwright path selections share one server

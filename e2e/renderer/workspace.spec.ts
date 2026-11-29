@@ -3095,7 +3095,7 @@ test('navigates pane and remote-group context menus from the keyboard', async ({
   }).toEqual({ right: viewport.width - 8, bottom: viewport.height - 8 });
 });
 
-test('reuses reference indexes on status refresh but updates a changed remote', async ({ page }) => {
+test('reuses reference indexes on status refresh but updates a changed remote', { tag: '@branch-picker' }, async ({ page }) => {
   const origin = page.getByRole('region', { name: 'Remote origin' });
   await expect(origin).toBeVisible();
   const nextUrl = 'https://example.invalid/updated-origin.git';
@@ -7231,7 +7231,7 @@ test('configures a local branch upstream from its context menu', async ({ page }
   await expect(dialog.getByRole('button', { name: 'Set Upstream' })).toBeEnabled();
 });
 
-test('searches local and remote branches from the repository breadcrumb', async ({ page }) => {
+test('searches local and remote branches from the repository breadcrumb', { tag: '@branch-picker' }, async ({ page }) => {
   const branchToggle = page.getByRole('button', { name: /Switch branch, current main/ });
   await expect(branchToggle.locator('.toolbar-nav-leading-icon')).toBeVisible();
   await expect(branchToggle).toHaveAttribute('aria-expanded', 'false');
@@ -7601,7 +7601,7 @@ test('closing repository management immediately releases the command palette sho
   await expect(palette.getByRole('option').first()).toContainText('Clone Repository');
 });
 
-test('finds repositories, references, and changed files from the command palette', async ({ page }) => {
+test('finds repositories, references, and changed files from the command palette', { tag: '@branch-picker' }, async ({ page }) => {
   await page.keyboard.press('Control+P');
   const search = page.getByRole('combobox', { name: 'Search commands' });
   const palette = page.locator('.command-palette');
@@ -8918,7 +8918,7 @@ test('selects individual changed lines for partial staging and discard', async (
   await expect(discard).toBeFocused();
 });
 
-test('navigates unstaged and staged files from the central diff', async ({ page }) => {
+test('navigates unstaged and staged files from the central diff', { tag: '@diff-workspace' }, async ({ page }) => {
   const openedFile = page.getByTitle('View changes in apps/desktop/src/app/app.component.html');
   await openedFile.click();
   const diff = page.getByLabel('Diff viewer');
@@ -9684,7 +9684,7 @@ test('includes the active split diff in F6 workspace navigation', async ({ page 
   await expect(splitDiff).toHaveCSS('outline-width', '2px');
 });
 
-test('navigates diff layouts as a roving segmented control', async ({ page }) => {
+test('navigates diff layouts as a roving segmented control', { tag: '@diff-workspace' }, async ({ page }) => {
   await page.goto('/?compare-commits&diff-viewer=split');
   const layout = page.getByRole('group', { name: 'Diff layout' });
   const hunk = layout.getByRole('button', { name: 'Hunk' });
@@ -9712,7 +9712,7 @@ test('navigates diff layouts as a roving segmented control', async ({ page }) =>
   await expect(history).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('remembers the preferred diff layout across files and reloads', async ({ page }) => {
+test('remembers the preferred diff layout across files and reloads', { tag: '@diff-workspace' }, async ({ page }) => {
   await page.goto('/?compare-commits&diff-viewer=hunk');
   const layout = page.getByRole('group', { name: 'Diff layout' });
   await layout.getByRole('button', { name: 'Split' }).click();
@@ -9723,7 +9723,7 @@ test('remembers the preferred diff layout across files and reloads', async ({ pa
   await expect(page.getByRole('group', { name: 'Diff layout' }).getByRole('button', { name: 'Split' })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('the changed-file picker keeps staged and unstaged status separate for the same path', async ({ page }) => {
+test('the changed-file picker keeps staged and unstaged status separate for the same path', { tag: '@diff-workspace' }, async ({ page }) => {
   const path = 'apps/desktop/src/app/app.component.html';
   await page.evaluate(path => {
     const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
@@ -9741,7 +9741,7 @@ test('the changed-file picker keeps staged and unstaged status separate for the 
   await expect(options.nth(1).locator('.change-kind')).toHaveAttribute('data-status', 'A');
 });
 
-test('the diff file picker keeps a bounded window and can reach the last file by keyboard', async ({ page }) => {
+test('the diff file picker keeps a bounded window and can reach the last file by keyboard', { tag: '@diff-workspace' }, async ({ page }) => {
   const firstPath = 'apps/desktop/src/app/app.component.html';
   await page.evaluate(firstPath => {
     const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
@@ -9774,7 +9774,7 @@ test('the diff file picker keeps a bounded window and can reach the last file by
   await expect(picker).toBeFocused();
 });
 
-test('navigates diff changes with familiar review shortcuts', async ({ page }) => {
+test('navigates diff changes with familiar review shortcuts', { tag: '@diff-workspace' }, async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/?compare-commits&diff-viewer=split');
   const navigation = page.getByLabel('Navigate changes', { exact: true });
@@ -9882,7 +9882,7 @@ test('preserves a readable responsive diff while keeping commit context visible'
   }
 });
 
-test('persists diff viewer typography and wrapping preferences', async ({ page }) => {
+test('persists diff viewer typography and wrapping preferences', { tag: '@diff-workspace' }, async ({ page }) => {
   await page.locator('button.chrome-icon[title="Preferences"]').click();
   const preferences = page.getByRole('dialog', { name: 'Preferences' });
   await preferences.getByRole('tab', { name: /Diff Viewer/ }).click();

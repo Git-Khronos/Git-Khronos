@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('wrapped plain context keeps the text and number highlight without a span for every word', async ({ page }) => {
+test('wrapped plain context keeps the text and number highlight without a span for every word', { tag: '@diff-workspace' }, async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('git-khronos.diff.word-wrap', 'true'));
   await page.goto('/?compare-commits&diff-viewer=split');
   await expect(page.locator('.split-diff-body')).toBeVisible();
@@ -20,7 +20,7 @@ test('wrapped plain context keeps the text and number highlight without a span f
   }
 });
 
-test('bounds syntax work for long and dense diff and blame lines without losing text', async ({ page }) => {
+test('bounds syntax work for long and dense diff and blame lines without losing text', { tag: '@diff-workspace' }, async ({ page }) => {
   test.setTimeout(60_000);
   const dense = `${'a+'.repeat(512)}value`;
   const long = `const ${'x'.repeat(2_048)}`;
@@ -102,7 +102,7 @@ test('bounds syntax work for long and dense diff and blame lines without losing 
   await expect(splitAddition.locator('span')).toHaveCount(2);
 });
 
-test('renders a large undecorated patch as exact plain text in each diff layout', async ({ page }) => {
+test('renders a large undecorated patch as exact plain text in each diff layout', { tag: '@diff-workspace' }, async ({ page }) => {
   await page.goto('/?compare-commits&diff-viewer=hunk');
   await expect(page.locator('.focus-diff-view')).toBeVisible();
   const source = Array.from({ length: 1_600 }, (_, i) => ` const keep_${i} = "<text & punctuation>";`);

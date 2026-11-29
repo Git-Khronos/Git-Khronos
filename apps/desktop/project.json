@@ -277,6 +277,11 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite bisect-start --headless" }
     },
+    "native-branch-picker-exact": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite branch-picker-exact --headless" }
+    },
     "native-diff-line-selection": {
       "executor": "nx:run-commands",
       "cache": false,
@@ -430,6 +435,8 @@
         "editor": { "command": "playwright test 'e2e/renderer/(working-file-editor|editor-draft-recovery|file-tools)[.]spec[.]ts$'" },
         "discard": { "command": "playwright test 'e2e/renderer/(discard-recovery|working-tree-lifecycle)[.]spec[.]ts$'" },
         "branches": { "command": "playwright test 'e2e/renderer/(branch-|context-branch-|previous-branch|reference-actions)'" },
+        "branch-picker": { "command": "playwright test --grep @branch-picker" },
+        "diff-workspace": { "command": "playwright test --grep @diff-workspace" },
         "branch-workflows": { "command": "playwright test 'e2e/renderer/branch-workflows[.]spec[.]ts$'" },
         "reference-actions": { "command": "playwright test 'e2e/renderer/(reference-actions|reference-action-scope|deferred-action-scope)[.]spec[.]ts$'" },
         "stash": { "command": "playwright test 'e2e/renderer/(stash-|inline-stash-)'"},

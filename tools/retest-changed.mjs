@@ -97,6 +97,7 @@ const packagedScenarios = new Map([
   ]],
   ['tools/native_first_status_scenarios.py', ['native-first-status']],
   ['tools/native_unstaged_summary_scenarios.py', ['native-working-tree-recaps']],
+  ['tools/native_branch_picker_scenarios.py', ['native-branch-picker-exact']],
   ['tools/native_diff_line_selection_scenarios.py', ['native-diff-line-selection', 'native-diff-rendering']],
   ['tools/native_workspace_overview_scenarios.py', ['native-workspace-overview-parallel']],
   ['tools/native_workspace_batch_scenarios.py', ['native-workspace-batch']],
@@ -491,6 +492,17 @@ for (const path of changed) {
     specs.add('e2e/renderer/graph-scrollbar.spec.ts');
     specs.add('e2e/renderer/working-tree-virtualization.spec.ts');
     plan = 'history and working-tree scrollbar contrast, drag and layout checks';
+  } else if (path === prefix + 'branch-picker.ts' && existsSync(join(cwd, path))) {
+    unitSpecs.add(prefix + 'branch-picker.spec.ts');
+    selected.add('branch-picker');
+    nativeSuites.add('native-branch-picker-exact');
+    plan = 'branch picker matching, repository breadcrumb and command palette';
+  } else if (path.startsWith(prefix) && /^diff-(?:rendering\.ts|workspace\.component\.(?:ts|html|scss))$/.test(path.slice(prefix.length))
+    && existsSync(join(cwd, path))) {
+    unitSpecs.add(prefix + 'diff-rendering.spec.ts');
+    selected.add('diff-workspace');
+    nativeSuites.add('native-diff-rendering').add('native-diff-line-selection');
+    plan = 'diff layouts, large patches, file and hunk navigation, and packaged partial staging';
   } else if (path === prefix + 'working-tree-viewport.component.ts' && existsSync(join(cwd, path))) {
     specs.add('e2e/renderer/working-tree-virtualization.spec.ts');
     selected.add('discard');

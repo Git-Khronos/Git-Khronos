@@ -1520,3 +1520,25 @@ test('batching renderer checks shares one exact file-filter run and keeps flagge
   assert.match(invocations[1], /"--workers=2" "--project=webkit"/);
   assert.doesNotMatch(batched, /desktop:check|desktop:e2e:(worktrees|updates)/);
 });
+
+test('diff and branch picker production edits select direct unit, browser and packaged checks', t => {
+  const f = fixture(t);
+  const branch = 'apps/desktop/src/app/branch-picker.ts';
+  const diff = 'apps/desktop/src/app/diff-rendering.ts';
+  const workspace = 'apps/desktop/src/app/diff-workspace.component.html';
+  for (const path of [branch, diff, workspace, 'candidate.deb']) f.write(path);
+  const plan = f.run('--path', branch, '--path', diff, '--path', workspace, '--native-package', 'candidate.deb');
+  for (const target of ['e2e:branch-picker', 'e2e:diff-workspace', 'native-branch-picker-exact',
+    'native-diff-rendering', 'native-diff-line-selection']) {
+    assert.equal(plan.split(`"desktop:${target}"`).length - 1, 1, target);
+  }
+  assert.match(plan, /renderer-unit-test:focused.*branch-picker[.]spec[.]ts.*diff-rendering[.]spec[.]ts/);
+  assert.doesNotMatch(plan, /desktop:check|"desktop:e2e"|desktop:native-full/);
+
+  const scenario = 'tools/native_branch_picker_scenarios.py';
+  f.write(scenario);
+  const native = f.run('--path', scenario, '--native-package', 'candidate.deb');
+  assert.match(native, /"desktop:native-harness-test"/);
+  assert.match(native, /"desktop:native-branch-picker-exact"/);
+  assert.doesNotMatch(native, /desktop:check|desktop:e2e|desktop:native-full/);
+});
