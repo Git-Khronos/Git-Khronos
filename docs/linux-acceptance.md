@@ -1976,10 +1976,18 @@ The exact-artifact Ubuntu 24.04 CI job also runs this suite.
 
 ## Focused tracked-file search
 
-Use `--suite tracked-file-search --headless` to inspect an owned repository
-in a real merge conflict. The index has three stages for one path and an
-ordinary tracked neighbour. A two-path search must return both exactly
-once without reporting truncation. The installed palette must show one
+Run the focused extracted-package profile:
+
+```sh
+pnpm nx run desktop:native-tracked-file-search -- \
+  --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
+```
+
+The owned repository is in a real merge conflict. The index has three
+stages for one path and an ordinary tracked neighbour. A two-path search
+must return both exactly once without reporting truncation. A mixed-case
+accented query also checks that literal brackets and the original tracked
+filename are preserved. The installed palette must show one
 history and one blame action for each tracked path, exclude the untracked
 file, and leave the merge, index entries, references and files unchanged.
 The exact-artifact Ubuntu 24.04 CI job and local release checklist require

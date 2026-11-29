@@ -284,6 +284,23 @@ test('a late tracked-file search cannot populate a later visit to the same check
   expect(await page.evaluate(() => (window as any).__fileQueryLease.published)).toEqual([['current-tracked.txt']]);
 });
 
+test('a partial tracked-file search never implies that unseen files matched', async ({ page }) => {
+  await page.evaluate(() => {
+    const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    git.systemInfo.update((info: any) => ({ ...info, appVersion: 'tracked file search test' }));
+    (window as any).__TAURI_INTERNALS__ = { invoke: (command: string) => {
+      if (command === 'search_tracked_files') return Promise.resolve({ paths: [], truncated: true });
+      return Promise.reject(new Error(`Unexpected command ${command}`));
+    } };
+  });
+  await page.keyboard.press('Control+Shift+H');
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  await palette.getByRole('combobox', { name: 'Search tracked files', exact: true }).fill('école [2026]');
+  await expect(palette.getByRole('status').filter({ hasText: 'Tracked-file search is incomplete' })).toBeVisible();
+  await expect(palette.getByText('More files match')).toHaveCount(0);
+  await expect(palette.getByText('No matching tracked files')).toHaveCount(0);
+});
+
 test('a tracked-file search timeout is announced and a later query can succeed', async ({ page }) => {
   await page.evaluate(() => {
     const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
