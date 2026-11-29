@@ -144,9 +144,10 @@ class NativePerformanceComparisonTest(unittest.TestCase):
         observation = {
             "observerInstalledMs": 100, "graphPresentAtInstall": True,
             "fileListDomMs": 700, "fileListPresentAtInstall": False,
+            "firstFileRowDomMs": 730, "firstFileRowPresentAtInstall": False,
             "marks": [{"phase": "status-" + phase, "ms": ms} for phase, ms in [
                 ("timer-scheduled", 96), ("refresh-begin", 220), ("ipc-dispatch", 225),
-                ("ipc-ready", 380), ("timer-fired", 500),
+                ("ipc-ready", 380), ("timer-fired", 500), ("snapshot-published", 387),
             ]],
         }
         observe = API["graph_observation"]
@@ -156,6 +157,11 @@ class NativePerformanceComparisonTest(unittest.TestCase):
         self.assertEqual(metrics["rendererStatusRefreshToIpcMs"], 5)
         self.assertEqual(metrics["rendererStatusIpcMs"], 155)
         self.assertEqual(metrics["rendererStatusReplyToFileListDomMs"], 320)
+        self.assertEqual(metrics["rendererFirstFileRowDomMs"], 730)
+        self.assertEqual(metrics["rendererStatusReplyToPublishMs"], 7)
+        self.assertEqual(metrics["rendererStatusPublishToFirstFileRowDomMs"], 343)
+        observation["firstFileRowPresentAtInstall"] = True
+        self.assertNotIn("rendererStatusPublishToFirstFileRowDomMs", observe(phases))
         self.assertNotIn("rendererGraphDomMs", metrics)
         observation["fileListPresentAtInstall"] = True
         self.assertNotIn("rendererStatusReplyToFileListDomMs", observe(phases))

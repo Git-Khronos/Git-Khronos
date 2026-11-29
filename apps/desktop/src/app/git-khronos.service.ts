@@ -299,7 +299,7 @@ interface ClosedRepository {
   preview: RepositorySnapshot | null;
 }
 
-type StartupStatusPhase = 'timer-scheduled' | 'timer-fired' | 'refresh-begin' | 'ipc-dispatch' | 'ipc-ready';
+type StartupStatusPhase = 'timer-scheduled' | 'timer-fired' | 'refresh-begin' | 'ipc-dispatch' | 'ipc-ready' | 'snapshot-published';
 type DeferredMetadataPhase = 'loading' | 'failed';
 
 @Injectable({ providedIn: 'root' })
@@ -1107,6 +1107,7 @@ export class GitKhronosService implements OnDestroy {
         // Publish it atomically with HEAD and history, without another status read.
         this.storeSnapshot(snapshot);
         this.setDeferredMetadataState(repositoryId, undefined, workspaceId);
+        this.markStartupStatus(repositoryId, 'snapshot-published');
         return true;
       }
       const refreshed = await this.storeRefreshedSnapshot(snapshot);

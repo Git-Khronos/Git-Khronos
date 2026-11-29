@@ -960,8 +960,8 @@ STARTUP_GRAPH_PROBE = """const state = window.__ownedStartupGraphProbe = {
   graphPresentAtInstall: false, graphDomMs: null, graphAnimationFrameMs: null,
   historyPanelDomMs: null, graphViewportDomMs: null,
   historyPanelPresentAtInstall: false, graphViewportPresentAtInstall: false,
-  fileListDomMs: null, lineRecapsDomMs: null,
-  fileListPresentAtInstall: false, lineRecapsPresentAtInstall: false,
+  fileListDomMs: null, firstFileRowDomMs: null, lineRecapsDomMs: null,
+  fileListPresentAtInstall: false, firstFileRowPresentAtInstall: false, lineRecapsPresentAtInstall: false,
 };
 const capture = (atInstall = false) => {
   const now = performance.now();
@@ -982,13 +982,19 @@ const capture = (atInstall = false) => {
     state.fileListPresentAtInstall = atInstall;
     state.fileListDomMs = now;
   }
+  if (state.firstFileRowDomMs === null
+    && document.querySelector('#unstaged-files-list .file-row, #staged-files-list .file-row')) {
+    state.firstFileRowPresentAtInstall = atInstall;
+    state.firstFileRowDomMs = now;
+  }
   if (state.lineRecapsDomMs === null
     && document.querySelector('.unstaged-section gk-working-tree-summary .summary[role="img"]')
     && document.querySelector('.staged-section gk-working-tree-summary .summary[role="img"]')) {
     state.lineRecapsPresentAtInstall = atInstall;
     state.lineRecapsDomMs = now;
   }
-  if (state.graphDomMs === null || state.fileListDomMs === null || state.lineRecapsDomMs === null) return false;
+  if (state.graphDomMs === null || state.fileListDomMs === null || state.firstFileRowDomMs === null
+    || state.lineRecapsDomMs === null) return false;
   observer.disconnect();
   return true;
 };
@@ -1565,7 +1571,7 @@ def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_ord
         loaded_ms = (time.monotonic() - start) * 1000
         driver.wait(f"""
           return document.querySelector('.wip-nav small')?.textContent.trim() === '{dirty_file_count} changed files'
-            && !!document.querySelector('#unstaged-files-list, #staged-files-list');
+            && !!document.querySelector('#unstaged-files-list .file-row, #staged-files-list .file-row');
         """)
         file_list_ms = (time.monotonic() - start) * 1000
         wait_for_line_recaps(driver, unstaged_totals, (1, 0), changed_files=dirty_file_count)

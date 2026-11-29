@@ -57,7 +57,8 @@ def graph_module_observation(observation, viewport):
 
 def worktree_observation(observation, installed):
     metrics = {}
-    for phase, metric in (("fileList", "rendererFileListDomMs"), ("lineRecaps", "rendererLineRecapsDomMs")):
+    for phase, metric in (("fileList", "rendererFileListDomMs"), ("firstFileRow", "rendererFirstFileRowDomMs"),
+                          ("lineRecaps", "rendererLineRecapsDomMs")):
         timestamp = observation.get(phase + "DomMs")
         if timestamp is None:
             continue
@@ -72,11 +73,12 @@ def worktree_observation(observation, installed):
     return metrics
 
 
-def status_observation(observation, file_list):
+def status_observation(observation, file_list, first_file_row):
     intervals = {
         "rendererStatusTimerMs": ("status-timer-scheduled", "status-timer-fired"),
         "rendererStatusRefreshToIpcMs": ("status-refresh-begin", "status-ipc-dispatch"),
         "rendererStatusIpcMs": ("status-ipc-dispatch", "status-ipc-ready"),
+        "rendererStatusReplyToPublishMs": ("status-ipc-ready", "status-snapshot-published"),
     }
     selected = startup_marks(observation, {phase for pair in intervals.values() for phase in pair}, "status")
     metrics = {}
@@ -86,6 +88,9 @@ def status_observation(observation, file_list):
     reply = selected.get("status-ipc-ready")
     if reply is not None and file_list is not None and reply <= file_list:
         metrics["rendererStatusReplyToFileListDomMs"] = file_list - reply
+    published = selected.get("status-snapshot-published")
+    if published is not None and first_file_row is not None and published <= first_file_row:
+        metrics["rendererStatusPublishToFirstFileRowDomMs"] = first_file_row - published
     # A watcher may start refresh before the deferred timer fires. Report
     # independent intervals rather than attributing every IPC to this timer.
     return metrics
@@ -99,7 +104,8 @@ def graph_observation(phases):
         raise ValueError("invalid renderer graph observation")
     installed = milliseconds(observation.get("observerInstalledMs"))
     metrics = worktree_observation(observation, installed)
-    metrics.update(status_observation(observation, metrics.get("rendererFileListDomMs")))
+    metrics.update(status_observation(observation, metrics.get("rendererFileListDomMs"),
+                                      metrics.get("rendererFirstFileRowDomMs")))
     # A late observer tells us only that rows existed, not when they appeared.
     if observation["graphPresentAtInstall"] or observation.get("graphDomMs") is None:
         return metrics

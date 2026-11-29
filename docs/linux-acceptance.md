@@ -4425,6 +4425,12 @@ line-recap checks. The differing medians do not isolate any single
 renderer optimization. See
 `target/local-review/dev-dirty-startup-profile.lzghw1` for the receipts.
 
+The startup probe distinguishes the Changed Files container from its
+first mounted file row. It also marks completion of the authoritative
+status snapshot publication. The comparison reports IPC reply to snapshot
+publication separately from publication to the first file row. These are DOM
+observations, not paint timings; earlier receipts may lack the new metrics.
+
 Use `--diagnose-startup` on the runner to collect first-row observations for
 all four attempts, and `--candidate-first` to repeat in reverse order. The
 comparison reports `rendererGraphDomMs` for a fixture only when every attempt
