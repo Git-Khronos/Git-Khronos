@@ -515,6 +515,7 @@ export class GitKhronosService implements OnDestroy {
       const info = await ipc.system_info();
       if (initialization !== this.incomingInitializationRequest) return;
       this.systemInfo.set(info);
+      if (initialization === 1) performance.mark('gk:startup:system-info-ready');
     } catch (error: unknown) {
       if (initialization !== this.incomingInitializationRequest) return;
       if (isTauri()) {
@@ -679,8 +680,9 @@ export class GitKhronosService implements OnDestroy {
       this.refreshRepositoryLinkPolicies(),
     ]);
     if (initialization !== this.incomingInitializationRequest) return;
+    if (initialization === 1) performance.mark('gk:startup:incoming-links-ready');
     try {
-      await this.restoreRepositories();
+      await this.restoreRepositories(initialization === 1);
     } catch (error: unknown) {
       this.error.set(this.formatError(error));
       this.activity.set('Could not restore saved repositories');
@@ -4347,7 +4349,7 @@ export class GitKhronosService implements OnDestroy {
     return ordered;
   }
 
-  private async restoreRepositories(): Promise<void> {
+  private async restoreRepositories(traceStartup = false): Promise<void> {
     const workspace = this.activeWorkspace();
     const loaded = new Set(this.repositories().map(repository => repository.path));
     const paths = workspace?.repositoryPaths.filter(path => !loaded.has(path)) ?? [];
@@ -4373,7 +4375,7 @@ export class GitKhronosService implements OnDestroy {
         if (this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight);
         for (const path of ordered) {
           if (!this.ownsRepositoryRestoration(restoration)) return;
-          if (await this.restoreSavedRepository(restoration, path)) break;
+          if (await this.restoreSavedRepository(restoration, path, traceStartup)) break;
         }
         if (!this.ownsRepositoryRestoration(restoration)) return;
         this.activity.set('Ready');
@@ -4410,7 +4412,7 @@ export class GitKhronosService implements OnDestroy {
     }, 3_000);
   }
 
-  private async restoreSavedRepository(restoration: RepositoryRestoration, path: string): Promise<boolean> {
+  private async restoreSavedRepository(restoration: RepositoryRestoration, path: string, traceStartup = false): Promise<boolean> {
     if (!restoration.pending.has(path)) return false;
     if (this.repositories().some(repository => repository.path === path)) {
       restoration.pending.delete(path);
@@ -4418,7 +4420,13 @@ export class GitKhronosService implements OnDestroy {
     }
     let snapshot: RepositorySnapshot;
     try {
+      if (traceStartup) {
+        // Only retain the latest attempt, even if several saved paths are missing.
+        performance.clearMarks('gk:startup:repository-open-start');
+        performance.mark('gk:startup:repository-open-start');
+      }
       snapshot = await ipc.open_repository({ path });
+      if (traceStartup) performance.mark('gk:startup:repository-open-ready');
     } catch {
       if (this.ownsRepositoryRestoration(restoration) && restoration.pending.delete(path)) restoration.failed.add(path);
       return false;
@@ -4433,6 +4441,7 @@ export class GitKhronosService implements OnDestroy {
     }
     if (!this.repository()) {
       this.setActiveRepository(snapshot.id);
+      if (traceStartup) performance.mark('gk:startup:repository-active');
       this.deferMetadataRefresh(snapshot.id);
     }
     this.persistOpenTabs({ canonical: { requested: path, resolved: snapshot.path } });

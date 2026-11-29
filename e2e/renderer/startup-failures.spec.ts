@@ -143,9 +143,16 @@ test('restores a saved repository without mounting the welcome launcher', { tag:
   await page.evaluate(() => (window as any).__savedStartup.start());
   await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.success)).toBe('function');
   await expect(startup).toBeVisible();
+  const phases = () => page.evaluate(() => performance.getEntriesByType('mark')
+    .filter(entry => entry.name.startsWith('gk:startup:')).map(entry => entry.name.slice('gk:startup:'.length)));
+  expect(await phases()).toEqual([
+    'workspace-import-start', 'workspace-import-ready', 'workspace-created',
+    'system-info-ready', 'incoming-links-ready', 'repository-open-start',
+  ]);
   await page.evaluate(() => (window as any).__savedStartup.success());
   await expect(page.locator('.commit-row').first()).toBeVisible();
   await expect(startup).toHaveCount(0);
+  expect((await phases()).slice(-3)).toEqual(['repository-open-start', 'repository-open-ready', 'repository-active']);
   expect(await page.evaluate(() => (window as any).__savedStartup.mounts)).toBe(0);
 });
 

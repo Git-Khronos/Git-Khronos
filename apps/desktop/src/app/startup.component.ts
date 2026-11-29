@@ -58,12 +58,15 @@ export class StartupComponent implements OnInit {
   private async loadWorkspace(): Promise<void> {
     const generation = ++this.generation;
     this.loadError.set(false);
+    if (generation === 1) performance.mark('gk:startup:workspace-import-start');
     try {
       const { AppComponent } = await import('./app.component');
       if (generation !== this.generation) return;
+      if (generation === 1) performance.mark('gk:startup:workspace-import-ready');
       this.outlet().clear();
       this.outlet().createComponent(AppComponent, { environmentInjector: this.environmentInjector });
       this.loaded.set(true);
+      if (generation === 1) performance.mark('gk:startup:workspace-created');
     } catch (error) {
       console.error('Git Khronos workspace startup failed', error);
       if (generation === this.generation) this.loadError.set(true);

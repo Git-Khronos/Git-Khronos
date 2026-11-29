@@ -1476,7 +1476,11 @@ def performance(driver, fixtures, report, *, diagnose_startup=False):
         wait_for_line_recaps(driver, (2, 1), (1, 0), changed_files=2)
         status_ready_ms = (time.monotonic() - start) * 1000
         if diagnose_startup:
-            restore_phases["rendererGraphObservation"] = driver.script("return window.__ownedStartupGraphProbe")
+            restore_phases["rendererGraphObservation"] = driver.script("""return {
+              ...window.__ownedStartupGraphProbe,
+              marks: performance.getEntriesByType('mark').filter(entry => entry.name.startsWith('gk:startup:'))
+                .map(entry => ({phase: entry.name.slice('gk:startup:'.length), ms: entry.startTime})),
+            };""")
         driver.script("window.__nativeHeartbeat = {last: performance.now(), max: 0}; window.__nativeTimer = setInterval(() => { const h = window.__nativeHeartbeat; const now = performance.now(); h.max = Math.max(h.max, now - h.last); h.last = now; }, 50);")
         probes = []
         scroll_updates = []
