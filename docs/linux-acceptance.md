@@ -4172,6 +4172,14 @@ with the **Copy searched path** action, the smaller
 literal path can be copied and pasted from the system clipboard under a
 private X11 display without changing the checkout.
 
+The extracted package from `affe7bd` passed all 28 file-history scenarios.
+The new introduction case distinguishes a non-root commit that added the
+file from a rename or a root commit. **Parent** leaves the current blame
+view open, and the check verifies unchanged HEAD, index and worktree.
+The previous package returned a nonexistent parent path and failed the new
+case. Both receipts are under
+`target/local-review/dev-blame-parent-introduction.QK8mMn`.
+
 The CRLF-pointer regression first asks Git LFS to accept the pointer, writes it
 as an unreachable Git blob, and verifies that cleanup retains the referenced
 object and rejects a stale pre-pointer removal preview without changing HEAD or

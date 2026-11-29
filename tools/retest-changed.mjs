@@ -366,6 +366,14 @@ for (const path of changed) {
     gitCoreModules.add('summary').add('recap');
     nativeSuites.add('native-working-tree-recaps');
     plan = 'working-tree line count and timeout checks';
+  } else if (gitCoreModule === 'history_search' && existsSync(join(cwd, path))
+    && targets()['git-core-unit-test']?.options?.command === 'cargo test --locked -p git-khronos-git-core --lib --') {
+    gitCoreModules.add('history_search::');
+    for (const spec of ['history-search', 'history-search-lifecycle', 'history-comparison-lifecycle', 'blame-pages']) {
+      specs.add(`e2e/renderer/${spec}.spec.ts`);
+    }
+    nativeSuites.add('native-file-history');
+    plan = 'bounded history and comparison reads, rename and blame navigation, and packaged file history';
   } else if (gitCoreTestModules.has(gitCoreModule) && existsSync(join(cwd, path))) {
     gitCoreModules.add(gitCoreModule + '::');
     plan = 'focused Git core Rust test module';
@@ -439,6 +447,11 @@ for (const path of changed) {
     nativeSuites.add('native-application-updates');
     nativeSuites.add('native-application-update-release-link');
     plan = 'updates renderer and optional packaged dialog checks';
+  } else if (path === prefix + 'file-blame.component.ts' && existsSync(join(cwd, path))) {
+    specs.add('e2e/renderer/blame-pages.spec.ts');
+    specs.add('e2e/renderer/history-search.spec.ts');
+    nativeSuites.add('native-file-history');
+    plan = 'blame pagination, navigation and optional packaged file history';
   } else if (path === prefix + 'authentication.component.ts' && existsSync(join(cwd, path))) {
     specs.add('e2e/renderer/authentication.spec.ts');
     specs.add('e2e/renderer/authentication-lifecycle.spec.ts');

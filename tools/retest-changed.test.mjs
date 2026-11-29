@@ -1073,6 +1073,28 @@ test('stash scenario edits retest the two consumers without full native acceptan
   assert.doesNotMatch(plan, /desktop:native-full|desktop:e2e|desktop:check/);
 });
 
+test('history and blame changes share a focused browser boot and packaged file history', t => {
+  const f = fixture(t);
+  const core = 'crates/git-core/src/history_search.rs';
+  const blame = 'apps/desktop/src/app/file-blame.component.ts';
+  const specs = ['history-search', 'history-search-lifecycle', 'history-comparison-lifecycle', 'blame-pages'];
+  f.write('candidate.deb');
+  for (const spec of specs) f.write(`e2e/renderer/${spec}.spec.ts`);
+  f.commit();
+  f.write(core);
+  f.write(blame);
+  const plan = f.run('--native-package', 'candidate.deb');
+  assert.match(plan, /"desktop:git-core-unit-test".*"history_search::"/);
+  assert.equal(plan.match(/"desktop:e2e"/g)?.length, 1);
+  for (const spec of specs) assert.ok(plan.includes(`e2e/renderer/${spec}[.]spec[.]ts$`), spec);
+  assert.equal(plan.match(/"desktop:native-file-history"/g)?.length, 1);
+  assert.match(plan, /"desktop:native-file-history".*"--expect-package-sha256"/);
+  assert.doesNotMatch(plan, /desktop:check|desktop:native-full/);
+  const blameOnly = f.run('--path', blame);
+  assert.match(blameOnly, /blame-pages\[\.\]spec/);
+  assert.doesNotMatch(blameOnly, /history-comparison-lifecycle|desktop:git-core-unit-test|desktop:check/);
+});
+
 test('tracked-file fixture edits select search, rename history, and clipboard acceptance', t => {
   const f = fixture(t);
   f.write('candidate.deb');
