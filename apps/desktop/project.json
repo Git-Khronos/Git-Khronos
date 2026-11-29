@@ -242,6 +242,11 @@
       "cache": false,
       "options": { "command": "bash tools/test-packaged-system-sendmail.sh" }
     },
+    "native-first-status": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite first-status --headless" }
+    },
     "native-working-tree-recaps": {
       "executor": "nx:run-commands",
       "cache": false,

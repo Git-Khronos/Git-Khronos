@@ -10,6 +10,7 @@ from native_working_tree_recaps import wait_for_line_recaps
 
 CHECKOUT = 'first-status-checkout'
 GATE = 'first-status-gate'
+RACE_CHECKOUT = 'first-status-head-race'
 
 
 def first_status_environment(fixtures):
@@ -24,7 +25,12 @@ def first_status_environment(fixtures):
     git.write_text(f'''#!/bin/sh
 set -eu
 gate={shlex.quote(str(gate))}
-if [ "${{1:-}}" = -C ] && [ "${{2:-}}" = {shlex.quote(str(fixtures.root / CHECKOUT))} ]; then
+case "${{2:-}}" in
+  {shlex.quote(str(fixtures.root / CHECKOUT))}) ;;
+  {shlex.quote(str(fixtures.root / RACE_CHECKOUT))}) gate="$gate/head-race" ;;
+  *) gate= ;;
+esac
+if [ "${{1:-}}" = -C ] && [ -n "$gate" ]; then
   status=no porcelain=no complete=no tracked=no
   for arg do
     case "$arg" in
@@ -39,8 +45,12 @@ if [ "${{1:-}}" = -C ] && [ "${{2:-}}" = {shlex.quote(str(fixtures.root / CHECKO
   fi
   if [ "$status:$porcelain:$complete" = yes:yes:yes ]; then
     # A full diagnostic pipe must not block the app before it can read status.
-    touch "$gate/diagnostics-started"
-    head -c 2097152 /dev/zero >&2
+    if [ "$gate" = {shlex.quote(str(gate))} ]; then
+      touch "$gate/diagnostics-started"
+      head -c 2097152 /dev/zero >&2
+    else
+      printf 'started\n' >> "$gate/scans"
+    fi
     touch "$gate/entered"
     attempts=0
     while [ ! -f "$gate/release" ] && [ "$attempts" -lt 300 ]; do
@@ -103,4 +113,45 @@ def first_status(driver, fixtures, report):
     driver.screenshot(Path(report['artifactsDirectory']) / 'first-status-loaded.png')
     report['scenarios'].append('native-first-file-scan-publishes-real-staged-and-unstaged-recaps-without-writes')
     report['scenarios'].append('native-first-file-scan-drains-large-diagnostics-without-blocking-status')
-    return repo, driver.invoke('open_repository', path=str(repo))['id']
+    repo_id = driver.invoke('open_repository', path=str(repo))['id']
+    same_branch_head_race(driver, fixtures, report)
+    return repo, repo_id
+
+
+def same_branch_head_race(driver, fixtures, report):
+    # This repository is not a tab, so a watcher event cannot start a competing
+    # renderer refresh. Only the explicit initial hydration owns this scan.
+    repo = fixtures.repository(RACE_CHECKOUT, commits=2)
+    (repo / 'untracked.txt').write_text('owned untracked file\n')
+    snapshot = driver.invoke('open_repository', path=str(repo))
+    original = fixtures.git(repo, 'rev-parse', 'HEAD')
+    assert snapshot['headOid'] == original and snapshot['status']['filesUnscanned'] is True
+    branch = fixtures.git(repo, 'symbolic-ref', 'HEAD')
+    tree = fixtures.git(repo, 'rev-parse', 'HEAD^{tree}')
+    gate = fixtures.root / GATE / 'head-race'
+    gate.mkdir()
+    driver.script("""window.__ownedInitialStatusRace = null;
+      window.__TAURI_INTERNALS__.invoke('refresh_repository', {
+        repoId: arguments[0], includeInitialFileStatus: true
+      }).then(value => { window.__ownedInitialStatusRace = {value}; },
+        error => { window.__ownedInitialStatusRace = {error}; });""", snapshot['id'])
+    try:
+        deadline = time.monotonic() + 10
+        while not (gate / 'entered').is_file() and time.monotonic() < deadline:
+            time.sleep(.025)
+        assert (gate / 'entered').is_file(), 'Initial status never reached the owned checkout gate'
+        assert (gate / 'scans').read_text().splitlines() == ['started']
+        moved = fixtures.git(repo, 'commit-tree', tree, '-p', original, '-m', 'Owned concurrent HEAD')
+        fixtures.git(repo, 'update-ref', branch, moved, original)
+        before = checkout_footprint(fixtures, repo, ('untracked.txt',))
+    finally:
+        (gate / 'release').touch()
+    result = driver.wait('return window.__ownedInitialStatusRace', timeout=15)
+    assert 'value' in result, result
+    value = result['value']
+    assert value['headOid'] == moved and value['commits'][0]['oid'] == moved, value
+    assert value['status']['branch'] == snapshot['status']['branch'], value['status']
+    assert value['status']['untracked'] == 1 and not value['status'].get('filesUnscanned'), value['status']
+    assert (gate / 'scans').read_text().splitlines() == ['started', 'started'], 'Expected exactly one retry'
+    assert checkout_footprint(fixtures, repo, ('untracked.txt',)) == before
+    report['scenarios'].append('native-first-file-scan-retries-on-external-head-change-without-switching-branches')

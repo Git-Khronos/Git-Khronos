@@ -91,6 +91,7 @@ const packagedScenarios = new Map([
   ['tools/native_repository_navigation.py', [
     'native-repository-open-scope', 'native-repository-creation-scope', 'native-gitlab', 'native-gitlab-fork-ui',
   ]],
+  ['tools/native_first_status_scenarios.py', ['native-first-status']],
   ['tools/native_unstaged_summary_scenarios.py', ['native-working-tree-recaps']],
   ['tools/native_diff_line_selection_scenarios.py', ['native-diff-line-selection', 'native-diff-rendering']],
   ['tools/native_workspace_overview_scenarios.py', ['native-workspace-overview-parallel']],
