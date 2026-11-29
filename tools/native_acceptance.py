@@ -53,6 +53,14 @@ def headless_display_argument(value):
     return width, height
 
 
+def private_pointer_point(geometry):
+    # The owned Xvfb window origin is already in X screen pixels. Only the
+    # WebKit client offset scales when the application changes page zoom.
+    scale = geometry["scale"]
+    return (round(geometry["screenX"] + geometry["clientX"] * scale),
+            round(geometry["screenY"] + geometry["clientY"] * scale))
+
+
 def verify_startup_size(driver, expected, report, *, center_on_private_display=False):
     viewport = """return {width: innerWidth, height: innerHeight,
       visible: document.visibilityState === 'visible',
@@ -602,6 +610,24 @@ class Driver:
             raise ValueError(f"Expected one enabled {selector!r} with text {text!r}, found {len(elements)}")
         return self._click_scrolled_element(elements[0])
 
+    def activate_visible_by_key(self, selector, text=None):
+        """Focus and activate one visible control using real native keyboard input."""
+        item = self.wait(f"""return (() => {{
+          const label = {json.dumps(text)};
+          const matches = [...document.querySelectorAll({json.dumps(selector)})].filter(node =>
+            (label === null || node.textContent.trim() === label) && node.getClientRects().length
+            && getComputedStyle(node).visibility === 'visible'
+            && !node.matches(':disabled, [aria-disabled="true"]') && !node.closest('[inert]'));
+          return matches.length === 1 ? matches[0] : null;
+        }})()""")
+        focused = self.script("""const item = arguments[0];
+          if (!item.isConnected || item.matches(':disabled, [aria-disabled="true"]') || item.closest('[inert]')) return false;
+          item.focus();
+          return document.activeElement === item;""", item)
+        if not focused:
+            raise RuntimeError(f"Could not focus the owned control {selector!r} with text {text!r}")
+        self.key('\ue007')  # Enter is a real WebDriver key input; no JavaScript click or replay.
+
     def _click_scrolled_element(self, element, *, deadline=None):
         geometry = self.request("POST", self.path("execute/async"), {"script": """
           const element=arguments[0], done=arguments[arguments.length-1];
@@ -695,8 +721,8 @@ class Driver:
               && !element.matches(':disabled') && !element.closest('[inert]')
               && getComputedStyle(element).visibility==='visible' && !!hit && element.contains(hit);
             const scale=window.devicePixelRatio;
-            done({interactable, x:Math.round((window.screenX+x)*scale),
-              y:Math.round((window.screenY+y)*scale), scale});
+            done({interactable, screenX:window.screenX, screenY:window.screenY,
+              clientX:x, clientY:y, scale});
           }));
         """, "args": [element]})
         if not isinstance(geometry, dict) or geometry.get('interactable') is not True:
@@ -718,10 +744,10 @@ class Driver:
             if self.owned_display:
                 from native_pointer import owned_right_press
                 with owned_right_press(self.owned_display, self.owned_session_application_pid,
-                                       geometry['x'], geometry['y']) as delivery:
+                                       *private_pointer_point(geometry)) as delivery:
                     self.wait('return window.__nativeContextCheck?.context', 5)
                 self.wait('return window.__nativeContextCheck?.release', 5)
-                self.native_pointer_deliveries.append(delivery)
+                self.native_pointer_deliveries.append({**delivery, "clientPixelRatio": geometry["scale"]})
             else:
                 self.request('POST', self.path('actions'), {'actions': [{
                     'type': 'pointer', 'id': 'native-context-mouse', 'parameters': {'pointerType': 'mouse'},

@@ -31,16 +31,16 @@ def copy_file_paths_from_native_menus(driver, fixtures, report):
             driver.script('document.querySelector(arguments[0]).focus()', opener)
             driver.key('\ue03a', modifiers=('\ue008',))  # Shift+F10: native keyboard context menu.
         title = 'Copy previous file path' if previous else 'Copy file path'
-        driver.click_scrolled_text('gk-file-action-menu [role=menuitem]', title, wait_for_ready=True)
+        driver.activate_visible_by_key('gk-file-action-menu [role=menuitem]', title)
         driver.wait("return document.querySelector('[data-git-operation-status]')?.textContent.includes("
                     + json.dumps('Copied file path: ' + path) + ")")
         assert_private_clipboard(driver, path, '.statusbar')
 
-    driver.click_visible('.wip-nav')
+    driver.activate_visible_by_key('.wip-nav')
     copy_from_menu('[aria-label=' + json.dumps('View changes in ' + working, ensure_ascii=False) + ']', working, pointer=True)
     assert checkout_footprint(fixtures, repository, files) == footprint
     report['scenarios'].append('native-working-file-menu-copies-literal-path-without-git-mutation')
-    driver.click_visible('.commit-row[data-commit-oid=' + json.dumps(footprint['head']) + ']')
+    driver.activate_visible_by_key('.commit-row[data-commit-oid=' + json.dumps(footprint['head']) + ']')
     copy_from_menu('.commit-panel .commit-file', historical)
     assert checkout_footprint(fixtures, repository, files) == footprint
     report['scenarios'].append('native-commit-file-menu-copies-literal-path-without-git-mutation')
@@ -53,10 +53,10 @@ def copy_file_paths_from_native_menus(driver, fixtures, report):
     rename_files = (staged_name,)
     before_rename_copy = checkout_footprint(fixtures, rename_repo, rename_files)
     rename_repo_id = open_ui(driver, rename_repo)
-    driver.click_visible('.wip-nav')
+    driver.activate_visible_by_key('.wip-nav')
     staged_row = '[aria-label=' + json.dumps('View staged changes in ' + staged_name, ensure_ascii=False) + ']'
     copy_from_menu(staged_row, committed_name, previous=True)
-    driver.click_visible('.commit-row[data-commit-oid=' + json.dumps(before_rename_copy['head']) + ']')
+    driver.activate_visible_by_key('.commit-row[data-commit-oid=' + json.dumps(before_rename_copy['head']) + ']')
     committed_row = '[aria-label=' + json.dumps('Open diff for fixture.txt renamed to ' + committed_name,
                                                ensure_ascii=False) + ']'
     copy_from_menu(committed_row, 'fixture.txt', previous=True)

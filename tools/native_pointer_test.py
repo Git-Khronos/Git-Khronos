@@ -176,7 +176,8 @@ class PointerWindowBindingTests(unittest.TestCase):
 class DriverContextClickTests(unittest.TestCase):
     def setUp(self):
         self.element = {'element-6066-11e4-a52e-4f735466cecf': 'owned-element'}
-        self.geometry = {'interactable': True, 'x': 10, 'y': 20, 'scale': 1}
+        self.geometry = {'interactable': True, 'screenX': 2, 'screenY': 3,
+                         'clientX': 8, 'clientY': 17, 'scale': 1}
         self.driver = Driver('http://127.0.0.1:1')
         self.driver.session = 'owned-session'
         self.driver.executable = Path('/owned/package/usr/bin/git-khronos')
@@ -192,10 +193,34 @@ class DriverContextClickTests(unittest.TestCase):
         with patch('native_pointer.owned_right_press', press):
             self.driver.context_click('.owned-row')
         press.assert_called_once_with(self.driver.owned_display, self.driver.owned_session_application_pid, 10, 20)
-        self.assertEqual(self.driver.native_pointer_deliveries, [delivery])
+        self.assertEqual(self.driver.native_pointer_deliveries, [{**delivery, "clientPixelRatio": 1}])
         self.assertIn('context', self.driver.wait.call_args_list[1].args[0])
         self.assertIn('release', self.driver.wait.call_args_list[2].args[0])
         self.assertEqual(self.driver.script.call_count, 2)
+
+    def test_keyboard_activation_requires_focus_and_sends_one_enter(self):
+        self.driver.key = MagicMock()
+        self.driver.script.return_value = True
+        self.driver.activate_visible_by_key('[role="menuitem"]', 'Copy file path')
+        self.assertIn('Copy file path', self.driver.wait.call_args.args[0])
+        self.driver.key.assert_called_once_with('\ue007')
+        self.driver.request.assert_not_called()
+
+    def test_keyboard_activation_does_not_send_enter_after_focus_refusal(self):
+        self.driver.key = MagicMock()
+        self.driver.script.return_value = False
+        with self.assertRaisesRegex(RuntimeError, 'Could not focus the owned control'):
+            self.driver.activate_visible_by_key('[role="menuitem"]')
+        self.driver.key.assert_not_called()
+        self.driver.request.assert_not_called()
+
+    def test_zoom_scales_client_offset_but_not_private_screen_origin(self):
+        self.driver.owned_display = (':42', object())
+        self.geometry.update(screenX=187, screenY=125, clientX=1464.0, clientY=232.2, scale=1.3)
+        press = MagicMock()
+        with patch('native_pointer.owned_right_press', press):
+            self.driver.context_click('.zoomed-file-row')
+        press.assert_called_once_with(self.driver.owned_display, self.driver.owned_session_application_pid, 2090, 427)
 
     def test_private_session_distinguishes_two_live_processes_using_the_same_executable(self):
         with tempfile.TemporaryDirectory() as directory:

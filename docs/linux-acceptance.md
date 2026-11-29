@@ -2004,7 +2004,11 @@ viewport size and origin, display size, and device pixel ratio,
 including on a mismatch. To exercise another private display, set both
 values explicitly, for example `--headless-display-size 1600x2000
 --expect-startup-size 1360x1700` for portrait. Native title-bar pixels are
-not part of the viewport check.
+not part of the viewport check. At 2496 × 1664, use
+`--headless-display-size 2496x1664 --expect-startup-size 2122x1414` to
+check initial placement before the workspace applies its automatic zoom.
+The file-menu copy suite also exercises a trusted right click after zoom:
+the X screen origin stays fixed while the client-pixel offset scales.
 The exact-artifact Ubuntu 24.04 file-review lane uses this portrait setting
 for the installed tracked-file search suite without adding another build or
 running the suite twice.
