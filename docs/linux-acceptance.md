@@ -4749,6 +4749,25 @@ Browser tests verified viewport-end scrolling, distant hunk navigation
 in all layouts, and wrap switching. The patch, archive, scripts and
 reports are under `target/local-review/dev-diff-row-containment.r7fdkZ`.
 
+The slowdown on the first Hunk scroll is not explained by synchronous
+scroll geometry reads. In a four-run phase probe, the grouped package
+spent 0 ms reading scroll geometry and about 2 ms writing the offset,
+but the scroll event arrived 1367–1585 ms after the probe started.
+The old package spent 44–60 ms writing the offset and still took
+1143–1279 ms to deliver the event. A trusted Page Down check reproduced
+the regression: 1060–1361 ms before grouping versus 1553–1572 ms after.
+
+Two further four-run probes used the same grouped package and changed
+only renderer styles. Neither hiding partial-selection buttons nor
+replacing max-content grid widths with fixed tracks removed the delay.
+These were diagnostic overrides, not product changes. The remaining
+delay is between navigation input and scroll/frame delivery, not normal
+Git operations or the geometry getter itself. Next experiments should
+reduce the number of mounted rows and explicitly verify deep navigation,
+line selection, wrapped text, and access to the full patch. The scripts
+and all sixteen exact-text-verified receipts are under
+`target/local-review/dev-large-diff-scroll-phases.fKqGgU`.
+
 ### Selected stash: scope planning versus Git execution
 
 For 512 selections from a synthetic inventory of 100,000 paths, the
