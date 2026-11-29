@@ -524,6 +524,7 @@ interface FileContextMenuState {
   conflicted: boolean;
   renameSource?: string | null;
   renameRepositoryPath?: string;
+  headInsight: { path: string; revision: string; scope: string } | null;
 }
 
 interface WorkingTreeDisplayRow {
@@ -10818,13 +10819,13 @@ export class AppComponent implements OnInit, OnDestroy {
     toggleDiffLineSelection: this.toggleDiffLineSelection.bind(this),
   };
 
-  private openDiffViewer(): void {
+  private openDiffViewer(opener?: HTMLElement): void {
     const generation = ++this.diffViewerGeneration;
     const repoId = this.git.activeRepositoryId();
     const diff = this.activeDiff();
     const revealCommitContext = !!(this.git.commitFileDiff() || this.git.comparisonFileDiff());
     if (!this.diffViewerOpen()) {
-      this.diffViewerOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      this.diffViewerOpener = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     }
     this.activeDiffHunk.set(0);
     this.diffFileMenuOpen.set(false);
@@ -10906,7 +10907,7 @@ export class AppComponent implements OnInit, OnDestroy {
     await this.git.resumeFileBlame(diff.path, revision);
   }
 
-  private async openTrackedFileInsight(path: string, mode: 'history' | 'blame'): Promise<void> {
+  private async openTrackedFileInsight(path: string, mode: 'history' | 'blame', opener?: HTMLElement): Promise<void> {
     const revision = this.git.repository()?.headOid;
     if (!revision) return;
     this.clearPanelFileSelection();
@@ -10923,7 +10924,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.git.selectedWorkingTreeFile.set(null);
     this.git.commitFileDiff.set({ oid: revision, path, patch: '', truncated: false });
     this.git.selectedCommitFile.set(path);
-    this.openDiffViewer();
+    this.openDiffViewer(opener);
     this.diffInsightMode.set(mode);
     if (mode === 'history') await this.requestActiveFileHistory(revision, path, false);
     else await this.git.inspectFileBlame(path, revision);
@@ -13847,11 +13848,25 @@ export class AppComponent implements OnInit, OnDestroy {
       conflicted: entry.conflicted,
       renameSource: (staged ? entry.indexStatus : entry.worktreeStatus) === 'R' ? entry.previousPath ?? null : undefined,
       renameRepositoryPath: this.git.repository()?.path,
+      headInsight: this.workingFileHeadInsight(entry),
       preferredPosition,
       x: Math.max(VIEWPORT_MENU_GUTTER, Math.min(preferredPosition.x, window.innerWidth - 260)),
       y: Math.max(VIEWPORT_MENU_GUTTER, Math.min(preferredPosition.y, window.innerHeight - 310)),
     };
     this.openFileActionMenu({ kind: 'file', value: state }, focusMenu);
+  }
+
+  private workingFileHeadInsight(entry: WorkingTreeEntry): FileContextMenuState['headInsight'] {
+    const repository = this.git.repository();
+    if (!repository?.headOid || entry.conflicted || ['?', 'A', 'C'].includes(entry.indexStatus)
+      || ['A', 'C'].includes(entry.worktreeStatus) || repository.submodules.some(module => module.path === entry.path)) return null;
+    const stagedRename = entry.indexStatus === 'R';
+    const unstagedRename = entry.worktreeStatus === 'R';
+    // A single previous path cannot describe two successive renames.
+    if (stagedRename && unstagedRename) return null;
+    const path = stagedRename || unstagedRename ? entry.previousPath : entry.path;
+    if (!path) return null;
+    return { path, revision: repository.headOid, scope: this.git.activeRepositoryReadScope() };
   }
 
   protected openCommitFileMenu(
@@ -15875,6 +15890,20 @@ export class AppComponent implements OnInit, OnDestroy {
         case 'merge-tool': this.dismissFileActionMenu(); void this.openConflictTool(request.value.path); break;
         case 'content': void this.viewContextFileContent('working'); break;
         case 'changes': void this.viewFileChanges(); break;
+        case 'history':
+        case 'blame': {
+          const target = request.value.headInsight;
+          if (!target) return;
+          if (target.scope !== this.git.activeRepositoryReadScope() || target.revision !== this.git.repository()?.headOid) {
+            this.dismissFileActionMenu(true);
+            this.git.error.set('The checkout changed. Reopen the file menu to inspect its committed version.');
+            return;
+          }
+          this.dismissFileActionMenu();
+          const opener = document.querySelector<HTMLElement>('button.wip-nav') ?? undefined;
+          void this.openTrackedFileInsight(target.path, action, opener);
+          break;
+        }
         case 'stage-toggle': void this.toggleFileStaging(); break;
         case 'lfs': this.configureLfsForContextFile(); break;
         case 'discard': this.requestDiscardFile(); break;

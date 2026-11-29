@@ -8,6 +8,10 @@
   } @else {
     <button type="button" role="menuitem" (click)="choose('changes')"><span><gk-icon name="file" [size]="13" /></span>View changes</button>
     <button type="button" role="menuitem" [disabled]="!menu.content" (click)="choose('content')"><span><gk-icon name="file" [size]="13" /></span>Preview file content</button>
+    @if (menu.headInsight; as target) {
+      <button type="button" role="menuitem" [title]="target.path + ' at ' + target.revision.slice(0, 8)" (click)="choose('history')"><span><gk-icon name="history" [size]="13" /></span>View committed file history</button>
+      <button type="button" role="menuitem" [title]="target.path + ' at ' + target.revision.slice(0, 8)" (click)="choose('blame')"><span><gk-icon name="git-commit" [size]="13" /></span>Blame committed file</button>
+    }
     <button type="button" role="menuitem" [disabled]="busy()" (click)="choose('stage-toggle')"><span><gk-icon name="check" [size]="13" /></span>{{ menu.staged ? 'Unstage file' : 'Stage file' }}</button>
     <div class="context-divider"></div>
     <button type="button" role="menuitem" (click)="choose('lfs')"><span><gk-icon name="server" [size]="13" /></span>Configure Git LFS for this file type…</button>

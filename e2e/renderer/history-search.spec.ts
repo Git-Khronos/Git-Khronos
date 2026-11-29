@@ -49,6 +49,80 @@ async function installHistoryFixture(page: Page): Promise<void> {
 
 test.beforeEach(async ({ page }) => installHistoryFixture(page));
 
+for (const action of ['history', 'blame'] as const) {
+  test(`changed-file menu opens committed ${action} at the source of a staged rename`, async ({ page }) => {
+    const original = 'folder/old [literal] β.txt';
+    const renamed = 'folder/new file.txt';
+    const head = await page.evaluate(({ original, renamed }) => {
+      const browser = window as any;
+      const { app, calls, oldOid } = browser.__historyFixture;
+      const repository = app.git.repository();
+      app.git.repositories.set([{ ...repository, status: { ...repository.status, staged: 1,
+        unstaged: 0, untracked: 0, conflicted: 0, entryCount: 1, entriesTruncated: false,
+        entries: [{ path: renamed, previousPath: original, indexStatus: 'R', worktreeStatus: ' ', conflicted: false }],
+      } }]);
+      const native = browser.__TAURI_INTERNALS__;
+      const invoke = native.invoke;
+      native.invoke = (command: string, args: any) => {
+        if (command !== 'inspect_file_blame_page') return invoke(command, args);
+        calls.push({ command, args });
+        return Promise.resolve({ lines: [{ lineNumber: 1, oid: oldOid, authorName: 'Fixture',
+          authorEmail: 'fixture@example.test', authoredAt: 1, summary: 'Committed', text: 'before rename', path: original,
+        }], nextLine: null });
+      };
+      return repository.headOid;
+    }, { original, renamed });
+    const row = page.getByRole('button', { name: `View staged changes in ${renamed}`, exact: true });
+    await row.press('Shift+F10');
+    const menu = page.locator('.file-context-menu[role="menu"]');
+    const inspect = menu.getByRole('menuitem', { name: action === 'history' ? 'View committed file history' : 'Blame committed file' });
+    await expect(inspect).toHaveAttribute('title', `${original} at ${head.slice(0, 8)}`);
+    await inspect.press('Enter');
+    const pane = page.getByRole('region', { name: action === 'history' ? 'File history' : 'File blame', exact: true });
+    await expect(pane).toContainText(original);
+    const expectedCommand = action === 'history' ? 'inspect_file_history_page' : 'inspect_file_blame_page';
+    await expect.poll(() => page.evaluate(command => (window as any).__historyFixture.calls.find((entry: any) =>
+      entry.command === command)?.args, expectedCommand)).toMatchObject({ path: original, revision: head });
+    expect(await page.evaluate(() => (window as any).__historyFixture.calls.some((entry: any) =>
+      ['inspect_working_tree_file', 'stage_path', 'unstage_path'].includes(entry.command)))).toBe(false);
+    await page.getByRole('button', { name: 'Back to commit graph' }).press('Enter');
+    await expect(page.locator('button.wip-nav')).toBeFocused();
+  });
+}
+
+test('changed files not yet in HEAD do not advertise committed history or blame', async ({ page }) => {
+  await page.evaluate(() => {
+    const { app } = (window as any).__historyFixture;
+    const repository = app.git.repository();
+    app.git.repositories.set([{ ...repository, status: { ...repository.status, staged: 1,
+      unstaged: 0, untracked: 0, conflicted: 0, entryCount: 1, entriesTruncated: false,
+      entries: [{ path: 'newly staged.txt', indexStatus: 'A', worktreeStatus: ' ', conflicted: false }],
+    } }]);
+  });
+  await page.getByRole('button', { name: 'View staged changes in newly staged.txt', exact: true }).press('Shift+F10');
+  const menu = page.locator('.file-context-menu[role="menu"]');
+  await expect(menu.getByRole('menuitem', { name: 'View changes' })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: /committed file/ })).toHaveCount(0);
+});
+
+test('changed-file history refuses a menu opened before HEAD moved', async ({ page }) => {
+  const row = page.getByRole('button', { name: 'View changes in apps/desktop/src/app/app.component.html', exact: true });
+  await row.press('Shift+F10');
+  const history = page.getByRole('menuitem', { name: 'View committed file history' });
+  await expect(history).toBeVisible();
+  await page.evaluate(() => {
+    const { app } = (window as any).__historyFixture;
+    const repository = app.git.repository();
+    app.git.repositories.set([{ ...repository, headOid: 'b'.repeat(40) }]);
+  });
+  await history.press('Enter');
+  await expect(page.locator('.error-toast')).toContainText('The checkout changed.');
+  await expect(row).toBeFocused();
+  await expect(page.getByRole('region', { name: 'File history', exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__historyFixture.calls.some((entry: any) =>
+    entry.command === 'inspect_file_history_page'))).toBe(false);
+});
+
 test('an exact path absent at HEAD opens its deletion and then the historical diff', async ({ page }) => {
   const path = 'docs/removed [1].txt';
   const expected = await page.evaluate((path) => {
