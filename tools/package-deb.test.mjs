@@ -2483,6 +2483,7 @@ test('local and Jammy builds with different Cargo targets cannot overlap workspa
       const blocked = f.run(['--force', task], env);
       assert.notEqual(blocked.status, 0, blocked.stderr);
       assert.match(blocked.stderr, /another Linux package build holds this workspace lock/);
+      assert.match(blocked.stderr, /Wait for the running build or install to finish/);
       await assert.rejects(stat(join(f.root, 'calls')), { code: 'ENOENT' });
     }
   } finally {
@@ -2491,6 +2492,25 @@ test('local and Jammy builds with different Cargo targets cannot overlap workspa
   f.ok(['package:deb']);
   f.ok(['package:ubuntu'], { CARGO_TARGET_DIR: alternate, EXPECT_JAMMY: '1' });
   assert.equal(await f.builds(), 2);
+});
+
+test('package lock setup failures do not claim an install or build is running', async t => {
+  const f = await fixture(t);
+  const lockPath = join(f.root, 'target/.git-khronos-linux-package.lock');
+  await mkdir(lockPath, { recursive: true });
+  const obstructed = f.run(['--force', 'package:deb']);
+  assert.notEqual(obstructed.status, 0);
+  assert.match(obstructed.stderr, /cannot open the Linux package lock.*Check that target is writable/);
+  assert.doesNotMatch(obstructed.stderr, /another Linux package build/);
+  await rm(lockPath, { recursive: true });
+
+  await f.put('bin/flock', '#!/bin/sh\nexit 71\n');
+  await chmod(join(f.root, 'bin/flock'), 0o755);
+  const failed = f.run(['--force', 'package:deb']);
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stderr, /could not acquire the Linux package lock.*flock exit 71.*filesystem locking support/);
+  assert.doesNotMatch(failed.stderr, /another Linux package build/);
+  await assert.rejects(stat(join(f.root, 'calls')), { code: 'ENOENT' });
 });
 
 test('returning to a prior Cargo target rebuilds outputs associated with an older source', async (t) => {

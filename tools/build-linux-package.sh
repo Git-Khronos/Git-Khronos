@@ -26,11 +26,22 @@ cd -- "$root"
 mkdir -p -- target
 # Renderer and package assets are shared even with different CARGO_TARGET_DIRs.
 # Keep the lock file in place; closing this descriptor releases the lock.
-exec 9>>target/.git-khronos-linux-package.lock
-if ! flock --exclusive --nonblock 9; then
-  printf 'Git Khronos: another Linux package build holds this workspace lock, or the filesystem cannot lock it.\n' >&2
+lock_path="$root/target/.git-khronos-linux-package.lock"
+if ! exec 9>>"$lock_path"; then
+  printf 'Git Khronos: cannot open the Linux package lock at %s. Check that target is writable and the lock path is a file.\n' "$lock_path" >&2
   exit 1
 fi
+# Reserve a status outside flock's sysexits range for lock contention.
+conflict_status=200
+flock --exclusive --nonblock --conflict-exit-code "$conflict_status" 9 || {
+  status=$?
+  if ((status == conflict_status)); then
+    printf '%s\n' 'Git Khronos: another Linux package build holds this workspace lock. Wait for the running build or install to finish, then rerun the task. Do not delete the lock file.' >&2
+  else
+    printf 'Git Khronos: could not acquire the Linux package lock at %s (flock exit %d). Check filesystem locking support.\n' "$lock_path" "$status" >&2
+  fi
+  exit "$status"
+}
 
 node tools/finish-linux-package-cache.mjs --preflight
 
