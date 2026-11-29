@@ -1867,7 +1867,7 @@ def main():
                               "local-mutation-responsiveness", "ignore-responsiveness", "discard-busy", "kernel-submission",
                               "lfs-diagnostic-deadlines"):
                 application_env.update(fixtures.history_environment())
-            if args.suite in ("file-history", "file-history-search-copy", "tracked-file-search"):
+            if args.suite in ("file-history", "file-history-search-copy", "tracked-file-search", "stash-review"):
                 application_env.update(fixtures.history_environment())
             if args.suite in ("gitlab", "gitlab-connect", "gitlab-connect-after-smoke", "gitlab-connect-refused",
                               "gitlab-fork-ui", "repository-creation-scope"):

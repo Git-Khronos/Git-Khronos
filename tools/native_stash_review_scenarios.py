@@ -1,6 +1,7 @@
 """Packaged stash review workflows with independent owned-file and Git oracles."""
 import hashlib
 import json
+import time
 
 from native_setup_keyboard_scenarios import _chord
 from native_worktree_scenarios import checkout_footprint
@@ -47,22 +48,37 @@ def stash_refuses_external_head_change(driver, fixtures, report):
     (repository / 'fixture.txt').write_text('reviewed dirty change\n')
     reviewed = fixtures.git(repository, 'rev-parse', 'HEAD')
     repo_id = driver.invoke('open_repository', path=str(repository))['id']
-    fixtures.git(repository, 'commit', '--allow-empty', '-qm', 'External commit after review')
-    before = checkout_footprint(fixtures, repository, ('fixture.txt',))
     options = dict(mode='all', includeUntracked=False, paths=['fixture.txt'], message='Reviewed selected stash')
+    # Hold the inventory read after IPC dispatch and before Git can stash.
+    gate = fixtures.history_gate
+    (gate / 'target').write_text(str(repository))
+    (gate / 'mode').write_text('--cached')
+    (gate / 'hold').touch()
     try:
-        driver.invoke('stash_selected', repoId=repo_id, options=options, expectedHeadOid=reviewed)
-    except RuntimeError as error:
-        assert json.loads(str(error))['kind'] == 'staleStashHead', error
-    else:
-        raise AssertionError('Stash was accepted despite HEAD changing after review')
-    assert checkout_footprint(fixtures, repository, ('fixture.txt',)) == before
-    assert not fixtures.git(repository, 'stash', 'list')
+        driver.script("""window.__ownedStashReview = null;
+          window.__TAURI_INTERNALS__.invoke('stash_selected', {
+            repoId: arguments[0], expectedHeadOid: arguments[1], options: arguments[2]
+          }).then(value => window.__ownedStashReview = {value},
+            error => window.__ownedStashReview = {error});""", repo_id, reviewed, options)
+        deadline = time.monotonic() + 5
+        while not (gate / 'started').is_file() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert (gate / 'started').is_file(), 'The native stash did not start preparing its path scope'
+        fixtures.git(repository, 'commit', '--allow-empty', '-qm', 'External commit during stash planning')
+        before = checkout_footprint(fixtures, repository, ('fixture.txt',))
+        (gate / 'hold').unlink()
+        result = driver.wait('return window.__ownedStashReview', timeout=10)
+        assert result.get('error', {}).get('kind') == 'staleStashHead', result.keys()
+        assert checkout_footprint(fixtures, repository, ('fixture.txt',)) == before
+        assert not fixtures.git(repository, 'stash', 'list')
+    finally:
+        for marker in ('target', 'mode', 'hold', 'started'):
+            (gate / marker).unlink(missing_ok=True)
 
     driver.invoke('stash_selected', repoId=repo_id, options=options, expectedHeadOid=before['head'])
     assert fixtures.git(repository, 'rev-parse', 'refs/stash^1') == before['head']
     assert fixtures.git(repository, 'show', 'refs/stash:fixture.txt') == 'reviewed dirty change'
-    report['scenarios'].append('native-stash-refuses-external-head-change-and-succeeds-after-new-review')
+    report['scenarios'].append('native-stash-refuses-head-change-during-planning-and-succeeds-after-new-review')
 
 
 def stash_untracked_whole_checkout(driver, fixtures, report):
