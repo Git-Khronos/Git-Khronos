@@ -1361,11 +1361,11 @@ export class GitKhronosService implements OnDestroy {
     if (operationId) void ipc.cancel_git_operation({ operationId }).catch(() => undefined);
   }
 
-  clearTrackedFileSearch(): void {
+  clearTrackedFileSearch(searchScheduled = false): void {
     this.trackedFileSearchRequest += 1;
     this.cancelTrackedFileSearchOperation();
     this.trackedFileSearch.set(null);
-    this.trackedFileSearchBusy.set(false);
+    this.trackedFileSearchBusy.set(searchScheduled);
     this.trackedFileSearchError.set(null);
   }
 

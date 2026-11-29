@@ -3,6 +3,7 @@
     (click)="$event.stopPropagation()" (keydown)="handleDialogKey($event)">
     @let items = commands();
     @let fileSearchError = git.trackedFileSearchError();
+    @let searching = git.trackedFileSearchBusy();
     <header class="palette-header">
       <label class="palette-search">
         <span><gk-icon name="search" [size]="18" /></span>
@@ -45,9 +46,9 @@
             @if (fileSearchError) {
               <strong role="alert">{{ fileSearchError }}</strong>
             } @else {
-              <strong>{{ git.trackedFileSearchBusy() ? 'Searching tracked files…' : scope() === 'files' && query().trim().length < 2 ? 'Type at least two characters' : scope() === 'files' ? (git.trackedFileSearch()?.truncated ? 'No matches in the tracked files checked' : 'No matching tracked files') : scope() === 'branches' ? 'No matching branches' : 'No matching commands, repositories, references, or files' }}</strong>
+              <strong>{{ searching ? 'Searching tracked files…' : scope() === 'files' && query().trim().length < 2 ? 'Type at least two characters' : scope() === 'files' ? (git.trackedFileSearch()?.truncated ? 'No matches in the tracked files checked' : 'No matching tracked files') : scope() === 'branches' ? 'No matching branches' : 'No matching commands, repositories, references, or files' }}</strong>
             }
-            @if (query().trim() && !git.trackedFileSearchBusy()) {
+            @if (query().trim() && !searching) {
               <small>Try another phrase or browse the full list.</small>
               <button type="button" (click)="clearSearch()"><gk-icon name="reset" [size]="13" /> Clear search</button>
             }
@@ -62,7 +63,13 @@
       <p class="palette-result-limit" role="alert">{{ fileSearchError }}</p>
     }
     <footer class="palette-footer">
-      <small class="palette-result-count" aria-live="polite">{{ items.length }} {{ scope() === 'branches' ? (items.length === 1 ? 'branch' : 'branches') : scope() === 'files' || query().trim() ? (items.length === 1 ? 'result' : 'results') : (items.length === 1 ? 'command' : 'commands') }}</small>
+      <small class="palette-result-count" aria-live="polite">
+        @if (searching) {
+          Searching tracked files…
+        } @else {
+          {{ items.length }} {{ scope() === 'branches' ? (items.length === 1 ? 'branch' : 'branches') : scope() === 'files' || query().trim() ? (items.length === 1 ? 'result' : 'results') : (items.length === 1 ? 'command' : 'commands') }}
+        }
+      </small>
       @if (!query().trim() && scope() === 'all') { <span class="palette-search-hint">Commands · repos · refs · files</span> }
       @if (scope() === 'branches') { <span class="palette-search-hint">Local · remote</span> }
       @if (scope() === 'files') { <span class="palette-search-hint">Exact paths include deleted files</span> }

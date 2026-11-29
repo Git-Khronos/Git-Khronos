@@ -358,3 +358,35 @@ test('a tracked-file search timeout is announced and a later query can succeed',
   await expect(palette.getByRole('option', { name: /^Blame: current-matched\.txt/ })).toBeVisible();
   await expect(palette.getByRole('alert')).toHaveCount(0);
 });
+
+test('tracked-file search does not announce zero results during the debounce', async ({ page }) => {
+  await page.keyboard.press('Control+Shift+H');
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  const input = palette.getByRole('combobox', { name: 'Search tracked files', exact: true });
+  await expect(input).toBeFocused();
+  await page.evaluate(() => {
+    const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    git.systemInfo.update((info: any) => ({ ...info, appVersion: 'tracked file search test' }));
+    (window as any).__debouncedFileSearches = 0;
+    (window as any).__TAURI_INTERNALS__ = { invoke: (command: string) => {
+      if (command !== 'search_tracked_files') return Promise.reject(new Error(`Unexpected command ${command}`));
+      (window as any).__debouncedFileSearches++;
+      return Promise.resolve({ paths: [], truncated: false });
+    } };
+  });
+
+  const now = Date.now();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(now + 1000);
+  await input.fill('./no-such-tracked-file');
+  await page.clock.runFor(50);
+  const announcement = palette.locator('[aria-live="polite"]');
+  await expect(announcement).toHaveText('Searching tracked files…');
+  await expect(palette.getByText('No matching tracked files', { exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__debouncedFileSearches)).toBe(0);
+
+  await page.clock.runFor(250);
+  await expect(announcement).toHaveText('0 results');
+  await expect(palette.getByText('No matching tracked files', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__debouncedFileSearches)).toBe(1);
+});

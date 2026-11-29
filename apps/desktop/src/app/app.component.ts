@@ -2690,8 +2690,10 @@ export class AppComponent implements OnInit, OnDestroy {
       const scope = this.commandPaletteScope();
       const query = this.commandQuery().trim();
       if (this.trackedFileSearchTimer) clearTimeout(this.trackedFileSearchTimer);
-      this.git.clearTrackedFileSearch();
-      if (!open || !repositoryId || scope === 'branches' || query.length < 2) return;
+      this.trackedFileSearchTimer = null;
+      const searchScheduled = open && !!repositoryId && scope !== 'branches' && query.length >= 2;
+      this.git.clearTrackedFileSearch(searchScheduled);
+      if (!searchScheduled) return;
       this.trackedFileSearchTimer = setTimeout(() => {
         this.trackedFileSearchTimer = null;
         if (!this.commandPaletteOpen() || this.commandPaletteVisit() !== visit
