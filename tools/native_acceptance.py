@@ -911,18 +911,28 @@ RENDER_PROBE = """return (() => {
 STARTUP_GRAPH_PROBE = """const state = window.__ownedStartupGraphProbe = {
   timeOrigin: performance.timeOrigin, observerInstalledMs: performance.now(),
   graphPresentAtInstall: false, graphDomMs: null, graphAnimationFrameMs: null,
+  historyPanelDomMs: null, graphViewportDomMs: null,
+  historyPanelPresentAtInstall: false, graphViewportPresentAtInstall: false,
 };
-const containsRows = () => !!document.querySelector('.commit-row[data-commit-oid]');
-const capture = () => {
-  if (!containsRows()) return;
+const capture = (atInstall = false) => {
+  const now = performance.now();
+  if (state.historyPanelDomMs === null && document.querySelector('.history-panel')) {
+    state.historyPanelPresentAtInstall = atInstall;
+    state.historyPanelDomMs = now;
+  }
+  if (state.graphViewportDomMs === null && document.querySelector('gk-graph-viewport')) {
+    state.graphViewportPresentAtInstall = atInstall;
+    state.graphViewportDomMs = now;
+  }
+  if (!document.querySelector('.commit-row[data-commit-oid]')) return false;
   observer.disconnect();
-  state.graphDomMs = performance.now();
+  state.graphPresentAtInstall = atInstall;
+  state.graphDomMs = now;
   requestAnimationFrame(() => { state.graphAnimationFrameMs = performance.now(); });
+  return true;
 };
-const observer = new MutationObserver(capture);
-state.graphPresentAtInstall = containsRows();
-if (state.graphPresentAtInstall) capture();
-else observer.observe(document.documentElement, {childList: true, subtree: true});"""
+const observer = new MutationObserver(() => capture());
+if (!capture(true)) observer.observe(document.documentElement, {childList: true, subtree: true});"""
 
 
 def restore_ui(driver, repository, *, measure=False, require_history=True, diagnose_startup=False):

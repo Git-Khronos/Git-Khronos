@@ -92,6 +92,33 @@ class NativePerformanceComparisonTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "precedes observer installation"):
             COMPARE([baseline], [observed(self.report("invalid.json"), 6)])
 
+    def test_reports_mount_intervals_only_when_both_endpoints_were_observed(self):
+        def add_phases(path, shell_late=False, viewport=35):
+            data = json.loads(path.read_text())
+            for row in data["performance"]:
+                row["restoreObservationPhases"] = {
+                    "seedPersistedTabsMs": 5,
+                    "rendererGraphObservation": {
+                        "graphDomMs": 45, "graphPresentAtInstall": False, "observerInstalledMs": 7,
+                        "historyPanelDomMs": 20, "historyPanelPresentAtInstall": shell_late,
+                        "graphViewportDomMs": viewport, "graphViewportPresentAtInstall": False,
+                    },
+                }
+            path.write_text(json.dumps(data))
+            return path
+
+        baseline = add_phases(self.report("mount-before.json"))
+        after = add_phases(self.report("mount-after.json"), viewport=30)
+        metrics = COMPARE([baseline], [after])["fixtures"][0]["metrics"]
+        self.assertEqual(metrics["rendererHistoryPanelToGraphViewportMs"]["delta"], -5)
+        self.assertEqual(metrics["rendererGraphViewportToFirstRowMs"]["delta"], 5)
+        late = add_phases(self.report("mount-late.json"), shell_late=True)
+        metrics = COMPARE([baseline], [late])["fixtures"][0]["metrics"]
+        self.assertNotIn("rendererHistoryPanelToGraphViewportMs", metrics)
+        self.assertIn("rendererGraphViewportToFirstRowMs", metrics)
+        with self.assertRaisesRegex(ValueError, "outside the first-row interval"):
+            COMPARE([baseline], [add_phases(self.report("mount-invalid.json"), viewport=46)])
+
     def test_impossible_seed_does_not_create_a_negative_startup_measurement(self):
         wrong = self.with_seed(self.report("wrong.json"), 51)
         with self.assertRaisesRegex(ValueError, "invalid timing"):

@@ -39,7 +39,28 @@ def graph_observation(phases):
     installed = milliseconds(observation.get("observerInstalledMs"))
     if dom < installed:
         raise ValueError("graph observation precedes observer installation")
-    return {"rendererGraphDomMs": dom}
+    metrics = {"rendererGraphDomMs": dom}
+    for phase in ("historyPanel", "graphViewport"):
+        name = phase + "DomMs"
+        timestamp = observation.get(name)
+        if timestamp is None:
+            continue
+        present = observation.get(phase + "PresentAtInstall")
+        if type(present) is not bool:
+            raise ValueError(f"invalid {phase} observation")
+        if present:
+            continue
+        timestamp = milliseconds(timestamp)
+        if not installed <= timestamp <= dom:
+            raise ValueError(f"{phase} observation is outside the first-row interval")
+        metrics["renderer" + name[0].upper() + name[1:]] = timestamp
+    if "rendererHistoryPanelDomMs" in metrics and "rendererGraphViewportDomMs" in metrics:
+        metrics["rendererHistoryPanelToGraphViewportMs"] = milliseconds(
+            metrics["rendererGraphViewportDomMs"] - metrics["rendererHistoryPanelDomMs"]
+        )
+    if "rendererGraphViewportDomMs" in metrics:
+        metrics["rendererGraphViewportToFirstRowMs"] = dom - metrics["rendererGraphViewportDomMs"]
+    return metrics
 
 
 def cohort(paths):

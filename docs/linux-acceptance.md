@@ -4413,6 +4413,19 @@ when it first saw commit rows, the first following animation frame if it has
 occurred, and whether rows already existed at installation. An observation is
 not a paint timestamp; exclude late installations from first-row comparisons.
 The normal timing run has neither the trace nor the observer.
+Diagnostic receipts also split the interval at the history panel and graph
+viewport DOM insertions. When either was already present at installation,
+the comparator omits intervals that require its insertion time.
+
+Four runs of the same package at `affe7bd` observed a median 101 ms from
+repository activation to the history panel, 362 ms from panel to viewport,
+and 81 ms from viewport to first commit rows in the 20,000-commit fixture.
+Panel-to-viewport ranged from 343 to 596 ms. For the 100,000-commit fixture
+the medians were 86, 56, and 93 ms. The 100,000-commit fixture follows the
+20,000-commit fixture in the same application session, so these numbers do
+not isolate repository size from warm-up. They show where to profile the
+first restore, not that all that time was spent loading code. See
+`target/local-review/startup-mount-control.rij9Ox`.
 
 A local trace of the package built at `c08ff5f` correlated Git Trace2 timestamps
 with the webview's navigation clock. On two separate cold restores of the
