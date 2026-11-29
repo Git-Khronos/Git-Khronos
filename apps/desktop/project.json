@@ -568,6 +568,11 @@
       "executor": "nx:run-commands",
       "options": { "command": "cargo test --locked -p git-khronos-git-core --lib --" }
     },
+    "startup-window-unit-test": {
+      "cache": false,
+      "executor": "nx:run-commands",
+      "options": { "command": "cargo test --locked -p git-khronos-desktop --lib startup_window::" }
+    },
     "update-unit-test": {
       "cache": false,
       "executor": "nx:run-commands",

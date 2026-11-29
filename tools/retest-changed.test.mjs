@@ -82,6 +82,24 @@ test('the native SMTP journey explains its separate isolated profile without sel
   assert.doesNotMatch(plan, /pnpm nx run "desktop:native-kernel-(?:smtp|submission)"|desktop:check|desktop:e2e/);
 });
 
+test('startup window edits select geometry checks and an optional packaged display check', t => {
+  const f = fixture(t);
+  f.write('candidate.deb');
+  const startup = 'apps/desktop/src-tauri/src/startup_window.rs';
+  f.write(startup);
+  f.commit();
+  f.write(startup, 'window geometry changed');
+  const plan = f.run();
+  assert.match(plan, /"desktop:startup-window-unit-test"/);
+  assert.doesNotMatch(plan, /"desktop:native-file-menu-copy"|desktop:check|desktop:e2e/);
+  const packaged = f.run('--native-package', 'candidate.deb');
+  assert.match(packaged, /"desktop:native-file-menu-copy".*"--expect-package-sha256"/);
+  assert.ok(packaged.indexOf('"desktop:startup-window-unit-test"') < packaged.indexOf('"desktop:native-file-menu-copy"'));
+  assert.doesNotMatch(packaged, /desktop:check|desktop:e2e|desktop:native-full/);
+  f.git('rm', '-f', startup);
+  assert.match(f.run(), /"desktop:check"/);
+});
+
 test('release staging example edits run the Rust example tests without browser tests or publishing', t => {
   const f = fixture(t);
   f.write('apps/desktop/src-tauri/examples/stage-debian-update.rs');

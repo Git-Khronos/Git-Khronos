@@ -301,6 +301,7 @@ let retestTools = false;
 const packageSpecs = new Set();
 let authenticationTests = false;
 let updateUnitTests = false;
+let startupWindowUnitTests = false;
 let releaseStagingTests = false;
 let lfsCoreTests = false;
 let nativeHarnessTests = false;
@@ -341,6 +342,11 @@ for (const path of changed) {
     && targets()['update-unit-test']?.options?.command === 'cargo test --locked -p git-khronos-desktop --lib application_update') {
     updateUnitTests = true;
     plan = 'focused native updater unit tests';
+  } else if (path === 'apps/desktop/src-tauri/src/startup_window.rs' && existsSync(join(cwd, path))
+    && targets()['startup-window-unit-test']?.options?.command === 'cargo test --locked -p git-khronos-desktop --lib startup_window::') {
+    startupWindowUnitTests = true;
+    nativeSuites.add('native-file-menu-copy');
+    plan = 'native window geometry tests and optional packaged wide-display startup check';
   } else if (path === 'apps/desktop/src-tauri/examples/stage-debian-update.rs' && existsSync(join(cwd, path))
     && targets()['release-staging-test']?.options?.command === 'cargo test --locked -p git-khronos-desktop --example stage-debian-update') {
     releaseStagingTests = true;
@@ -651,6 +657,7 @@ const commands = nativeOnly ? packagedCommands : broad
   ? [['desktop:check'], ['desktop:test'], ...extraChecks, ['desktop:e2e']]
   : [...(retestTools ? [['desktop:owned-process-test']] : []),
      ...(graphTypecheck ? [['desktop:graph-test-typecheck']] : []),
+     ...(startupWindowUnitTests ? [['desktop:startup-window-unit-test']] : []),
      ...extraChecks,
      ...(authenticationTests ? [['desktop:test-authentication']] : []),
      ...(updateUnitTests ? [['desktop:update-unit-test']] : []),
