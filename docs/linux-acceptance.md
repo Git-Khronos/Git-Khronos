@@ -4416,6 +4416,21 @@ fallback for that case and rule out accidental directory or rename scope
 before changing a checkout. The scratch fixture and result are under
 `target/local-review/stash-positive-pathspec.QlWPlp`.
 
+The guarded implementation in `cc63871` ran against the previous package
+(`e698a01`) in baseline/candidate/candidate/baseline order. In the 20,000-path
+fixture the packaged IPC took 1.42–2.48 s before and 361–378 ms after for
+64 selected files; for 512 files it took 10.07–10.20 s before and 1.23–1.26 s
+after. Each sample independently verified exact stash contents, unchanged
+HEAD and index tree, and preservation of both tracked and untracked
+neighbors. The package also passed 17 focused native stash scenarios. This
+is a synthetic IPC timing, not a guarantee for every repository or stash
+mode. The compact path is reserved for ordinary indexed file modifications;
+deletions and other complex cases keep the exclusion plan. All 60 scoped
+Rust tests also passed using an extracted Debian Bookworm Git 2.39.5
+archive, without replacing the host's Git. Evidence is under
+`target/local-review/dev-stash-compact-scope.DZTdom` and
+`target/local-review/stash-git-239.RQNUvK`.
+
 Shared-reference fixtures create local branches, remote-tracking branches, and
 tags with matching names. Under both `core.warnAmbiguousRefs` settings, native
 snapshots must retain namespace-relative names and the correct upstream. Tag
