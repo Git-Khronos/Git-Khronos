@@ -527,6 +527,13 @@ interface FileContextMenuState {
   headInsight: { path: string; revision: string; scope: string } | null;
 }
 
+interface WorkingTreeInsightOrigin {
+  scope: string;
+  section: WorkingTreeFileListSection;
+  path: string;
+  scrollTop: number;
+}
+
 interface WorkingTreeDisplayRow {
   kind: 'directory' | 'file';
   key: string;
@@ -2438,6 +2445,8 @@ export class AppComponent implements OnInit, OnDestroy {
   private commandPaletteOpener: HTMLElement | null = null;
   private keyboardShortcutsOpener: HTMLElement | null = null;
   private preferencesOpener: HTMLElement | null = null;
+  private readonly workingInsightOrigin = signal<WorkingTreeInsightOrigin | null>(null);
+  protected readonly returnsToWorkingFiles = computed(() => this.workingInsightOrigin()?.scope === this.fileActionCheckout());
   private diffViewerOpener: HTMLElement | null = null;
   private diffViewerGeneration = 0;
   private diffScrollRequest = 0;
@@ -10328,6 +10337,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.changesOpen.set(true);
     this.diffViewerOpen.set(false);
     this.diffViewerOpener = null;
+    this.workingInsightOrigin.set(null);
     this.selectedDiffLineGroups.set([]);
     this.git.showWorkingTree();
   }
@@ -10787,6 +10797,7 @@ export class AppComponent implements OnInit, OnDestroy {
     applySelectedDiffLines: this.applySelectedDiffLines.bind(this),
     canInspectActiveFile: this.canInspectActiveFile.bind(this),
     closeDiffViewer: this.closeDiffViewer.bind(this),
+    returnsToWorkingFiles: this.returnsToWorkingFiles,
     copyDiffPath: this.copyDiffPath.bind(this),
     diffPathCopied: this.diffPathCopied,
     diffFileStatusLabel: this.diffFileStatusLabel.bind(this),
@@ -10819,13 +10830,14 @@ export class AppComponent implements OnInit, OnDestroy {
     toggleDiffLineSelection: this.toggleDiffLineSelection.bind(this),
   };
 
-  private openDiffViewer(opener?: HTMLElement): void {
+  private openDiffViewer(): void {
+    this.workingInsightOrigin.set(null);
     const generation = ++this.diffViewerGeneration;
     const repoId = this.git.activeRepositoryId();
     const diff = this.activeDiff();
     const revealCommitContext = !!(this.git.commitFileDiff() || this.git.comparisonFileDiff());
     if (!this.diffViewerOpen()) {
-      this.diffViewerOpener = opener ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+      this.diffViewerOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     }
     this.activeDiffHunk.set(0);
     this.diffFileMenuOpen.set(false);
@@ -10847,6 +10859,20 @@ export class AppComponent implements OnInit, OnDestroy {
     const returnFocus = document.querySelector<HTMLElement>(
       '.commit-panel .commit-file.selected, .commit-panel .file-row.selected .file-name-button',
     ) ?? this.diffViewerOpener;
+    const workingOrigin = this.returnsToWorkingFiles() ? this.workingInsightOrigin() : null;
+    this.workingInsightOrigin.set(null);
+    if (workingOrigin) {
+      this.selectWip();
+      this.diffWorkspaceLoaderFocused = false;
+      this.diffFileMenuOpen.set(false);
+      afterNextRender(() => {
+        if (generation !== this.diffViewerGeneration || this.diffViewerOpen()
+          || workingOrigin.scope !== this.fileActionCheckout()) return;
+        if (document.activeElement !== previousFocus && document.activeElement !== document.body) return;
+        this.restoreWorkingFileInsightOrigin(workingOrigin);
+      }, { injector: this.injector });
+      return;
+    }
     this.diffViewerOpen.set(false);
     this.diffWorkspaceLoaderFocused = false;
     this.diffFileMenuOpen.set(false);
@@ -10857,6 +10883,23 @@ export class AppComponent implements OnInit, OnDestroy {
       if (document.activeElement !== previousFocus && document.activeElement !== document.body) return;
       if (returnFocus?.isConnected && returnFocus.getClientRects().length) returnFocus.focus();
     });
+  }
+
+  private restoreWorkingFileInsightOrigin(origin: WorkingTreeInsightOrigin): void {
+    const staged = origin.section === 'staged';
+    const list = (staged ? this.stagedFilesList() : this.unstagedFilesList())?.nativeElement;
+    if (list) {
+      const top = Math.min(origin.scrollTop, Math.max(0, list.scrollHeight - list.clientHeight));
+      this.workingTreeFilesScrollTop[origin.section].set(top);
+      (staged ? this.stagedFilesViewport() : this.unstagedFilesViewport())?.render();
+      list.scrollTop = top;
+      const label = (staged ? 'View staged changes in ' : 'View changes in ') + origin.path;
+      const row = Array.from(list.querySelectorAll<HTMLElement>('.file-name-button'))
+        .find(button => button.getAttribute('aria-label') === label);
+      (row ?? list).focus({ preventScroll: true });
+      return;
+    }
+    document.querySelector<HTMLElement>(`.${origin.section}-section .file-section-toggle`)?.focus({ preventScroll: true });
   }
 
   protected showFileDiff(): void {
@@ -10907,7 +10950,7 @@ export class AppComponent implements OnInit, OnDestroy {
     await this.git.resumeFileBlame(diff.path, revision);
   }
 
-  private async openTrackedFileInsight(path: string, mode: 'history' | 'blame', opener?: HTMLElement): Promise<void> {
+  private async openTrackedFileInsight(path: string, mode: 'history' | 'blame', origin?: WorkingTreeInsightOrigin): Promise<void> {
     const revision = this.git.repository()?.headOid;
     if (!revision) return;
     this.clearPanelFileSelection();
@@ -10924,7 +10967,8 @@ export class AppComponent implements OnInit, OnDestroy {
     this.git.selectedWorkingTreeFile.set(null);
     this.git.commitFileDiff.set({ oid: revision, path, patch: '', truncated: false });
     this.git.selectedCommitFile.set(path);
-    this.openDiffViewer(opener);
+    this.openDiffViewer();
+    if (origin) this.workingInsightOrigin.set(origin);
     this.diffInsightMode.set(mode);
     if (mode === 'history') await this.requestActiveFileHistory(revision, path, false);
     else await this.git.inspectFileBlame(path, revision);
@@ -15900,8 +15944,11 @@ export class AppComponent implements OnInit, OnDestroy {
             return;
           }
           this.dismissFileActionMenu();
-          const opener = document.querySelector<HTMLElement>('button.wip-nav') ?? undefined;
-          void this.openTrackedFileInsight(target.path, action, opener);
+          const section = request.value.staged ? 'staged' : 'unstaged';
+          const list = (request.value.staged ? this.stagedFilesList() : this.unstagedFilesList())?.nativeElement;
+          void this.openTrackedFileInsight(target.path, action, {
+            section, scope: this.fileActionCheckout(), path: request.value.path, scrollTop: list?.scrollTop ?? 0,
+          });
           break;
         }
         case 'stage-toggle': void this.toggleFileStaging(); break;

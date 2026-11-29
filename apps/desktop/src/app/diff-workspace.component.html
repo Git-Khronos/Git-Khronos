@@ -12,7 +12,8 @@
     aria-label="Diff viewer"
   >
     <header class="diff-workspace-toolbar">
-      <button class="diff-back" type="button" (click)="view.closeDiffViewer()" title="Back to graph (Esc)" aria-label="Back to commit graph"><gk-icon name="chevron-left" [size]="13" /><span>Graph</span></button>
+      <button class="diff-back" type="button" (click)="view.closeDiffViewer()" [title]="view.returnsToWorkingFiles() ? 'Back to changed files (Esc)' : 'Back to graph (Esc)'"
+        [attr.aria-label]="view.returnsToWorkingFiles() ? 'Back to changed files' : 'Back to commit graph'"><gk-icon name="chevron-left" [size]="13" /><span>{{ view.returnsToWorkingFiles() ? 'Changes' : 'Graph' }}</span></button>
       <div class="diff-file-identity" [attr.title]="view.activeWorkingTreeDiff()?.previousPath ? view.activeWorkingTreeDiff()?.previousPath + ' → ' + diff.path : diff.path">
         <span class="diff-file-status" [attr.data-status]="view.activeDiffFileStatus()" [attr.aria-label]="view.diffFileStatusLabel(view.activeDiffFileStatus())">{{ view.activeDiffFileStatus() }}</span>
         <div>

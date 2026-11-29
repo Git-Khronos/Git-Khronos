@@ -34,8 +34,8 @@ def working_file_menu_reads_committed_rename(driver, fixtures, report):
           return pane?.textContent.includes({json.dumps(original)})
             && pane.textContent.includes({json.dumps(expected)})
             && !pane.textContent.includes('owned unstaged line');""")
-        driver.click_visible('[aria-label="Back to commit graph"]')
-        driver.wait("return document.activeElement?.matches('button.wip-nav')")
+        driver.click_visible('[aria-label="Back to changed files"]')
+        driver.wait(f"return document.activeElement?.matches({row!r})")
         assert not (repository / original).exists()
         assert checkout_footprint(fixtures, repository, (renamed,)) == before
     report["scenarios"].append("native-working-file-menu-reads-the-committed-rename-source-without-changing-the-checkout")

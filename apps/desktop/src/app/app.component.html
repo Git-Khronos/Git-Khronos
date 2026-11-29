@@ -1502,11 +1502,11 @@
         <gk-diff-workspace #diffWorkspace [model]="diffWorkspaceView" />
       } @loading (after 100ms) {
         <aside class="diff-workspace-loading" aria-label="Loading diff viewer">
-          <p role="status">Opening diff viewer…</p><button #diffWorkspaceLoaderClose type="button" (click)="closeDiffViewer()">Back to graph</button>
+          <p role="status">Opening diff viewer…</p><button #diffWorkspaceLoaderClose type="button" (click)="closeDiffViewer()">{{ returnsToWorkingFiles() ? 'Back to changed files' : 'Back to graph' }}</button>
         </aside>
       } @error {
         <aside class="diff-workspace-loading" aria-label="Diff viewer unavailable">
-          <p role="alert">The diff viewer could not load. Return to the graph, preserve drafts, and restart to try again.</p><button #diffWorkspaceLoaderClose type="button" (click)="closeDiffViewer()">Back to graph</button>
+          <p role="alert">The diff viewer could not load. Preserve drafts and restart to try again.</p><button #diffWorkspaceLoaderClose type="button" (click)="closeDiffViewer()">{{ returnsToWorkingFiles() ? 'Back to changed files' : 'Back to graph' }}</button>
         </aside>
       }
     }

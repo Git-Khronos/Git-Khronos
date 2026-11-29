@@ -52,14 +52,17 @@ test.beforeEach(async ({ page }) => installHistoryFixture(page));
 for (const action of ['history', 'blame'] as const) {
   test(`changed-file menu opens committed ${action} at the source of a staged rename`, async ({ page }) => {
     const original = 'folder/old [literal] β.txt';
-    const renamed = 'folder/new file.txt';
+    const renamed = 'z-folder/new file.txt';
     const head = await page.evaluate(({ original, renamed }) => {
       const browser = window as any;
       const { app, calls, oldOid } = browser.__historyFixture;
       const repository = app.git.repository();
-      app.git.repositories.set([{ ...repository, status: { ...repository.status, staged: 1,
-        unstaged: 0, untracked: 0, conflicted: 0, entryCount: 1, entriesTruncated: false,
-        entries: [{ path: renamed, previousPath: original, indexStatus: 'R', worktreeStatus: ' ', conflicted: false }],
+      const entries = Array.from({ length: 60 }, (_, index) => ({
+        path: `changed-${String(index).padStart(2, '0')}.txt`, indexStatus: 'M', worktreeStatus: ' ', conflicted: false,
+      }));
+      app.git.repositories.set([{ ...repository, status: { ...repository.status, staged: entries.length + 1,
+        unstaged: 0, untracked: 0, conflicted: 0, entryCount: entries.length + 1, entriesTruncated: false,
+        entries: [...entries, { path: renamed, previousPath: original, indexStatus: 'R', worktreeStatus: ' ', conflicted: false }],
       } }]);
       const native = browser.__TAURI_INTERNALS__;
       const invoke = native.invoke;
@@ -72,7 +75,12 @@ for (const action of ['history', 'blame'] as const) {
       };
       return repository.headOid;
     }, { original, renamed });
+    const list = page.getByRole('region', { name: 'Staged files', exact: true });
+    await list.press('End');
     const row = page.getByRole('button', { name: `View staged changes in ${renamed}`, exact: true });
+    await expect(row).toBeInViewport();
+    const scrollTop = await list.evaluate(element => element.scrollTop);
+    expect(scrollTop).toBeGreaterThan(0);
     await row.press('Shift+F10');
     const menu = page.locator('.file-context-menu[role="menu"]');
     const inspect = menu.getByRole('menuitem', { name: action === 'history' ? 'View committed file history' : 'Blame committed file' });
@@ -85,8 +93,9 @@ for (const action of ['history', 'blame'] as const) {
       entry.command === command)?.args, expectedCommand)).toMatchObject({ path: original, revision: head });
     expect(await page.evaluate(() => (window as any).__historyFixture.calls.some((entry: any) =>
       ['inspect_working_tree_file', 'stage_path', 'unstage_path'].includes(entry.command)))).toBe(false);
-    await page.getByRole('button', { name: 'Back to commit graph' }).press('Enter');
-    await expect(page.locator('button.wip-nav')).toBeFocused();
+    await page.getByRole('button', { name: 'Back to changed files' }).press('Enter');
+    await expect(row).toBeFocused();
+    await expect.poll(() => list.evaluate(element => element.scrollTop)).toBe(scrollTop);
   });
 }
 
