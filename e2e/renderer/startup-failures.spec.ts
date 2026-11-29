@@ -323,20 +323,24 @@ test('discloses an unavailable LFS count without reporting zero or blocking LFS 
 
 test('an incomplete LFS configuration read does not offer initialization', async ({ page }) => {
   await page.goto('/?lfs-preview');
-  const setEnablement = (enablementUnknown: boolean) => page.evaluate(enablementUnknown => {
+  const setEnablement = (state: 'checking' | 'incomplete' | 'known') => page.evaluate(state => {
     const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
     git.repositories.update((repositories: any[]) => repositories.map(repo => ({
-      ...repo, lfs: { ...repo.lfs, enabled: false, available: true, enablementUnknown },
+      ...repo, lfs: { ...repo.lfs, enabled: false, available: true, enablementUnknown: state !== 'known' },
     })));
-  }, enablementUnknown);
+    git.setDeferredMetadataState(git.activeRepositoryId(), state === 'checking' ? 'loading' : undefined);
+  }, state);
   await page.getByRole('button', { name: 'Preferences', exact: true }).click();
   await page.getByRole('tab', { name: /^Git Features/ }).click();
   const settings = page.locator('#preference-lfs');
   const initialize = settings.getByRole('button', { name: 'Initialize Git LFS' });
-  await setEnablement(true);
+  await setEnablement('checking');
+  await expect(settings.getByRole('status')).toContainText('Checking this repository');
+  await expect(initialize).toHaveCount(0);
+  await setEnablement('incomplete');
   await expect(settings.getByRole('status')).toContainText('configuration could not be checked');
   await expect(initialize).toHaveCount(0);
-  await setEnablement(false);
+  await setEnablement('known');
   await expect(settings.getByRole('status')).toHaveCount(0);
   await expect(initialize).toBeEnabled();
 });

@@ -9970,10 +9970,10 @@ fn read_submodules(path: &Path) -> Result<Vec<Submodule>, AppError> {
 }
 
 fn lfs_enabled(path: &Path) -> bool {
-    read_lfs_enablement(path) == Some(true)
+    read_lfs_enablement(path, true) == Some(true)
 }
 
-fn read_lfs_enablement(path: &Path) -> Option<bool> {
+fn read_lfs_enablement(path: &Path, inspect_attributes: bool) -> Option<bool> {
     if path.join(".lfsconfig").is_file() {
         return Some(true);
     }
@@ -9984,6 +9984,11 @@ fn read_lfs_enablement(path: &Path) -> Option<bool> {
         .is_some_and(|output| output.status.success() && !output.stdout.is_empty())
     {
         return Some(true);
+    }
+    if !inspect_attributes {
+        // An attribute walk can read the whole tree. Its absence has not
+        // been established on the first-frame snapshot.
+        return None;
     }
     let attributes = run_git(
         path,
@@ -10014,7 +10019,7 @@ fn read_lfs_enablement(path: &Path) -> Option<bool> {
 const LFS_SNAPSHOT_BUDGET: Duration = Duration::from_secs(2);
 const LFS_DIAGNOSTIC_BUDGET: Duration = Duration::from_secs(15);
 
-fn read_lfs_info(path: &Path, include_counts: bool) -> LfsInfo {
+fn read_lfs_info(path: &Path, hydrate_inventory: bool) -> LfsInfo {
     without_lazy_fetch(|| {
         git_cancellation::inspect_within(LFS_SNAPSHOT_BUDGET, || {
             let probe_version = || run_git_with_stdout_limit(path, &["lfs", "version"], 4 * 1024);
@@ -10027,7 +10032,7 @@ fn read_lfs_info(path: &Path, include_counts: bool) -> LfsInfo {
                         scope,
                         git_cancellation::inherit(|| without_lazy_fetch(probe_version)),
                     );
-                let enabled = read_lfs_enablement(path);
+                let enabled = read_lfs_enablement(path, hydrate_inventory);
                 let version = match probe {
                     Ok(probe) => probe
                         .join()
@@ -10036,7 +10041,7 @@ fn read_lfs_info(path: &Path, include_counts: bool) -> LfsInfo {
                 };
                 (enabled, version)
             });
-            build_lfs_info(path, enabled, include_counts, version)
+            build_lfs_info(path, enabled, hydrate_inventory, version)
         })
     })
 }
@@ -11904,8 +11909,15 @@ mod tests {
             repository.git(&["config", "filter.lfs.process", "git-lfs filter-process"]);
             if mode == "snapshot-attributes" {
                 repository.git(&["config", "--unset", "filter.lfs.process"]);
+                let startup = read_lfs_info(&repository.path, false);
+                assert!(
+                    startup.available
+                        && !startup.enabled
+                        && startup.enablement_unknown == Some(true)
+                );
+                assert!(!Path::new(&std::env::var_os(MARKER).unwrap()).exists());
                 let info = git_cancellation::inspect_within(Duration::from_millis(900), || {
-                    read_lfs_info(&repository.path, false)
+                    read_lfs_info(&repository.path, true)
                 });
                 assert!(!info.enabled);
                 assert_eq!(info.enablement_unknown, Some(true));

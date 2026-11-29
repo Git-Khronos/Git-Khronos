@@ -128,10 +128,20 @@ def lfs_snapshot_timeout(driver, fixtures, report):
     started = time.monotonic()
     snapshot = driver.invoke('open_repository', path=str(repository))
     seconds = time.monotonic() - started
+    info = snapshot['lfs']
+    assert info['available'] and info.get('enablementUnknown') is True, info
+    assert not (fixtures.root / ATTR_STARTED).exists(), 'The first snapshot started the optional LFS attribute walk'
+    report['lfsStartupWithoutAttributeWalkMs'] = round(seconds * 1000, 1)
+    report['scenarios'].append('native-lfs-first-snapshot-keeps-attribute-walk-off-the-startup-path')
+    assert checkout_footprint(fixtures, repository) == before
+
+    started = time.monotonic()
+    hydrated = driver.invoke('refresh_repository', repoId=snapshot['id'])
+    seconds = time.monotonic() - started
     assert (fixtures.root / ATTR_STARTED).exists(), 'The owned LFS attribute scan did not reach the delay'
     assert seconds < 9 and not (fixtures.root / ATTR_FINISHED).exists(), (
-        f'Optional LFS attribute detection held repository opening for {seconds:.2f}s')
-    info = snapshot['lfs']
+        f'Optional LFS attribute detection held repository refresh for {seconds:.2f}s')
+    info = hydrated['lfs']
     assert info['available'] and info['version'], 'Stalled attribute discovery hid the working LFS helper'
     assert info.get('enablementUnknown') is True and not info['enabled'], info
     assert info['trackedFiles'] is None and info['pointerFiles'] is None, info
