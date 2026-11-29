@@ -27,6 +27,7 @@ import tempfile
 import time
 import traceback
 import uuid
+from native_file_digest import sha256_stream
 from native_progress import ScenarioProgress, write_native_receipt
 from xml.sax.saxutils import quoteattr
 from http.client import RemoteDisconnected
@@ -153,7 +154,7 @@ def verified_installed_file(packaged, installed, label):
         with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
             if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
                 raise RuntimeError(f"The {label} must be a regular file: {path}")
-            return hashlib.file_digest(stream, "sha256").hexdigest()
+            return sha256_stream(stream)
 
     expected = digest(packaged)
     if expected != digest(installed):
@@ -2025,7 +2026,7 @@ def main():
         report["packageVersion"] = actual_version
         report["package"] = str(package)
         with staged_package.open("rb") as package_data:
-            report["packageSha256"] = hashlib.file_digest(package_data, "sha256").hexdigest()
+            report["packageSha256"] = sha256_stream(package_data)
         if expected_package_sha256 is not None:
             report["expectedPackageSha256"] = expected_package_sha256
             if report["packageSha256"] != expected_package_sha256:
@@ -2048,7 +2049,7 @@ def main():
         staged_package.unlink()
         executable = extracted / "usr/bin/git-khronos"
         with executable.open("rb") as executable_data:
-            report["executableSha256"] = hashlib.file_digest(executable_data, "sha256").hexdigest()
+            report["executableSha256"] = sha256_stream(executable_data)
         if args.installed:
             executable = verified_installed_executable(executable, Path("/usr/bin/git-khronos"))
             desktop_entry = "usr/share/applications/git-khronos.desktop"

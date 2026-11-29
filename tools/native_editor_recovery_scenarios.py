@@ -7,6 +7,7 @@ import select
 import signal
 import stat
 
+from native_file_digest import sha256_stream
 from native_acceptance import open_ui, verified_installed_executable
 from native_window_close import owned_application_pid
 
@@ -57,7 +58,7 @@ def kill_owned_recovery_process(executable, fixture_root, data_home, expected_sh
             if ('DBUS_SESSION_BUS_ADDRESS=' + address).encode() not in environment:
                 raise RuntimeError('Owned recovery process session bus does not match')
         with proc.joinpath('exe').open('rb') as source:
-            digest = hashlib.file_digest(source, 'sha256').hexdigest()
+            digest = sha256_stream(source)
         if digest != expected_sha256:
             raise RuntimeError('Owned recovery executable hash does not match')
         after = proc.joinpath('stat').read_text().rsplit(')', 1)[1].split()

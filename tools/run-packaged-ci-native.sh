@@ -19,7 +19,12 @@ if (( $# )) && [[ "$suite:$1" != full:--delegate-file-tools ]]; then
   exit 2
 fi
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-command=(python3 "$root/tools/native_acceptance.py" --suite "$suite" --headless
+python_override=${GIT_KHRONOS_ACCEPTANCE_PYTHON:-}
+if [[ -n "$python_override" && ( "$python_override" != /* || ! -x "$python_override" ) ]]; then
+  echo 'GIT_KHRONOS_ACCEPTANCE_PYTHON must be an absolute, executable interpreter path.' >&2
+  exit 2
+fi
+command=("${python_override:-python3}" "$root/tools/native_acceptance.py" --suite "$suite" --headless
   --package "$package" --expect-package-sha256 "$checksum" "$@")
 if (( EUID == 0 )); then
   worker=${GIT_KHRONOS_CI_NATIVE_USER:-}

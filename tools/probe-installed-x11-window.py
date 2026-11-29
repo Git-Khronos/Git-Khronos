@@ -81,7 +81,7 @@ def painted_window():
         _, label, pixels = sample
         return label, len(set(pixels))
 
-def wait_for(probe, label, process=None, timeout=12):
+def wait_for(probe, label, process=None, timeout=12, *, required=True):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         if process is not None and process.poll() is not None:
@@ -90,7 +90,8 @@ def wait_for(probe, label, process=None, timeout=12):
         if result:
             return result
         time.sleep(.15)
-    raise SystemExit(f"Could not observe {label}")
+    if required:
+        raise SystemExit(f"Could not observe {label}")
 
 
 def owned_renderer(app, retired):
@@ -128,7 +129,7 @@ def owned_renderer(app, retired):
 
 def exercise_renderer_input(app, *, paint_timeout=12):
     """An old compositor frame can be nonblank before its replacement is usable."""
-    window, label, closed = wait_for(sampled_window, "painted renderer to exercise", app, timeout=paint_timeout)
+    window, label, initial = wait_for(sampled_window, "painted renderer to exercise", app, timeout=paint_timeout)
     library = c.CDLL("libXtst.so.6")
     send_key = library.XTestFakeKeyEvent
     send_key.argtypes = [ptr, c.c_uint, c.c_int, c.c_ulong]
@@ -153,23 +154,44 @@ def exercise_renderer_input(app, *, paint_timeout=12):
     def changed(left, right):
         return sum(a != b for a, b in zip(left, right)) / len(left)
 
-    def observe_popup():
-        sample = sampled_window()
-        if sample and sample[0] == window and changed(closed, sample[2]) >= .2:
-            return sample[2]
-        # This only opens a read-only overlay. A startup frame can ignore
-        # input before the Angular event handler runs. Never send Enter.
-        chord(control, p)
+    def transition(keys, label, previous, expected=None, *, timeout=12, required=True):
+        settled = None
+        # Only the read-only command palette is opened. Never send Enter.
+        chord(*keys)
 
-    opened = wait_for(observe_popup, "a fresh renderer responding to Ctrl+P", app)
+        def observe():
+            nonlocal settled
+            sample = sampled_window()
+            if sample and sample[0] == window:
+                pixels = sample[2]
+                if changed(previous, pixels) >= .2 and (expected is None or changed(expected, pixels) <= .05):
+                    if settled is not None and changed(settled, pixels) <= .05:
+                        return pixels
+                    settled = pixels
+                    return None
+            settled = None
+            # Input can be ignored while the recovered Angular page starts.
+            chord(*keys)
 
-    def observe_close():
-        sample = sampled_window()
-        if sample and sample[0] == window and changed(opened, sample[2]) >= .2 and changed(closed, sample[2]) <= .05:
-            return label, len(set(sample[2]))
-        chord(escape)
+        return wait_for(observe, label, app, timeout=timeout, required=required)
 
-    return wait_for(observe_close, "a fresh renderer responding to Escape", app)
+    opened = transition((control, p), "a fresh renderer responding to Ctrl+P", initial)
+    closed = transition((escape,), "a fresh renderer responding to Escape", opened, initial,
+                        timeout=2, required=False)
+    if closed is None:
+        # The startup shell can finish painting while the first key is in
+        # flight. That change is not proof that the palette opened. Take a
+        # fresh reference after Escape and require both transitions again.
+        def current_frame():
+            sample = sampled_window()
+            return sample[2] if sample and sample[0] == window else None
+
+        initial = wait_for(current_frame, "a new closed-window reference", app)
+        opened = transition((control, p), "the command palette opening after startup", initial)
+        closed = transition((escape,), "a fresh renderer responding to Escape", opened, initial)
+    # Matching the closed reference proves the input response was reversible,
+    # not merely a nonblank or one-off frame.
+    return label, len(set(closed))
 
 
 def renderer_recovery():

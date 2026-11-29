@@ -460,7 +460,7 @@ def discard_refused_keyboard_focus(driver, fixtures, report):
 
 def discard_large_untracked_batch(driver, fixtures, report, *, compact=False):
     """Exercise the actual app with the four CTI file sizes, not the user's data."""
-    from hashlib import file_digest
+    from native_file_digest import sha256_stream
     from native_acceptance import open_ui
 
     repository = fixtures.repository('owned-large-discard', commits=2)
@@ -481,7 +481,7 @@ def discard_large_untracked_batch(driver, fixtures, report, *, compact=False):
 
     def digest(path):
         with (repository / path).open('rb') as stream:
-            return file_digest(stream, 'sha256').hexdigest()
+            return sha256_stream(stream)
 
     staged_path = '_data_/staged-only.json'
     (repository / staged_path).write_bytes(b'{"staged":true}\n')

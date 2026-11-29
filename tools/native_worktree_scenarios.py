@@ -1,8 +1,8 @@
 """Occupied-branch navigation through the packaged UI and owned linked checkouts."""
-import hashlib
 import json
 import subprocess
 from pathlib import Path
+from native_file_digest import sha256_stream
 from native_ui_conditions import wait_git_error_message
 
 
@@ -20,7 +20,7 @@ def _git_path(fixtures, repository, name):
 
 def _sha256(path):
     with path.open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
+        return sha256_stream(stream)
 
 
 def checkout_footprint(fixtures, repository, files=('fixture.txt',)):

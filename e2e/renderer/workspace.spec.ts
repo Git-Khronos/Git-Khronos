@@ -7741,7 +7741,7 @@ test('finds history and blame for any tracked file from the keyboard', async ({ 
   });
   await expect(history).toBeVisible();
   await expect(blame).toBeVisible();
-  await expect(palette.locator('.palette-result-count')).toHaveText(/^[1-9]\d* results$/);
+  await expect(palette.locator('.palette-result-count')).toHaveText(/^\s*[1-9]\d* results\s*$/);
   await history.click();
 
   const viewer = page.getByLabel('Diff viewer');

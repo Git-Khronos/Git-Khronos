@@ -311,6 +311,9 @@ test('packaged CI gates both runtime lanes on one verified archive, not on each 
   assert.ok(runtimeImage && producer.includes(`image: ${runtimeImage}`));
   assert.match(native, /runs-on: ubuntu-24\.04\n\s+container:/);
   assert.match(native, /GIT_KHRONOS_CI_NATIVE_USER: gk-native-ci/);
+  assert.match(native, /GIT_KHRONOS_ACCEPTANCE_PYTHON: \/usr\/bin\/python3/);
+  assert.match(native, /apt-get install --yes --no-install-recommends[^\n]*\bpython3\b/);
+  assert.doesNotMatch(native, /actions\/setup-python/);
   assert.match(native, /install -d -o "\$GIT_KHRONOS_CI_NATIVE_USER" -g "\$GIT_KHRONOS_CI_NATIVE_USER" test-results\/native/);
   assert.match(native, /persist-credentials: false/);
   assert.match(producer, /node tools\/check-linux-abi\.mjs[\s\S]*?sha256sum --check SHA256SUMS\)[\s\S]*?name: ubuntu-package\n\s+path: ubuntu-package\/\*/);
@@ -328,7 +331,7 @@ test('packaged CI gates both runtime lanes on one verified archive, not on each 
   ]);
   const dispatch = await readFile(join(repositoryRoot, 'tools/run-packaged-ci-native.sh'), 'utf8');
   assert.match(dispatch, /EUID == 0/);
-  assert.match(dispatch, /command=\(python3 "\$root\/tools\/native_acceptance\.py" --suite "\$suite" --headless/);
+  assert.match(dispatch, /command=\("\$\{python_override:-python3\}" "\$root\/tools\/native_acceptance\.py" --suite "\$suite" --headless/);
   assert.match(dispatch, /exec runuser -u "\$worker"/);
   assert.match(dispatch, /--package "\$package" --expect-package-sha256 "\$checksum"/);
   for (const title of [
@@ -439,6 +442,8 @@ test('release qualification refuses installer and native version drift before bu
   assert.ok(workflow.includes(`runs-on: ubuntu-24.04\n    container:\n      image: ${image}`));
   assert.match(workflow, /test "\$ID:\$VERSION_ID:\$\(dpkg --print-architecture\)" = ubuntu:22\.04:amd64/);
   assert.match(workflow, /apt-get install --yes --no-install-recommends[^\n]*\bjq\b/);
+  assert.match(workflow, /apt-get install --yes --no-install-recommends[^\n]*\bpython3\b/);
+  assert.doesNotMatch(workflow, /actions\/setup-python/);
   assert.match(workflow, /apt-get install --yes --no-install-recommends[^\n]*\bgnupg\b[\s\S]*uses: \.\/\.github\/actions\/jammy-git/);
   assert.match(workflow, /pnpm nx run desktop:package-ubuntu[\s\S]*node tools\/check-linux-abi\.mjs[\s\S]*name: debian-candidate-/);
   assert.match(workflow, /- name: Check release tag matches installer and runtime versions\n\s+run: bash tools\/check-debian-release-version\.sh "\$RELEASE_TAG"\n\s+- name: Install Linux build prerequisites/);

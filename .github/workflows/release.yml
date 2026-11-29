@@ -47,7 +47,7 @@ jobs:
           test "$ID:$VERSION_ID:$(dpkg --print-architecture)" = ubuntu:22.04:amd64
           export DEBIAN_FRONTEND=noninteractive
           apt-get -o APT::Update::Error-Mode=any update
-          apt-get install --yes --no-install-recommends ca-certificates git sudo software-properties-common gnupg curl unzip xz-utils zstd libatomic1 build-essential jq
+          apt-get install --yes --no-install-recommends ca-certificates git sudo software-properties-common gnupg curl unzip xz-utils zstd libatomic1 build-essential jq python3
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
@@ -73,9 +73,6 @@ jobs:
         env:
           GIT_KHRONOS_UPDATER_PUBLIC_KEY: ${{ vars.GIT_KHRONOS_UPDATER_PUBLIC_KEY }}
         run: node tools/check-debian-update-evidence.mjs --check-publisher-key
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
