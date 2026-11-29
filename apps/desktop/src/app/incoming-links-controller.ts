@@ -72,19 +72,23 @@ export class IncomingLinksController {
     this.host.pending.set(requests.length > 0 || state.overflowed || Boolean(this.host.mutationError()));
   }
 
-  async refresh(): Promise<void> {
-    if (this.stopped) return;
+  /** True when this read accepted an inbox and refreshed the native read policies. */
+  async refresh(): Promise<boolean> {
+    if (this.stopped) return false;
     const mutationEpoch = this.mutationEpoch;
     const request = this.host.read.begin();
     try {
       const state = await ipc.incoming_repository_links();
-      if (this.stopped || !this.host.read.isCurrent(request)) return;
-      this.apply(request, state, mutationEpoch === this.mutationEpoch); await this.host.refreshPolicies();
+      if (this.stopped || !this.host.read.isCurrent(request)) return false;
+      this.apply(request, state, mutationEpoch === this.mutationEpoch);
+      await this.host.refreshPolicies();
+      return true;
     } catch {
       if (!this.stopped && this.host.read.isCurrent(request)) {
         this.host.supported.set(true); this.host.pending.set(true);
         this.host.read.fail(request, 'Incoming links could not be read. Retry to preserve the pending requests.');
       }
+      return false;
     } finally { this.host.read.finish(request); }
   }
 

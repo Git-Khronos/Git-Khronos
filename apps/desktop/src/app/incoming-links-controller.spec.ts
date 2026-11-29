@@ -55,7 +55,8 @@ describe('incoming inbox request ownership', () => {
     expect(host.pending()).toBe(true);
     expect(host.loading()).toBe(true);
     policies.resolve();
-    await reading;
+    await expect(reading).resolves.toBe(true);
+    expect(host.refreshPolicies).toHaveBeenCalledTimes(1);
     expect(host.loading()).toBe(false);
   });
 
@@ -66,10 +67,11 @@ describe('incoming inbox request ownership', () => {
     const first = controller.refresh();
     await controller.refresh();
     stale.resolve(empty);
-    await first;
+    await expect(first).resolves.toBe(false);
     expect(host.state()).toEqual(overflow);
     native.read.mockRejectedValueOnce(new Error('offline'));
-    await controller.refresh();
+    await expect(controller.refresh()).resolves.toBe(false);
+    expect(host.refreshPolicies).toHaveBeenCalledTimes(1);
     expect(host.state()).toEqual(overflow);
     expect(host.readError()).toContain('could not be read');
     expect(host.pending()).toBe(true);

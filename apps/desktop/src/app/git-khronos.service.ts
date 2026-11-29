@@ -655,11 +655,15 @@ export class GitKhronosService implements OnDestroy {
       return;
     }
 
-    await this.connectIncomingRepositoryLinks();
+    const incomingLinks = await this.loadIncomingLinksController();
     if (initialization !== this.incomingInitializationRequest) return;
-    await this.refreshIncomingRepositoryLinks();
+    await incomingLinks?.connect();
     if (initialization !== this.incomingInitializationRequest) return;
-    await this.refreshRepositoryLinkPolicies();
+    const refreshedPolicies = await incomingLinks?.refresh();
+    if (initialization !== this.incomingInitializationRequest) return;
+    // A successful inbox read already refreshes policies. Keep the independent
+    // startup fallback only when that read didn't own or accept an inbox.
+    if (!refreshedPolicies) await this.refreshRepositoryLinkPolicies();
     if (initialization !== this.incomingInitializationRequest) return;
     try {
       await this.restoreRepositories();
@@ -695,7 +699,6 @@ export class GitKhronosService implements OnDestroy {
     return loading;
   }
 
-  private async connectIncomingRepositoryLinks(): Promise<void> { await (await this.loadIncomingLinksController())?.connect(); }
   async refreshIncomingRepositoryLinks(): Promise<void> { await (await this.loadIncomingLinksController())?.refresh(); }
   async retryIncomingRepositoryLinks(): Promise<void> { await (await this.loadIncomingLinksController())?.retry(); }
   /** False includes an unconfirmed outcome, not proof that the native inbox was unchanged. */

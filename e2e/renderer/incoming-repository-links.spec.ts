@@ -220,6 +220,10 @@ test('startup holds review until all saved tabs finish restoration and never dis
     state.initialization = state.git.initialize();
   });
   await expect.poll(() => page.evaluate(() => !!(window as any).__incoming.finishRestore)).toBe(true);
+  const setupReads = await page.evaluate(() => (window as any).__incoming.calls
+    .map(({ command }: { command: string }) => command)
+    .filter((command: string) => ['incoming_repository_links', 'repository_link_read_policies', 'open_repository'].includes(command)));
+  expect(setupReads).toEqual(['incoming_repository_links', 'repository_link_read_policies', 'open_repository']);
   await expect(page.getByRole('button', { name: 'Incoming repository links', exact: true })).toBeDisabled();
   await page.evaluate(async () => { const state = (window as any).__incoming; await state.app.runAutoFetchCycle(true); state.finishRestore(); await state.initialization; });
   await expect(page.getByRole('button', { name: 'Incoming repository links', exact: true })).toBeEnabled();
