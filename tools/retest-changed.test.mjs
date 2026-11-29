@@ -1527,13 +1527,19 @@ test('diff and branch picker production edits select direct unit, browser and pa
   const diff = 'apps/desktop/src/app/diff-rendering.ts';
   const workspace = 'apps/desktop/src/app/diff-workspace.component.html';
   for (const path of [branch, diff, workspace, 'candidate.deb']) f.write(path);
-  const plan = f.run('--path', branch, '--path', diff, '--path', workspace, '--native-package', 'candidate.deb');
+  const sources = ['--path', branch, '--path', diff, '--path', workspace];
+  const plan = f.run(...sources, '--no-batch-renderer', '--native-package', 'candidate.deb');
   for (const target of ['e2e:branch-picker', 'e2e:diff-workspace', 'native-branch-picker-exact',
     'native-diff-rendering', 'native-diff-line-selection']) {
     assert.equal(plan.split(`"desktop:${target}"`).length - 1, 1, target);
   }
   assert.match(plan, /renderer-unit-test:focused.*branch-picker[.]spec[.]ts.*diff-rendering[.]spec[.]ts/);
   assert.doesNotMatch(plan, /desktop:check|"desktop:e2e"|desktop:native-full/);
+
+  const batched = f.run(...sources);
+  assert.match(batched, /GIT_KHRONOS_RENDERER_TITLE_PATTERN='@branch-picker\|@diff-workspace' pnpm nx run "desktop:e2e"/);
+  assert.equal(batched.split('"desktop:e2e"').length - 1, 1);
+  assert.doesNotMatch(batched, /desktop:e2e:(?:branch-picker|diff-workspace)|desktop:check/);
 
   const scenario = 'tools/native_branch_picker_scenarios.py';
   f.write(scenario);

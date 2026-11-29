@@ -170,7 +170,7 @@ Use --staged to select only changes in the index relative to the base.
 Repeat --path to plan for an exact subset of changed files; other changes are not covered.
 Tests still run against your working files, not an isolated staged snapshot.
 Use --workers to override the browser worker count and --webkit to select WebKit.
-Plain profile filters share one browser server by default; use --no-batch-renderer for separate runs.
+Compatible file or tag profiles share a browser server by default; use --no-batch-renderer for separate runs.
 Use --renderer-grep for a title filter. Compatible browser profiles share one run; other checks are unchanged.
 Use --native-package to include mapped native scenario suites with an explicit Debian archive.
 Packaged suites pin the selected archive checksum. Use --native-package-sha256 to require a previously reviewed checksum.
@@ -610,14 +610,28 @@ if (!broad && selected.has('worktrees')) {
   }
 }
 const selectedProfiles = [...selected].sort();
-const patterns = broad ? [] : filtersFor(selectedProfiles);
-const directSpecs = [...specs].filter(path => !patterns.some(({ filter }) => filter.test(path)));
-const unbatched = selectedProfiles.filter(profile => !plainProfilePattern(profile));
-const canBatchRenderer = !broad && values['batch-renderer']
+const canBatchRendererOptions = !broad && values['batch-renderer']
   && targets().e2e?.executor === 'nx:run-commands'
   && targets().e2e.options?.command === 'playwright test'
-  && Object.keys(targets().e2e.options).length === 1
-  && patterns.length + Number(directSpecs.length > 0) > 1;
+  && Object.keys(targets().e2e.options).length === 1;
+// A union of exact one-tag profiles preserves their case selection. Never
+// infer equivalence for profiles that also specify files, flags or an env.
+const tagProfiles = new Map();
+if (canBatchRendererOptions && values['renderer-grep'] === undefined) {
+  for (const profile of selectedProfiles) {
+    const config = targets().e2e.configurations?.[profile];
+    const tag = config && Object.keys(config).length === 1
+      ? /^playwright test --grep (@[a-z0-9-]+)$/.exec(config.command ?? '')?.[1] : undefined;
+    if (tag) tagProfiles.set(profile, tag);
+  }
+}
+const tagBatch = tagProfiles.size > 1 ? ['desktop:e2e'] : null;
+const tagPattern = [...new Set(tagProfiles.values())].join('|');
+const remainingProfiles = tagBatch ? selectedProfiles.filter(profile => !tagProfiles.has(profile)) : selectedProfiles;
+const patterns = broad ? [] : filtersFor(selectedProfiles);
+const directSpecs = [...specs].filter(path => !patterns.some(({ filter }) => filter.test(path)));
+const unbatched = remainingProfiles.filter(profile => !plainProfilePattern(profile));
+const canBatchRenderer = canBatchRendererOptions && patterns.length + Number(directSpecs.length > 0) > 1;
 const directPatterns = directSpecs.map(path => path.replaceAll('.', '[.]') + '$');
 const rendererCommands = canBatchRenderer
   ? [
@@ -625,9 +639,10 @@ const rendererCommands = canBatchRenderer
     ['desktop:e2e', '--', ...new Set([...patterns.map(({ source }) => source), ...directPatterns])],
   ]
   : [
-    ...selectedProfiles.map(profile => ['desktop:e2e:' + profile]),
+    ...remainingProfiles.map(profile => ['desktop:e2e:' + profile]),
     ...(directPatterns.length ? [['desktop:e2e', '--', ...directPatterns]] : []),
   ];
+if (tagBatch) rendererCommands.push(tagBatch);
 let pinnedNativeChecksum = nativeChecksum?.toLowerCase();
 if (nativePackage && nativeSuites.size && (!pinnedNativeChecksum || values.run)) {
   try {
@@ -713,9 +728,8 @@ const shellLiteral = value => "'" + value.replaceAll("'", "'\"'\"'") + "'";
 if (nativeOnly) console.log('Packaged checks only. Source, browser and broad fallback checks are omitted.');
 for (const command of commands) {
   let envPrefix = values.webkit && isBrowser(command) ? 'GIT_KHRONOS_RENDERER_WEBKIT=1 ' : '';
-  if (rendererGrep && isBrowser(command)) {
-    envPrefix += rendererGrepEnv + "=" + shellLiteral(rendererGrep) + " ";
-  }
+  const titlePattern = command === tagBatch ? tagPattern : isBrowser(command) ? rendererGrep : undefined;
+  if (titlePattern) envPrefix += rendererGrepEnv + "=" + shellLiteral(titlePattern) + " ";
   console.log(envPrefix + 'pnpm nx ' + nxVerb(command) + ' ' + command.map(arg => JSON.stringify(arg)).join(' '));
 }
 if (nativeSuites.size && !nativePackage) {
@@ -753,7 +767,8 @@ else if (!nativeOnly && broad && !values['allow-full']) {
     const env = { ...testEnv };
     if (isBrowser(args)) {
       if (values.webkit) env.GIT_KHRONOS_RENDERER_WEBKIT = '1';
-      if (rendererGrep) env[rendererGrepEnv] = rendererGrep;
+      const titlePattern = args === tagBatch ? tagPattern : rendererGrep;
+      if (titlePattern) env[rendererGrepEnv] = titlePattern;
     }
     const result = spawnSync('pnpm', ['nx', nxVerb(args), ...args], { cwd, env, stdio: 'inherit' });
     if (result.error) throw result.error;

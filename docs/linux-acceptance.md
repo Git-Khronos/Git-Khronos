@@ -3787,7 +3787,10 @@ For branch-picker and diff renderer changes, the planner selects the
 dedicated `desktop:e2e:branch-picker` and `desktop:e2e:diff-workspace`
 profiles and direct unit specs. With an explicit Debian archive it also
 selects exact branch checkout, diff rendering, and partial staging as
-applicable; it does not build or install the archive.
+applicable; it does not build or install the archive. When both tagged
+profiles are needed, the same 13 WebKit cases share a browser server.
+In one local run, that took about 60 seconds versus 90 seconds when
+run separately. Use `--no-batch-renderer` to debug them in isolation.
 
 
 Recognized renderer components select their profile. Changed browser and
