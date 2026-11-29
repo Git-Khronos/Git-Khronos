@@ -10000,16 +10000,36 @@ const LFS_DIAGNOSTIC_BUDGET: Duration = Duration::from_secs(15);
 fn read_lfs_info(path: &Path, include_counts: bool) -> LfsInfo {
     without_lazy_fetch(|| {
         git_cancellation::inspect_within(LFS_SNAPSHOT_BUDGET, || {
-            // Recognize explicit repository intent first, but keep attribute
-            // discovery and helper calls under the same snapshot deadline.
-            let enabled = lfs_enabled(path);
-            read_bounded_lfs_info(path, enabled, include_counts)
+            let probe_version = || run_git_with_stdout_limit(path, &["lfs", "version"], 4 * 1024);
+            let (enabled, version) = thread::scope(|scope| {
+                // Repository intent and executable availability are independent.
+                // A slow attribute scan must not erase a successful version read.
+                let probe = thread::Builder::new()
+                    .name("lfs-version".into())
+                    .spawn_scoped(
+                        scope,
+                        git_cancellation::inherit(|| without_lazy_fetch(probe_version)),
+                    );
+                let enabled = lfs_enabled(path);
+                let version = match probe {
+                    Ok(probe) => probe
+                        .join()
+                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+                    Err(_) => probe_version(),
+                };
+                (enabled, version)
+            });
+            build_lfs_info(path, enabled, include_counts, version)
         })
     })
 }
 
-fn read_bounded_lfs_info(path: &Path, enabled: bool, include_counts: bool) -> LfsInfo {
-    let version_output = run_git_with_stdout_limit(path, &["lfs", "version"], 4 * 1024);
+fn build_lfs_info(
+    path: &Path,
+    enabled: bool,
+    include_counts: bool,
+    version_output: Result<(Output, bool), AppError>,
+) -> LfsInfo {
     let available = version_output
         .as_ref()
         .is_ok_and(|(output, truncated)| !truncated && output.status.success());
@@ -11863,6 +11883,20 @@ mod tests {
         if let Ok(mode) = std::env::var(MODE) {
             let repository = TestRepository::new();
             repository.git(&["config", "filter.lfs.process", "git-lfs filter-process"]);
+            if mode == "snapshot-attributes" {
+                repository.git(&["config", "--unset", "filter.lfs.process"]);
+                let info = git_cancellation::inspect_within(Duration::from_millis(900), || {
+                    read_lfs_info(&repository.path, false)
+                });
+                assert!(!info.enabled);
+                assert!(info.available && info.version.is_some());
+                assert_eq!((info.tracked_files, info.pointer_files), (None, None));
+                assert_eq!(
+                    fs::read_to_string(std::env::var_os(MARKER).unwrap()).unwrap(),
+                    "snapshot-attributes\n",
+                );
+                return;
+            }
             let started = std::time::Instant::now();
             if mode == "startup" {
                 let info = snapshot_with_limits_startup(&repository.path, 80, 100)
@@ -11979,6 +12013,10 @@ esac
         fs::write(
             &wrapper,
             r#"#!/bin/sh
+if [ "$3" = grep ] && [ "$7" = filter=lfs ] && [ "$GIT_KHRONOS_OWNED_SLOW_LFS_MODE" = snapshot-attributes ]; then
+    printf 'snapshot-attributes\n' >"$GIT_KHRONOS_OWNED_SLOW_LFS_MARKER"
+    exec sleep 8
+fi
 if [ "$3" = check-attr ] && [ "$GIT_KHRONOS_OWNED_SLOW_LFS_MODE" = attributes ]; then
     printf '%s\n' "$$" >"$GIT_KHRONOS_OWNED_SLOW_LFS_MARKER"
     printf 'fixture.bin\000filter\000lfs\000'
@@ -12001,6 +12039,7 @@ exec "$GIT_KHRONOS_OWNED_SLOW_LFS_REAL_GIT" "$@"
             "version",
             "listing",
             "startup",
+            "snapshot-attributes",
             "objects",
             "objects-version",
             "attributes",
