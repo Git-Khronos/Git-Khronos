@@ -15917,8 +15917,11 @@ export class AppComponent implements OnInit, OnDestroy {
 
   protected runFileMenuAction(request: FileActionMenu, action: FileMenuAction): void {
     if (this.fileActionMenu() !== request) return;
-    if (action === 'copy-path') {
-      const path = request.kind === 'file' ? request.value.path : request.value.file.path;
+    if (action === 'copy-path' || action === 'copy-previous-path') {
+      const current = request.kind === 'file' ? request.value.path : request.value.file.path;
+      const previous = request.kind === 'file' ? request.value.renameSource : request.value.file.previousPath;
+      const path = action === 'copy-previous-path' ? previous : current;
+      if (!path || (action === 'copy-previous-path' && path === current)) return;
       const scope = this.git.activeRepositoryReadScope();
       const generation = ++this.filePathCopyGeneration;
       this.dismissFileActionMenu(true);

@@ -9,6 +9,7 @@ from native_setup_keyboard_scenarios import _chord
 
 def copy_file_paths_from_native_menus(driver, fixtures, report):
     from native_acceptance import open_ui
+    from native_clipboard_fixture import assert_private_clipboard
     from native_worktree_scenarios import checkout_footprint
 
     repository = fixtures.repository('file-menu-copy', commits=2)
@@ -35,7 +36,28 @@ def copy_file_paths_from_native_menus(driver, fixtures, report):
     driver.click_visible('.commit-row[data-commit-oid=' + json.dumps(footprint['head']) + ']')
     copy_from_menu('.commit-panel .commit-file', historical)
     report['scenarios'].append('native-commit-file-menu-copies-literal-path-without-git-mutation')
-    return repository, repo_id
+    rename_repo = fixtures.repository('file-menu-copy-renames', commits=2)
+    committed_name = 'renamed café [3].txt'
+    staged_name = 'staged café [4].txt'
+    fixtures.git(rename_repo, 'mv', '--', 'fixture.txt', committed_name)
+    fixtures.git(rename_repo, 'commit', '-qm', 'Commit a literal rename')
+    fixtures.git(rename_repo, 'mv', '--', committed_name, staged_name)
+    rename_files = (staged_name,)
+    before_rename_copy = checkout_footprint(fixtures, rename_repo, rename_files)
+    rename_repo_id = open_ui(driver, rename_repo)
+    driver.click_visible('.wip-nav')
+    staged_row = '[aria-label=' + json.dumps('View staged changes in ' + staged_name, ensure_ascii=False) + ']'
+    previous_label = 'Copy previous file path'
+    driver.context_click(staged_row)
+    driver.click_scrolled_text('gk-file-action-menu [role=menuitem]', previous_label, wait_for_ready=True)
+    assert_private_clipboard(driver, committed_name, '.statusbar')
+    driver.click_visible('.commit-row[data-commit-oid=' + json.dumps(before_rename_copy['head']) + ']')
+    driver.context_click('.commit-panel .commit-file')
+    driver.click_scrolled_text('gk-file-action-menu [role=menuitem]', previous_label, wait_for_ready=True)
+    assert_private_clipboard(driver, 'fixture.txt', '.statusbar')
+    assert checkout_footprint(fixtures, rename_repo, rename_files) == before_rename_copy
+    report['scenarios'].append('native-rename-menus-copy-exact-previous-paths-without-git-mutation')
+    return rename_repo, rename_repo_id
 
 
 def tracked_file_search_cancellation(driver, fixtures, report):

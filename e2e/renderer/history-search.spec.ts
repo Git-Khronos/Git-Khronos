@@ -99,6 +99,59 @@ for (const action of ['history', 'blame'] as const) {
   });
 }
 
+test('changed-file rename menu copies the old and new literal paths separately', async ({ page }) => {
+  const original = 'src/old [literal] β.txt';
+  const renamed = 'src/new name.txt';
+  await page.evaluate(({ original, renamed }) => {
+    const browser = window as any;
+    const { app } = browser.__historyFixture;
+    const repository = app.git.repository();
+    app.git.repositories.set([{ ...repository, status: { ...repository.status, staged: 1, unstaged: 0,
+      untracked: 0, conflicted: 0, entryCount: 1, entriesTruncated: false,
+      entries: [{ path: renamed, previousPath: original, indexStatus: 'R', worktreeStatus: ' ', conflicted: false }],
+    } }]);
+    browser.__renameClipboard = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async (value: string) => browser.__renameClipboard.push(value),
+    } });
+  }, { original, renamed });
+  const row = page.getByRole('button', { name: `View staged changes in ${renamed}`, exact: true });
+  for (const label of ['Copy previous file path', 'Copy file path']) {
+    await row.press('Shift+F10');
+    await page.getByRole('menuitem', { name: label, exact: true }).press('Enter');
+    await expect(row).toBeFocused();
+  }
+  expect(await page.evaluate(() => (window as any).__renameClipboard)).toEqual([original, renamed]);
+});
+
+test('historical rename menu copies its previous path without selecting a new revision', async ({ page }) => {
+  const original = 'src/old [literal] β.txt';
+  const renamed = 'src/new name.txt';
+  const oid = await page.evaluate(({ original, renamed }) => {
+    const browser = window as any;
+    const { app } = browser.__historyFixture;
+    const head = app.git.repository().headOid;
+    const native = browser.__TAURI_INTERNALS__;
+    const invoke = native.invoke;
+    native.invoke = (command: string, args: any) => command === 'inspect_commit'
+      ? Promise.resolve({ oid: args.oid, message: 'Rename', signature: { status: 'unsigned' }, filesTruncated: false,
+          files: [{ path: renamed, previousPath: original, status: 'R', additions: 1, deletions: 0 }] })
+      : invoke(command, args);
+    browser.__renameClipboard = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async (value: string) => browser.__renameClipboard.push(value),
+    } });
+    return head;
+  }, { original, renamed });
+  await page.locator(`.commit-row[data-commit-oid="${oid}"]`).first().click();
+  const row = page.getByRole('button', { name: `Open diff for ${original} renamed to ${renamed}`, exact: true });
+  await row.press('Shift+F10');
+  await page.getByRole('menuitem', { name: 'Copy previous file path', exact: true }).press('Enter');
+  await expect(row).toBeFocused();
+  expect(await page.evaluate(() => (window as any).__renameClipboard)).toEqual([original]);
+  await expect(page.locator(`.commit-row.selected[data-commit-oid="${oid}"]`)).toBeVisible();
+});
+
 test('changed files not yet in HEAD do not advertise committed history or blame', async ({ page }) => {
   await page.evaluate(() => {
     const { app } = (window as any).__historyFixture;

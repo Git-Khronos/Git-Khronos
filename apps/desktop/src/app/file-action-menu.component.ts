@@ -4,7 +4,7 @@ import { IconComponent } from './icon.component';
 
 export type FileMenuAction = 'merge-tool' | 'content' | 'changes'
   | 'stage-toggle' | 'lfs' | 'discard' | 'ignore-file' | 'ignore-extension' | 'ignore-directory'
-  | 'history' | 'blame' | 'apply-stash' | 'restore' | 'copy-path';
+  | 'history' | 'blame' | 'apply-stash' | 'restore' | 'copy-path' | 'copy-previous-path';
 
 @Component({
   selector: 'gk-file-action-menu',

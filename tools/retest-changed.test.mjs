@@ -1113,7 +1113,7 @@ test('tracked-file fixture edits select search, rename history, and clipboard ac
   const plan = f.run('--native-package', 'candidate.deb');
   assert.match(plan, /"desktop:native-harness-test"/);
   const commands = plan.split('\n');
-  for (const target of ['native-tracked-file-search', 'native-file-history', 'native-file-history-search-copy']) {
+  for (const target of ['native-tracked-file-search', 'native-file-history', 'native-file-history-search-copy', 'native-file-menu-copy']) {
     assert.ok(commands.some(line =>
       line.includes(`"desktop:${target}"`) && line.includes('"--expect-package-sha256"')), target);
   }

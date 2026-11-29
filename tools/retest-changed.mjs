@@ -69,7 +69,7 @@ const packagedScenarios = new Map([
   ['tools/native_stash_review_scenarios.py', ['native-stash-review', 'native-stash-selection']],
   ['tools/native_working_file_history_scenarios.py', ['native-working-file-history']],
   ['tools/native_tracked_file_search_scenarios.py', [
-    'native-tracked-file-search', 'native-file-history', 'native-file-history-search-copy',
+    'native-tracked-file-search', 'native-file-history', 'native-file-history-search-copy', 'native-file-menu-copy',
   ]],
   ['tools/native_conflict_navigation_scenarios.py', ['native-conflict-draft-copy']],
   ['tools/native_commit_signing_scenarios.py', ['native-signed-commit']],
