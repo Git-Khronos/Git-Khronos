@@ -3067,6 +3067,33 @@ test('navigates pane and remote-group context menus from the keyboard', async ({
   }).toEqual({ right: viewport.width - 8, bottom: viewport.height - 8 });
 });
 
+test('reuses reference indexes on status refresh but updates a changed remote', async ({ page }) => {
+  const origin = page.getByRole('region', { name: 'Remote origin' });
+  await expect(origin).toBeVisible();
+  const nextUrl = 'https://example.invalid/updated-origin.git';
+  const indexesUnchanged = await page.evaluate(nextUrl => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const git = app.git;
+    const repo = git.repository();
+    const groups = app.remoteBranchGroups();
+    const picker = app.branchPickerIndex();
+    git.storeSnapshot({
+      ...repo,
+      branches: repo.branches.map((branch: any) => ({ ...branch })),
+      remotes: repo.remotes.map((remote: any) => ({ ...remote })),
+      status: { ...repo.status, entries: [...repo.status.entries] },
+    });
+    const unchanged = groups === app.remoteBranchGroups() && picker === app.branchPickerIndex();
+    git.storeSnapshot({
+      ...git.repository(),
+      remotes: repo.remotes.map((remote: any) => remote.name === 'origin' ? { ...remote, fetchUrl: nextUrl } : remote),
+    });
+    return unchanged;
+  }, nextUrl);
+  expect(indexesUnchanged).toBe(true);
+  await expect(origin).toHaveAttribute('title', nextUrl);
+});
+
 test('preserves natural remote branch order while narrowing and widening the sidebar filter', async ({ page }) => {
   await page.evaluate(() => {
     const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));

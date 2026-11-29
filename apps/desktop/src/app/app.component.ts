@@ -977,12 +977,16 @@ export class AppComponent implements OnInit, OnDestroy {
     () => this.git.repository()?.branches ?? [],
     { equal: Object.is },
   );
+  private readonly graphRemotes = computed(
+    () => this.git.repository()?.remotes ?? [],
+    { equal: Object.is },
+  );
   private readonly graphStashes = computed(
     () => this.git.repository()?.stashes ?? [],
     { equal: Object.is },
   );
   protected readonly hostedReviewRequests = computed(() =>
-    hostedReviewRequestsForRemotes(this.git.repository()?.remotes ?? []),
+    hostedReviewRequestsForRemotes(this.graphRemotes()),
   );
   private readonly graphCommitByOid = computed(() => {
     const commitsByOid = new Map<string, CommitSummary>();
@@ -2952,7 +2956,7 @@ export class AppComponent implements OnInit, OnDestroy {
   });
 
   private readonly remoteBranchesByLocalName = computed(() => {
-    const branches = this.git.repository()?.branches ?? [];
+    const branches = this.graphBranches();
     const locals = new Map(branches.filter((branch) => !branch.remote).map((branch) => [branch.name, branch]));
     const aligned = new Map<string, Branch[]>();
     for (const branch of branches) {
@@ -2975,13 +2979,10 @@ export class AppComponent implements OnInit, OnDestroy {
   ));
 
   private readonly remoteOnlyBranchGroups = computed<RemoteBranchLocationGroup[]>(() => {
-    const repository = this.git.repository();
-    if (!repository) return [];
-    const remoteOrder = this.remoteNameOrder(
-      repository.branches.find((branch) => branch.current)?.upstream ?? null,
-    );
+    const branches = this.graphBranches();
+    const remoteOrder = this.remoteNameOrder(branches.find(branch => branch.current)?.upstream ?? null);
     const groups = new Map<string, Branch[]>();
-    for (const branch of repository.branches) {
+    for (const branch of branches) {
       if (!branch.remote || this.groupedRemoteBranchFullNames().has(branch.fullName)) continue;
       const label = this.remoteBranchLabel(branch.name);
       const key = label;
@@ -3142,7 +3143,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.branchPickerMatches(this.toolbarBranchQuery()));
 
   private readonly branchPickerIndex = computed(() => {
-    const branches = this.git.repository()?.branches ?? [];
+    const branches = this.graphBranches();
     const remoteOrder = this.remoteNameOrder(branches.find(branch => branch.current && !branch.remote)?.upstream ?? null);
     return indexBranchPicker(branches, name => this.remoteBranchLabel(name),
       (left, right) => this.compareRemoteBranches(left, right, remoteOrder));
@@ -3184,23 +3185,21 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly virtualStashes = computed(() => this.virtualReferenceWindow('stashes', this.visibleStashes()));
 
   private readonly remoteSidebarGroups = computed<RemoteBranchGroup[]>(() => {
-    const repository = this.git.repository();
-    const remotes = repository?.remotes ?? [];
-    const remoteOrder = this.remoteNameOrder(
-      repository?.branches.find((branch) => branch.current)?.upstream ?? null,
-    );
+    const remotes = this.graphRemotes();
+    const branches = this.graphBranches();
+    const remoteOrder = this.remoteNameOrder(branches.find(branch => branch.current)?.upstream ?? null);
     const groups = new Map(remotes.map(remote => [remote.name, [] as Branch[]]));
     const remotesByName = new Map(remotes.map(remote => [remote.name, remote]));
     const branchCounts = new Map<string, number>();
     const attached = this.groupedRemoteBranchFullNames();
     const peers = this.remoteOnlyBranchPeerFullNames();
-    for (const branch of this.graphBranches()) {
+    for (const branch of branches) {
       if (!branch.remote) continue;
       const remote = this.remoteLocationName(branch.name);
       branchCounts.set(remote, (branchCounts.get(remote) ?? 0) + 1);
       if (attached.has(branch.fullName) || peers.has(branch.fullName)) continue;
-      const branches = groups.get(remote);
-      if (branches) branches.push(branch);
+      const group = groups.get(remote);
+      if (group) group.push(branch);
       else groups.set(remote, [branch]);
     }
     return [...groups]
@@ -8612,7 +8611,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   /** Configured remote names, longest first, so `team/origin/main` resolves to `team/origin`. */
-  private readonly remoteNamesBySpecificity = computed(() => (this.git.repository()?.remotes ?? [])
+  private readonly remoteNamesBySpecificity = computed(() => this.graphRemotes()
     .map((remote) => remote.name)
     .sort((left, right) => right.length - left.length));
 
@@ -8633,7 +8632,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   private remoteNameOrder(upstream: string | null): Map<string, number> {
-    const configured = this.git.repository()?.remotes.map((remote) => remote.name) ?? [];
+    const configured = this.graphRemotes().map((remote) => remote.name);
     return new Map(buildRemoteNameOrder(configured, upstream));
   }
 

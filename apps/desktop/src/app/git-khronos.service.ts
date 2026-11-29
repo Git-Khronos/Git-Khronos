@@ -4646,6 +4646,11 @@ export class GitKhronosService implements OnDestroy {
           snapshot.branches,
           (branch) => `${branch.fullName}\0${branch.oid}\0${branch.current}\0${branch.upstream ?? ''}\0${branch.tracking ?? ''}`,
         ) ? previous.branches : snapshot.branches,
+        remotes: sameItems(
+          previous.remotes,
+          snapshot.remotes,
+          (remote) => `${remote.name}\0${remote.fetchUrl}\0${remote.pushUrl}`,
+        ) ? previous.remotes : snapshot.remotes,
         stashes: sameItems(
           previous.stashes,
           snapshot.stashes,
