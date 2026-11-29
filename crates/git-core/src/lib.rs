@@ -1160,19 +1160,49 @@ pub struct RepositoryWatchPaths {
     pub recursive: Vec<PathBuf>,
 }
 
-pub fn repository_watch_paths(path: &Path) -> Result<RepositoryWatchPaths, AppError> {
-    let mut metadata_roots = Vec::with_capacity(2);
+fn repository_metadata_roots(path: &Path) -> Result<Vec<PathBuf>, AppError> {
+    // Startup usually needs both locations. The two values are raw lines;
+    // fall back to one query per path when a literal newline makes them ambiguous.
+    if let Ok(output) = run_git(
+        path,
+        &[
+            "rev-parse",
+            "--path-format=absolute",
+            "--absolute-git-dir",
+            "--git-common-dir",
+        ],
+    ) && output.status.success()
+    {
+        let mut fields = output.stdout.split_inclusive(|byte| *byte == b'\n');
+        if let (Some(private), Some(common), None) = (fields.next(), fields.next(), fields.next())
+            && let (Ok(private), Ok(common)) =
+                (git_absolute_path(private), git_absolute_path(common))
+        {
+            return Ok(if private == common {
+                vec![private.to_path_buf()]
+            } else {
+                vec![private.to_path_buf(), common.to_path_buf()]
+            });
+        }
+    }
+
+    let mut roots = Vec::with_capacity(2);
     for args in [
         ["rev-parse", "--absolute-git-dir"].as_slice(),
         ["rev-parse", "--path-format=absolute", "--git-common-dir"].as_slice(),
     ] {
         let output = run_git(path, args)?;
         ensure_success("locate Git repository metadata", &output)?;
-        let metadata = git_absolute_path(&output.stdout)?.to_path_buf();
-        if !metadata_roots.contains(&metadata) {
-            metadata_roots.push(metadata);
+        let metadata = git_absolute_path(&output.stdout)?;
+        if !roots.iter().any(|root| root == metadata) {
+            roots.push(metadata.to_path_buf());
         }
     }
+    Ok(roots)
+}
+
+pub fn repository_watch_paths(path: &Path) -> Result<RepositoryWatchPaths, AppError> {
+    let mut metadata_roots = repository_metadata_roots(path)?;
     let mut recursive = Vec::new();
     if let Some(common_dir) = metadata_roots.last() {
         for relative in ["refs", "worktrees"] {
@@ -12291,6 +12321,49 @@ exec "$GIT_KHRONOS_OWNED_SLOW_LFS_REAL_GIT" "$@"
                 .recursive
                 .iter()
                 .all(|path| !path.ends_with("objects"))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn locates_distinct_linked_metadata_roots_with_literal_line_breaks() {
+        let repository = TestRepository::new();
+        let root = repository.path.join("main\ncheckout");
+        let linked = repository.path.join("linked checkout");
+        fs::create_dir(&root).unwrap();
+        run_mutation(&root, &["init", "-b", "main"], "init fixture").unwrap();
+        run_mutation(
+            &root,
+            &[
+                "-c",
+                "user.name=Fixture",
+                "-c",
+                "user.email=fixture@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "--allow-empty",
+                "-m",
+                "Fixture",
+            ],
+            "commit fixture",
+        )
+        .unwrap();
+        run_mutation(
+            &root,
+            &["worktree", "add", "--detach", linked.to_str().unwrap()],
+            "create linked fixture",
+        )
+        .unwrap();
+        let common = root.join(".git").canonicalize().unwrap();
+        let oracle = run_git(&linked, &["rev-parse", "--absolute-git-dir"]).unwrap();
+        let private = git_absolute_path(&oracle.stdout).unwrap().to_path_buf();
+        assert_ne!(private, common);
+        let watch = repository_watch_paths(&linked).unwrap();
+        assert_eq!(watch.non_recursive, [private, common.clone()]);
+        assert_eq!(
+            watch.recursive,
+            [common.join("refs"), common.join("worktrees")]
         );
     }
 
