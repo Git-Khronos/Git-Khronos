@@ -28,3 +28,15 @@ it('keeps directories before root files in descending order', () => {
   const visible = prepareFileTree(files, false, (_kind, path) => path);
   expect(visible(new Set())).toEqual(['test10', 'test10/a', 'test2', 'test2/x', 'z.txt', 'a.txt']);
 });
+
+it('does not alter literal file paths when skipping empty directory segments', () => {
+  const paths = ['/top//deep/a.txt', 'middle/folder/', 'loose.txt', '///'];
+  const visible = prepareFileTree(paths.map(path => ({ path })), true,
+    (kind, path, label, depth) => ({ kind, path, label, depth }));
+  const rows = visible(new Set());
+  expect(rows.filter(row => row.kind === 'file').map(row => row.path).sort())
+    .toEqual([...paths].sort());
+  expect(rows).toContainEqual({ kind: 'directory', path: 'top/deep', label: 'deep', depth: 1 });
+  expect(rows).toContainEqual({ kind: 'file', path: '/top//deep/a.txt', label: 'a.txt', depth: 2 });
+  expect(rows).toContainEqual({ kind: 'file', path: 'middle/folder/', label: '', depth: 1 });
+});

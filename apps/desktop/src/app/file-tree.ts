@@ -15,9 +15,16 @@ export function prepareFileTree<T extends PathItem, R>(
 ): (collapsed: ReadonlySet<string>) => R[] {
   const root: Node<T, R> = { directories: new Map(), files: [] };
   for (const item of items) {
-    const parts = item.path.split('/').filter(Boolean);
+    const path = item.path;
+    let end = path.length;
+    while (end > 0 && path[end - 1] === '/') end -= 1;
+    const lastDirectorySeparator = end > 0 ? path.lastIndexOf('/', end - 1) : -1;
     let node = root;
-    for (const directory of parts.slice(0, -1)) {
+    // Walk directory segments without first allocating split/filter/slice arrays.
+    for (let start = 0, slash = path.indexOf('/'); slash >= 0 && slash <= lastDirectorySeparator;
+      start = slash + 1, slash = path.indexOf('/', start)) {
+      if (slash === start) continue;
+      const directory = path.slice(start, slash);
       let child = node.directories.get(directory);
       if (!child) {
         child = { directories: new Map(), files: [] };
@@ -38,7 +45,7 @@ export function prepareFileTree<T extends PathItem, R>(
       return { path, row: makeRow('directory', path, name, depth, null), child };
     });
     const files = node.files.sort((left, right) => compare(left.path, right.path)).map(item =>
-      makeRow('file', item.path, item.path.split('/').at(-1) ?? item.path, depth, item));
+      makeRow('file', item.path, item.path.slice(item.path.lastIndexOf('/') + 1), depth, item));
     node.directories.clear();
     node.files.length = 0;
     return node.prepared = { directories, files };
