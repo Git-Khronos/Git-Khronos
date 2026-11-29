@@ -30,7 +30,7 @@ async function assertToolbar(page: Page) {
 }
 
 for (const width of [320, 360, 700, 780, 1051, 1440, 1550, 1600, 1920]) {
-  test(`keeps diff toolbar controls inside their center pane at ${width}px`, async ({ page }) => {
+  test(`keeps diff toolbar controls inside their center pane at ${width}px`, { tag: '@diff-workspace' }, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/?compare-commits&diff-viewer=split');
     await assertToolbar(page);
@@ -41,7 +41,7 @@ for (const width of [320, 360, 700, 780, 1051, 1440, 1550, 1600, 1920]) {
 }
 
 for (const width of [320, 700, 780, 1440, 1550, 1920]) {
-  test(`keeps selected-line controls reachable after resizing to ${width}px`, async ({ page }) => {
+  test(`keeps selected-line controls reachable after resizing to ${width}px`, { tag: '@diff-workspace' }, async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('.commit-row').first()).toBeVisible();
     await page.getByTitle('View changes in apps/desktop/src/app/app.component.html', { exact: true }).click();

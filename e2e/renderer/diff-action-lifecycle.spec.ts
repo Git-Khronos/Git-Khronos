@@ -480,6 +480,60 @@ for (const scenario of ['new-file', 'reopened', 'other-tab', 'dismissed-error', 
   });
 }
 
+test('large diff keeps offscreen line selections and submits their original change indices', { tag: '@diff-workspace' }, async ({ page }) => {
+  await prepare(page);
+  const patch = await page.evaluate(async () => {
+    const { app, git } = (window as any).__diffAction;
+    const state = (window as any).__diffAction;
+    const count = 800;
+    state.patch = [
+      'diff --git a/file.txt b/file.txt', '--- a/file.txt', '+++ b/file.txt',
+      `@@ -1,${count} +1,${count} @@`,
+      ...Array.from({ length: count }, (_, i) => `-old ${i + 1}`),
+      ...Array.from({ length: count }, (_, i) => `+new ${i + 1}`), '',
+    ].join('\n');
+    await git.inspectWorkingTreeFile('file.txt', false);
+    app.diffWorkspaceView.clearSelectedLines();
+    return state.patch;
+  });
+  const view = page.getByRole('region', { name: 'Diff viewer' });
+  await view.getByRole('button', { name: 'Inline', exact: true }).click();
+  const first = view.getByRole('button', { name: 'Select removed line 1', exact: true });
+  await first.focus();
+  await page.keyboard.press('Space');
+  await expect(view.getByRole('button', { name: 'Deselect removed line 1', exact: true })).toBeFocused();
+  const scroller = view.locator('.focus-diff-view');
+  await scroller.evaluate(element => {
+    // Model WebKit re-anchoring the viewport when focus leaves an evicted row.
+    const viewport = element as HTMLElement;
+    const focus = viewport.focus;
+    viewport.focus = options => {
+      focus.call(viewport, options);
+      viewport.scrollTop -= viewport.clientHeight;
+    };
+    viewport.scrollTop = viewport.scrollHeight;
+  });
+  await expect(scroller).toBeFocused();
+  await expect(view.getByRole('button', { name: 'Deselect removed line 1', exact: true })).toHaveCount(0);
+  const last = view.getByRole('button', { name: 'Select added line 800', exact: true });
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await last.click();
+  const actions = view.getByRole('group', { name: 'Selected line actions' });
+  await expect(actions).toContainText('4 selected');
+  const stage = actions.getByRole('button', { name: 'Stage', exact: true });
+  await stage.click();
+  await expect(stage).toBeDisabled();
+  const result = await page.evaluate(() => {
+    const state = (window as any).__diffAction;
+    const call = state.calls.find((item: any) => item.command === 'apply_working_tree_lines');
+    state.finish();
+    return call.args;
+  });
+  expect(result).toMatchObject({ path: 'file.txt', hunkIndex: 0, action: 'stage', expectedPatch: patch,
+    lineIndices: [0, 799, 800, 1599] });
+  await expect(actions).toHaveCount(0);
+});
+
 test('discarding selected lines refuses external edits and retains the reviewed selection', async ({ page }) => {
   await prepare(page);
   const diff = page.getByLabel('Diff viewer', { exact: true });

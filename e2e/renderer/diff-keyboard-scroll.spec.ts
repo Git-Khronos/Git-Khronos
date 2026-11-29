@@ -25,7 +25,7 @@ async function openSeparatedChanges(page: Page, options: {width?: number; fontSi
   await expect(page.locator('.diff-primary-view [data-diff-hunk="1"]')).toBeInViewport();
 }
 
-test('changing diff layouts keeps the selected later change visible without moving toolbar focus', async ({page}) => {
+test('changing diff layouts keeps the selected later change visible without moving toolbar focus', { tag: '@diff-workspace' }, async ({page}) => {
   await openSeparatedChanges(page);
   for (const mode of ['hunk', 'inline', 'split']) {
     const button = page.locator(`[data-diff-mode="${mode}"]`);
@@ -37,7 +37,7 @@ test('changing diff layouts keeps the selected later change visible without movi
   }
 });
 
-test('dense diffs bound decorative minimap marks without losing precise hunk navigation', async ({page}) => {
+test('dense diffs bound decorative minimap marks without losing precise hunk navigation', { tag: '@diff-workspace' }, async ({page}) => {
   await openSeparatedChanges(page);
   await page.evaluate(() => {
     const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
@@ -58,7 +58,7 @@ test('dense diffs bound decorative minimap marks without losing precise hunk nav
   await expect(page.locator('.diff-primary-view [data-diff-hunk="1"]')).toBeInViewport();
 });
 
-test('keyboard diff layout changes preserve the selected change and roving focus', async ({page}) => {
+test('keyboard diff layout changes preserve the selected change and roving focus', { tag: '@diff-workspace' }, async ({page}) => {
   await openSeparatedChanges(page);
   await page.locator('[data-diff-mode="split"]').focus();
   for (const [key, mode] of [['Home', 'hunk'], ['ArrowRight', 'inline'], ['End', 'split']]) {
@@ -70,7 +70,7 @@ test('keyboard diff layout changes preserve the selected change and roving focus
   }
 });
 
-test('selecting the active layout saves the preference without moving the reading position', async ({page}) => {
+test('selecting the active layout saves the preference without moving the reading position', { tag: '@diff-workspace' }, async ({page}) => {
   await openSeparatedChanges(page);
   const source = page.locator('.split-diff-body');
   await source.click({position: {x: 150, y: 150}});
@@ -95,7 +95,7 @@ for (const options of [
   {width: 1100, fontSize: 16, wordWrap: true},
   {width: 1440, fontSize: 13, reducedMotion: 'no-preference' as const},
 ]) {
-  test(`layout changes preserve manually scrolled source at ${options.width}px, font ${options.fontSize}, wrap ${!!options.wordWrap}, motion ${options.reducedMotion ?? 'reduce'}`, async ({page}) => {
+  test(`layout changes preserve manually scrolled source at ${options.width}px, font ${options.fontSize}, wrap ${!!options.wordWrap}, motion ${options.reducedMotion ?? 'reduce'}`, { tag: '@diff-workspace' }, async ({page}) => {
     await openSeparatedChanges(page, options);
     const lines = page.locator('.diff-primary-view code').filter({hasText: /^\s*context line 120(?:\s|$)/});
     const painted = () => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
@@ -133,7 +133,7 @@ for (const options of [
   });
 }
 
-test('an explicit change request during layout redraw wins the older viewport restoration', async ({page}) => {
+test('an explicit change request during layout redraw wins the older viewport restoration', { tag: '@diff-workspace' }, async ({page}) => {
   await openSeparatedChanges(page);
   await page.evaluate(() => {
     const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
@@ -145,11 +145,21 @@ test('an explicit change request during layout redraw wins the older viewport re
   await expect(page.locator('.diff-primary-view [data-diff-hunk="0"]')).toBeInViewport();
 });
 
-test('manual wheel scrolling releases wrapped change anchoring', async ({page}) => {
+test('manual wheel scrolling releases wrapped change anchoring', { tag: '@diff-workspace' }, async ({page}) => {
   await openSeparatedChanges(page, {wordWrap: true});
   const source = page.locator('.split-diff-body');
-  const before = await source.evaluate(element => element.scrollTop);
   await source.hover();
+  // Wait for the wrapped anchor to settle before comparing with a manual
+  // scroll. WebKit may discover the real heights of skipped rows over frames.
+  let before = 0;
+  await expect.poll(() => source.evaluate(async element => {
+    const start = element.scrollTop;
+    for (let i = 0; i < 4; i++) await new Promise<number>(resolve => requestAnimationFrame(resolve));
+    return { stable: Math.abs(element.scrollTop - start) < 1, top: element.scrollTop };
+  }).then(result => {
+    before = result.top;
+    return result.stable;
+  })).toBe(true);
   await page.mouse.wheel(0, -180);
   await expect.poll(() => source.evaluate(element => element.scrollTop)).toBeLessThan(before - 50);
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
@@ -157,7 +167,7 @@ test('manual wheel scrolling releases wrapped change anchoring', async ({page}) 
   await expect.poll(() => page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).stopDiffViewportTracking)).toBeNull();
 });
 
-test('wrapped change anchoring stays idle at the beginning of the file', async ({page}) => {
+test('wrapped change anchoring stays idle at the beginning of the file', { tag: '@diff-workspace' }, async ({page}) => {
   await page.addInitScript(() => {
     const Original = window.ResizeObserver;
     (window as any).__diffResizeCallbacks = 0;
@@ -186,7 +196,7 @@ test('wrapped change anchoring stays idle at the beginning of the file', async (
   await expect.poll(() => page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).stopDiffViewportTracking)).toBeNull();
 });
 
-test('a layout callback cannot restore the old scroll position after closing and reopening the viewer', async ({page}) => {
+test('a layout callback cannot restore the old scroll position after closing and reopening the viewer', { tag: '@diff-workspace' }, async ({page}) => {
   await openSeparatedChanges(page);
   await page.evaluate(() => {
     const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
@@ -199,7 +209,7 @@ test('a layout callback cannot restore the old scroll position after closing and
   await expect(page.locator('.diff-primary-view [data-diff-hunk="0"]')).toBeInViewport();
 });
 
-test('F6 focuses the scrollable split source and arrows scroll without selecting graph commits', async ({page}) => {
+test('F6 focuses the scrollable split source and arrows scroll without selecting graph commits', { tag: '@diff-workspace' }, async ({page}) => {
   await page.setViewportSize({width: 1440, height: 900});
   await page.goto('/?compare-commits&diff-viewer=split');
   await expect(page.getByRole('region', {name: 'Before and after file changes'})).toBeVisible();
@@ -219,7 +229,7 @@ test('F6 focuses the scrollable split source and arrows scroll without selecting
   expect(await page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).selectedCommit())).toBe(selected);
 });
 
-test('diff change navigation respects reduced-motion preferences', async ({page}) => {
+test('diff change navigation respects reduced-motion preferences', { tag: '@diff-workspace' }, async ({page}) => {
   await page.emulateMedia({reducedMotion: 'reduce'});
   await page.goto('/?compare-commits&diff-viewer=split');
   await expect(page.getByRole('region', {name: 'Before and after file changes'})).toBeVisible();

@@ -10509,6 +10509,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   private restoreDiffViewport(position: DiffViewportPosition): void {
+    if (this.diffWorkspacePanel()?.restoreWindowPosition(position)) return;
     const primary = this.diffWorkspace()?.nativeElement.querySelector<HTMLElement>('.diff-primary-view');
     const scroller = primary?.querySelector<HTMLElement>('.split-diff-body') ?? primary;
     if (!scroller) return;
@@ -10999,6 +11000,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   private scrollToDiffHunk(index: number, behavior?: ScrollBehavior): void {
+    if (this.diffWorkspacePanel()?.scrollToWindowHunk(index)) return;
     const primary = this.diffWorkspace()?.nativeElement.querySelector<HTMLElement>('.diff-primary-view');
     const line = primary?.querySelector<HTMLElement>(`[data-diff-hunk="${index}"]`);
     if (!primary || !line) return;

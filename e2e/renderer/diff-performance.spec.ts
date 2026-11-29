@@ -102,52 +102,57 @@ test('bounds syntax work for long and dense diff and blame lines without losing 
   await expect(splitAddition.locator('span')).toHaveCount(2);
 });
 
-test('renders a large undecorated patch as exact plain text in each diff layout', { tag: '@diff-workspace' }, async ({ page }) => {
+test('windows a 6,000-line diff on open and first Page Down and keeps the full document selectable', { tag: '@diff-workspace' }, async ({ page }) => {
   await page.goto('/?compare-commits&diff-viewer=hunk');
-  await expect(page.locator('.focus-diff-view')).toBeVisible();
-  const source = Array.from({ length: 1_600 }, (_, i) => ` const keep_${i} = "<text & punctuation>";`);
-  await page.evaluate(lines => {
+  const scroller = page.locator('.focus-diff-view');
+  await expect(scroller).toBeVisible();
+  const source = Array.from({ length: 6_000 }, (_, i) => ` const keep_${i} = "<text & punctuation>";`);
+  const patch = `@@ -1,${source.length} +1,${source.length} @@\n` + source.join('\n') + '\n';
+  await page.evaluate(value => {
     const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
-    app.git.comparisonFileDiff.update((diff: any) => ({
-      ...diff, path: 'large.ts', patch: `@@ -1,${lines.length} +1,${lines.length} @@\n` + lines.join('\n') + '\n',
-    }));
-  }, source);
-  const inlineCodes = page.locator('.focus-diff-line.context code');
-  const layout = page.getByRole('group', { name: 'Diff layout' });
-  for (const mode of ['Hunk', 'Inline']) {
-    await layout.getByRole('button', { name: mode, exact: true }).click();
-    await expect(inlineCodes).toHaveCount(source.length);
-    const groups = page.locator('.focus-diff-view .diff-row-group.chunked');
-    await expect(groups).toHaveCount(Math.ceil((source.length + 1) / 64));
-    await expect(groups.first()).toHaveCSS('content-visibility', 'auto');
-    await expect(inlineCodes.first().locator('xpath=../..')).toHaveCSS('content-visibility', 'visible');
-    await expect(page.locator('.focus-diff-line.context code span')).toHaveCount(0);
-    expect(await inlineCodes.evaluateAll(nodes => nodes.map(node => node.textContent))).toEqual(source);
-  }
-  await layout.getByRole('button', { name: 'Split', exact: true }).click();
-  const split = page.locator('.split-diff-body');
-  await expect(split.locator('code')).toHaveCount(source.length * 2);
-  await expect(split.locator('code span')).toHaveCount(0);
-  await expect(split.locator('.diff-row-group.chunked').first()).toHaveCSS('content-visibility', 'auto');
-  const lastLine = split.locator('[data-side="After"] code').last();
-  // A skipped final group can grow after it comes into view. Read the
-  // updated scroll range before checking the real end of the diff.
-  await split.evaluate(list => { list.scrollTop = list.scrollHeight; });
-  await expect.poll(async () => {
-    await split.evaluate(list => { list.scrollTop = list.scrollHeight; });
-    return lastLine.evaluate(element => {
-      const rect = element.getBoundingClientRect();
-      const viewport = element.closest('.split-diff-body')!.getBoundingClientRect();
-      return rect.top >= viewport.top && rect.bottom <= viewport.bottom + 1;
-    });
-  }).toBe(true);
-  for (const side of ['Before', 'After']) {
-    const codes = split.locator(`[data-side="${side}"] code`);
-    expect(await codes.evaluateAll(nodes => nodes.map(node => node.textContent))).toEqual(source);
-  }
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async (text: string) => { (window as any).__copiedPatch = text; },
+    } });
+    app.git.comparisonFileDiff.update((diff: any) => ({ ...diff, path: 'large.ts', patch: value }));
+  }, patch);
+  const rows = scroller.locator('.focus-diff-line.context code');
+  await expect(rows.first()).toHaveText(source[0].trim());
+  expect(await rows.count()).toBeLessThan(100);
+  await expect(rows.last()).not.toHaveText(source.at(-1)!.trim());
+  await scroller.focus();
+  await page.keyboard.press('PageDown');
+  await expect.poll(() => scroller.evaluate(node => node.scrollTop)).toBeGreaterThan(200);
+  await expect(scroller).toBeFocused();
+  await expect.poll(async () => (await rows.first().textContent()) === source[0]).toBe(false);
+  expect(await rows.count()).toBeLessThan(100);
+  const diff = page.getByRole('region', { name: 'Diff viewer' });
+  await diff.getByRole('button', { name: 'Copy patch', exact: true }).click();
+  expect(await page.evaluate(() => (window as any).__copiedPatch)).toBe(patch);
+
+  const full = diff.getByRole('button', { name: 'Full view' });
+  await full.click();
+  await expect(full).toHaveAttribute('aria-pressed', 'true');
+  const documentText = diff.getByRole('region', { name: 'Full patch text' });
+  expect(await documentText.textContent()).toBe(patch);
+  await expect(documentText).toBeFocused();
+  const selected = await documentText.evaluate(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const text = selection.toString();
+    selection.removeAllRanges();
+    return text;
+  });
+  // Chromium may omit the final empty visual line from a DOM selection.
+  expect(selected.replace(/\n$/, '')).toBe(patch.slice(0, -1));
+  await full.click();
+  await expect(scroller).toBeVisible();
+  await expect.poll(() => rows.count()).toBeLessThan(100);
 });
 
-test('jumps to a distant hunk in a grouped diff and keeps exact source text', { tag: '@diff-workspace' }, async ({ page }) => {
+test('jumps to a distant hunk in a windowed diff and keeps exact source text', { tag: '@diff-workspace' }, async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/?compare-commits&diff-viewer=hunk');
   await expect(page.locator('.focus-diff-view')).toBeVisible();
@@ -181,7 +186,17 @@ test('jumps to a distant hunk in a grouped diff and keeps exact source text', { 
   }
   await diff.getByRole('button', { name: /^(Word )?Wrap$/i }).click();
   await expect(diff).toHaveClass(/word-wrap/);
-  await expect(diff.locator('.diff-row-group.chunked').first()).toHaveCSS('display', 'contents');
+  await expect(diff.locator('.split-diff-body')).toHaveClass(/diff-windowed/);
+  await expect.poll(() => diff.locator('[data-diff-hunk="1"]').evaluate(isHunkInView)).toBe(true);
+  await page.setViewportSize({ width: 720, height: 560 });
+  const source = diff.locator('.split-diff-body');
+  await source.focus();
+  await page.keyboard.press('Shift+F7');
+  await expect(diff.locator('[data-diff-hunk="0"]')).toBeInViewport();
+  await page.keyboard.press('F7');
+  await expect(diff.locator('[data-diff-hunk="1"]')).toBeInViewport();
+  await expect(source).toBeFocused();
+  expect(await diff.locator('[data-diff-new-line="1800"] code').textContent()).toBe('+last after');
 });
 
 test('copies the exact patch and labels a truncated preview explicitly', { tag: '@diff-workspace' }, async ({ page }) => {

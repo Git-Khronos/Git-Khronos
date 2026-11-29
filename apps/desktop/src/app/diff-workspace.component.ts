@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, Injector, ViewEncapsulation, afterNextRender, afterRenderEffect, computed, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, ViewEncapsulation, afterNextRender, afterRenderEffect, computed, inject, input, signal, untracked, viewChild, viewChildren } from '@angular/core';
 import type { AppComponent } from './app.component';
 import { FileBlameComponent } from './file-blame.component';
 import { FileHistoryComponent } from './file-history.component';
@@ -7,17 +7,10 @@ import { IconComponent } from './icon.component';
 import { calculateVirtualWindow } from './virtual-list';
 import { renderDiffLines, splitRenderedDiff, summarizeRenderedDiff, tokenizeDiffLine } from './diff-rendering';
 
-const DIFF_ROW_CHUNK_THRESHOLD = 1_500;
-const DIFF_ROW_CHUNK_SIZE = 64;
+import { DiffRowOffsets } from './diff-viewport';
 
-function diffRowGroups<T>(rows: readonly T[]): readonly (readonly T[])[] {
-  if (rows.length <= DIFF_ROW_CHUNK_THRESHOLD) return [rows];
-  const groups: T[][] = [];
-  for (let start = 0; start < rows.length; start += DIFF_ROW_CHUNK_SIZE) {
-    groups.push(rows.slice(start, start + DIFF_ROW_CHUNK_SIZE));
-  }
-  return groups;
-}
+const DIFF_WINDOW_THRESHOLD = 1_500;
+const INITIAL_DIFF_HEIGHT = 700;
 
 @Component({
   selector: 'gk-diff-workspace',
@@ -118,8 +111,223 @@ export class DiffWorkspaceComponent {
     const diff = this.model().activeDiff();
     return renderDiffLines(diff?.patch, diff?.path ?? '');
   });
-  protected readonly splitDiffRowGroups = computed(() => diffRowGroups(splitRenderedDiff(this.diffLines())));
-  protected readonly unifiedDiffRowGroups = computed(() => diffRowGroups(this.diffLines()));
+  private readonly splitRows = computed(() => splitRenderedDiff(this.diffLines()));
+  private readonly fullDocumentPatch = signal<ReturnType<typeof renderDiffLines> | null>(null);
+  protected readonly largeDiff = computed(() => this.diffLines().length > DIFF_WINDOW_THRESHOLD);
+  protected readonly windowed = this.largeDiff;
+  protected readonly showingFullDocument = computed(() => this.fullDocumentPatch() === this.diffLines());
+  private readonly fullDocument = viewChild<ElementRef<HTMLElement>>('fullDocument');
+  private readonly focusFullDocument = afterRenderEffect(() => this.fullDocument()?.nativeElement.focus({ preventScroll: true }));
+  private readonly diffScroller = viewChild<ElementRef<HTMLElement>>('diffScroller');
+  private readonly diffRows = viewChildren<ElementRef<HTMLElement>>('diffRow');
+  private readonly scrollPosition = signal<{ lines: ReturnType<typeof renderDiffLines>; top: number; atEnd: boolean } | null>(null);
+  private readonly height = signal(INITIAL_DIFF_HEIGHT);
+  private readonly compact = signal(false);
+  private readonly width = signal(0);
+  private readonly geometryRevision = signal(0);
+  private readonly rowOffsets = computed(() => {
+    if (!this.windowed()) return null;
+    const view = this.model();
+    const mode = view.diffViewMode();
+    const line = Math.max(22, view.diffFontSize() * 1.55 + 4);
+    // Width changes invalidate measured wrapped heights and the compact
+    // estimate is shared with the same container breakpoint as the CSS.
+    if (view.diffWordWrap()) {
+      this.width();
+      view.diffTabSize();
+    }
+    const compact = mode === 'split' && this.compact();
+    const selectable = mode !== 'split' && !!view.selectableWorkingTreeDiff();
+    const rows = mode === 'split' ? this.splitRows() : this.diffLines();
+    return new DiffRowOffsets(rows.map(row => {
+      if (row.kind === 'hunk') return line + (mode === 'inline' ? 11 : mode === 'hunk' ? 19 : 15);
+      if (mode === 'split') return row.kind === 'header' ? line + 2 : compact ? 2 * line + 2 : line;
+      return selectable && (row.kind === 'addition' || row.kind === 'deletion') ? Math.max(26, line) : line;
+    }));
+  });
+  private readonly rowWindow = computed(() => {
+    this.geometryRevision();
+    const position = this.scrollPosition();
+    return this.rowOffsets()?.window(position?.lines === this.diffLines() ? position.top : 0, this.height()) ?? null;
+  });
+  protected readonly beforeRows = computed(() => this.rowWindow()?.before ?? 0);
+  protected readonly afterRows = computed(() => this.rowWindow()?.after ?? 0);
+  protected readonly startRow = computed(() => this.rowWindow()?.start ?? 0);
+  protected readonly unifiedVisible = computed(() => {
+    const range = this.rowWindow();
+    return range ? this.diffLines().slice(range.start, range.end) : this.diffLines();
+  });
+  protected readonly splitVisible = computed(() => {
+    const range = this.rowWindow();
+    return range ? this.splitRows().slice(range.start, range.end) : this.splitRows();
+  });
+
+  private scrollGeneration = 0;
+  private previousLines: ReturnType<typeof renderDiffLines> | null = null;
+  private readonly resetViewport = afterRenderEffect(() => {
+    const lines = this.diffLines();
+    if (lines === this.previousLines) return;
+    this.previousLines = lines;
+    untracked(() => {
+      ++this.scrollGeneration;
+      this.fullDocumentPatch.set(null);
+      const scroller = this.diffScroller()?.nativeElement;
+      if (scroller && this.windowed()) scroller.scrollTop = 0;
+    });
+  });
+
+  private readonly observeViewport = afterRenderEffect(onCleanup => {
+    const element = this.diffScroller()?.nativeElement;
+    if (!element || !this.windowed() || this.model().diffInsightMode() !== 'diff') return;
+    const workspace = element.closest<HTMLElement>('.diff-workspace')!;
+    const resize = new ResizeObserver(() => {
+      if (!element.clientHeight) return;
+      this.height.set(element.clientHeight);
+      this.width.set(element.clientWidth);
+      this.compact.set(workspace.clientWidth <= 820);
+    });
+    resize.observe(element);
+    resize.observe(workspace);
+    onCleanup(() => resize.disconnect());
+  });
+
+  private readonly observeRows = afterRenderEffect(onCleanup => {
+    const geometry = this.rowOffsets();
+    const element = this.diffScroller()?.nativeElement;
+    const rows = geometry && element ? this.diffRows() : [];
+    if (!rows.length || !element || !geometry) return;
+    const resize = new ResizeObserver(entries => {
+      if (!element.clientHeight || this.rowOffsets() !== geometry) return;
+      const top = element.scrollTop;
+      const position = this.scrollPosition();
+      const atEnd = position?.lines === this.diffLines() && position.atEnd;
+      const anchor = geometry.indexAt(top);
+      const offset = top - geometry.top(anchor);
+      if (!geometry.measure(entries.map(({ target, borderBoxSize }) => {
+        let height = borderBoxSize?.[0]?.blockSize ?? target.getBoundingClientRect().height;
+        if (target.classList.contains('hunk')) {
+          const margins = getComputedStyle(target);
+          height += Number.parseFloat(margins.marginTop) + Number.parseFloat(margins.marginBottom);
+        }
+        return { index: Number((target as HTMLElement).dataset['diffRow']), height };
+      }))) return;
+      this.geometryRevision.update(revision => revision + 1);
+      // A thumb drag or End can reach the estimated document bottom before
+      // its final rows have been measured. Stay at the end as they expand.
+      const next = atEnd ? geometry.top(this.rowCount()) - element.clientHeight
+        : geometry.top(anchor) + Math.min(offset, geometry.top(anchor + 1) - geometry.top(anchor) - 1);
+      if (Math.abs(next - top) > 0.5) this.moveViewport(element, next, element.scrollLeft);
+    });
+    for (const row of rows) resize.observe(row.nativeElement);
+    onCleanup(() => resize.disconnect());
+  });
+
+  protected updateDiffScroll(event: Event): void {
+    if (!this.windowed()) return;
+    const element = event.currentTarget as HTMLElement;
+    const generation = ++this.scrollGeneration;
+    const top = element.scrollTop;
+    const atEnd = top > 0 && element.scrollHeight - element.clientHeight - top <= 2;
+    const lines = this.diffLines();
+    this.scrollPosition.set({ lines, top, atEnd });
+    const control = document.activeElement;
+    const focused = control?.closest<HTMLElement>('[data-diff-row]');
+    const range = this.rowWindow();
+    if (!focused || !range || !element.contains(focused)) return;
+    const index = Number(focused.dataset['diffRow']);
+    if (index >= range.start && index < range.end) return;
+
+    // Do not focus the scroll container while the old focused row is still
+    // mounted. WebKit can re-anchor the scroll position during that handoff,
+    // even with preventScroll. Restore the latest offset after recycling.
+    afterNextRender({
+      earlyRead: () => {
+        if (element !== this.diffScroller()?.nativeElement || lines !== this.diffLines()
+            || this.model().diffInsightMode() !== 'diff' || this.showingFullDocument()) return null;
+        const latest = this.scrollPosition();
+        return {
+          top: latest?.atEnd ? element.scrollHeight
+            : generation === this.scrollGeneration ? top : element.scrollTop,
+          left: element.scrollLeft,
+        };
+      },
+      write: position => {
+        if (!position || (document.activeElement !== document.body && document.activeElement !== control)) return;
+        element.focus({ preventScroll: true });
+        element.scrollTo({ ...position, behavior: 'instant' });
+      },
+    }, { injector: this.injector });
+  }
+
+  private rowCount(): number {
+    return this.model().diffViewMode() === 'split' ? this.splitRows().length : this.diffLines().length;
+  }
+
+  private moveViewport(element: HTMLElement, top: number, left: number): void {
+    const generation = ++this.scrollGeneration;
+    const geometry = this.rowOffsets();
+    const maximum = geometry ? Math.max(0, geometry.top(this.rowCount()) - element.clientHeight) : top;
+    top = Math.max(0, Math.min(top, maximum));
+    this.scrollPosition.set({ lines: this.diffLines(), top, atEnd: top > 0 && maximum - top <= 2 });
+    afterNextRender({
+      write: () => {
+        if (generation === this.scrollGeneration && element === this.diffScroller()?.nativeElement) {
+          element.scrollTo({ top, left, behavior: 'instant' });
+        }
+      },
+    }, { injector: this.injector });
+  }
+
+  scrollToWindowHunk(hunk: number): boolean {
+    const split = this.model().diffViewMode() === 'split';
+    const rows = split ? this.splitRows() : this.diffLines();
+    if (!this.windowed()) return false;
+    if (this.showingFullDocument()) {
+      const ownedFocus = this.fullDocument()?.nativeElement === document.activeElement;
+      this.fullDocumentPatch.set(null);
+      if (ownedFocus) afterNextRender(() => this.diffScroller()?.nativeElement.focus({ preventScroll: true }), { injector: this.injector });
+    }
+    const index = rows.findIndex(row => row.kind === 'hunk' && row.hunkIndex === hunk);
+    const element = this.diffScroller()?.nativeElement;
+    const geometry = this.rowOffsets();
+    if (index >= 0 && element && geometry) {
+      const focused = document.activeElement?.closest('[data-diff-row]');
+      if (focused && element.contains(focused)) element.focus({ preventScroll: true });
+      this.moveViewport(element, Math.max(0, geometry.top(index) - element.clientHeight / 2), element.scrollLeft);
+    }
+    return true;
+  }
+
+  restoreWindowPosition(position: {
+    top: number;
+    left: number;
+    anchor: { attribute: string; line: string; offset: number } | null;
+  }): boolean {
+    if (!this.windowed()) return false;
+    const geometry = this.rowOffsets();
+    const element = this.diffScroller()?.nativeElement;
+    if (!geometry || !element) return true;
+    const { anchor } = position;
+    let top = position.top;
+    if (anchor) {
+      const old = anchor.attribute === 'data-diff-old-line';
+      const line = Number(anchor.line);
+      const index = this.model().diffViewMode() === 'split'
+        ? this.splitRows().findIndex(row => old ? row.left?.oldLine === line : row.right?.newLine === line)
+        : this.diffLines().findIndex(row => old ? row.oldLine === line : row.newLine === line);
+      if (index >= 0) {
+        const height = geometry.top(index + 1) - geometry.top(index);
+        top = geometry.top(index) - Math.max(1 - height, anchor.offset);
+      }
+    }
+    this.moveViewport(element, Math.max(0, top), position.left);
+    return true;
+  }
+
+  protected toggleFullDocument(): void {
+    this.fullDocumentPatch.set(this.showingFullDocument() ? null : this.diffLines());
+  }
+
   protected readonly tokenizeBlame = (text: string, path: string) => tokenizeDiffLine([{ text, changed: false }], path);
 
   protected readonly diffStats = computed(() => summarizeRenderedDiff(this.diffLines()));

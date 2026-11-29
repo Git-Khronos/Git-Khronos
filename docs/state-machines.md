@@ -526,8 +526,18 @@ different request.
 
 The diff viewer's on-demand component turns the shell's current patch into
 rows, syntax tokens, line totals and navigation markers. The shell still
-owns file selection, viewport restoration, navigation and Git operations;
-keyboard hunk navigation reads the loaded viewer's hunk list. Before the
+owns file selection, source-anchor capture, navigation intent and Git
+operations; keyboard hunk navigation reads the loaded viewer's hunk list.
+For large patches, the viewer owns measured row geometry and mounts only
+a buffered window. It resolves a requested hunk or source anchor in the
+current layout before moving the scroll window. Measured heights preserve
+the current row or the document end, including wrapped and stacked rows.
+When scrolling evicts the focused row, the viewer restores focus to its
+scroller after that render and reapplies the intended offset. A different
+control that already took focus keeps it.
+Selection and native patch/change indices do not depend on DOM lifetime.
+Full view presents the same patch as one selectable text document for Find
+and range selection; Copy patch always uses the original patch text. Before the
 viewer loads, the fallback can
 return to the graph and the diff shortcuts cannot move an invisible file
 or hunk. Closing unmounts the request; a late chunk cannot reopen it.
