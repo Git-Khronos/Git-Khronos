@@ -152,6 +152,7 @@ import { graphScrollMarkerPosition, sampleGraphMarkers } from './graph-scroll-ma
 import { createLoadedCommitSearch } from './graph-search';
 import { compareNaturalNames } from './natural-name-order';
 import { createIncrementalQuery } from './incremental-query';
+import { prepareFileTree } from './file-tree';
 import {
   repositoryTabDropEdge,
   repositoryTabOverflowState,
@@ -4163,17 +4164,19 @@ export class AppComponent implements OnInit, OnDestroy {
     this.filterStagedInPathOrder(this.stagedEntriesInPathOrder(), this.fileFilterQuery()),
   );
 
-  protected readonly unstagedTreeRows = computed(() => buildWorkingTreeRows(
-    this.filteredUnstagedEntries(),
-    this.workingTreeSortAscending(),
-    new Set(this.collapsedWorkingTreeDirectories()),
+  private readonly unstagedFileTree = computed(() => prepareWorkingTree(
+    this.filteredUnstagedEntries(), this.workingTreeSortAscending(),
   ));
+  protected readonly unstagedTreeRows = computed(() =>
+    this.unstagedFileTree()(new Set(this.collapsedWorkingTreeDirectories())),
+  );
 
-  protected readonly stagedTreeRows = computed(() => buildWorkingTreeRows(
-    this.filteredStagedEntries(),
-    this.workingTreeSortAscending(),
-    new Set(this.collapsedWorkingTreeDirectories()),
+  private readonly stagedFileTree = computed(() => prepareWorkingTree(
+    this.filteredStagedEntries(), this.workingTreeSortAscending(),
   ));
+  protected readonly stagedTreeRows = computed(() =>
+    this.stagedFileTree()(new Set(this.collapsedWorkingTreeDirectories())),
+  );
 
   protected readonly workingTreeFileWindows = {
     unstaged: this.workingTreeWindow('unstaged', this.sortedUnstagedEntries, this.unstagedTreeRows),
@@ -4216,11 +4219,13 @@ export class AppComponent implements OnInit, OnDestroy {
     this.workingTreeSortAscending(),
   ));
 
-  protected readonly commitFileTreeRows = computed(() => buildCommitFileRows(
+  private readonly commitFileTree = computed(() => prepareCommitFileTree(
     (this.git.commitDetails()?.files ?? []).filter((file) => this.matchesFileFilter(file.path, file.previousPath)),
     this.workingTreeSortAscending(),
-    new Set(this.collapsedCommitDirectories()),
   ));
+  protected readonly commitFileTreeRows = computed(() =>
+    this.commitFileTree()(new Set(this.collapsedCommitDirectories())),
+  );
 
   protected readonly displayedCommitFiles = computed(() => this.workingTreeViewMode() === 'path'
     ? this.sortedCommitFiles()
@@ -4235,11 +4240,13 @@ export class AppComponent implements OnInit, OnDestroy {
     this.workingTreeSortAscending(),
   ));
 
-  protected readonly comparisonFileTreeRows = computed(() => buildCommitFileRows(
+  private readonly comparisonFileTree = computed(() => prepareCommitFileTree(
     (this.git.commitComparison()?.files ?? []).filter((file) => this.matchesFileFilter(file.path, file.previousPath)),
     this.workingTreeSortAscending(),
-    new Set(this.collapsedCommitDirectories()),
   ));
+  protected readonly comparisonFileTreeRows = computed(() =>
+    this.comparisonFileTree()(new Set(this.collapsedCommitDirectories())),
+  );
 
   protected readonly displayedComparisonFiles = computed(() => this.workingTreeViewMode() === 'path'
     ? this.sortedComparisonFiles()
@@ -16828,16 +16835,6 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 }
 
-interface WorkingTreeNode {
-  directories: Map<string, WorkingTreeNode>;
-  files: WorkingTreeEntry[];
-}
-
-interface CommitFileNode {
-  directories: Map<string, CommitFileNode>;
-  files: CommitFile[];
-}
-
 function filePathMatches(query: string, path: string, previousPath?: string | null): boolean {
   return path.toLocaleLowerCase().includes(query) || !!previousPath?.toLocaleLowerCase().includes(query);
 }
@@ -16856,50 +16853,9 @@ function sortWorkingTreeEntries(entries: WorkingTreeEntry[], ascending: boolean)
   });
 }
 
-function buildWorkingTreeRows(
-  entries: WorkingTreeEntry[],
-  ascending: boolean,
-  collapsedDirectories: Set<string>,
-): WorkingTreeDisplayRow[] {
-  const root: WorkingTreeNode = { directories: new Map(), files: [] };
-  for (const entry of entries) {
-    const parts = entry.path.split('/').filter(Boolean);
-    let node = root;
-    for (const directory of parts.slice(0, -1)) {
-      let child = node.directories.get(directory);
-      if (!child) {
-        child = { directories: new Map(), files: [] };
-        node.directories.set(directory, child);
-      }
-      node = child;
-    }
-    node.files.push(entry);
-  }
-
-  const compare = (left: string, right: string) => {
-    const comparison = compareNaturalNames(left, right);
-    return ascending ? comparison : -comparison;
-  };
-  const rows: WorkingTreeDisplayRow[] = [];
-  const append = (node: WorkingTreeNode, parentPath: string, depth: number) => {
-    for (const [name, child] of [...node.directories].sort(([left], [right]) => compare(left, right))) {
-      const path = parentPath ? `${parentPath}/${name}` : name;
-      rows.push({ kind: 'directory', key: `directory:${path}`, label: name, path, depth, entry: null });
-      if (!collapsedDirectories.has(path)) append(child, path, depth + 1);
-    }
-    for (const entry of [...node.files].sort((left, right) => compare(left.path, right.path))) {
-      rows.push({
-        kind: 'file',
-        key: `file:${entry.path}`,
-        label: entry.path.split('/').at(-1) ?? entry.path,
-        path: entry.path,
-        depth,
-        entry,
-      });
-    }
-  };
-  append(root, '', 0);
-  return rows;
+function prepareWorkingTree(entries: WorkingTreeEntry[], ascending: boolean) {
+  return prepareFileTree<WorkingTreeEntry, WorkingTreeDisplayRow>(entries, ascending,
+    (kind, path, label, depth, entry) => ({ kind, path, label, depth, key: `${kind}:${path}`, entry }));
 }
 
 function sortCommitFiles(files: CommitFile[], ascending: boolean): CommitFile[] {
@@ -16909,50 +16865,9 @@ function sortCommitFiles(files: CommitFile[], ascending: boolean): CommitFile[] 
   });
 }
 
-function buildCommitFileRows(
-  files: CommitFile[],
-  ascending: boolean,
-  collapsedDirectories: Set<string>,
-): CommitFileDisplayRow[] {
-  const root: CommitFileNode = { directories: new Map(), files: [] };
-  for (const file of files) {
-    const parts = file.path.split('/').filter(Boolean);
-    let node = root;
-    for (const directory of parts.slice(0, -1)) {
-      let child = node.directories.get(directory);
-      if (!child) {
-        child = { directories: new Map(), files: [] };
-        node.directories.set(directory, child);
-      }
-      node = child;
-    }
-    node.files.push(file);
-  }
-
-  const compare = (left: string, right: string) => {
-    const comparison = compareNaturalNames(left, right);
-    return ascending ? comparison : -comparison;
-  };
-  const rows: CommitFileDisplayRow[] = [];
-  const append = (node: CommitFileNode, parentPath: string, depth: number) => {
-    for (const [name, child] of [...node.directories].sort(([left], [right]) => compare(left, right))) {
-      const path = parentPath ? `${parentPath}/${name}` : name;
-      rows.push({ kind: 'directory', key: `directory:${path}`, label: name, path, depth, file: null });
-      if (!collapsedDirectories.has(path)) append(child, path, depth + 1);
-    }
-    for (const file of [...node.files].sort((left, right) => compare(left.path, right.path))) {
-      rows.push({
-        kind: 'file',
-        key: `file:${file.path}`,
-        label: file.path.split('/').at(-1) ?? file.path,
-        path: file.path,
-        depth,
-        file,
-      });
-    }
-  };
-  append(root, '', 0);
-  return rows;
+function prepareCommitFileTree(files: CommitFile[], ascending: boolean) {
+  return prepareFileTree<CommitFile, CommitFileDisplayRow>(files, ascending,
+    (kind, path, label, depth, file) => ({ kind, path, label, depth, key: `${kind}:${path}`, file }));
 }
 
 function readStoredBoolean(key: string, fallback: boolean): boolean {
