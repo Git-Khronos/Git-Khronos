@@ -4214,18 +4214,24 @@ export class AppComponent implements OnInit, OnDestroy {
       : this.sortedUnstagedEntries().length + this.sortedStagedEntries().length
   ));
 
-  protected readonly sortedCommitFiles = computed(() => sortCommitFiles(
-    (this.git.commitDetails()?.files ?? []).filter((file) => this.matchesFileFilter(file.path, file.previousPath)),
-    this.workingTreeSortAscending(),
-  ));
+  private revisionFileViews(files: () => CommitFile[]) {
+    const search = () => createIncrementalQuery<CommitFile>((file, query) =>
+      filePathMatches(query, file.path, file.previousPath));
+    const pathSearch = search();
+    const treeSearch = search();
+    const pathOrder = computed(() => sortCommitFiles(files(), this.workingTreeSortAscending()));
+    const tree = computed(() => prepareCommitFileTree(
+      treeSearch(files(), this.fileFilterQuery()), this.workingTreeSortAscending(),
+    ));
+    return {
+      path: computed(() => pathSearch(pathOrder(), this.fileFilterQuery())),
+      tree: computed(() => tree()(new Set(this.collapsedCommitDirectories()))),
+    };
+  }
 
-  private readonly commitFileTree = computed(() => prepareCommitFileTree(
-    (this.git.commitDetails()?.files ?? []).filter((file) => this.matchesFileFilter(file.path, file.previousPath)),
-    this.workingTreeSortAscending(),
-  ));
-  protected readonly commitFileTreeRows = computed(() =>
-    this.commitFileTree()(new Set(this.collapsedCommitDirectories())),
-  );
+  private readonly commitFileViews = this.revisionFileViews(() => this.git.commitDetails()?.files ?? []);
+  protected readonly sortedCommitFiles = this.commitFileViews.path;
+  protected readonly commitFileTreeRows = this.commitFileViews.tree;
 
   protected readonly displayedCommitFiles = computed(() => this.workingTreeViewMode() === 'path'
     ? this.sortedCommitFiles()
@@ -4235,18 +4241,9 @@ export class AppComponent implements OnInit, OnDestroy {
     return summarizeFileChanges(details?.files ?? [], details?.filesTruncated);
   });
 
-  protected readonly sortedComparisonFiles = computed(() => sortCommitFiles(
-    (this.git.commitComparison()?.files ?? []).filter((file) => this.matchesFileFilter(file.path, file.previousPath)),
-    this.workingTreeSortAscending(),
-  ));
-
-  private readonly comparisonFileTree = computed(() => prepareCommitFileTree(
-    (this.git.commitComparison()?.files ?? []).filter((file) => this.matchesFileFilter(file.path, file.previousPath)),
-    this.workingTreeSortAscending(),
-  ));
-  protected readonly comparisonFileTreeRows = computed(() =>
-    this.comparisonFileTree()(new Set(this.collapsedCommitDirectories())),
-  );
+  private readonly comparisonFileViews = this.revisionFileViews(() => this.git.commitComparison()?.files ?? []);
+  protected readonly sortedComparisonFiles = this.comparisonFileViews.path;
+  protected readonly comparisonFileTreeRows = this.comparisonFileViews.tree;
 
   protected readonly displayedComparisonFiles = computed(() => this.workingTreeViewMode() === 'path'
     ? this.sortedComparisonFiles()

@@ -7979,6 +7979,41 @@ test('keeps revision file list labels and tree controls scoped to the active sou
   await expect(page.getByRole('region', { name: 'Diff viewer' })).toContainText('WIP');
 });
 
+test('revision filters match previous paths and preserve numeric order as the query changes', async ({ page }) => {
+  const row = page.locator('[data-commit-oid="f19b263a8af31408d5f665caf7a5508e108c0fd1"]');
+  const panel = page.locator('.commit-panel');
+  const file = (label: string) => panel.getByRole('button', { name: 'Open diff for ' + label, exact: true });
+  await row.click();
+  await expect(file('docs/interface-notes.md')).toBeVisible();
+  await page.evaluate(() => {
+    const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    git.commitDetails.update((details: any) => ({ ...details, files: [
+      { path: 'new/item10.txt', previousPath: 'old/item10.txt', status: 'R', additions: 0, deletions: 0 },
+      { path: 'new/item2.txt', previousPath: 'old/item2.txt', status: 'R', additions: 0, deletions: 0 },
+      { path: 'other.txt', previousPath: null, status: 'M', additions: 1, deletions: 0 },
+    ] }));
+  });
+  const filter = panel.getByRole('searchbox', { name: 'Filter changed files' });
+  const two = 'old/item2.txt renamed to new/item2.txt';
+  const ten = 'old/item10.txt renamed to new/item10.txt';
+  await filter.fill('old/item');
+  await expect(panel.locator('.commit-file').first()).toHaveAttribute('aria-label', 'Open diff for ' + two);
+  await expect(file(ten)).toBeVisible();
+  await expect(file('other.txt')).toHaveCount(0);
+  await filter.fill('old/item10');
+  await expect(file(two)).toHaveCount(0);
+  await expect(file(ten)).toBeVisible();
+  await filter.fill('old/item');
+  await expect(file(two)).toBeVisible();
+  await panel.getByRole('button', { name: 'Sort files descending' }).click();
+  await expect(panel.locator('.commit-file').first()).toHaveAttribute('aria-label', 'Open diff for ' + ten);
+  await panel.getByRole('button', { name: 'Tree', exact: true }).click();
+  await expect(file(ten)).toBeVisible();
+  await filter.fill('old/item2');
+  await expect(file(two)).toBeVisible();
+  await expect(file(ten)).toHaveCount(0);
+});
+
 test('selects WIP and a commit for comparison with Ctrl-click', async ({ page }) => {
   const wip = page.locator('.wip-row').first();
   const wipNode = wip.locator('.wip-node');
