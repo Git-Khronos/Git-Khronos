@@ -4390,6 +4390,15 @@ receipts are retained under `target/local-review/native-150k-tracked-search.Ri5W
 
 ### Profiling the gap between the first Git reads and visible history
 
+To collect this evidence for another exact package, append
+`--diagnose-startup` to a `desktop:native-large-repo-performance` run.
+The app's Git Trace2 events are retained beside the receipt, without tracing
+fixture generation. The one-shot DOM observer reports its installation time,
+when it first saw commit rows, the first following animation frame if it has
+occurred, and whether rows already existed at installation. An observation is
+not a paint timestamp; exclude late installations from first-row comparisons.
+The normal timing run has neither the trace nor the observer.
+
 A local trace of the package built at `c08ff5f` correlated Git Trace2 timestamps
 with the webview's navigation clock. On two separate cold restores of the
 20,000-commit fixture, the harness observed the first graph around 0.84 s.

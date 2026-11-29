@@ -907,7 +907,24 @@ RENDER_PROBE = """return (() => {
 })()"""
 
 
-def restore_ui(driver, repository, *, measure=False, require_history=True):
+STARTUP_GRAPH_PROBE = """const state = window.__ownedStartupGraphProbe = {
+  timeOrigin: performance.timeOrigin, observerInstalledMs: performance.now(),
+  graphPresentAtInstall: false, graphDomMs: null, graphAnimationFrameMs: null,
+};
+const containsRows = () => !!document.querySelector('.commit-row[data-commit-oid]');
+const capture = () => {
+  if (!containsRows()) return;
+  observer.disconnect();
+  state.graphDomMs = performance.now();
+  requestAnimationFrame(() => { state.graphAnimationFrameMs = performance.now(); });
+};
+const observer = new MutationObserver(capture);
+state.graphPresentAtInstall = containsRows();
+if (state.graphPresentAtInstall) capture();
+else observer.observe(document.documentElement, {childList: true, subtree: true});"""
+
+
+def restore_ui(driver, repository, *, measure=False, require_history=True, diagnose_startup=False):
     # Bootstrap via existing persisted tabs, then exercise the real renderer.
     # No Angular debug API, injected component state, or production test endpoint.
     started = time.monotonic() if measure else None
@@ -919,6 +936,8 @@ def restore_ui(driver, repository, *, measure=False, require_history=True):
     seeded = time.monotonic() if measure else None
     driver.reload()
     reloaded = time.monotonic() if measure else None
+    if diagnose_startup:
+        driver.script(STARTUP_GRAPH_PROBE)
     if require_history:
         driver.wait("return document.querySelectorAll('.commit-row[data-commit-oid]').length > 0", 60)
     else:
@@ -1430,7 +1449,7 @@ def smoke(driver, fixtures, report, *, hold_packed_status=False):
 PERFORMANCE_SCROLL_OFFSETS = (400, 1_200, 1_800, 0, 1_600, 0)
 
 
-def performance(driver, fixtures, report):
+def performance(driver, fixtures, report, *, diagnose_startup=False):
     from native_worktree_scenarios import checkout_footprint
     from native_working_tree_recaps import wait_for_line_recaps
 
@@ -1447,7 +1466,7 @@ def performance(driver, fixtures, report):
         (repository / "fixture.txt").write_text("replacement line\nsecond line\n")
         before = checkout_footprint(fixtures, repository, dirty_files)
         start = time.monotonic()
-        restore_phases = restore_ui(driver, repository, measure=True)
+        restore_phases = restore_ui(driver, repository, measure=True, diagnose_startup=diagnose_startup)
         loaded_ms = (time.monotonic() - start) * 1000
         driver.wait("""
           return document.querySelector('.wip-nav small')?.textContent.trim() === '2 changed files'
@@ -1456,6 +1475,8 @@ def performance(driver, fixtures, report):
         file_list_ms = (time.monotonic() - start) * 1000
         wait_for_line_recaps(driver, (2, 1), (1, 0), changed_files=2)
         status_ready_ms = (time.monotonic() - start) * 1000
+        if diagnose_startup:
+            restore_phases["rendererGraphObservation"] = driver.script("return window.__ownedStartupGraphProbe")
         driver.script("window.__nativeHeartbeat = {last: performance.now(), max: 0}; window.__nativeTimer = setInterval(() => { const h = window.__nativeHeartbeat; const now = performance.now(); h.max = Math.max(h.max, now - h.last); h.last = now; }, 50);")
         probes = []
         scroll_updates = []
@@ -1575,6 +1596,8 @@ def main():
     parser.add_argument("--describe-runner", action="store_true",
                         help="Print the local distribution and suite capabilities as JSON without running a test")
     parser.add_argument("--headless", action="store_true")
+    parser.add_argument("--diagnose-startup", action="store_true",
+                        help="Record native Git Trace2 events and early DOM graph timing for large-repo-performance")
     parser.add_argument("--headless-display-size", metavar="WIDTHxHEIGHT", type=headless_display_argument,
                         help="Override the private Xvfb display size (default 1920x1080)")
     parser.add_argument("--expect-startup-size", metavar="WIDTHxHEIGHT", type=startup_size_argument,
@@ -1587,6 +1610,9 @@ def main():
                         help="Point inherited Git context variables at an owned outside repository for any suite")
     parser.add_argument("--output", type=Path, default=ROOT / "test-results/native")
     args = parser.parse_args()
+    diagnose_startup = getattr(args, "diagnose_startup", False)
+    if diagnose_startup and (args.suite != "large-repo-performance" or args.describe_runner):
+        parser.error("--diagnose-startup requires a large-repo-performance suite run")
     headless_display_size = getattr(args, "headless_display_size", None)
     if headless_display_size is not None and (not args.headless or args.describe_runner):
         parser.error("--headless-display-size requires --headless and a test suite run")
@@ -1829,6 +1855,10 @@ def main():
                 owned_display = (fixtures.env["DISPLAY"], display)
             listen_port, native_port = webdriver_ports()
             application_env = fixtures.env.copy()
+            if diagnose_startup:
+                trace_name = "startup-git-trace.jsonl"
+                application_env["GIT_TRACE2_EVENT"] = str((output / trace_name).resolve())
+                report["startupGitTrace"] = trace_name
             if args.suite in ("performance", "large-repo-performance"):
                 report["performanceContext"] = {
                     "display": "private-xvfb" if args.headless else "existing-session",
@@ -2241,7 +2271,7 @@ def main():
                 repo_id = driver.invoke("open_repository", path=str(repository))["id"]
             elif args.suite == "large-repo-performance":
                 progress.enter_phase("performance")
-                repository, repo_id = performance(driver, fixtures, report)
+                repository, repo_id = performance(driver, fixtures, report, diagnose_startup=diagnose_startup)
             elif args.suite == "configured-tools":
                 repository = fixtures.repository("configured-tools-home")
                 repo_id = open_ui(driver, repository)

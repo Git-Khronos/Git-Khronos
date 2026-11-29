@@ -28,7 +28,7 @@ from native_acceptance import (
     start_abstract_xvfb, start_private_dbus, stop_owned_process_group, terminal_csp_rendering, verified_installed_executable,
     verified_installed_file, menu_tab_focus, probe_git_toolchain, probe_lfs_count_toolchain, restore_ui, seed_commit_draft,
     wait_webdriver_ready, webdriver_ports, probe_signed_tag_toolchain, probe_signed_commit_toolchain,
-    headless_display_argument, startup_size_argument, verify_startup_size,
+    headless_display_argument, startup_size_argument, verify_startup_size, STARTUP_GRAPH_PROBE,
 )
 
 
@@ -74,6 +74,18 @@ class RepositoryRestoreTimingTests(unittest.TestCase):
         self.assertEqual(driver.mock_calls, [
             call.script(ANY, '/owned/checkout'),
             call.reload(),
+            call.wait("return document.querySelectorAll('.commit-row[data-commit-oid]').length > 0", 60),
+        ])
+
+
+    def test_diagnostic_graph_observer_installs_after_reload_before_polling(self):
+        driver = MagicMock()
+        with patch('native_acceptance.time.monotonic', side_effect=(1, 1.125, 1.375, 1.5)):
+            restore_ui(driver, Path('/owned/checkout'), measure=True, diagnose_startup=True)
+        self.assertEqual(driver.mock_calls, [
+            call.script(ANY, '/owned/checkout'),
+            call.reload(),
+            call.script(STARTUP_GRAPH_PROBE),
             call.wait("return document.querySelectorAll('.commit-row[data-commit-oid]').length > 0", 60),
         ])
 
