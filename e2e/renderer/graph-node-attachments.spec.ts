@@ -727,3 +727,42 @@ test('graph range comparisons use visible commit order and skip non-contiguous m
   await expect(page.locator('.commit-row.range-selected')).toHaveCount(3);
   expect(await comparisons()).toEqual([[oids[4], oids[0]], [oids[4], oids[0]]]);
 });
+
+test('large selected and searched ranges keep bounded markers and selected row semantics', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.commit-row[data-commit-oid]').first()).toBeVisible();
+  await page.evaluate(() => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const repo = app.git.repository();
+    const template = repo.commits[0];
+    const commits = Array.from({ length: 240 }, (_, index) => ({
+      ...template, oid: 'marker-' + index, subject: 'marker match ' + index,
+      parents: index === 239 ? [] : ['marker-' + (index + 1)], decorations: [],
+    }));
+    app.smartBranchVisibility.set(false);
+    app.hiddenBranches.set([]);
+    app.soloBranches.set([]);
+    app.pinnedBranch.set(null);
+    app.git.repositories.update((items: any[]) => items.map(item => item.id === repo.id
+      ? { ...item, commits, branches: [], stashes: [], worktrees: [] } : item));
+    app.changesOpen.set(false);
+    app.commitFilter.set('marker match');
+    app.selectedCommit.set(commits[0].oid);
+    app.selectedCommits.set(commits.map(commit => commit.oid));
+  });
+  const markers = page.getByRole('navigation', { name: 'Commit graph scroll markers' });
+  for (const kind of ['Selected', 'Search']) {
+    await expect(markers.getByRole('button', { name: new RegExp('^' + kind + ' · marker match ') })).toHaveCount(80);
+    for (const index of [0, 239]) {
+      await expect(markers.getByRole('button', { name: `${kind} · marker match ${index}`, exact: true })).toHaveCount(1);
+    }
+  }
+  const first = page.locator('.commit-row[data-commit-oid="marker-0"]');
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await expect(first).toHaveClass(/range-selected/);
+  await first.press('End');
+  const last = page.locator('.commit-row[data-commit-oid="marker-239"]');
+  await expect(last).toBeFocused();
+  await expect(last).toHaveAttribute('aria-pressed', 'true');
+  await expect(last).not.toHaveClass(/range-selected/);
+});

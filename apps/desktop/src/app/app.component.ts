@@ -1866,6 +1866,7 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly shaColumnWidth = signal(GRAPH_COLUMN_DEFAULT_WIDTHS.sha);
   protected readonly selectedCommit = signal<string | null>(null);
   protected readonly selectedCommits = signal<string[]>([]);
+  private readonly selectedCommitOids = computed(() => new Set(this.selectedCommits()));
   protected readonly selectedWorktreePath = signal<string | null>(null);
   private readonly commitSelectionAnchor = signal<string | null>(null);
   protected readonly changesOpen = signal(true);
@@ -2816,11 +2817,15 @@ export class AppComponent implements OnInit, OnDestroy {
     const selected = this.selectedCommits();
     if (selected.length <= 2) return true;
     const rowIndices = this.visibleGraphRowIndexByOid();
-    const indices = selected
-      .map((oid) => rowIndices.get(oid))
-      .filter((index): index is number => index !== undefined)
-      .sort((left, right) => left - right);
-    return indices.length === selected.length && indices.at(-1)! - indices[0] + 1 === indices.length;
+    let first = Number.POSITIVE_INFINITY;
+    let last = -1;
+    for (const oid of selected) {
+      const index = rowIndices.get(oid);
+      if (index === undefined) return false;
+      if (index < first) first = index;
+      if (index > last) last = index;
+    }
+    return last - first + 1 === selected.length;
   });
 
   protected readonly selectedCommitBody = computed(() => {
@@ -3920,6 +3925,10 @@ export class AppComponent implements OnInit, OnDestroy {
     selectCommitWithModifiers: this.selectCommitWithModifiers.bind(this),
     selectedCommit: this.selectedCommit.bind(this),
     selectedCommits: this.selectedCommits.bind(this),
+    isCommitSelected: (oid: string) => {
+      const selection = this.selectedCommits();
+      return selection.length <= 2 ? selection.includes(oid) : this.selectedCommitOids().has(oid);
+    },
     selectedWorktreePath: this.selectedWorktreePath.bind(this),
     selectWorktreeGraphRow: this.selectWorktreeGraphRow.bind(this),
     shortOid: this.shortOid.bind(this),
@@ -4023,42 +4032,35 @@ export class AppComponent implements OnInit, OnDestroy {
       label: `Working changes · ${row.worktree.branch ?? this.git.pathLabel(row.worktree.path)}`,
       worktreePath: row.worktree.path,
     }));
-    const appendCommitMarkers = (
-      commits: readonly { oid: string; label: string }[],
+    const appendCommitMarker = (
+      oid: string,
+      label: string,
       kind: Exclude<GraphScrollMarkerKind, 'working'>,
-      limit: number,
     ) => {
-      for (const commit of sampleGraphMarkers(commits, limit)) {
-        const index = rowIndexByOid.get(commit.oid);
-        if (index === undefined) continue;
-        markers.push({
-          id: `${kind}:${commit.oid}`,
-          kind,
-          position: graphScrollMarkerPosition(
-            worktrees.length * WORKTREE_ROW_HEIGHT + index * COMMIT_ROW_HEIGHT,
-            COMMIT_ROW_HEIGHT,
-            totalHeight,
-          ),
-          label: commit.label,
-          oid: commit.oid,
-        });
-      }
+      const index = rowIndexByOid.get(oid);
+      if (index === undefined) return;
+      markers.push({
+        id: `${kind}:${oid}`,
+        kind,
+        position: graphScrollMarkerPosition(
+          worktrees.length * WORKTREE_ROW_HEIGHT + index * COMMIT_ROW_HEIGHT,
+          COMMIT_ROW_HEIGHT,
+          totalHeight,
+        ),
+        label,
+        oid,
+      });
     };
     const headOid = this.currentBranch()?.oid ?? this.git.repository()?.headOid;
-    if (headOid) appendCommitMarkers([{ oid: headOid, label: 'HEAD · current branch tip' }], 'head', 1);
-    appendCommitMarkers(
-      this.selectedCommits().map((oid) => ({
-        oid,
-        label: `Selected · ${rowByOid.get(oid)?.commit.subject ?? this.shortOid(oid)}`,
-      })),
-      'selected',
-      80,
-    );
-    appendCommitMarkers(
-      this.commitSearchMatches().map((row) => ({ oid: row.commit.oid, label: `Search · ${row.commit.subject}` })),
-      'search',
-      80,
-    );
+    if (headOid) appendCommitMarker(headOid, 'HEAD · current branch tip', 'head');
+    // Sample the OIDs or rows first: formatting captions for every match or
+    // selected commit scales with history size even when only 80 are visible.
+    for (const oid of sampleGraphMarkers(this.selectedCommits(), 80)) {
+      appendCommitMarker(oid, `Selected · ${rowByOid.get(oid)?.commit.subject ?? this.shortOid(oid)}`, 'selected');
+    }
+    for (const { commit } of sampleGraphMarkers(this.commitSearchMatches(), 80)) {
+      appendCommitMarker(commit.oid, `Search · ${commit.subject}`, 'search');
+    }
     return markers.sort((left, right) => left.position - right.position || left.kind.localeCompare(right.kind));
   });
 
