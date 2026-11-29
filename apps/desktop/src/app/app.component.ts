@@ -557,7 +557,7 @@ interface CommitFileDisplayRow {
 }
 
 type DiffFileNavigationTarget =
-  | { source: 'working'; path: string; staged: boolean }
+  | { source: 'working'; path: string; staged: boolean; status: string }
   | { source: 'commit' | 'comparison'; file: CommitFile };
 
 interface HistoryNavigationIntent {
@@ -4251,8 +4251,12 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly activeDiffFileTargets = computed<DiffFileNavigationTarget[]>(() => {
     if (this.changesOpen()) {
       return [
-        ...this.sortedUnstagedEntries().map((entry) => ({ source: 'working' as const, path: entry.path, staged: false })),
-        ...this.sortedStagedEntries().map((entry) => ({ source: 'working' as const, path: entry.path, staged: true })),
+        ...this.sortedUnstagedEntries().map((entry) => ({
+          source: 'working' as const, path: entry.path, staged: false, status: entry.worktreeStatus,
+        })),
+        ...this.sortedStagedEntries().map((entry) => ({
+          source: 'working' as const, path: entry.path, staged: true, status: entry.indexStatus,
+        })),
       ];
     }
     const source = this.git.commitComparison() ? 'comparison' as const : 'commit' as const;
@@ -10661,11 +10665,9 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   protected diffFileTargetStatus(target: DiffFileNavigationTarget): string {
-    if (target.source === 'working') {
-      const entry = this.git.repository()?.status.entries.find(candidate => candidate.path === target.path);
-      return (target.staged ? entry?.indexStatus : entry?.worktreeStatus) || '?';
-    }
-    return target.file.status.charAt(0) || '?';
+    // The target already owns the relevant side of the status entry. Looking
+    // it up again for every row makes opening a large file menu quadratic.
+    return (target.source === 'working' ? target.status : target.file.status.charAt(0)) || '?';
   }
 
   protected diffFileStatusLabel(status: string): string {

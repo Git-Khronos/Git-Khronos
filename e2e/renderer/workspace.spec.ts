@@ -9640,6 +9640,24 @@ test('remembers the preferred diff layout across files and reloads', async ({ pa
   await expect(page.getByRole('group', { name: 'Diff layout' }).getByRole('button', { name: 'Split' })).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('the changed-file picker keeps staged and unstaged status separate for the same path', async ({ page }) => {
+  const path = 'apps/desktop/src/app/app.component.html';
+  await page.evaluate(path => {
+    const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    git.repositories.update((repositories: any[]) => repositories.map(repository => repository.id === git.repository().id
+      ? { ...repository, status: { ...repository.status, staged: 1, unstaged: 1, untracked: 0, entryCount: 1,
+        entries: [{ path, indexStatus: 'A', worktreeStatus: 'M', conflicted: false }] } }
+      : repository));
+  }, path);
+  await page.getByRole('button', { name: 'View changes in ' + path, exact: true }).dblclick();
+  const diff = page.getByRole('region', { name: 'Diff viewer' });
+  await diff.getByRole('button', { name: 'Choose changed file, 1 of 2' }).click();
+  const options = diff.getByRole('menuitemradio');
+  await expect(options).toHaveCount(2);
+  await expect(options.nth(0).locator('.change-kind')).toHaveAttribute('data-status', 'M');
+  await expect(options.nth(1).locator('.change-kind')).toHaveAttribute('data-status', 'A');
+});
+
 test('navigates diff changes with familiar review shortcuts', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/?compare-commits&diff-viewer=split');
