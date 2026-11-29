@@ -4288,9 +4288,25 @@ The 20,000-commit workload still misses both restore targets. The workspace
 startup byte budget includes the incoming-link module even though the
 desktop loads it dynamically.
 
-For repeatable comparisons, run the standalone
-`desktop:native-large-repo-performance` target with an explicit package
-and reviewed SHA-256, then compare the retained `report.json` files:
+Starting the system probe before the workspace chunk was ready was a
+separate experiment. It was not retained: although the 20,000-commit graph
+median improved by 33 ms, the 100,000-commit line-totals median moved from
+619 to 775 ms in that paired run, and the eager bundle grew by 25 kB.
+
+To run a fresh interleaved comparison of two reviewed packages, use a new
+output directory and avoid running package builds at the same time:
+
+```sh
+python3 tools/run-native-performance-comparison.py \
+  --baseline-package "$BASELINE_DEB" --baseline-sha256 "$BASELINE_SHA256" \
+  --candidate-package "$CANDIDATE_DEB" --candidate-sha256 "$CANDIDATE_SHA256" \
+  --output target/local-review/performance-comparison
+```
+
+This runs only `desktop:native-large-repo-performance` in baseline,
+candidate, candidate, baseline order, and retains logs and receipts for
+every completed attempt. A failed run stops the comparison without hiding
+its diagnostics. To compare existing `report.json` files without rerunning:
 
 ```sh
 python3 tools/compare-native-performance.py \

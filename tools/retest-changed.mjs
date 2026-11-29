@@ -368,12 +368,13 @@ for (const path of changed) {
     nativeHarnessTests = true;
     isolatedMailTargets.add(path.endsWith('-smtp.sh') ? 'native-kernel-smtp' : 'native-kernel-system-sendmail');
     plan = 'mail fixture wrapper input guards; isolated delivery validation is separate';
-  } else if (['tools/compare-native-performance.py', 'tools/native_performance_comparison_test.py'].includes(path)
+  } else if (['tools/compare-native-performance.py', 'tools/native_performance_comparison_test.py',
+    'tools/run-native-performance-comparison.py', 'tools/native_performance_runner_test.py'].includes(path)
     && existsSync(join(cwd, path))
     && targets()['native-harness-test']?.configurations?.['performance-comparison']?.command
-      === "python3 -m unittest discover -s tools -p 'native_performance_comparison_test.py'") {
+      === "python3 -m unittest discover -s tools -p 'native_performance_*_test.py'") {
     nativePerformanceComparisonTests = true;
-    plan = 'native performance comparison unit tests (no package or display needed)';
+    plan = 'native performance tooling unit tests (no package or display needed)';
   } else if ((/^tools\/native_[a-z0-9_]+_test\.py$/.test(path) || ['tools/check-wslg-transport.py', 'tools/update-auth-agent.py'].includes(path))
     && existsSync(join(cwd, path))) {
     nativeHarnessTests = true;
