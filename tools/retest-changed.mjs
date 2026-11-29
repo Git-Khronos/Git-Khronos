@@ -73,6 +73,9 @@ const packagedScenarios = new Map([
   ['tools/native_signed_tag_scenarios.py', ['native-signed-tag']],
   ['tools/native_x509_signing_fixture.py', ['native-signed-commit', 'native-signed-tag']],
   ['tools/native_kernel_submission_scenarios.py', ['native-kernel-submission']],
+  ['tools/native_watcher_scenarios.py', [
+    'native-watcher-refresh', 'native-watcher-checkout', 'native-watcher-reftable', 'native-watcher-shallow-history',
+  ]],
   ['tools/native_lfs_snapshot_scenarios.py', ['native-lfs-snapshot-timeout']],
   ['tools/native_lfs_diagnostics_scenarios.py', ['native-lfs-diagnostics', 'native-lfs-diagnostic-deadlines']],
   ['tools/native_lfs_lock_ui_scenarios.py', ['native-lfs-lock-actions']],

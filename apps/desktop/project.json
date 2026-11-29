@@ -367,6 +367,26 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite workspace-overview-parallel --headless" }
     },
+    "native-watcher-refresh": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite watcher-refresh --headless" }
+    },
+    "native-watcher-checkout": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite watcher-checkout --headless" }
+    },
+    "native-watcher-reftable": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite watcher-reftable --headless" }
+    },
+    "native-watcher-shallow-history": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite watcher-shallow-history --headless" }
+    },
     "native-large-repo-performance": {
       "executor": "nx:run-commands",
       "cache": false,

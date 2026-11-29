@@ -936,6 +936,20 @@ test('mapped native scenario edits require an explicit archive and do not start 
   assert.doesNotMatch(packaged, /desktop:e2e|desktop:check|project=webkit/);
 });
 
+test('watcher scenario edits select only the watcher acceptance profiles for an explicit archive', t => {
+  const f = fixture(t);
+  f.write('.gitignore', 'candidate.deb\n');
+  f.commit();
+  f.write('candidate.deb');
+  f.write('tools/native_watcher_scenarios.py');
+  const plan = f.run('--native-package', 'candidate.deb');
+  assert.match(plan, /"desktop:native-harness-test"/);
+  assert.deepEqual([...plan.matchAll(/"desktop:(native-watcher-[\w-]+)"/g)].map(([, suite]) => suite), [
+    'native-watcher-refresh', 'native-watcher-checkout', 'native-watcher-reftable', 'native-watcher-shallow-history',
+  ]);
+  assert.doesNotMatch(plan, /desktop:e2e|desktop:check|desktop:native-full/);
+});
+
 test('dedicated Debian workflows select local packaging tests, while shared CI keeps broad checks', t => {
   const f = fixture(t);
   f.write('tools/package-deb.test.mjs');
