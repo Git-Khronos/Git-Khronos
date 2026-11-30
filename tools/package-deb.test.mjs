@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmod, copyFile, mkdir, mkdtemp, open, readFile, readdir, readlink, rename, rm, stat, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, open, readFile, readdir, readlink, realpath, rename, rm, stat, symlink, unlink, utimes, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -460,6 +460,50 @@ test('Jammy Python shares the release pin without reusing or modifying the host 
   assert.match(script, /patchelf --set-rpath '\$ORIGIN\/\.\.\/lib'/);
   assert.doesNotMatch(script, /LD_LIBRARY_PATH|RUNNER_TOOL_CACHE/);
   assert.match(script, /GIT_KHRONOS_ACCEPTANCE_PYTHON=%s/);
+});
+
+test('release qualification trusts only its checkout and detaches the exact ancestral tag', { skip: process.platform === 'win32' }, async t => {
+  const workflow = (await readFile(join(repositoryRoot, '.github/workflows/release.yml'), 'utf8')).replaceAll('\r\n', '\n');
+  const step = workflow.match(/- name: Check out the tagged commit\n\s+id: tag\n\s+run: \|\n([\s\S]*?)(?=^      - )/m)?.[1].replace(/^          /gm, '');
+  assert.ok(step);
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'git-khronos-release-checkout-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const checkout = join(root, 'workspace');
+  await mkdir(checkout);
+  const tagOutput = join(root, 'output');
+  const env = {
+    ...process.env,
+    GIT_CONFIG_GLOBAL: join(root, 'config'),
+    GIT_CONFIG_NOSYSTEM: '1',
+    GITHUB_WORKSPACE: checkout,
+    GITHUB_OUTPUT: tagOutput,
+    RELEASE_TAG: 'v2.3.4',
+  };
+  const git = (...args) => execFileSync('git', args, { cwd: checkout, env, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  git('config', 'user.name', 'Release fixture');
+  git('config', 'user.email', 'release@example.test');
+  git('commit', '--allow-empty', '-qm', 'Tagged source');
+  const tagged = git('rev-parse', 'HEAD');
+  git('tag', '-a', 'v2.3.4', '-m', 'Reviewed source');
+  git('commit', '--allow-empty', '-qm', 'Newer workflow on main');
+  const main = git('rev-parse', 'HEAD');
+  const unrelated = execFileSync('git', ['commit-tree', git('rev-parse', 'HEAD^{tree}'), '-m', 'Unrelated'], {
+    cwd: checkout, env, encoding: 'utf8',
+  }).trim();
+  git('tag', 'v2.3.5', unrelated);
+  const run = (overrides = {}) => spawnSync('bash', ['-c', step], {
+    cwd: checkout, env: { ...env, ...overrides }, encoding: 'utf8',
+  });
+  assert.notEqual(run({ GITHUB_WORKSPACE: root }).status, 0, 'wrong workspace must fail');
+  assert.notEqual(run({ RELEASE_TAG: 'v2.3.5' }).status, 0, 'unrelated tag must fail');
+  assert.equal(git('rev-parse', 'HEAD'), main);
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(git('rev-parse', 'HEAD'), tagged);
+  assert.equal(git('rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD');
+  assert.equal(await readFile(tagOutput, 'utf8'), `commit=${tagged}\n`);
+  assert.ok(git('config', '--global', '--get-all', 'safe.directory').split('\n').every(path => path === checkout));
 });
 
 test('release qualification refuses installer and native version drift before building', async t => {

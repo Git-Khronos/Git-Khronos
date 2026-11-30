@@ -57,6 +57,11 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          # Checkout's trust entry is in its temporary HOME. This container
+          # shell has a different HOME and may not own the mounted workspace.
+          workspace="$(cd -- "$GITHUB_WORKSPACE" && pwd -P)"
+          test "$workspace" = "$(pwd -P)"
+          git config --global --add safe.directory "$workspace"
           release_commit="$(git rev-parse --verify "refs/tags/${RELEASE_TAG}^{commit}")"
           git merge-base --is-ancestor "$release_commit" HEAD
           git checkout --detach "$release_commit"
