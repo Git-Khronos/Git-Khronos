@@ -402,7 +402,7 @@ test('packaged CI gates the native lanes on one verified archive and not on each
   assert.match(benchmark, /on:\n  workflow_dispatch:/);
   assert.doesNotMatch(benchmark, /Jammy package|packaged-build|Checks and renderer acceptance|pull_request:|\n  push:/);
   assert.match(rendererRunner, /TIMEFORMAT='Renderer process timing: wall=%3R s user=%3U s system=%3S s'\ntime pnpm nx run desktop:e2e --output-style=stream --skipNxCache/);
-  assert.match(ci, /shard: \[1, 2, 3, 4, 5, 6\]/);
+  assert.match(ci, /shard: \[1, 2, 3, 4, 5, 6, 7, 8\]/);
   assert.match(ci, /WORKERS: \$\{\{ inputs\.renderer-workers \|\| '2' \}\}/);
   assert.match(rendererRunner, /\[\[ "\$WORKERS" == 1 \|\| "\$WORKERS" == 2 \|\| "\$WORKERS" == 4 \]\]/);
   assert.match(rendererRunner, /diff -u "\$plan\/selected"/);
