@@ -523,6 +523,19 @@ command against the older archive, replacing
 It checks the displayed offer and confirms that no download or installation
 started. This tests the feed and offer, not automatic installation.
 
+The signed publication workflow runs this check after publishing. To repeat
+the whole read-only smoke check, including both release signatures and the
+live manifest, run:
+
+```sh
+bash tools/check-public-debian-release.sh v0.1.8 v0.1.9 /path/to/new-evidence-directory
+```
+
+This requires GitHub CLI access and the local native acceptance prerequisites
+(including Minisign and Tauri/WebKit WebDriver). It extracts, rather than
+installs, the previous package. A smoke failure flags the workflow for review;
+it does not roll back or replace the public release.
+
 To verify automatic **download and signature verification** separately, run
 the extracted `application-updates` suite in a disposable Docker container
 without `/usr/bin/pkexec`. Pin the older archive with `--package`,

@@ -407,6 +407,8 @@ jobs:
     permissions:
       actions: read
       contents: write
+    outputs:
+      previous-tag: ${{ steps.publish.outputs.previous-tag }}
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7, supports artifact-ids
         with:
@@ -414,6 +416,7 @@ jobs:
           artifact-ids: ${{ needs.verify.outputs.artifact-id }}
           path: release-assets
       - name: Verify tag and transferred assets, then publish
+        id: publish
         working-directory: release-assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -487,3 +490,38 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
             --title "$version" \
             --notes-file "$notes"
+          printf 'previous-tag=%s\n' "$latest" >> "$GITHUB_OUTPUT"
+
+  public-smoke:
+    name: Check the live signed release and previous app's offer
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - name: Provision read-only native smoke tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes minisign webkit2gtk-driver xvfb xauth dbus-x11 libxtst6 libayatana-appindicator3-1 librsvg2-2
+          cargo install tauri-driver --locked --version 2.0.6
+      - name: Verify the live feed and launch the extracted previous installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_TAG: ${{ needs.publish.outputs.previous-tag }}
+        run: bash tools/check-public-debian-release.sh "$PREVIOUS_TAG" "$RELEASE_TAG" public-debian-smoke
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: public-debian-smoke
+          path: |
+            public-debian-smoke/live-latest.json
+            public-debian-smoke/*/release.json
+            public-debian-smoke/native/
+          if-no-files-found: ignore
