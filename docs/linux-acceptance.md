@@ -22,9 +22,10 @@ the complete Chromium, Rust, and installed-package matrices.
 
 On a manual full Desktop CI run, `diagnose-rust-cache=true` skips the finished
 Jammy package cache (both restore and save) but keeps the dependency cache.
-The cold package step logs Cargo fingerprint invalidations so a cache restore
-can be distinguished from actual compiler reuse. It does not change the
-compiler flags or the package and ABI checks.
+The cold package step also logs Cargo fingerprint invalidations automatically
+when the dependency cache reports an exact hit, so a cache restore can be
+distinguished from actual compiler reuse. Logging does not change compiler
+flags or the package and ABI checks.
 
 ## Download hosted CI evidence
 
@@ -48,8 +49,11 @@ edits alone do not invalidate it. It saves completed package outputs and their b
 receipt, not Cargo intermediates. Reuse requires the current source,
 build configuration, and output digests to match the receipt. CI still
 checks the package ABI and creates fresh runtime reports. A miss or
-failed verification triggers a fresh build. The signed release workflow
-does not use this CI output cache.
+failed verification restores Rust dependencies, prefetches Cargo metadata,
+and triggers a fresh build. A verified hit skips that dependency work.
+The Desktop CI producer uses the distro Git for checkout; native lanes
+still provision and test Git 2.39 or newer. The signed release workflow
+does not use this CI output cache and keeps its own provisioning.
 
 The Jammy extracted-package tests and the installed Ubuntu/Debian matrix
 start independently after the package build uploads the verified archive.

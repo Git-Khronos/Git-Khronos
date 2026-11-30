@@ -307,15 +307,18 @@ test('packaged CI gates the native lanes on one verified archive and not on each
   assert.ok(producer.indexOf('Bootstrap the Jammy build container') < producer.indexOf('actions/checkout@v6'));
   assert.match(producer, /prefix-key: packaged-jammy-container-v1/);
   assert.match(producer, /id: jammy-cache-verify[\s\S]*?run: task package:ubuntu:verify-cache/);
+  assert.match(producer, /uses: Swatinem\/rust-cache@v2\n\s+id: jammy-rust-cache\n\s+if: \$\{\{ steps\.jammy-cache-verify\.outcome != 'success' \}\}/);
+  assert.match(producer, /name: Prefetch locked Cargo metadata for offline package notices\n\s+if: \$\{\{ steps\.jammy-cache-verify\.outcome != 'success' \}\}/);
+  assert.ok(producer.indexOf('Install Linux package prerequisites') < producer.indexOf('uses: Swatinem/rust-cache@v2'));
   assert.match(producer, /name: Build and verify Debian package\n\s+if: \$\{\{ steps\.jammy-cache-verify\.outcome != 'success' \}\}/);
   assert.match(producer, /name: Restore exact Jammy build outputs\n[^\n]*!inputs\.diagnose-rust-cache/);
   assert.match(producer, /name: Save verified Jammy build outputs\n[^\n]*!inputs\.diagnose-rust-cache/);
   assert.match(producer, /export CARGO_LOG=cargo::core::compiler::fingerprint=info/);
+  assert.match(producer, /DIAGNOSE_RUST_CACHE: \$\{\{ inputs\.diagnose-rust-cache \|\| steps\.jammy-rust-cache\.outputs\.cache-hit == 'true' \}\}/);
   assert.doesNotMatch(producer, /restore-keys:/);
   assert.ok(producer.indexOf('node tools/check-linux-abi.mjs "$package"') < producer.indexOf('Save verified Jammy build outputs'));
-  for (const lane of [producer, native]) {
-    assert.match(lane, /apt-get install --yes --no-install-recommends[^\n]*\bgnupg\b[\s\S]*uses: \.\/\.github\/actions\/jammy-git/);
-  }
+  assert.doesNotMatch(producer, /uses: \.\/\.github\/actions\/jammy-git/);
+  assert.match(native, /apt-get install --yes --no-install-recommends[^\n]*\bgnupg\b[\s\S]*uses: \.\/\.github\/actions\/jammy-git/);
   const runtimeImage = native.match(/image: (ubuntu:22\.04@sha256:[a-f0-9]{64})/)?.[1];
   assert.ok(runtimeImage && producer.includes(`image: ${runtimeImage}`));
   assert.match(native, /runs-on: ubuntu-24\.04\n\s+container:/);

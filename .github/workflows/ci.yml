@@ -283,9 +283,8 @@ jobs:
           test "$ID:$VERSION_ID:$(dpkg --print-architecture)" = ubuntu:22.04:amd64
           export DEBIAN_FRONTEND=noninteractive
           apt-get -o APT::Update::Error-Mode=any update
-          apt-get install --yes --no-install-recommends ca-certificates git sudo software-properties-common gnupg curl unzip xz-utils zstd libatomic1 build-essential
+          apt-get install --yes --no-install-recommends ca-certificates git sudo gnupg curl unzip xz-utils zstd libatomic1 build-essential
       - uses: actions/checkout@v6
-      - uses: ./.github/actions/jammy-git
       - uses: pnpm/action-setup@v6
         with:
           version: 12.23.0
@@ -297,9 +296,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
-      - uses: Swatinem/rust-cache@v2
-        with:
-          prefix-key: packaged-jammy-container-v1
       - uses: go-task/setup-task@v2
       - name: Install Linux package prerequisites
         run: |
@@ -307,8 +303,6 @@ jobs:
           export DEBIAN_FRONTEND=noninteractive
           apt-get install --yes libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf git-lfs openssh-client gnupg gpgsm fakeroot desktop-file-utils libglib2.0-bin openssl libssl-dev pkg-config dbus
       - run: pnpm install --frozen-lockfile
-      - name: Prefetch locked Cargo metadata for offline package notices
-        run: cargo metadata --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu > /dev/null
       - name: Fingerprint the Jammy build inputs on trusted dev runs
         if: ${{ github.repository == 'Git-Khronos/Git-Khronos' && github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
         id: jammy-cache-key
@@ -324,7 +318,7 @@ jobs:
             task --version
             git --version
             node tools/jammy-ci-build-recipe.mjs
-            sha256sum tools/jammy-ci-build-recipe.mjs tools/cli-entry.mjs .github/actions/jammy-git/action.yml \
+            sha256sum tools/jammy-ci-build-recipe.mjs tools/cli-entry.mjs \
               .github/actions/jammy-python/action.yml .github/actions/jammy-python/setup.sh
             dpkg-query -W -f='${binary:Package}\t${Version}\n' | LC_ALL=C sort
           } | sha256sum)
@@ -351,10 +345,18 @@ jobs:
         id: jammy-cache-verify
         continue-on-error: true
         run: task package:ubuntu:verify-cache
+      - uses: Swatinem/rust-cache@v2
+        id: jammy-rust-cache
+        if: ${{ steps.jammy-cache-verify.outcome != 'success' }}
+        with:
+          prefix-key: packaged-jammy-container-v1
+      - name: Prefetch locked Cargo metadata for offline package notices
+        if: ${{ steps.jammy-cache-verify.outcome != 'success' }}
+        run: cargo metadata --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu > /dev/null
       - name: Build and verify Debian package
         if: ${{ steps.jammy-cache-verify.outcome != 'success' }}
         env:
-          DIAGNOSE_RUST_CACHE: ${{ inputs.diagnose-rust-cache || false }}
+          DIAGNOSE_RUST_CACHE: ${{ inputs.diagnose-rust-cache || steps.jammy-rust-cache.outputs.cache-hit == 'true' }}
         run: |
           if [[ "$DIAGNOSE_RUST_CACHE" == true ]]; then
             export CARGO_LOG=cargo::core::compiler::fingerprint=info
