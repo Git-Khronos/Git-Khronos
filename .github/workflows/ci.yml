@@ -15,9 +15,9 @@ on:
           - full
           - performance
       renderer-workers:
-        description: Browser workers per shard (two is experimental)
+        description: Browser workers per shard (one is available for diagnosis)
         required: true
-        default: "1"
+        default: "2"
         type: choice
         options: ["1", "2"]
 
@@ -171,7 +171,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v6
@@ -204,7 +204,7 @@ jobs:
       - name: Run the renderer acceptance shard
         env:
           NODE_OPTIONS: --max-old-space-size=2048
-          WORKERS: ${{ inputs.renderer-workers || '1' }}
+          WORKERS: ${{ inputs.renderer-workers || '2' }}
           SHARD: ${{ matrix.shard }}
           SHARD_TOTAL: ${{ strategy.job-total }}
           GIT_KHRONOS_RENDERER_OUTPUT_DIR: test-results/renderer/shard-${{ matrix.shard }}
@@ -365,7 +365,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [primary, supplemental]
+        lane: [primary, file-tools, signing-and-reviews, gitlab]
     env:
       NATIVE_SUITE: ${{ github.event_name == 'pull_request' && 'smoke' || (github.event_name == 'workflow_dispatch' && inputs['native-suite'] || 'full') }}
       GIT_KHRONOS_CI_NATIVE_USER: gk-native-ci
@@ -430,21 +430,21 @@ jobs:
       - name: Run packaged WebKitGTK acceptance
         if: matrix.lane == 'primary'
         run: |
-          # The required supplemental lane runs file-tools against this same package.
+          # The required file-tools lane runs against this same package.
           args=()
           if [[ "$NATIVE_SUITE" == full ]]; then args+=(--delegate-file-tools); fi
           bash tools/run-packaged-ci-native.sh "$NATIVE_SUITE" "$PACKAGE" "$PACKAGE_SHA256" "${args[@]}"
       - name: Verify packaged browser and file manager handoffs
-        if: matrix.lane == 'supplemental'
+        if: matrix.lane == 'file-tools'
         run: |
           bash tools/run-packaged-ci-native.sh git-documentation "$PACKAGE" "$PACKAGE_SHA256"
           bash tools/run-packaged-ci-native.sh application-update-release-link "$PACKAGE" "$PACKAGE_SHA256"
           bash tools/run-packaged-ci-native.sh file-manager-launch "$PACKAGE" "$PACKAGE_SHA256"
       - name: Run required packaged file tools acceptance
-        if: matrix.lane == 'supplemental'
+        if: matrix.lane == 'file-tools'
         run: bash tools/run-packaged-ci-native.sh file-tools "$PACKAGE" "$PACKAGE_SHA256"
       - name: Run focused packaged signing and tag-navigation acceptance
-        if: matrix.lane == 'supplemental'
+        if: matrix.lane == 'signing-and-reviews'
         run: |
           bash tools/run-packaged-ci-native.sh signed-commit "$PACKAGE" "$PACKAGE_SHA256"
           bash tools/run-packaged-ci-native.sh empty-commit "$PACKAGE" "$PACKAGE_SHA256"
@@ -458,11 +458,11 @@ jobs:
           bash tools/run-packaged-ci-native.sh discard-busy "$PACKAGE" "$PACKAGE_SHA256"
           bash tools/run-packaged-ci-native.sh integrity-ui "$PACKAGE" "$PACKAGE_SHA256"
       - name: Run focused packaged GitLab fork navigation acceptance
-        if: matrix.lane == 'supplemental'
+        if: matrix.lane == 'gitlab'
         run: |
           bash tools/run-packaged-ci-native.sh gitlab-fork-ui "$PACKAGE" "$PACKAGE_SHA256"
       - name: Run packaged GitLab catalogue acceptance
-        if: matrix.lane == 'supplemental'
+        if: matrix.lane == 'gitlab'
         run: |
           bash tools/run-packaged-ci-native.sh gitlab "$PACKAGE" "$PACKAGE_SHA256"
       - name: Upload packaged acceptance diagnostics
@@ -483,7 +483,7 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Require a successful build, both native lanes, and package regressions
+      - name: Require a successful build, all native lanes, and package regressions
         env:
           BUILD_RESULT: ${{ needs.packaged-build.result }}
           NATIVE_RESULT: ${{ needs.packaged-native-lanes.result }}

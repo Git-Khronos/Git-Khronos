@@ -27,10 +27,10 @@ runs used a single `packaged-native-<suite>-<run-id>` artifact.
 
 The Jammy extracted-package tests and the installed Ubuntu/Debian matrix
 start independently after the package build uploads the verified archive.
-The primary Jammy lane runs WebKitGTK acceptance; the supplemental lane
-runs the focused launcher, signing, file-review, and GitLab suites. Both
-verify the same archive independently. The existing **Jammy package and
-native acceptance** status requires the build and both lanes to pass.
+The primary Jammy lane runs WebKitGTK acceptance. Three independent lanes
+cover launcher and file tools, signing and reviews, and GitLab. Each verifies
+the same archive independently. The existing **Jammy package and native
+acceptance** status requires the build, every lane, and package regressions.
 
 In the first hosted comparison of `dev` push runs (`46034264516` before
 the split, `46044831941` after), the first installed lane started **13 s**
@@ -56,7 +56,7 @@ workspace dependencies. The separately installed runtime matrix retains
 its own provisioning and acceptance gates.
 The aggregate gate also runs on Ubuntu
 24.04; it does not build or execute the package. It still requires
-the build, both runtime lanes, and the fixtures to succeed. In run
+the build, every Jammy lane, and the fixtures to succeed. In run
 46067064552 the fixture action took 52 seconds on the build's critical path;
 that time is now overlapped, not removed from validation. Measure the
 end-to-end effect in hosted CI; the slowest renderer shard may still finish
@@ -2157,11 +2157,14 @@ GIT_KHRONOS_RENDERER_WEBKIT=1 pnpm nx run desktop:e2e -- \
 This adds a local browser project; it does not change the default Chromium
 shards or test the packaged app's system WebKitGTK and native bridge.
 
-Desktop CI runs four Playwright shards on independent Ubuntu 24.04 runners.
-Pushes and pull requests use one browser worker per shard and no retries.
-A manual Desktop CI dispatch can set `renderer-workers` to `2` to measure
-parallel execution on the same full test list; this does not change the
-default or skip any gate. Each shard logs its worker and logical CPU counts.
+Desktop CI runs six Playwright shards on independent Ubuntu 24.04 runners,
+with two browser workers per shard and no retries. A manual run can select
+`renderer-workers=1` for diagnosis without changing the test list or gate.
+The [two-worker repeat](https://github.com/Git-Khronos/Git-Khronos/actions/runs/46516681140)
+passed on the same commit as the [one-worker baseline](https://github.com/Git-Khronos/Git-Khronos/actions/runs/46512372191),
+cutting the slowest of the previous four renderer steps from 18:58 to 10:49.
+Measure the six-shard layout on hosted CI before attributing additional gains
+to it. Each shard logs its worker and logical CPU counts.
 In a sequential local Chromium run, the same 24 menu tests passed in 42.6 s
 with one worker and 35.8 s with two. This was a focused sample, with the
 single-worker run first and a native package build active in the background.

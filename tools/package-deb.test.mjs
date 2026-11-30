@@ -320,7 +320,7 @@ test('packaged CI gates both runtime lanes on one verified archive, not on each 
   assert.match(native, /persist-credentials: false/);
   assert.match(producer, /node tools\/check-linux-abi\.mjs[\s\S]*?sha256sum --check SHA256SUMS\)[\s\S]*?name: ubuntu-package\n\s+path: ubuntu-package\/\*/);
   assert.match(native, /needs: packaged-build\n\s+if: \$\{\{ !cancelled\(\) \}\}/);
-  assert.match(native, /fail-fast: false\n\s+matrix:\n\s+lane: \[primary, supplemental\]/);
+  assert.match(native, /fail-fast: false\n\s+matrix:\n\s+lane: \[primary, file-tools, signing-and-reviews, gitlab\]/);
   assert.match(native, /Run packaged WebKitGTK acceptance\n\s+if: matrix\.lane == 'primary'/);
   assert.match(native, /uses: \.\/\.github\/actions\/qualification-git-lfs/);
   assert.ok(native.indexOf('uses: ./.github/actions/qualification-git-lfs') < native.indexOf('Run packaged WebKitGTK acceptance'));
@@ -338,13 +338,13 @@ test('packaged CI gates both runtime lanes on one verified archive, not on each 
   assert.match(dispatch, /command=\("\$\{python_override:-python3\}" "\$root\/tools\/native_acceptance\.py" --suite "\$suite" --headless/);
   assert.match(dispatch, /exec runuser -u "\$worker"/);
   assert.match(dispatch, /--package "\$package" --expect-package-sha256 "\$checksum"/);
-  for (const title of [
-    'Verify packaged browser and file manager handoffs',
-    'Run focused packaged signing and tag-navigation acceptance',
-    'Run focused packaged GitLab fork navigation acceptance',
-    'Run packaged GitLab catalogue acceptance',
+  for (const [title, lane] of [
+    ['Verify packaged browser and file manager handoffs', 'file-tools'],
+    ['Run focused packaged signing and tag-navigation acceptance', 'signing-and-reviews'],
+    ['Run focused packaged GitLab fork navigation acceptance', 'gitlab'],
+    ['Run packaged GitLab catalogue acceptance', 'gitlab'],
   ]) {
-    assert.ok(native.includes(`- name: ${title}\n        if: matrix.lane == 'supplemental'`), title);
+    assert.ok(native.includes(`- name: ${title}\n        if: matrix.lane == '${lane}'`), title);
   }
   assert.match(native, /name: packaged-native-[^\n]+-attempt-\$\{\{ github\.run_attempt \}\}-\$\{\{ matrix\.lane \}\}/);
   assert.match(aggregate, /name: Jammy package and native acceptance\n\s+needs: \[packaged-build, packaged-native-lanes, packaged-regressions\]\n\s+if: always\(\)/);
@@ -368,10 +368,11 @@ test('packaged CI gates both runtime lanes on one verified archive, not on each 
   assert.ok(check);
   assert.match(native, /if: \$\{\{ !cancelled\(\) && steps\.verify-native-package\.outcome == 'success' \}\}[\s\S]*?name: packaged-native-[^\n]+\n\s+path: test-results\/native\/\n/);
   assert.match(ci, /TIMEFORMAT='Renderer process timing: wall=%3R s user=%3U s system=%3S s'\n\s+time pnpm nx run desktop:e2e --output-style=stream --skipNxCache/);
-  assert.match(ci, /WORKERS: \$\{\{ inputs\.renderer-workers \|\| '1' \}\}/);
+  assert.match(ci, /shard: \[1, 2, 3, 4, 5, 6\]/);
+  assert.match(ci, /WORKERS: \$\{\{ inputs\.renderer-workers \|\| '2' \}\}/);
   assert.match(ci, /\[\[ "\$WORKERS" == 1 \|\| "\$WORKERS" == 2 \]\]/);
   assert.match(ci, /--test-list "\$plan\/selected" --workers="\$WORKERS" --retries=0/);
-  assert.match(native, /- name: Run required packaged file tools acceptance\n\s+if: matrix\.lane == 'supplemental'\n\s+run: bash tools\/run-packaged-ci-native\.sh file-tools "\$PACKAGE" "\$PACKAGE_SHA256"\n/);
+  assert.match(native, /- name: Run required packaged file tools acceptance\n\s+if: matrix\.lane == 'file-tools'\n\s+run: bash tools\/run-packaged-ci-native\.sh file-tools "\$PACKAGE" "\$PACKAGE_SHA256"\n/);
   for (const line of native.split('\n').filter(line => /pnpm nx run .*desktop:native-|--suite gitlab/.test(line))) {
     assert.ok(line.endsWith('--package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"'), line);
   }
