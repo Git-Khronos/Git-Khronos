@@ -401,9 +401,33 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  jammy-lfs:
+    name: Prepare the shared Git LFS tool
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Cache the pinned Git LFS archive on trusted dev runs
+        if: ${{ github.repository == 'Git-Khronos/Git-Khronos' && github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+        continue-on-error: true
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: jammy-ci-lfs-${{ hashFiles('.github/actions/qualification-git-lfs/setup.sh') }}
+          path: ${{ runner.temp }}/jammy-ci-lfs/*.tar.gz
+      - name: Fetch and verify the shared Git LFS archive
+        run: bash .github/actions/qualification-git-lfs/setup.sh --fetch "$RUNNER_TEMP/jammy-ci-lfs"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: jammy-ci-lfs
+          path: ${{ runner.temp }}/jammy-ci-lfs/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
   packaged-native-lanes:
     name: Jammy native acceptance (${{ matrix.lane }})
-    needs: packaged-build
+    needs: [packaged-build, jammy-lfs]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     container:
@@ -420,12 +444,17 @@ jobs:
       NATIVE_SUITE: ${{ github.event_name == 'pull_request' && 'smoke' || (github.event_name == 'workflow_dispatch' && inputs['native-suite'] || 'full') }}
       GIT_KHRONOS_CI_NATIVE_USER: gk-native-ci
     steps:
-      - name: Require a successful package build
+      - name: Require a successful package build and Git LFS tool
         env:
           BUILD_RESULT: ${{ needs.packaged-build.result }}
+          LFS_RESULT: ${{ needs.jammy-lfs.result }}
         run: |
           if [[ "$BUILD_RESULT" != success ]]; then
             echo "::error::The Jammy package build did not succeed ($BUILD_RESULT)."
+            exit 1
+          fi
+          if [[ "$LFS_RESULT" != success ]]; then
+            echo "::error::The pinned Git LFS archive was not available ($LFS_RESULT)."
             exit 1
           fi
       - name: Bootstrap the Jammy native container
@@ -456,8 +485,14 @@ jobs:
           for tool in WebKitWebDriver dbus-daemon dbus-send dbus-run-session; do
             command -v "$tool"
           done
+      - uses: actions/download-artifact@v7
+        with:
+          name: jammy-ci-lfs
+          path: ${{ runner.temp }}/jammy-ci-lfs
       - name: Provision JSON-capable Git LFS for packaged acceptance
         uses: ./.github/actions/qualification-git-lfs
+        with:
+          archive-directory: ${{ runner.temp }}/jammy-ci-lfs
       - name: Install pinned Tauri WebDriver bridge
         run: |
           cargo install tauri-driver --locked --version 2.0.6

@@ -45,6 +45,8 @@ other lanes cover launcher and file tools, signing and reviews, and GitLab.
 Every lane verifies the same archive independently. The existing **Jammy
 package and native acceptance** status requires the build, every lane,
 and package regressions. Unsplit local and release acceptance remain available.
+CI fetches the pinned Git LFS archive once in parallel with the build;
+each native lane verifies the digest and JSON listing support before using it.
 
 In the first hosted comparison of `dev` push runs (`46034264516` before
 the split, `46044831941` after), the first installed lane started **13 s**

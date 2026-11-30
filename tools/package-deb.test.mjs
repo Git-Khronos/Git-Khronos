@@ -283,10 +283,11 @@ test('checks the installed launcher and executable bytes even when the package v
   assert.throws(check, /is not installed/);
 });
 
-test('packaged CI gates both runtime lanes on one verified archive, not on each other', async t => {
+test('packaged CI gates the native lanes on one verified archive and not on each other', async t => {
   const ci = (await readFile(join(repositoryRoot, '.github/workflows/ci.yml'), 'utf8')).replaceAll('\r\n', '\n');
   const [, build] = ci.split('\n  packaged-build:\n');
-  const [producer, tail] = build.split('\n  packaged-native-lanes:\n');
+  const [producer, toolAndNative] = build.split('\n  jammy-lfs:\n');
+  const [tool, tail] = toolAndNative.split('\n  packaged-native-lanes:\n');
   const [native, remaining] = tail.split('\n  packaged-native:\n');
   const [aggregate, installed] = remaining.split('\n  linux-runtime:\n');
   assert.match(ci, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
@@ -324,10 +325,14 @@ test('packaged CI gates both runtime lanes on one verified archive, not on each 
   assert.match(native, /install -d -o "\$GIT_KHRONOS_CI_NATIVE_USER" -g "\$GIT_KHRONOS_CI_NATIVE_USER" test-results\/native/);
   assert.match(native, /persist-credentials: false/);
   assert.match(producer, /node tools\/check-linux-abi\.mjs[\s\S]*?sha256sum --check SHA256SUMS\)[\s\S]*?name: ubuntu-package\n\s+path: ubuntu-package\/\*/);
-  assert.match(native, /needs: packaged-build\n\s+if: \$\{\{ !cancelled\(\) \}\}/);
+  assert.doesNotMatch(tool, /^\s*needs:/m);
+  assert.match(tool, /setup\.sh --fetch "\$RUNNER_TEMP\/jammy-ci-lfs"/);
+  assert.match(tool, /name: jammy-ci-lfs\n\s+path: \$\{\{ runner\.temp \}\}\/jammy-ci-lfs\/\*\.tar\.gz/);
+  assert.match(native, /needs: \[packaged-build, jammy-lfs\]\n\s+if: \$\{\{ !cancelled\(\) \}\}/);
   assert.match(native, /fail-fast: false\n\s+matrix:\n\s+lane: .*'\["primary","toolkit-workspace","toolkit-operations","file-tools","signing-and-reviews","gitlab"\]' \|\| '\["primary","file-tools","signing-and-reviews","gitlab"\]'/);
   assert.match(native, /Run packaged WebKitGTK acceptance\n\s+if: matrix\.lane == 'primary'/);
-  assert.match(native, /uses: \.\/\.github\/actions\/qualification-git-lfs/);
+  assert.match(native, /uses: \.\/\.github\/actions\/qualification-git-lfs\n\s+with:\n\s+archive-directory: \$\{\{ runner\.temp \}\}\/jammy-ci-lfs/);
+  assert.match(native, /if \[\[ "\$LFS_RESULT" != success \]\]; then[\s\S]*?exit 1/);
   assert.ok(native.indexOf('uses: ./.github/actions/qualification-git-lfs') < native.indexOf('Run packaged WebKitGTK acceptance'));
   assert.match(native, /if \[\[ "\$NATIVE_SUITE" == full \]\]; then args\+=\(--delegate-file-tools --ci-full-lane=reviews\); fi/);
   assert.match(native, /if: startsWith\(matrix\.lane, 'toolkit-'\)\n\s+env:\n\s+TOOLKIT_LANE: \$\{\{ matrix\.lane \}\}\n\s+run: \|\n\s+test "\$NATIVE_SUITE" = full\n\s+bash tools\/run-packaged-ci-native\.sh "\$NATIVE_SUITE" "\$PACKAGE" "\$PACKAGE_SHA256" --delegate-file-tools "--ci-full-lane=\$TOOLKIT_LANE"/);

@@ -1,7 +1,16 @@
 name: Set up Git LFS for qualification
 description: Install a checksum-pinned Git LFS with JSON listing support into the runner's private tool path.
+inputs:
+  archive-directory:
+    description: Optional directory holding the pinned upstream archive
+    default: ''
 runs:
   using: composite
   steps:
     - shell: bash
-      run: bash "$GITHUB_ACTION_PATH/setup.sh"
+      env:
+        ARCHIVE_DIRECTORY: ${{ inputs.archive-directory }}
+      run: |
+        args=()
+        if [[ -n "$ARCHIVE_DIRECTORY" ]]; then args=(--install-from "$ARCHIVE_DIRECTORY"); fi
+        bash "$GITHUB_ACTION_PATH/setup.sh" "${args[@]}"
