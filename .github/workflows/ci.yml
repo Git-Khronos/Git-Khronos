@@ -30,10 +30,10 @@ permissions:
   contents: read
 
 concurrency:
-  # Keep an active dev baseline to completion, with at most the newest
-  # revision queued. PR checks still prioritize the latest proposed revision.
-  group: desktop-ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Prioritize the newest source revision without interrupting an explicitly
+  # dispatched qualification or timing run.
+  group: desktop-ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && 'manual' || 'source' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 env:
   NX_DAEMON: "false"

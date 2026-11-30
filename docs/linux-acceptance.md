@@ -63,9 +63,11 @@ dependency graph. The narrower local Nx targets are unchanged.
 
 ## Download hosted CI evidence
 
-By default, a new `dev` push waits behind the running Desktop CI run rather
-than discarding its evidence. Only the newest pending revision is retained.
-Pull requests still cancel stale checks on an earlier revision. See
+Desktop CI prioritizes the latest `dev` push and pull-request revision:
+a superseded automatic run is cancelled instead of delaying its replacement.
+Manually dispatched runs have a separate group per ref; an active manual
+run is not cancelled by pushes or another dispatch, and only the latest
+pending manual run is kept. Signed release workflows are unaffected. See
 [GitHub Actions concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
 
 For Desktop CI, download `ubuntu-package` for the tested Debian archive,

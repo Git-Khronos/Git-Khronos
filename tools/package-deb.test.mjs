@@ -291,7 +291,8 @@ test('packaged CI gates the native lanes on one verified archive and not on each
   const [driver, tail] = driverAndNative.split('\n  packaged-native-lanes:\n');
   const [native, remaining] = tail.split('\n  packaged-native:\n');
   const [aggregate, installed] = remaining.split('\n  linux-runtime:\n');
-  assert.match(ci, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/);
+  assert.match(ci, /group: desktop-ci-.*github\.event_name == 'workflow_dispatch' && 'manual' \|\| 'source'/);
+  assert.match(ci, /cancel-in-progress: \$\{\{ github\.event_name != 'workflow_dispatch' \}\}/);
   const regressionJob = ci.split('\n  packaged-regressions:\n')[1]?.split('\n  packaged-build:\n')[0];
   assert.ok(regressionJob);
   assert.match(regressionJob, /runs-on: ubuntu-24\.04/);
