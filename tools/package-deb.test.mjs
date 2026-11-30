@@ -314,7 +314,7 @@ test('packaged CI gates the native lanes on one verified archive and not on each
   assert.match(producer, /name: Build and verify Debian package\n\s+if: \$\{\{ steps\.jammy-cache-verify\.outcome != 'success' \}\}/);
   assert.match(producer, /name: Restore exact Jammy build outputs\n[^\n]*!inputs\.diagnose-rust-cache/);
   assert.match(producer, /name: Save verified Jammy build outputs\n[^\n]*!inputs\.diagnose-rust-cache/);
-  assert.match(producer, /export CARGO_LOG=cargo::core::compiler::fingerprint=info/);
+  assert.match(producer, /export CARGO_LOG=cargo::compiler::fingerprint=info/);
   assert.match(producer, /DIAGNOSE_RUST_CACHE: \$\{\{ inputs\.diagnose-rust-cache \|\| steps\.jammy-rust-cache\.outputs\.cache-hit == 'true' \}\}/);
   assert.doesNotMatch(producer, /restore-keys:/);
   assert.ok(producer.indexOf('node tools/check-linux-abi.mjs "$package"') < producer.indexOf('Save verified Jammy build outputs'));

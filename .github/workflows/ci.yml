@@ -359,7 +359,7 @@ jobs:
           DIAGNOSE_RUST_CACHE: ${{ inputs.diagnose-rust-cache || steps.jammy-rust-cache.outputs.cache-hit == 'true' }}
         run: |
           if [[ "$DIAGNOSE_RUST_CACHE" == true ]]; then
-            export CARGO_LOG=cargo::core::compiler::fingerprint=info
+            export CARGO_LOG=cargo::compiler::fingerprint=info
           fi
           pnpm nx run desktop:package-ubuntu --output-style=static
       - name: Gate the release ABI and capture one immutable runtime-test artifact
