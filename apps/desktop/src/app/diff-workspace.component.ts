@@ -163,6 +163,12 @@ export class DiffWorkspaceComponent {
   });
 
   private scrollGeneration = 0;
+  private pendingViewportMove: {
+    element: HTMLElement;
+    lines: ReturnType<typeof renderDiffLines>;
+    mode: ReturnType<AppComponent['diffWorkspaceView']['diffViewMode']>;
+    top: number;
+  } | null = null;
   private previousLines: ReturnType<typeof renderDiffLines> | null = null;
   private readonly resetViewport = afterRenderEffect(() => {
     const lines = this.diffLines();
@@ -170,6 +176,7 @@ export class DiffWorkspaceComponent {
     this.previousLines = lines;
     untracked(() => {
       ++this.scrollGeneration;
+      this.pendingViewportMove = null;
       this.fullDocumentPatch.set(null);
       const scroller = this.diffScroller()?.nativeElement;
       if (scroller && this.windowed()) scroller.scrollTop = 0;
@@ -198,7 +205,7 @@ export class DiffWorkspaceComponent {
     if (!rows.length || !element || !geometry) return;
     const resize = new ResizeObserver(entries => {
       if (!element.clientHeight || this.rowOffsets() !== geometry) return;
-      const top = element.scrollTop;
+      const top = this.viewportMoveFor(element)?.top ?? element.scrollTop;
       const position = this.scrollPosition();
       const atEnd = position?.lines === this.diffLines() && position.atEnd;
       const anchor = geometry.indexAt(top);
@@ -225,6 +232,10 @@ export class DiffWorkspaceComponent {
   protected updateDiffScroll(event: Event): void {
     if (!this.windowed()) return;
     const element = event.currentTarget as HTMLElement;
+    // The browser may deliver a scroll from the previous DOM offset while
+    // Angular is mounting the rows requested by a hunk jump or layout restore.
+    // It does not own the viewport until that pending scroll has been applied.
+    if (this.viewportMoveFor(element)) return;
     const generation = ++this.scrollGeneration;
     const top = element.scrollTop;
     const atEnd = top > 0 && element.scrollHeight - element.clientHeight - top <= 2;
@@ -243,18 +254,21 @@ export class DiffWorkspaceComponent {
     afterNextRender({
       earlyRead: () => {
         if (element !== this.diffScroller()?.nativeElement || lines !== this.diffLines()
-            || this.model().diffInsightMode() !== 'diff' || this.showingFullDocument()) return null;
+            || this.model().diffInsightMode() !== 'diff' || this.showingFullDocument()
+            || this.viewportMoveFor(element)) return null;
         const latest = this.scrollPosition();
         return {
+          generation: this.scrollGeneration,
           top: latest?.atEnd ? element.scrollHeight
             : generation === this.scrollGeneration ? top : element.scrollTop,
           left: element.scrollLeft,
         };
       },
       write: position => {
-        if (!position || (document.activeElement !== document.body && document.activeElement !== control)) return;
+        if (!position || position.generation !== this.scrollGeneration || this.viewportMoveFor(element)
+            || (document.activeElement !== document.body && document.activeElement !== control)) return;
         element.focus({ preventScroll: true });
-        element.scrollTo({ ...position, behavior: 'instant' });
+        element.scrollTo({ top: position.top, left: position.left, behavior: 'instant' });
       },
     }, { injector: this.injector });
   }
@@ -263,15 +277,27 @@ export class DiffWorkspaceComponent {
     return this.model().diffViewMode() === 'split' ? this.splitRows().length : this.diffLines().length;
   }
 
+  private viewportMoveFor(element: HTMLElement) {
+    const pending = this.pendingViewportMove;
+    return pending?.element === element && pending.lines === this.diffLines()
+      && pending.mode === this.model().diffViewMode() ? pending : null;
+  }
+
   private moveViewport(element: HTMLElement, top: number, left: number): void {
     const generation = ++this.scrollGeneration;
     const geometry = this.rowOffsets();
     const maximum = geometry ? Math.max(0, geometry.top(this.rowCount()) - element.clientHeight) : top;
     top = Math.max(0, Math.min(top, maximum));
-    this.scrollPosition.set({ lines: this.diffLines(), top, atEnd: top > 0 && maximum - top <= 2 });
+    const move = { element, lines: this.diffLines(), mode: this.model().diffViewMode(), top };
+    this.pendingViewportMove = move;
+    this.scrollPosition.set({ lines: move.lines, top, atEnd: top > 0 && maximum - top <= 2 });
     afterNextRender({
       write: () => {
-        if (generation === this.scrollGeneration && element === this.diffScroller()?.nativeElement) {
+        if (this.pendingViewportMove !== move) return;
+        const current = this.viewportMoveFor(element) === move;
+        this.pendingViewportMove = null;
+        if (current && generation === this.scrollGeneration && element === this.diffScroller()?.nativeElement
+            && this.model().diffInsightMode() === 'diff' && !this.showingFullDocument()) {
           element.scrollTo({ top, left, behavior: 'instant' });
         }
       },

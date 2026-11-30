@@ -178,6 +178,20 @@ test('jumps to a distant hunk in a windowed diff and keeps exact source text', {
     const firstHunk = diff.locator('[data-diff-hunk="0"]');
     await diff.getByRole('button', { name: 'Jump to change 1' }).click();
     await expect.poll(() => firstHunk.evaluate(isHunkInView)).toBe(true);
+    if (mode === 'Inline') {
+      // Reproduce a queued scroll notification for the old DOM offset just
+      // after the new row window is requested, but before its scroll is written.
+      await page.evaluate(() => {
+        const panel = (window as any).ng.getComponent(document.querySelector('gk-diff-workspace'));
+        const original = panel.scrollToWindowHunk;
+        panel.scrollToWindowHunk = function (hunk: number) {
+          panel.scrollToWindowHunk = original;
+          const handled = original.call(this, hunk);
+          document.querySelector('.focus-diff-view.diff-windowed')!.dispatchEvent(new Event('scroll'));
+          return handled;
+        };
+      });
+    }
     await diff.getByRole('button', { name: 'Jump to change 2' }).click();
     await expect(lastHunk).toHaveClass(/active-hunk/);
     await expect.poll(() => lastHunk.evaluate(isHunkInView)).toBe(true);
