@@ -26,7 +26,9 @@ time pnpm nx run desktop:e2e --output-style=stream --skipNxCache -- \
   --test-list "$plan/selected" --workers="$WORKERS" --retries=0
 if [[ -n "$receipt" ]]; then
   if node tools/renderer-ci-receipt.mjs save "$receipt" "$plan/selected"; then
-    printf 'receipt-created=true\n' >> "$GITHUB_OUTPUT"
+    if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+      printf 'receipt-created=true\n' >> "$GITHUB_OUTPUT" || echo 'Could not signal the optional renderer receipt.'
+    fi
   else
     echo 'Renderer passed; no reusable result receipt was written.'
   fi
