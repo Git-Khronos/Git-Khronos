@@ -252,7 +252,8 @@ const RELEASE_MATRIX = [
     'native-lfs-toolbar-menu-and-preferences-agree-on-measured-zero-without-writes',
   ]],
   ['ubuntu', '22.04', 'lfs-snapshot-timeout', [
-    'native-lfs-stalled-listing-does-not-block-opening-or-invent-counts',
+    'native-lfs-first-snapshot-keeps-inventory-off-the-startup-path',
+    'native-lfs-background-inventory-remains-bounded-and-does-not-invent-counts',
     'native-lfs-toolbar-distinguishes-unknown-count-and-keeps-pull-available',
     'native-lfs-stalled-attribute-discovery-shares-snapshot-deadline',
     'native-lfs-object-review-times-out-stalled-version-preflight-without-writes',

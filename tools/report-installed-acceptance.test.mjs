@@ -992,11 +992,14 @@ test('installed LFS counts must prove positive and measured-zero UI states', () 
   }
 });
 
-test('installed LFS timeout evidence covers discovery, listing, toolbar, and review preflight', () => {
+test('installed LFS timeout evidence requires separate startup and background inventory checks', () => {
   const fixtures = matrixFixtures();
   const timeout = fixtures.find(report => report.suite === 'lfs-snapshot-timeout');
+  const otherReports = fixtures.filter(report => report !== timeout);
+  assert.equal(summarizeReleaseMatrix(fixtures).complete, true);
   for (const scenario of [
-    'native-lfs-stalled-listing-does-not-block-opening-or-invent-counts',
+    'native-lfs-first-snapshot-keeps-inventory-off-the-startup-path',
+    'native-lfs-background-inventory-remains-bounded-and-does-not-invent-counts',
     'native-lfs-toolbar-distinguishes-unknown-count-and-keeps-pull-available',
     'native-lfs-stalled-attribute-discovery-shares-snapshot-deadline',
     'native-lfs-object-review-times-out-stalled-version-preflight-without-writes',
@@ -1004,8 +1007,14 @@ test('installed LFS timeout evidence covers discovery, listing, toolbar, and rev
     'native-lfs-pull-cancels-active-eligibility-before-any-transfer',
   ]) {
     assert.ok(timeout.scenarios.includes(scenario));
-    const older = { ...timeout, scenarios: timeout.scenarios.filter(name => name !== scenario) };
-    const matrix = summarizeReleaseMatrix([...fixtures.filter(report => report !== timeout), older]);
+    const older = {
+      ...timeout,
+      scenarios: [
+        ...timeout.scenarios.filter(name => name !== scenario),
+        'native-lfs-stalled-listing-does-not-block-opening-or-invent-counts',
+      ],
+    };
+    const matrix = summarizeReleaseMatrix([...otherReports, older]);
     assert.equal(matrix.complete, false);
     assert.deepEqual(matrix.checks.filter(check => check.report === null).map(check => check.suite), ['lfs-snapshot-timeout']);
   }
