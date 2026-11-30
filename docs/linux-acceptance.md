@@ -1,5 +1,15 @@
 # Linux packaged acceptance
 
+## Renderer unit-test CI cache
+
+Trusted pushes and manual runs on the official `dev` branch can reuse a
+successful renderer **unit-test** result when source, test fixtures,
+configuration, lockfile, toolchain and runner image match. The cache stores
+only an exact-key success marker, not executable output. Pull requests run
+these tests fresh, as do the browser shards, native package checks, and
+signed-release qualification. Compare the unit-test step's cache hit/miss
+and elapsed time separately from full CI wall time.
+
 ## Download hosted CI evidence
 
 By default, a new `dev` push waits behind the running Desktop CI run rather

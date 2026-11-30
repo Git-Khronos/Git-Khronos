@@ -114,16 +114,42 @@ jobs:
           path: dist/apps/desktop/initial-renderer.json
           if-no-files-found: error
           retention-days: 14
+      - name: Fingerprint renderer unit-test inputs on trusted dev runs
+        if: ${{ github.repository == 'Git-Khronos/Git-Khronos' && github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+        id: renderer-unit-key
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          key="$(node tools/run-renderer-unit-tests.mjs --key)"
+          printf 'key=%s\n' "$key" >> "$GITHUB_OUTPUT"
+      - name: Restore exact renderer unit-test result
+        if: ${{ steps.renderer-unit-key.outputs.key != '' }}
+        id: renderer-unit-cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gk-renderer-unit-cache/${{ steps.renderer-unit-key.outputs.key }}.passed
+          key: ${{ steps.renderer-unit-key.outputs.key }}
       - name: Verify generated IPC, TypeScript, Rust, and harness tests
+        env:
+          GK_RENDERER_UNIT_CACHE_DIR: ${{ runner.temp }}/gk-renderer-unit-cache
+          GK_RENDERER_UNIT_CACHE_KEY: ${{ steps.renderer-unit-key.outputs.key }}
         run: |
           mkdir -p "$RUNNER_TEMP/git-khronos-tests"
           df -h . "$RUNNER_TEMP"
           pnpm nx run-many -t check -p contracts desktop --output-style=static
-          TMPDIR="$RUNNER_TEMP/git-khronos-tests" pnpm nx run desktop:test --output-style=static
+          TMPDIR="$RUNNER_TEMP/git-khronos-tests" pnpm nx run desktop:test --output-style=static --skipNxCache
           TMPDIR="$RUNNER_TEMP/git-khronos-tests" pnpm nx run desktop:test-lfs --output-style=static
           TMPDIR=/tmp pnpm nx run desktop:test-signing --output-style=static
           pnpm nx run desktop:native-harness-test --output-style=static
           pnpm nx run desktop:archive-cache-test --output-style=static
+      - name: Save successful renderer unit-test result
+        if: ${{ steps.renderer-unit-key.outputs.key != '' && steps.renderer-unit-cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gk-renderer-unit-cache/${{ steps.renderer-unit-key.outputs.key }}.passed
+          key: ${{ steps.renderer-unit-key.outputs.key }}
       - name: Verify large nested discard and byte-for-byte recovery
         run: >-
           TMPDIR="$RUNNER_TEMP/git-khronos-tests"
