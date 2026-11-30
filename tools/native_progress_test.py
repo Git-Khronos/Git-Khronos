@@ -54,6 +54,32 @@ class ScenarioProgressTest(unittest.TestCase):
                     workflows[-1].assert_called_once_with(driver, 'fixtures', 'checkout', report,
                                                           enter_phase=enter_phase)
 
+    def test_toolkit_partitions_preserve_calls_and_reopened_repository_in_full_run(self):
+        import native_scenarios
+
+        for partition, runs_workspace, runs_operations in (
+            (None, True, True),
+            ('toolkit-workspace', True, False),
+            ('toolkit-operations', False, True),
+        ):
+            with self.subTest(partition=partition), \
+                    patch.object(native_scenarios, 'toolkit_workspace', return_value='reopened') as workspace, \
+                    patch.object(native_scenarios, 'toolkit_operations') as operations:
+                report, phase = {}, Mock()
+                native_scenarios.full_toolkit('driver', 'fixtures', 'checkout', 'initial', report,
+                                              phase, delegate_file_tools=True, ci_partition=partition)
+                if runs_workspace:
+                    workspace.assert_called_once_with('driver', 'fixtures', 'checkout', 'initial',
+                                                       report, phase, delegate_file_tools=True)
+                else:
+                    workspace.assert_not_called()
+                if runs_operations:
+                    expected_id = 'reopened' if runs_workspace else 'initial'
+                    operations.assert_called_once_with('driver', 'fixtures', 'checkout',
+                                                       expected_id, report, phase)
+                else:
+                    operations.assert_not_called()
+
     def test_report_discovery_cannot_see_partial_final_json(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

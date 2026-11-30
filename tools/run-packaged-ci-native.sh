@@ -3,7 +3,7 @@
 set -euo pipefail
 
 if (( $# < 3 || $# > 5 )); then
-  echo "Usage: $0 <suite> <package.deb> <sha256> [--delegate-file-tools [--ci-full-lane=toolkit|--ci-full-lane=reviews]]" >&2
+  echo "Usage: $0 <suite> <package.deb> <sha256> [--delegate-file-tools [--ci-full-lane=toolkit-workspace|--ci-full-lane=toolkit-operations|--ci-full-lane=reviews]]" >&2
   exit 2
 fi
 suite=$1
@@ -18,7 +18,7 @@ if (( $# )) && [[ "$suite:$1" != full:--delegate-file-tools ]]; then
   echo 'Only the full suite can delegate file tools.' >&2
   exit 2
 fi
-if (( $# == 2 )) && [[ "$2" != --ci-full-lane=toolkit && "$2" != --ci-full-lane=reviews ]]; then
+if (( $# == 2 )) && [[ "$2" != --ci-full-lane=toolkit-workspace && "$2" != --ci-full-lane=toolkit-operations && "$2" != --ci-full-lane=reviews ]]; then
   echo 'Expected a supported CI full lane.' >&2
   exit 2
 fi

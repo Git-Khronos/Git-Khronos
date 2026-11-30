@@ -630,7 +630,7 @@ class PackageIdentityTests(unittest.TestCase):
         ):
             with self.subTest(arguments=arguments), \
                     patch("sys.argv", ["native_acceptance.py", "--suite", "full", "--headless",
-                                      "--ci-full-lane=toolkit", *arguments]), \
+                                      "--ci-full-lane=toolkit-workspace", *arguments]), \
                     patch("native_acceptance.expected_debian_package") as package, \
                     redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as failure:
                 main()

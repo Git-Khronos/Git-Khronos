@@ -3510,7 +3510,18 @@ def hosted_fork_requests(driver, fixtures, original_repository, report):
         open_ui(driver, original_repository)
 
 
-def full_toolkit(driver, fixtures, repository, repo_id, report, enter_phase, *, delegate_file_tools=False):
+def full_toolkit(driver, fixtures, repository, repo_id, report, enter_phase, *, delegate_file_tools=False,
+                 ci_partition=None):
+    if ci_partition not in (None, "toolkit-workspace", "toolkit-operations"):
+        raise ValueError(f"Unknown toolkit partition: {ci_partition}")
+    if ci_partition != "toolkit-operations":
+        repo_id = toolkit_workspace(driver, fixtures, repository, repo_id, report, enter_phase,
+                                    delegate_file_tools=delegate_file_tools)
+    if ci_partition != "toolkit-workspace":
+        toolkit_operations(driver, fixtures, repository, repo_id, report, enter_phase)
+
+
+def toolkit_workspace(driver, fixtures, repository, repo_id, report, enter_phase, *, delegate_file_tools):
     enter_phase("toolkit-integrity-and-file-tools")
     initial_integrity = driver.invoke("inspect_repository_integrity", repoId=repo_id,
                                       operationId=str(uuid.uuid4()))
@@ -3547,6 +3558,10 @@ def full_toolkit(driver, fixtures, repository, repo_id, report, enter_phase, *, 
     shared_parent_avatar_attachments(driver, fixtures, repository, report)
     avatar_side_attachments(driver, fixtures, repository, report)
     reference_hover_stability(driver, fixtures, repository, report)
+    return repo_id
+
+
+def toolkit_operations(driver, fixtures, repository, repo_id, report, enter_phase):
     enter_phase("toolkit-git-transport")
     authenticated_lfs_lock_listing(driver, fixtures, report)
     local_remote_quoted_targets(driver, fixtures, repository, report)
@@ -4986,8 +5001,7 @@ def file_workflows(driver, fixtures, report):
     driver.reload()
     driver.wait("return !!document.querySelector('.wip-nav')")
     driver.click('.wip-nav')
-    driver.wait("return !!document.querySelector('[title=\"Open Merge Tool for fixture.txt\"]')")
-    driver.click('[title="Open Merge Tool for fixture.txt"]')
+    driver.click_visible('[title="Open Merge Tool for fixture.txt"]')
     output = '[aria-label="Resolved output for fixture.txt"]'
     driver.wait(f"return !!document.querySelector({json.dumps(output)})")
     driver.script("const input = document.querySelector(arguments[0]); input.value = 'resolved from native UI\\n'; input.dispatchEvent(new Event('input', {bubbles: true}));", output)

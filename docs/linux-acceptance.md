@@ -26,8 +26,9 @@ Download the failing lane and the build artifact from the same run. Older
 runs used a single `packaged-native-<suite>-<run-id>` artifact.
 
 On trusted `dev` runs, the Jammy producer may restore only an exact match
-for Task's package source checksum and the provisioned toolchain and system
-package versions. It saves completed package outputs and their build
+for Task's package source checksum, the build recipe and the provisioned
+toolchain and system package versions. Renderer and downstream test job
+edits alone do not invalidate it. It saves completed package outputs and their build
 receipt, not Cargo intermediates. Reuse requires the current source,
 build configuration, and output digests to match the receipt. CI still
 checks the package ABI and creates fresh runtime reports. A miss or
@@ -37,8 +38,9 @@ does not use this CI output cache.
 The Jammy extracted-package tests and the installed Ubuntu/Debian matrix
 start independently after the package build uploads the verified archive.
 The primary Jammy lane runs WebKitGTK smoke and, on full runs, the standalone
-worktree, setup, and remote-review workflows. The full toolkit runs in its
-own lane with the same smoke setup and a private fixture session. Three
+worktree, setup, and remote-review workflows. The full toolkit splits
+workspace workflows and Git operations into two lanes; each starts with
+the same smoke setup in a private fixture session. Three
 other lanes cover launcher and file tools, signing and reviews, and GitLab.
 Every lane verifies the same archive independently. The existing **Jammy
 package and native acceptance** status requires the build, every lane,

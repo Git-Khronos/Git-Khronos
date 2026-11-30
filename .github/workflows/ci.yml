@@ -349,7 +349,8 @@ jobs:
             pnpm --version
             task --version
             git --version
-            sha256sum .github/workflows/ci.yml .github/actions/jammy-git/action.yml \
+            node tools/jammy-ci-build-recipe.mjs
+            sha256sum tools/jammy-ci-build-recipe.mjs tools/cli-entry.mjs .github/actions/jammy-git/action.yml \
               .github/actions/jammy-python/action.yml .github/actions/jammy-python/setup.sh
             dpkg-query -W -f='${binary:Package}\t${Version}\n' | LC_ALL=C sort
           } | sha256sum)
@@ -414,7 +415,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: ${{ fromJSON(github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs['native-suite'] == 'full') && '["primary","full-toolkit","file-tools","signing-and-reviews","gitlab"]' || '["primary","file-tools","signing-and-reviews","gitlab"]') }}
+        lane: ${{ fromJSON(github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs['native-suite'] == 'full') && '["primary","toolkit-workspace","toolkit-operations","file-tools","signing-and-reviews","gitlab"]' || '["primary","file-tools","signing-and-reviews","gitlab"]') }}
     env:
       NATIVE_SUITE: ${{ github.event_name == 'pull_request' && 'smoke' || (github.event_name == 'workflow_dispatch' && inputs['native-suite'] || 'full') }}
       GIT_KHRONOS_CI_NATIVE_USER: gk-native-ci
@@ -484,10 +485,12 @@ jobs:
           if [[ "$NATIVE_SUITE" == full ]]; then args+=(--delegate-file-tools --ci-full-lane=reviews); fi
           bash tools/run-packaged-ci-native.sh "$NATIVE_SUITE" "$PACKAGE" "$PACKAGE_SHA256" "${args[@]}"
       - name: Run packaged WebKitGTK toolkit acceptance
-        if: matrix.lane == 'full-toolkit'
+        if: startsWith(matrix.lane, 'toolkit-')
+        env:
+          TOOLKIT_LANE: ${{ matrix.lane }}
         run: |
           test "$NATIVE_SUITE" = full
-          bash tools/run-packaged-ci-native.sh "$NATIVE_SUITE" "$PACKAGE" "$PACKAGE_SHA256" --delegate-file-tools --ci-full-lane=toolkit
+          bash tools/run-packaged-ci-native.sh "$NATIVE_SUITE" "$PACKAGE" "$PACKAGE_SHA256" --delegate-file-tools "--ci-full-lane=$TOOLKIT_LANE"
       - name: Verify packaged browser and file manager handoffs
         if: matrix.lane == 'file-tools'
         run: |

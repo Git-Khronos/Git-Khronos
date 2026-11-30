@@ -1820,7 +1820,7 @@ def main():
                         help="Verify the initial visible webview content size before the suite changes the window")
     parser.add_argument("--delegate-file-tools", action="store_true",
                         help="Omit file tools from the primary extracted CI suite; run file-tools separately")
-    parser.add_argument("--ci-full-lane", choices=("toolkit", "reviews"),
+    parser.add_argument("--ci-full-lane", choices=("toolkit-workspace", "toolkit-operations", "reviews"),
                         help="Split CI full acceptance after the shared smoke setup")
     parser.add_argument("--installed", action="store_true",
                         help="Verify the installed executable and desktop entry before running the app (CI only)")
@@ -2703,13 +2703,13 @@ def main():
                 progress.enter_phase("full-toolkit")
                 print("Native acceptance: smoke passed; exercising the full toolkit.", file=sys.stderr, flush=True)
                 full_toolkit(driver, fixtures, repository, repo_id, report, progress.enter_phase,
-                             delegate_file_tools=delegate_file_tools)
+                             delegate_file_tools=delegate_file_tools, ci_partition=ci_full_lane)
                 print("Native acceptance: full toolkit passed.", file=sys.stderr, flush=True)
             if args.suite == "incoming-links":
                 progress.enter_phase("incoming-links")
                 from native_incoming_link_scenarios import incoming_repository_links
                 incoming_repository_links(driver, fixtures, repository, report)
-            if args.suite in ("full", "environment", "worktrees") and ci_full_lane != "toolkit":
+            if args.suite in ("full", "environment", "worktrees") and ci_full_lane in (None, "reviews"):
                 progress.enter_phase("occupied-worktree-navigation")
                 from native_worktree_scenarios import occupied_branch_navigation, worktree_recovery_before_removal
                 worktree_recovery_before_removal(driver, fixtures, report)
@@ -2720,15 +2720,15 @@ def main():
                     progress.enter_phase("worktree-registration-cancel")
                     from native_worktree_scenarios import worktree_prune_defaults_to_cancel
                     worktree_prune_defaults_to_cancel(driver, fixtures, report)
-            if args.suite in ("full", "environment", "setup-keyboard") and ci_full_lane != "toolkit":
+            if args.suite in ("full", "environment", "setup-keyboard") and ci_full_lane in (None, "reviews"):
                 progress.enter_phase("setup-keyboard")
                 from native_setup_keyboard_scenarios import setup_keyboard_isolation
                 setup_keyboard_isolation(driver, fixtures, report)
-            if args.suite in ("full", "environment", "setup-keyboard") and ci_full_lane != "toolkit":
+            if args.suite in ("full", "environment", "setup-keyboard") and ci_full_lane in (None, "reviews"):
                 progress.enter_phase("saved-workspace-recovery")
                 from native_workspace_edit_scenarios import saved_workspace_repository_workflow
                 saved_workspace_repository_workflow(driver, fixtures, report)
-            if args.suite in ("full", "environment", "remote-reviews") and ci_full_lane != "toolkit":
+            if args.suite in ("full", "environment", "remote-reviews") and ci_full_lane in (None, "reviews"):
                 progress.enter_phase("remote-reviews")
                 from native_remote_review_scenarios import fetch_all_without_pruning, remote_review_workflows
                 remote_review_workflows(driver, fixtures, report)
