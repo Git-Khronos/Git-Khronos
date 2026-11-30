@@ -1,3 +1,18 @@
+git-khronos (0.1.9) unstable; urgency=medium
+
+  * Render large diffs in a bounded window while keeping exact patch copy,
+    full-document Find, hunk navigation and partial staging.
+  * Make first repository restore and history navigation more responsive.
+    Offer an opt-in Linux graphics mode for slow first scrolls.
+  * Open committed file history and blame from changed-file menus, and
+    improve Unicode tracked-file search and rename path copy.
+  * Keep large selected stashes scoped to the reviewed HEAD and files.
+  * Add reviewed kernel patch preparation and optional SMTP delivery.
+  * Improve local Git LFS diagnostics, update reporting, and adaptive
+    startup window sizing.
+
+ -- Maurizio Casciano <maurizio.casciano@eng.it>  Mon, 30 Nov 2026 01:14:53 +0100
+
 git-khronos (0.1.8) unstable; urgency=medium
 
   * Show an available-update shortcut next to the running version. It opens
