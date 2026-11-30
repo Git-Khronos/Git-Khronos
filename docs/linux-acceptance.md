@@ -74,8 +74,8 @@ The Jammy extracted-package tests and the installed Ubuntu/Debian matrix
 start independently after the package build uploads the verified archive.
 The primary Jammy lane runs WebKitGTK smoke and, on full runs, the standalone
 worktree, setup, and remote-review workflows. The full toolkit splits
-workspace workflows and Git operations into two lanes; each starts with
-the same smoke setup in a private fixture session. Three
+editing and discovery, workspace reviews, and Git operations into three
+lanes; each starts with the same smoke setup in a private fixture session. Three
 other lanes cover launcher and file tools, signing and reviews, and GitLab.
 Every lane verifies the same archive independently. The existing **Jammy
 package and native acceptance** status requires the build, every lane,

@@ -344,7 +344,7 @@ test('packaged CI gates the native lanes on one verified archive and not on each
   assert.match(native, /name: jammy-ci-webdriver\n\s+path: \$\{\{ runner\.temp \}\}\/jammy-ci-webdriver/);
   assert.match(native, /test "\$\(cat SHA256SUMS\)" = "\$\(sha256sum -- tauri-driver\)"\n\s+install -m 0755 tauri-driver \/usr\/local\/bin\/tauri-driver/);
   assert.doesNotMatch(native, /cargo install|dtolnay\/rust-toolchain/);
-  assert.match(native, /fail-fast: false\n\s+matrix:\n\s+lane: .*'\["primary","toolkit-workspace","toolkit-operations","file-tools","signing-and-reviews","gitlab"\]' \|\| '\["primary","file-tools","signing-and-reviews","gitlab"\]'/);
+  assert.match(native, /fail-fast: false\n\s+matrix:\n\s+lane: .*'\["primary","toolkit-editing","toolkit-workspace","toolkit-operations","file-tools","signing-and-reviews","gitlab"\]' \|\| '\["primary","file-tools","signing-and-reviews","gitlab"\]'/);
   assert.match(native, /Run packaged WebKitGTK acceptance\n\s+if: matrix\.lane == 'primary'/);
   assert.match(native, /uses: \.\/\.github\/actions\/qualification-git-lfs\n\s+with:\n\s+archive-directory: \$\{\{ runner\.temp \}\}\/jammy-ci-lfs/);
   assert.match(native, /if \[\[ "\$LFS_RESULT" != success \]\]; then[\s\S]*?exit 1/);

@@ -57,24 +57,30 @@ class ScenarioProgressTest(unittest.TestCase):
     def test_toolkit_partitions_preserve_calls_and_reopened_repository_in_full_run(self):
         import native_scenarios
 
-        for partition, runs_workspace, runs_operations in (
-            (None, True, True),
-            ('toolkit-workspace', True, False),
-            ('toolkit-operations', False, True),
+        for partition, runs_editing, runs_workspace, runs_operations in (
+            (None, True, True, True),
+            ('toolkit-editing', True, False, False),
+            ('toolkit-workspace', False, True, False),
+            ('toolkit-operations', False, False, True),
         ):
             with self.subTest(partition=partition), \
-                    patch.object(native_scenarios, 'toolkit_workspace', return_value='reopened') as workspace, \
+                    patch.object(native_scenarios, 'toolkit_editing', return_value='reopened') as editing, \
+                    patch.object(native_scenarios, 'toolkit_workspace') as workspace, \
                     patch.object(native_scenarios, 'toolkit_operations') as operations:
                 report, phase = {}, Mock()
                 native_scenarios.full_toolkit('driver', 'fixtures', 'checkout', 'initial', report,
                                               phase, delegate_file_tools=True, ci_partition=partition)
+                if runs_editing:
+                    editing.assert_called_once_with('driver', 'fixtures', 'checkout', 'initial',
+                                                     report, phase, delegate_file_tools=True)
+                else:
+                    editing.assert_not_called()
                 if runs_workspace:
-                    workspace.assert_called_once_with('driver', 'fixtures', 'checkout', 'initial',
-                                                       report, phase, delegate_file_tools=True)
+                    workspace.assert_called_once_with('driver', 'fixtures', 'checkout', report, phase)
                 else:
                     workspace.assert_not_called()
                 if runs_operations:
-                    expected_id = 'reopened' if runs_workspace else 'initial'
+                    expected_id = 'reopened' if runs_editing else 'initial'
                     operations.assert_called_once_with('driver', 'fixtures', 'checkout',
                                                        expected_id, report, phase)
                 else:

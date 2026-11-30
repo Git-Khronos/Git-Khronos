@@ -3512,16 +3512,18 @@ def hosted_fork_requests(driver, fixtures, original_repository, report):
 
 def full_toolkit(driver, fixtures, repository, repo_id, report, enter_phase, *, delegate_file_tools=False,
                  ci_partition=None):
-    if ci_partition not in (None, "toolkit-workspace", "toolkit-operations"):
+    if ci_partition not in (None, "toolkit-editing", "toolkit-workspace", "toolkit-operations"):
         raise ValueError(f"Unknown toolkit partition: {ci_partition}")
-    if ci_partition != "toolkit-operations":
-        repo_id = toolkit_workspace(driver, fixtures, repository, repo_id, report, enter_phase,
-                                    delegate_file_tools=delegate_file_tools)
-    if ci_partition != "toolkit-workspace":
+    if ci_partition in (None, "toolkit-editing"):
+        repo_id = toolkit_editing(driver, fixtures, repository, repo_id, report, enter_phase,
+                                  delegate_file_tools=delegate_file_tools)
+    if ci_partition in (None, "toolkit-workspace"):
+        toolkit_workspace(driver, fixtures, repository, report, enter_phase)
+    if ci_partition in (None, "toolkit-operations"):
         toolkit_operations(driver, fixtures, repository, repo_id, report, enter_phase)
 
 
-def toolkit_workspace(driver, fixtures, repository, repo_id, report, enter_phase, *, delegate_file_tools):
+def toolkit_editing(driver, fixtures, repository, repo_id, report, enter_phase, *, delegate_file_tools):
     enter_phase("toolkit-integrity-and-file-tools")
     initial_integrity = driver.invoke("inspect_repository_integrity", repoId=repo_id,
                                       operationId=str(uuid.uuid4()))
@@ -3544,6 +3546,10 @@ def toolkit_workspace(driver, fixtures, repository, repo_id, report, enter_phase
     # A real app restart discards native repository sessions as well as reviews.
     repo_id = driver.invoke("open_repository", path=str(repository))["id"]
     hosted_repository_discovery_and_clone(driver, fixtures, repository, report)
+    return repo_id
+
+
+def toolkit_workspace(driver, fixtures, repository, report, enter_phase):
     enter_phase("toolkit-branch-workflow-reviews")
     branch_workflow_native_boundary(driver, fixtures, repository, report)
     branch_workflow_desktop(driver, fixtures, repository, report)
@@ -3558,7 +3564,6 @@ def toolkit_workspace(driver, fixtures, repository, repo_id, report, enter_phase
     shared_parent_avatar_attachments(driver, fixtures, repository, report)
     avatar_side_attachments(driver, fixtures, repository, report)
     reference_hover_stability(driver, fixtures, repository, report)
-    return repo_id
 
 
 def toolkit_operations(driver, fixtures, repository, repo_id, report, enter_phase):

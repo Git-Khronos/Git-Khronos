@@ -1820,7 +1820,7 @@ def main():
                         help="Verify the initial visible webview content size before the suite changes the window")
     parser.add_argument("--delegate-file-tools", action="store_true",
                         help="Omit file tools from the primary extracted CI suite; run file-tools separately")
-    parser.add_argument("--ci-full-lane", choices=("toolkit-workspace", "toolkit-operations", "reviews"),
+    parser.add_argument("--ci-full-lane", choices=("toolkit-editing", "toolkit-workspace", "toolkit-operations", "reviews"),
                         help="Split CI full acceptance after the shared smoke setup")
     parser.add_argument("--installed", action="store_true",
                         help="Verify the installed executable and desktop entry before running the app (CI only)")

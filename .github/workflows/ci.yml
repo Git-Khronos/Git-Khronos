@@ -487,7 +487,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: ${{ fromJSON(github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs['native-suite'] == 'full') && '["primary","toolkit-workspace","toolkit-operations","file-tools","signing-and-reviews","gitlab"]' || '["primary","file-tools","signing-and-reviews","gitlab"]') }}
+        lane: ${{ fromJSON(github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs['native-suite'] == 'full') && '["primary","toolkit-editing","toolkit-workspace","toolkit-operations","file-tools","signing-and-reviews","gitlab"]' || '["primary","file-tools","signing-and-reviews","gitlab"]') }}
     env:
       NATIVE_SUITE: ${{ github.event_name == 'pull_request' && 'smoke' || (github.event_name == 'workflow_dispatch' && inputs['native-suite'] || 'full') }}
       GIT_KHRONOS_CI_NATIVE_USER: gk-native-ci
