@@ -184,9 +184,17 @@ def deferred_review_workflows(driver, fixtures, report, *, history_only=False):
     shallow_before = checkout_footprint(fixtures, shallow, ('fixture.txt', 'untracked-note.txt'))
     shallow_refs = fixtures.git(shallow, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads', 'refs/tags')
     boundary = shallow_before['head']
-    row_selector = f'[data-commit-oid="{boundary}"]'
+    row_selector = f'.commit-list .commit-row[data-commit-oid="{boundary}"]'
     row_query = 'document.querySelector(' + json.dumps(row_selector) + ')'
-    driver.wait(f"return {row_query}?.getAttribute('aria-label')?.includes('shallow history boundary')")
+    # History can render before the scan inserts the dirty worktree row.
+    # Wait for both the native file counts and the resulting graph layout
+    # before mapping the shallow marker to a physical pointer location.
+    driver.wait(f"""const graph = document.querySelector('.commit-list');
+      const row = {row_query};
+      return document.querySelector('.wip-nav small')?.textContent.trim() === '2 changed files'
+        && !!graph?.querySelector('.commit-row.wip-row')
+        && row?.getAttribute('aria-label')?.includes('shallow history boundary')
+        && !!row.querySelector('.shallow-boundary-label')?.getClientRects().length;""")
     driver.context_click(row_selector + ' .shallow-boundary-label')
     driver.click_scrolled_text('.commit-context-menu button[role=menuitem]',
                                'Review history depth…', wait_for_ready=True)
