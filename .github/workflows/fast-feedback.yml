@@ -1,0 +1,69 @@
+name: Fast feedback
+
+on:
+  pull_request:
+    paths-ignore: ['docs/**', 'README.md']
+  push:
+    branches: [dev]
+    paths-ignore: ['docs/**', 'README.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fast-feedback-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NX_DAEMON: "false"
+  NX_ISOLATE_PLUGINS: "false"
+
+jobs:
+  frontend:
+    name: Contracts and renderer unit checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.23.0
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm nx run contracts:check --output-style=static
+      - run: pnpm nx run-many -t graph-test-typecheck renderer-unit-test --projects desktop --parallel 2 --output-style=static
+
+  browser:
+    name: Daily-driver browser smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.23.0
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: bash tools/install-ci-chromium.sh
+      - run: node tools/check-renderer-browser.mjs chromium
+      - run: pnpm nx run desktop:e2e:smoke --output-style=static --skipNxCache -- --workers=2 --retries=0
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: fast-browser-smoke-failure
+          path: |
+            test-results/renderer/
+            playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7

@@ -308,6 +308,9 @@ test('packaged CI gates the native lanes on one verified archive and not on each
   assert.match(producer, /prefix-key: packaged-jammy-container-v1/);
   assert.match(producer, /id: jammy-cache-verify[\s\S]*?run: task package:ubuntu:verify-cache/);
   assert.match(producer, /name: Build and verify Debian package\n\s+if: \$\{\{ steps\.jammy-cache-verify\.outcome != 'success' \}\}/);
+  assert.match(producer, /name: Restore exact Jammy build outputs\n[^\n]*!inputs\.diagnose-rust-cache/);
+  assert.match(producer, /name: Save verified Jammy build outputs\n[^\n]*!inputs\.diagnose-rust-cache/);
+  assert.match(producer, /export CARGO_LOG=cargo::core::compiler::fingerprint=info/);
   assert.doesNotMatch(producer, /restore-keys:/);
   assert.ok(producer.indexOf('node tools/check-linux-abi.mjs "$package"') < producer.indexOf('Save verified Jammy build outputs'));
   for (const lane of [producer, native]) {
@@ -2795,9 +2798,13 @@ test('ordinary local Debian installs pin the release publisher by default and bi
 
 test('renderer CI scopes Chromium dependency installation to the signed Ubuntu archive', async t => {
   const ci = await readFile(join(repositoryRoot, '.github/workflows/ci.yml'), 'utf8');
-  const recipe = ci.match(/- name: Install Chromium and system dependencies\n\s+run: \|\n([\s\S]*?)(?=      - name:)/)?.[1]
-    .replace(/^          /gm, '').replace('sources=/etc/apt/sources.list.d/ubuntu.sources', 'sources="$FIXTURE_SOURCES"');
-  assert.ok(recipe);
+  const fast = await readFile(join(repositoryRoot, '.github/workflows/fast-feedback.yml'), 'utf8');
+  assert.match(ci, /run: bash tools\/install-ci-chromium\.sh/);
+  assert.match(fast, /run: bash tools\/install-ci-chromium\.sh/);
+  assert.equal((fast.match(/timeout-minutes: 10/g) ?? []).length, 2);
+  assert.match(fast, /desktop:e2e:smoke [^\n]*--workers=2 --retries=0/);
+  const recipe = (await readFile(join(repositoryRoot, 'tools/install-ci-chromium.sh'), 'utf8'))
+    .replace('sources=/etc/apt/sources.list.d/ubuntu.sources', 'sources="$FIXTURE_SOURCES"');
   const root = await mkdtemp(join(tmpdir(), 'gk-chromium-apt-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const bin = join(root, 'bin');

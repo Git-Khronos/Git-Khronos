@@ -10,6 +10,22 @@ these tests fresh, as do the browser shards, native package checks, and
 signed-release qualification. Compare the unit-test step's cache hit/miss
 and elapsed time separately from full CI wall time.
 
+## Fast feedback
+
+The **Fast feedback** workflow runs contract checks, renderer unit tests and
+type checks, and fourteen daily-driver Chromium smoke cases in two independent
+jobs. Docs-only changes do not trigger it. Each job has a ten-minute
+timeout; a timeout is not a pass. It runs
+alongside full Desktop CI and is not a substitute for any promotion or
+release check. Only the full workflow runs the complete Chromium, Rust, and
+installed-package matrices.
+
+On a manual full Desktop CI run, `diagnose-rust-cache=true` skips the finished
+Jammy package cache (both restore and save) but keeps the dependency cache.
+The cold package step logs Cargo fingerprint invalidations so a cache restore
+can be distinguished from actual compiler reuse. It does not change the
+compiler flags or the package and ABI checks.
+
 ## Download hosted CI evidence
 
 By default, a new `dev` push waits behind the running Desktop CI run rather

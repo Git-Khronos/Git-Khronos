@@ -20,6 +20,11 @@ on:
         default: "2"
         type: choice
         options: ["1", "2"]
+      diagnose-rust-cache:
+        description: Log Cargo fingerprint invalidations for a fresh Jammy build
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -183,22 +188,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Install Chromium and system dependencies
-        run: |
-          set -euo pipefail
-          sources=/etc/apt/sources.list.d/ubuntu.sources
-          if [[ ! -s "$sources" ]]; then
-            echo "Missing Ubuntu archive configuration: $sources" >&2
-            exit 1
-          fi
-          # Playwright owns the dependency list. Scope its apt calls without
-          # editing runner sources or running the Chromium download as root.
-          config="$(mktemp "$RUNNER_TEMP/chromium-apt.XXXXXX")"
-          trap 'rm -f -- "$config"' EXIT
-          printf 'Dir::Etc::sourcelist "%s";\nDir::Etc::sourceparts "-";\nAPT::Update::Error-Mode "any";\n' "$sources" > "$config"
-          playwright="$(node -p "require.resolve('@playwright/test/cli')")"
-          sudo env "APT_CONFIG=$config" "$(command -v node)" "$playwright" install-deps chromium
-          # The renderer project and launch probe both use Chromium headless shell.
-          pnpm exec playwright install --only-shell chromium
+        run: bash tools/install-ci-chromium.sh
       - name: Verify Chromium can launch before loading renderer tests
         run: node tools/check-renderer-browser.mjs chromium
       - name: Run the renderer acceptance shard
@@ -356,7 +346,7 @@ jobs:
           } | sha256sum)
           printf 'key=jammy-ci-package-v1-%s\n' "${fingerprint%% *}" >> "$GITHUB_OUTPUT"
       - name: Restore exact Jammy build outputs
-        if: ${{ steps.jammy-cache-key.outputs.key != '' }}
+        if: ${{ steps.jammy-cache-key.outputs.key != '' && !inputs.diagnose-rust-cache }}
         id: jammy-cache-restore
         continue-on-error: true
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -379,7 +369,13 @@ jobs:
         run: task package:ubuntu:verify-cache
       - name: Build and verify Debian package
         if: ${{ steps.jammy-cache-verify.outcome != 'success' }}
-        run: pnpm nx run desktop:package-ubuntu --output-style=static
+        env:
+          DIAGNOSE_RUST_CACHE: ${{ inputs.diagnose-rust-cache || false }}
+        run: |
+          if [[ "$DIAGNOSE_RUST_CACHE" == true ]]; then
+            export CARGO_LOG=cargo::core::compiler::fingerprint=info
+          fi
+          pnpm nx run desktop:package-ubuntu --output-style=static
       - name: Gate the release ABI and capture one immutable runtime-test artifact
         run: |
           package=$(task --silent package:deb:path)
@@ -388,7 +384,7 @@ jobs:
           cp -- "$package" ubuntu-package/
           (cd ubuntu-package && sha256sum -- *.deb > SHA256SUMS && sha256sum --check SHA256SUMS)
       - name: Save verified Jammy build outputs
-        if: ${{ steps.jammy-cache-key.outputs.key != '' && steps.jammy-cache-restore.outputs.cache-hit != 'true' }}
+        if: ${{ steps.jammy-cache-key.outputs.key != '' && steps.jammy-cache-restore.outputs.cache-hit != 'true' && !inputs.diagnose-rust-cache }}
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
