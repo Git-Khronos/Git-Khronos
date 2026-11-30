@@ -1,0 +1,35 @@
+name: Prepare Linux CI checks
+description: Prepare the locked JavaScript and Rust toolchains and signed Ubuntu libraries for Desktop CI
+inputs:
+  rust-cache-prefix:
+    description: Independent Cargo cache namespace for this check
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v6
+      with:
+        version: 12.23.0
+    - uses: actions/setup-node@v6
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+    - uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: 1.100.1
+        components: clippy,rustfmt
+    - uses: Swatinem/rust-cache@v2
+      with:
+        prefix-key: ${{ inputs.rust-cache-prefix }}
+    - name: Install Linux build prerequisites
+      shell: bash
+      run: |
+        set -euo pipefail
+        # Keep Ubuntu's configured mirrors and signed security updates.
+        sources=/etc/apt/sources.list.d/ubuntu.sources
+        test -s "$sources"
+        apt_sources=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-)
+        sudo apt-get "${apt_sources[@]}" -o APT::Update::Error-Mode=any update
+        sudo apt-get "${apt_sources[@]}" install --yes libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf git-lfs openssh-client gnupg gpgsm openssl libssl-dev pkg-config
+    - run: pnpm install --frozen-lockfile
+      shell: bash

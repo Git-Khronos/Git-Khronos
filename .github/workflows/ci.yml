@@ -75,6 +75,31 @@ jobs:
       - name: Verify discard path boundaries on Windows
         run: pnpm exec nx exec -p desktop --excludeTaskDependencies -- cargo test -p git-khronos-git-core discard_refuses_a_parent_symlink_swapped_after_review -- --nocapture
 
+  linux-static:
+    name: Linux renderer budgets, Rust lint and IPC contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CARGO_BUILD_JOBS: "1"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/linux-ci-checks
+        with:
+          rust-cache-prefix: static-line-tables-v1
+      - name: Check production renderer budgets
+        run: pnpm nx run desktop:build:production --output-style=static
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && hashFiles('dist/apps/desktop/initial-renderer.json') != '' }}
+        with:
+          name: initial-renderer-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: dist/apps/desktop/initial-renderer.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Verify generated IPC, TypeScript, and Rust static checks
+        run: pnpm nx run-many -t check -p contracts desktop --output-style=static
+
   linux-checks:
     name: Linux TypeScript, Rust and harness checks
     runs-on: ubuntu-24.04
@@ -85,40 +110,9 @@ jobs:
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v6
-      - uses: pnpm/action-setup@v6
+      - uses: ./.github/actions/linux-ci-checks
         with:
-          version: 12.23.0
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: 1.100.1
-          components: clippy,rustfmt
-      - uses: Swatinem/rust-cache@v2
-        with:
-          prefix-key: checks-line-tables-v1
-      - name: Install Linux build prerequisites
-        run: |
-          set -euo pipefail
-          # None of these dependencies come from runner-vendor repositories.
-          # Keep Ubuntu's configured mirrors and signed security updates.
-          sources=/etc/apt/sources.list.d/ubuntu.sources
-          test -s "$sources"
-          apt_sources=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-)
-          sudo apt-get "${apt_sources[@]}" -o APT::Update::Error-Mode=any update
-          sudo apt-get "${apt_sources[@]}" install --yes libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf git-lfs openssh-client gnupg gpgsm openssl libssl-dev pkg-config
-      - run: pnpm install --frozen-lockfile
-      - name: Check production renderer budgets
-        run: pnpm nx run desktop:build:production --output-style=static
-      - uses: actions/upload-artifact@v6
-        if: ${{ !cancelled() && hashFiles('dist/apps/desktop/initial-renderer.json') != '' }}
-        with:
-          name: initial-renderer-${{ github.run_id }}-attempt-${{ github.run_attempt }}
-          path: dist/apps/desktop/initial-renderer.json
-          if-no-files-found: error
-          retention-days: 14
+          rust-cache-prefix: checks-line-tables-v1
       - name: Fingerprint renderer unit-test inputs on trusted dev runs
         if: ${{ github.repository == 'Git-Khronos/Git-Khronos' && github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
         id: renderer-unit-key
@@ -135,14 +129,13 @@ jobs:
         with:
           path: ${{ runner.temp }}/gk-renderer-unit-cache/${{ steps.renderer-unit-key.outputs.key }}.passed
           key: ${{ steps.renderer-unit-key.outputs.key }}
-      - name: Verify generated IPC, TypeScript, Rust, and harness tests
+      - name: Verify TypeScript, Rust, and harness tests
         env:
           GK_RENDERER_UNIT_CACHE_DIR: ${{ runner.temp }}/gk-renderer-unit-cache
           GK_RENDERER_UNIT_CACHE_KEY: ${{ steps.renderer-unit-key.outputs.key }}
         run: |
           mkdir -p "$RUNNER_TEMP/git-khronos-tests"
           df -h . "$RUNNER_TEMP"
-          pnpm nx run-many -t check -p contracts desktop --output-style=static
           TMPDIR="$RUNNER_TEMP/git-khronos-tests" pnpm nx run desktop:test --output-style=static --skipNxCache
           # Keep the workspace feature graph from desktop:test; package-only
           # selection recompiles git-core under a different dependency graph.
@@ -251,19 +244,20 @@ jobs:
   checks:
     # Preserve the existing check name even when callers require it in rulesets.
     name: Checks and renderer acceptance
-    needs: [linux-checks, renderer]
+    needs: [linux-static, linux-checks, renderer]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Require successful checks and all Chromium shards
+      - name: Require successful static checks, tests, and all Chromium shards
         env:
           CHECKS_RESULT: ${{ needs.linux-checks.result }}
+          STATIC_RESULT: ${{ needs.linux-static.result }}
           RENDERER_RESULT: ${{ needs.renderer.result }}
         run: |
-          printf 'Linux checks: %s\nRenderer matrix: %s\n' "$CHECKS_RESULT" "$RENDERER_RESULT"
-          test "$CHECKS_RESULT" = success && test "$RENDERER_RESULT" = success
+          printf 'Linux static checks: %s\nLinux tests: %s\nRenderer matrix: %s\n' "$STATIC_RESULT" "$CHECKS_RESULT" "$RENDERER_RESULT"
+          test "$STATIC_RESULT" = success && test "$CHECKS_RESULT" = success && test "$RENDERER_RESULT" = success
 
   packaged-regressions:
     name: Debian package regression fixtures

@@ -3517,14 +3517,19 @@ is not an application transport regression or a successful qualification.
 
 ## CI Rust build footprint
 
-The checks job builds serially with line-table debug information for Cargo's
+The static and behavioral jobs run in parallel, in independent checkouts. The
+static job verifies production renderer budgets, generated IPC, TypeScript, and
+Rust formatting/lints. The other job runs the workspace tests and focused
+integration fixtures. The existing aggregate check requires both jobs and the
+Chromium matrix to pass. Each job builds serially with line-table debug information for Cargo's
 `dev` and `test` profiles. This retains source-line backtraces without full type
 and variable debug information. It does not disable debug assertions, overflow
 checks or tests. Local developer defaults and the packaged release profile are
 unchanged. See the [Cargo profile reference](https://doc.rust-lang.org/cargo/reference/profiles.html).
 
-The checks cache uses the `checks-line-tables-v1` prefix, preventing restoration
-of the previous full-debug target cache when establishing the smaller profile.
+The behavioral job keeps the `checks-line-tables-v1` cache prefix, and the static
+job uses `static-line-tables-v1` so their compiled targets do not compete for
+the same cache entry.
 The [Rust cache action](https://github.com/Swatinem/rust-cache) includes Cargo
 environment values in its cache identity. Disk availability is recorded before
 verification and after releasing checked desktop artifacts. A CI disk-exhaustion

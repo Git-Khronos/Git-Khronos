@@ -625,6 +625,32 @@ test('the graphics compatibility action leaves the default launcher and URI rout
     + 'Exec=env WEBKIT_DISABLE_COMPOSITING_MODE=1 git-khronos');
 });
 
+test('Desktop CI runs independent static and behavioral checks without weakening the aggregate gate', async () => {
+  const ci = (await readFile(join(repositoryRoot, '.github/workflows/ci.yml'), 'utf8')).replaceAll('\r\n', '\n');
+  const [statics, tail] = ci.split('\n  linux-static:\n')[1].split('\n  linux-checks:\n');
+  const tests = tail.split('\n  renderer:\n')[0];
+  for (const job of [statics, tests]) {
+    assert.doesNotMatch(job, /^\s*needs:/m);
+    assert.match(job, /uses: \.\/\.github\/actions\/linux-ci-checks/);
+  }
+  assert.match(statics, /rust-cache-prefix: static-line-tables-v1/);
+  assert.match(tests, /rust-cache-prefix: checks-line-tables-v1/);
+  assert.match(statics, /pnpm nx run desktop:build:production/);
+  assert.match(statics, /pnpm nx run-many -t check -p contracts desktop/);
+  assert.match(tests, /pnpm nx run desktop:test --output-style=static --skipNxCache/);
+  assert.match(tests, /discard_large_nested_untracked_batch_and_recover_exact_bytes/);
+  assert.doesNotMatch(tests, /pnpm nx run-many -t check/);
+  const gateJob = ci.split('\n  checks:\n')[1].split('\n  packaged-regressions:\n')[0];
+  assert.match(gateJob, /name: Checks and renderer acceptance\n\s+needs: \[linux-static, linux-checks, renderer\]\n\s+if: always\(\)/);
+  const gate = gateJob.split('        run: |\n')[1]?.replace(/^          /gm, '');
+  assert.ok(gate);
+  const allPassed = { STATIC_RESULT: 'success', CHECKS_RESULT: 'success', RENDERER_RESULT: 'success' };
+  assert.equal(spawnSync('bash', ['-c', gate], { env: { ...process.env, ...allPassed }}).status, 0);
+  for (const key of Object.keys(allPassed)) {
+    assert.equal(spawnSync('bash', ['-c', gate], { env: { ...process.env, ...allPassed, [key]: 'failure' }}).status, 1);
+  }
+});
+
 test('Debian package recommends git-email for mail submission without requiring it', async () => {
   const config = JSON.parse(await readFile(join(repositoryRoot, 'apps/desktop/src-tauri/tauri.conf.json'), 'utf8'));
   const jammy = JSON.parse(await readFile(join(repositoryRoot, 'packaging/linux/ubuntu-jammy.conf.json'), 'utf8'));
