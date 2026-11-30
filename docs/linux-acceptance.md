@@ -1,14 +1,22 @@
 # Linux packaged acceptance
 
-## Renderer unit-test CI cache
+## Exact renderer test caches
 
 Trusted pushes and manual runs on the official `dev` branch can reuse a
 successful renderer **unit-test** result when source, test fixtures,
 configuration, lockfile, toolchain and runner image match. The cache stores
-only an exact-key success marker, not executable output. Pull requests run
-these tests fresh, as do the browser shards, native package checks, and
-signed-release qualification. Compare the unit-test step's cache hit/miss
-and elapsed time separately from full CI wall time.
+only an exact-key success marker, not executable output.
+
+On the same trusted branch, browser shards can reuse a JSON receipt for the
+exact Git tree, Node and pnpm versions, Ubuntu runner image and installed
+packages, worker count, and shard. Each runner still launches Chromium
+successfully and resolves its current case list before it checks the receipt.
+Only a completed run where every planned case passed once can publish one.
+The receipt binds the resolved case list and identifies its original run and
+attempt; missing or invalid receipts fall back to the full shard. A different
+tree, even a documentation change, intentionally runs the browser tests fresh.
+Pull requests, the renderer benchmark, native package and ABI checks, and
+signed-release qualification do not use browser result receipts.
 
 ## Fast feedback
 

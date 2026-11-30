@@ -177,6 +177,10 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
+    env:
+      WORKERS: ${{ inputs.renderer-workers || '2' }}
+      SHARD: ${{ matrix.shard }}
+      SHARD_TOTAL: ${{ strategy.job-total }}
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v6
@@ -191,16 +195,38 @@ jobs:
         run: bash tools/install-ci-chromium.sh
       - name: Verify Chromium can launch before loading renderer tests
         run: node tools/check-renderer-browser.mjs chromium
+      - name: Fingerprint the exact renderer shard on trusted dev runs
+        if: ${{ github.repository == 'Git-Khronos/Git-Khronos' && github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+        id: renderer-ci-key
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          key="$(node tools/renderer-ci-receipt.mjs key)"
+          printf 'key=%s\n' "$key" >> "$GITHUB_OUTPUT"
+      - name: Restore successful results for this exact renderer shard
+        if: ${{ steps.renderer-ci-key.outputs.key != '' }}
+        id: renderer-ci-cache
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.renderer-ci-key.outputs.key }}
+          path: ${{ runner.temp }}/${{ steps.renderer-ci-key.outputs.key }}.passed.json
       - name: Run the renderer acceptance shard
+        id: renderer-ci-test
         env:
           NODE_OPTIONS: --max-old-space-size=2048
-          WORKERS: ${{ inputs.renderer-workers || '2' }}
-          SHARD: ${{ matrix.shard }}
-          SHARD_TOTAL: ${{ strategy.job-total }}
+          GK_RENDERER_CI_KEY: ${{ steps.renderer-ci-key.outputs.key }}
           GIT_KHRONOS_RENDERER_OUTPUT_DIR: test-results/renderer/shard-${{ matrix.shard }}
           GIT_KHRONOS_RENDERER_REPORT_DIR: test-results/renderer-report/shard-${{ matrix.shard }}
           GIT_KHRONOS_RENDERER_PROGRESS_FILE: test-results/renderer-progress/shard-${{ matrix.shard }}.json
         run: bash tools/run-ci-renderer-shard.sh
+      - name: Save complete renderer shard success
+        if: ${{ steps.renderer-ci-test.outputs.receipt-created == 'true' && steps.renderer-ci-cache.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.renderer-ci-key.outputs.key }}
+          path: ${{ runner.temp }}/${{ steps.renderer-ci-key.outputs.key }}.passed.json
       - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}
         with:

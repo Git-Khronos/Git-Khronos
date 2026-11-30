@@ -10,12 +10,69 @@ import test from 'node:test';
 import { currentBootId, processStart } from './validation-status.mjs';
 import { validationSourceFingerprint } from './validation-source.mjs';
 import { requireValidationSnapshotSpace } from './validation-space.mjs';
+import { rendererCiKey } from './renderer-ci-receipt.mjs';
 import RendererProgress from './renderer-progress-reporter.cjs';
 
 const launcher = fileURLToPath(new URL('./run-validation.mjs', import.meta.url));
 
 const readStatus = directory => JSON.parse(execFileSync(process.execPath,
   [launcher, 'status', directory], { encoding: 'utf8' }));
+
+test('renderer CI fingerprints isolate source, runtime, sharding and worker count', () => {
+  const tree = 'a'.repeat(40);
+  const runtime = ['linux', 'x64', 'node', 'image', 'packages'];
+  const base = rendererCiKey(tree, runtime, '1', '6', '2');
+  assert.match(base, /^renderer-ci-v1-[0-9a-f]{64}$/);
+  assert.equal(base, rendererCiKey(tree, runtime, '1', '6', '2'));
+  for (const [source, env, shard, total, workers] of [
+    ['b'.repeat(40), runtime, '1', '6', '2'],
+    [tree, [...runtime, 'different image'], '1', '6', '2'],
+    [tree, runtime, '2', '6', '2'],
+    [tree, runtime, '1', '8', '2'],
+    [tree, runtime, '1', '6', '4'],
+  ]) assert.notEqual(base, rendererCiKey(source, env, shard, total, workers));
+  assert.throws(() => rendererCiKey(tree, [...runtime, ''], '1', '6', '2'), /incomplete/);
+});
+
+test('renderer CI only reuses complete successful results for the same case plan', t => {
+  const root = mkdtempSync(join(tmpdir(), 'gk-renderer-ci-receipt-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cli = fileURLToPath(new URL('./renderer-ci-receipt.mjs', import.meta.url));
+  const file = join(root, 'result.json');
+  const progress = join(root, 'progress.json');
+  const plan = join(root, 'plan');
+  const selected = '  [chromium] › one.spec.ts:1:1 › one\n  [chromium] › one.spec.ts:2:1 › two\n';
+  writeFileSync(plan, selected);
+  const key = rendererCiKey('a'.repeat(40), ['runtime'], '1', '6', '2');
+  const run = (mode, env = {}) => spawnSync(process.execPath, [cli, mode, file, plan], {
+    encoding: 'utf8',
+    env: { ...process.env, GK_RENDERER_CI_KEY: key, GITHUB_RUN_ID: '500', GITHUB_RUN_ATTEMPT: '2',
+      GIT_KHRONOS_RENDERER_PROGRESS_FILE: progress, ...env },
+  });
+  const complete = {
+    version: 1, totalTests: 2, testsReported: 2, attemptsReported: 2, playwrightStatus: 'passed',
+    activeAttempts: 0, latestOutcomes: { passed: 2, failed: 0, timedOut: 0, skipped: 0, interrupted: 0 },
+  };
+  for (const overrides of [
+    { attemptsReported: 3 }, { activeAttempts: 1 }, { totalTests: 3 }, { testsReported: 1 },
+    { playwrightStatus: 'failed' }, { latestOutcomes: { ...complete.latestOutcomes, skipped: 1 } },
+  ]) {
+    writeFileSync(progress, JSON.stringify({ ...complete, ...overrides }));
+    assert.equal(run('save').status, 1);
+    assert.ok(!existsSync(file));
+  }
+  writeFileSync(progress, JSON.stringify(complete));
+  assert.equal(run('save').status, 0);
+  const hit = run('restore');
+  assert.equal(hit.status, 0);
+  assert.match(hit.stdout, /2 exact renderer results from run 500, attempt 2/);
+  assert.equal(run('restore', { GK_RENDERER_CI_KEY: key.replace(/.$/, key.endsWith('a') ? 'b' : 'a') }).status, 1);
+  writeFileSync(plan, selected.replace(' › two', ' › changed'));
+  assert.equal(run('restore').status, 1);
+  writeFileSync(plan, selected);
+  writeFileSync(file, '{corrupt');
+  assert.equal(run('restore').status, 1);
+});
 
 test('renderer snapshot space uses free blocks available to the invoking user on the run filesystem', () => {
   const blocksAtFloor = 524288n;
