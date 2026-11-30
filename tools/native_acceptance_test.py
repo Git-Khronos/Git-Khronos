@@ -622,6 +622,22 @@ class PackageIdentityTests(unittest.TestCase):
             self.assertIn("requires --suite full --headless on an extracted package", stderr.getvalue())
             package.assert_not_called()
 
+    def test_ci_full_lanes_require_delegated_file_tools_and_an_exact_archive(self):
+        for arguments in (
+            ["--package", "candidate.deb", "--expect-package-sha256", "a" * 64],
+            ["--delegate-file-tools"],
+            ["--delegate-file-tools", "--package", "candidate.deb"],
+        ):
+            with self.subTest(arguments=arguments), \
+                    patch("sys.argv", ["native_acceptance.py", "--suite", "full", "--headless",
+                                      "--ci-full-lane=toolkit", *arguments]), \
+                    patch("native_acceptance.expected_debian_package") as package, \
+                    redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as failure:
+                main()
+            self.assertEqual(failure.exception.code, 2)
+            self.assertIn("requires --delegate-file-tools and a checksum-pinned archive", stderr.getvalue())
+            package.assert_not_called()
+
     def test_optimized_python_cannot_announce_or_run_native_acceptance(self):
         script = Path(__file__).with_name("native_acceptance.py")
         with tempfile.TemporaryDirectory() as directory:

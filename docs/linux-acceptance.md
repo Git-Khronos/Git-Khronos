@@ -36,10 +36,13 @@ does not use this CI output cache.
 
 The Jammy extracted-package tests and the installed Ubuntu/Debian matrix
 start independently after the package build uploads the verified archive.
-The primary Jammy lane runs WebKitGTK acceptance. Three independent lanes
-cover launcher and file tools, signing and reviews, and GitLab. Each verifies
-the same archive independently. The existing **Jammy package and native
-acceptance** status requires the build, every lane, and package regressions.
+The primary Jammy lane runs WebKitGTK smoke and, on full runs, the standalone
+worktree, setup, and remote-review workflows. The full toolkit runs in its
+own lane with the same smoke setup and a private fixture session. Three
+other lanes cover launcher and file tools, signing and reviews, and GitLab.
+Every lane verifies the same archive independently. The existing **Jammy
+package and native acceptance** status requires the build, every lane,
+and package regressions. Unsplit local and release acceptance remain available.
 
 In the first hosted comparison of `dev` push runs (`46034264516` before
 the split, `46044831941` after), the first installed lane started **13 s**
@@ -2172,8 +2175,11 @@ with two browser workers per shard and no retries. A manual run can select
 The [two-worker repeat](https://github.com/Git-Khronos/Git-Khronos/actions/runs/46516681140)
 passed on the same commit as the [one-worker baseline](https://github.com/Git-Khronos/Git-Khronos/actions/runs/46512372191),
 cutting the slowest of the previous four renderer steps from 18:58 to 10:49.
-Measure the six-shard layout on hosted CI before attributing additional gains
-to it. Each shard logs its worker and logical CPU counts.
+The [first six-shard run](https://github.com/Git-Khronos/Git-Khronos/actions/runs/46523403434)
+passed all 3,024 identical case IDs and further reduced the slowest renderer
+step to 7:57. That run's Jammy package job failed on an unrelated upstream HTTP
+503; it is renderer evidence, not a green qualification or full CI timing.
+Each shard logs its worker and logical CPU counts.
 In a sequential local Chromium run, the same 24 menu tests passed in 42.6 s
 with one worker and 35.8 s with two. This was a focused sample, with the
 single-worker run first and a native package build active in the background.

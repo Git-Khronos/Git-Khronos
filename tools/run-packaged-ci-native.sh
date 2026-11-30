@@ -2,8 +2,8 @@
 # Run the packaged Python harness without a JavaScript checkout install.
 set -euo pipefail
 
-if (( $# < 3 || $# > 4 )); then
-  echo "Usage: $0 <suite> <package.deb> <sha256> [--delegate-file-tools]" >&2
+if (( $# < 3 || $# > 5 )); then
+  echo "Usage: $0 <suite> <package.deb> <sha256> [--delegate-file-tools [--ci-full-lane=toolkit|--ci-full-lane=reviews]]" >&2
   exit 2
 fi
 suite=$1
@@ -16,6 +16,10 @@ if [[ ! "$suite" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ || ! -f "$package" || ! "$checksum"
 fi
 if (( $# )) && [[ "$suite:$1" != full:--delegate-file-tools ]]; then
   echo 'Only the full suite can delegate file tools.' >&2
+  exit 2
+fi
+if (( $# == 2 )) && [[ "$2" != --ci-full-lane=toolkit && "$2" != --ci-full-lane=reviews ]]; then
+  echo 'Expected a supported CI full lane.' >&2
   exit 2
 fi
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"

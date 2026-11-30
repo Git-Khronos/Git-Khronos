@@ -324,11 +324,12 @@ test('packaged CI gates both runtime lanes on one verified archive, not on each 
   assert.match(native, /persist-credentials: false/);
   assert.match(producer, /node tools\/check-linux-abi\.mjs[\s\S]*?sha256sum --check SHA256SUMS\)[\s\S]*?name: ubuntu-package\n\s+path: ubuntu-package\/\*/);
   assert.match(native, /needs: packaged-build\n\s+if: \$\{\{ !cancelled\(\) \}\}/);
-  assert.match(native, /fail-fast: false\n\s+matrix:\n\s+lane: \[primary, file-tools, signing-and-reviews, gitlab\]/);
+  assert.match(native, /fail-fast: false\n\s+matrix:\n\s+lane: .*'\["primary","full-toolkit","file-tools","signing-and-reviews","gitlab"\]' \|\| '\["primary","file-tools","signing-and-reviews","gitlab"\]'/);
   assert.match(native, /Run packaged WebKitGTK acceptance\n\s+if: matrix\.lane == 'primary'/);
   assert.match(native, /uses: \.\/\.github\/actions\/qualification-git-lfs/);
   assert.ok(native.indexOf('uses: ./.github/actions/qualification-git-lfs') < native.indexOf('Run packaged WebKitGTK acceptance'));
-  assert.match(native, /if \[\[ "\$NATIVE_SUITE" == full \]\]; then args\+=\(--delegate-file-tools\); fi/);
+  assert.match(native, /if \[\[ "\$NATIVE_SUITE" == full \]\]; then args\+=\(--delegate-file-tools --ci-full-lane=reviews\); fi/);
+  assert.match(native, /if: matrix\.lane == 'full-toolkit'\n\s+run: \|\n\s+test "\$NATIVE_SUITE" = full\n\s+bash tools\/run-packaged-ci-native\.sh "\$NATIVE_SUITE" "\$PACKAGE" "\$PACKAGE_SHA256" --delegate-file-tools --ci-full-lane=toolkit/);
   assert.doesNotMatch(native, /pnpm|actions\/setup-node/);
   const dispatched = [...native.matchAll(/bash tools\/run-packaged-ci-native\.sh ([a-z-]+) "\$PACKAGE" "\$PACKAGE_SHA256"/g)]
     .map(([, suite]) => suite);

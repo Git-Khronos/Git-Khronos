@@ -414,7 +414,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [primary, file-tools, signing-and-reviews, gitlab]
+        lane: ${{ fromJSON(github.event_name != 'pull_request' && (github.event_name != 'workflow_dispatch' || inputs['native-suite'] == 'full') && '["primary","full-toolkit","file-tools","signing-and-reviews","gitlab"]' || '["primary","file-tools","signing-and-reviews","gitlab"]') }}
     env:
       NATIVE_SUITE: ${{ github.event_name == 'pull_request' && 'smoke' || (github.event_name == 'workflow_dispatch' && inputs['native-suite'] || 'full') }}
       GIT_KHRONOS_CI_NATIVE_USER: gk-native-ci
@@ -481,8 +481,13 @@ jobs:
         run: |
           # The required file-tools lane runs against this same package.
           args=()
-          if [[ "$NATIVE_SUITE" == full ]]; then args+=(--delegate-file-tools); fi
+          if [[ "$NATIVE_SUITE" == full ]]; then args+=(--delegate-file-tools --ci-full-lane=reviews); fi
           bash tools/run-packaged-ci-native.sh "$NATIVE_SUITE" "$PACKAGE" "$PACKAGE_SHA256" "${args[@]}"
+      - name: Run packaged WebKitGTK toolkit acceptance
+        if: matrix.lane == 'full-toolkit'
+        run: |
+          test "$NATIVE_SUITE" = full
+          bash tools/run-packaged-ci-native.sh "$NATIVE_SUITE" "$PACKAGE" "$PACKAGE_SHA256" --delegate-file-tools --ci-full-lane=toolkit
       - name: Verify packaged browser and file manager handoffs
         if: matrix.lane == 'file-tools'
         run: |
