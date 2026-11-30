@@ -304,6 +304,10 @@ test('packaged CI gates both runtime lanes on one verified archive, not on each 
   assert.match(producer, /test "\$ID:\$VERSION_ID:\$\(dpkg --print-architecture\)" = ubuntu:22\.04:amd64/);
   assert.ok(producer.indexOf('Bootstrap the Jammy build container') < producer.indexOf('actions/checkout@v6'));
   assert.match(producer, /prefix-key: packaged-jammy-container-v1/);
+  assert.match(producer, /id: jammy-cache-verify[\s\S]*?run: task package:ubuntu:verify-cache/);
+  assert.match(producer, /name: Build and verify Debian package\n\s+if: \$\{\{ steps\.jammy-cache-verify\.outcome != 'success' \}\}/);
+  assert.doesNotMatch(producer, /restore-keys:/);
+  assert.ok(producer.indexOf('node tools/check-linux-abi.mjs "$package"') < producer.indexOf('Save verified Jammy build outputs'));
   for (const lane of [producer, native]) {
     assert.match(lane, /apt-get install --yes --no-install-recommends[^\n]*\bgnupg\b[\s\S]*uses: \.\/\.github\/actions\/jammy-git/);
   }
@@ -1358,6 +1362,63 @@ test('Jammy records an exact package only after host and ABI gates and cannot re
   assert.deepEqual((await f.calls()).slice(-2), ['build', 'verify']);
   f.ok(['--force', ...jammy], env);
   assert.deepEqual((await f.calls()).slice(-2), ['build', 'abi']);
+});
+
+test('Jammy Git provisioning fetches signed indexes once on success and refuses persistent failure', async () => {
+  const action = await readFile(join(repositoryRoot, '.github/actions/jammy-git/action.yml'), 'utf8');
+  const recipe = action.split('run: |\n')[1].replace(/^        /gm, '')
+    .replace('. /etc/os-release', 'ID=ubuntu; VERSION_ID=22.04');
+  for (const [failures, expectedUpdates, status] of [[0, 1, 0], [1, 2, 0], [3, 3, 1]]) {
+    const result = spawnSync('bash', ['-c', `
+      attempts=0
+      sudo() {
+        printf 'sudo %s\\n' "$*"
+        if [[ "${'$'}{!#}" == update ]]; then
+          attempts=$((attempts + 1))
+          ((attempts > FAIL_UPDATES))
+        fi
+      }
+      sleep() { :; }
+      dpkg-query() { printf '%s\\n' '1:2.39.0'; }
+      dpkg() { :; }
+      git() { :; }
+      ${recipe}
+    `], { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted', FAIL_UPDATES: String(failures) } });
+    assert.equal(result.status, status, result.stderr);
+    assert.equal((result.stdout.match(/APT::Update::Error-Mode=any/g) ?? []).length, expectedUpdates);
+    assert.match(result.stdout, /add-apt-repository --yes --no-update ppa:git-core\/ppa/);
+    assert.equal(result.stdout.includes('install --yes git'), status === 0);
+  }
+});
+
+test('Jammy CI keys use the build source checksum and restored outputs must pass the receipt check', async t => {
+  const f = await fixture(t);
+  const env = { EXPECT_JAMMY: '1' };
+  const source = () => {
+    const result = f.run(['--silent', 'package:ubuntu:source-checksum'], env);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const verify = () => f.run(['package:ubuntu:verify-cache'], env);
+  const checksum = source();
+  assert.match(checksum, /^ubuntu-jammy:[0-9a-f]+$/);
+  assert.notEqual(verify().status, 0);
+  f.ok(['package:ubuntu'], env);
+  const receipt = JSON.parse(await readFile(join(f.root, 'target/release/.git-khronos-package-build.v1.json'), 'utf8'));
+  assert.equal(receipt.checksum, checksum);
+  await f.put('docs/owned.md', 'documentation only');
+  assert.equal(source(), checksum);
+  assert.equal(verify().status, 0);
+  assert.equal(await f.builds(), 1);
+  const renderer = 'dist/apps/desktop/browser/index.html';
+  const original = await readFile(join(f.root, renderer), 'utf8');
+  await f.put(renderer, 'tampered output');
+  assert.match(verify().stderr, /Package outputs differ from the completed build receipt/);
+  await f.put(renderer, original);
+  assert.equal(verify().status, 0);
+  await f.put('apps/desktop/src/main.ts', 'changed renderer source');
+  assert.notEqual(source(), checksum);
+  assert.match(verify().stderr, /does not match these source inputs/);
 });
 
 test('AppImage fails before compiling if the file command is missing', () => {

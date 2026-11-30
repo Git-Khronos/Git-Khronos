@@ -222,6 +222,27 @@ tasks:
     cmds:
       - bash tools/build-linux-package.sh ubuntu-jammy "ubuntu-jammy:{{.CHECKSUM}}" "{{.TAURI_CONFIG}}"
 
+  package:ubuntu:source-checksum:
+    desc: Print the current Jammy package source checksum
+    platforms: [linux]
+    method: checksum
+    sources: *debian_build_sources
+    # Compute Task's source checksum, but never skip printing it.
+    status: ['exit 1']
+    cmds:
+      - printf '%s\n' 'ubuntu-jammy:{{.CHECKSUM}}'
+
+  package:ubuntu:verify-cache:
+    desc: Check restored Jammy package outputs against the current source and build receipt
+    platforms: [linux]
+    method: checksum
+    sources: *debian_build_sources
+    # Restored bytes need verification even when sources have not changed.
+    status: ['exit 1']
+    cmds:
+      - bash tools/require-ubuntu-jammy.sh
+      - node tools/package-build-receipt.mjs check "ubuntu-jammy:{{.CHECKSUM}}"
+
   package:appimage:
     aliases: [package:appimage:path]
     desc: Build an executable AppImage on the Ubuntu 22.04 amd64 compatibility baseline

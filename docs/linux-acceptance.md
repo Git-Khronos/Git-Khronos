@@ -25,6 +25,15 @@ the native reports and failure diagnostics, not a second copy of the archive.
 Download the failing lane and the build artifact from the same run. Older
 runs used a single `packaged-native-<suite>-<run-id>` artifact.
 
+On trusted `dev` runs, the Jammy producer may restore only an exact match
+for Task's package source checksum and the provisioned toolchain and system
+package versions. It saves completed package outputs and their build
+receipt, not Cargo intermediates. Reuse requires the current source,
+build configuration, and output digests to match the receipt. CI still
+checks the package ABI and creates fresh runtime reports. A miss or
+failed verification triggers a fresh build. The signed release workflow
+does not use this CI output cache.
+
 The Jammy extracted-package tests and the installed Ubuntu/Debian matrix
 start independently after the package build uploads the verified archive.
 The primary Jammy lane runs WebKitGTK acceptance. Three independent lanes

@@ -335,7 +335,49 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Prefetch locked Cargo metadata for offline package notices
         run: cargo metadata --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu > /dev/null
+      - name: Fingerprint the Jammy build inputs on trusted dev runs
+        if: ${{ github.repository == 'Git-Khronos/Git-Khronos' && github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+        id: jammy-cache-key
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          fingerprint=$({
+            task --silent package:ubuntu:source-checksum
+            rustc -vV
+            cargo --version
+            node --version
+            pnpm --version
+            task --version
+            git --version
+            sha256sum .github/workflows/ci.yml .github/actions/jammy-git/action.yml \
+              .github/actions/jammy-python/action.yml .github/actions/jammy-python/setup.sh
+            dpkg-query -W -f='${binary:Package}\t${Version}\n' | LC_ALL=C sort
+          } | sha256sum)
+          printf 'key=jammy-ci-package-v1-%s\n' "${fingerprint%% *}" >> "$GITHUB_OUTPUT"
+      - name: Restore exact Jammy build outputs
+        if: ${{ steps.jammy-cache-key.outputs.key != '' }}
+        id: jammy-cache-restore
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.jammy-cache-key.outputs.key }}
+          path: &jammy-ci-cache-outputs |
+            target/release/git-khronos
+            target/release/.git-khronos-package-build.v1.json
+            target/release/bundle/deb/*.deb
+            target/package-assets/changelog.gz
+            target/package-assets/git-khronos.1.gz
+            target/package-assets/rust-dependency-notices.json.gz
+            target/package-assets/frontend-dependency-notices.txt.gz
+            dist/apps/desktop/3rdpartylicenses.txt
+            dist/apps/desktop/browser/index.html
+      - name: Verify the restored Jammy build receipt
+        if: ${{ steps.jammy-cache-restore.outputs.cache-hit == 'true' }}
+        id: jammy-cache-verify
+        continue-on-error: true
+        run: task package:ubuntu:verify-cache
       - name: Build and verify Debian package
+        if: ${{ steps.jammy-cache-verify.outcome != 'success' }}
         run: pnpm nx run desktop:package-ubuntu --output-style=static
       - name: Gate the release ABI and capture one immutable runtime-test artifact
         run: |
@@ -344,6 +386,13 @@ jobs:
           node tools/check-linux-abi.mjs "$package" > ubuntu-package/abi-build.json
           cp -- "$package" ubuntu-package/
           (cd ubuntu-package && sha256sum -- *.deb > SHA256SUMS && sha256sum --check SHA256SUMS)
+      - name: Save verified Jammy build outputs
+        if: ${{ steps.jammy-cache-key.outputs.key != '' && steps.jammy-cache-restore.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.jammy-cache-key.outputs.key }}
+          path: *jammy-ci-cache-outputs
       - uses: actions/upload-artifact@v6
         with:
           name: ubuntu-package
