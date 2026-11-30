@@ -6,7 +6,7 @@ on:
       renderer-shards:
         description: Independent hosted runners
         required: true
-        default: "6"
+        default: "8"
         type: choice
         options: ["4", "6", "8"]
       renderer-workers:

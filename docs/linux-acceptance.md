@@ -18,6 +18,16 @@ tree, even a documentation change, intentionally runs the browser tests fresh.
 Pull requests, the renderer benchmark, native package and ABI checks, and
 signed-release qualification do not use browser result receipts.
 
+Desktop CI uses eight Chromium shards with two workers each. Hosted
+[run 46534671250](https://github.com/Git-Khronos/Git-Khronos/actions/runs/46534671250)
+passed the same 3,024 case IDs as the six-shard baseline, once each, in
+8 min 33 s from the first job start to the last finish. The longest job
+took 7 min 55 s. In the separate
+[worker comparison](https://github.com/Git-Khronos/Git-Khronos/actions/runs/46534018504),
+four workers sped up three matched six-shard jobs, but eight shards with
+two workers provided a faster measured renderer gate without increasing
+browser concurrency on each runner. These timings are renderer-only.
+
 ## Fast feedback
 
 The **Fast feedback** workflow runs contract TypeScript and adapter checks, renderer unit tests and

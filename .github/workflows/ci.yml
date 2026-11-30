@@ -180,7 +180,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       WORKERS: ${{ inputs.renderer-workers || '2' }}
       SHARD: ${{ matrix.shard }}
