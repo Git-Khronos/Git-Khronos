@@ -206,9 +206,15 @@ def occupied_branch_navigation(driver, fixtures, report):
             driver.context_click('.branch-item[aria-label="Local branch ' + ref + '"]')
             # Checkout can be a write when a branch is free: never replay this click.
             driver.click_visible('.graph-action-menu button', 'Checkout branch')
-        driver.wait('return !!document.querySelector(' + json.dumps(review) + ')')
-        text = driver.script('return document.querySelector(arguments[0]).textContent', review)
-        assert str(active) in text and str(target) in text and ref in text, text
+        # WebKit can see the static dialog before Angular has written its
+        # bindings. Observe the complete review in a single read, preserving
+        # exact paths (including whitespace) and never replaying the action.
+        driver.wait(f"""const dialog = document.querySelector({json.dumps(review)});
+          if (!dialog?.getClientRects().length) return false;
+          const [current, owner] = dialog.querySelectorAll(':scope > p > code');
+          return current?.textContent === {json.dumps(str(active))}
+            && owner?.textContent === {json.dumps(str(target))}
+            && dialog.querySelector('#checkout-worktree-scope > strong')?.textContent === {json.dumps(ref)};""")
 
     def at(path):
         driver.wait('return document.querySelector(".status-repository-path")?.textContent === ' + json.dumps(str(path)))
