@@ -12,13 +12,13 @@ and elapsed time separately from full CI wall time.
 
 ## Fast feedback
 
-The **Fast feedback** workflow runs contract checks, renderer unit tests and
+The **Fast feedback** workflow runs contract TypeScript and adapter checks, renderer unit tests and
 type checks, and fourteen daily-driver Chromium smoke cases in two independent
 jobs. Docs-only changes do not trigger it. Each job has a ten-minute
 timeout; a timeout is not a pass. It runs
 alongside full Desktop CI and is not a substitute for any promotion or
-release check. Only the full workflow runs the complete Chromium, Rust, and
-installed-package matrices.
+release check. Only the full workflow regenerates IPC from Rust and runs
+the complete Chromium, Rust, and installed-package matrices.
 
 On a manual full Desktop CI run, `diagnose-rust-cache=true` skips the finished
 Jammy package cache (both restore and save) but keeps the dependency cache.
@@ -2192,6 +2192,10 @@ shards or test the packaged app's system WebKitGTK and native bridge.
 Desktop CI runs six Playwright shards on independent Ubuntu 24.04 runners,
 with two browser workers per shard and no retries. A manual run can select
 `renderer-workers=1` for diagnosis without changing the test list or gate.
+The manual **Renderer benchmark** workflow uses the same launcher, case
+selection, browser and timing reports, without rebuilding a package. It
+supports four, six, or eight runners and one, two, or four workers per runner.
+Its result is not a full Desktop CI or release qualification.
 The [two-worker repeat](https://github.com/Git-Khronos/Git-Khronos/actions/runs/46516681140)
 passed on the same commit as the [one-worker baseline](https://github.com/Git-Khronos/Git-Khronos/actions/runs/46512372191),
 cutting the slowest of the previous four renderer steps from 18:58 to 10:49.

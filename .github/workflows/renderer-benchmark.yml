@@ -1,0 +1,76 @@
+name: Renderer benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      renderer-shards:
+        description: Independent hosted runners
+        required: true
+        default: "6"
+        type: choice
+        options: ["4", "6", "8"]
+      renderer-workers:
+        description: Chromium workers per runner (four is experimental)
+        required: true
+        default: "2"
+        type: choice
+        options: ["1", "2", "4"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: renderer-benchmark-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NX_DAEMON: "false"
+  NX_ISOLATE_PLUGINS: "false"
+
+jobs:
+  renderer-benchmark:
+    name: Renderer benchmark (${{ matrix.shard }}/${{ strategy.job-total }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.renderer-shards == '4' && '[1,2,3,4]' || inputs.renderer-shards == '8' && '[1,2,3,4,5,6,7,8]' || '[1,2,3,4,5,6]') }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.23.0
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: bash tools/install-ci-chromium.sh
+      - run: node tools/check-renderer-browser.mjs chromium
+      - name: Run the renderer acceptance shard
+        env:
+          NODE_OPTIONS: --max-old-space-size=2048
+          WORKERS: ${{ inputs.renderer-workers }}
+          SHARD: ${{ matrix.shard }}
+          SHARD_TOTAL: ${{ strategy.job-total }}
+          GIT_KHRONOS_RENDERER_OUTPUT_DIR: test-results/renderer/shard-${{ matrix.shard }}
+          GIT_KHRONOS_RENDERER_REPORT_DIR: test-results/renderer-report/shard-${{ matrix.shard }}
+          GIT_KHRONOS_RENDERER_PROGRESS_FILE: test-results/renderer-progress/shard-${{ matrix.shard }}.json
+        run: bash tools/run-ci-renderer-shard.sh
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: renderer-progress-${{ github.run_id }}-attempt-${{ github.run_attempt }}-shard-${{ matrix.shard }}
+          path: test-results/renderer-progress/
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: renderer-benchmark-failure-${{ github.run_id }}-attempt-${{ github.run_attempt }}-shard-${{ matrix.shard }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7

@@ -381,11 +381,18 @@ test('packaged CI gates the native lanes on one verified archive and not on each
   const check = native.match(/id: verify-native-package\n\s+run: \|\n([\s\S]*?)(?=      - name:)/)?.[1].replace(/^          /gm, '');
   assert.ok(check);
   assert.match(native, /if: \$\{\{ !cancelled\(\) && steps\.verify-native-package\.outcome == 'success' \}\}[\s\S]*?name: packaged-native-[^\n]+\n\s+path: test-results\/native\/\n/);
-  assert.match(ci, /TIMEFORMAT='Renderer process timing: wall=%3R s user=%3U s system=%3S s'\n\s+time pnpm nx run desktop:e2e --output-style=stream --skipNxCache/);
+  const rendererRunner = await readFile(join(repositoryRoot, 'tools/run-ci-renderer-shard.sh'), 'utf8');
+  const benchmark = await readFile(join(repositoryRoot, '.github/workflows/renderer-benchmark.yml'), 'utf8');
+  assert.match(ci, /run: bash tools\/run-ci-renderer-shard\.sh/);
+  assert.match(benchmark, /run: bash tools\/run-ci-renderer-shard\.sh/);
+  assert.match(benchmark, /on:\n  workflow_dispatch:/);
+  assert.doesNotMatch(benchmark, /Jammy package|packaged-build|Checks and renderer acceptance|pull_request:|\n  push:/);
+  assert.match(rendererRunner, /TIMEFORMAT='Renderer process timing: wall=%3R s user=%3U s system=%3S s'\ntime pnpm nx run desktop:e2e --output-style=stream --skipNxCache/);
   assert.match(ci, /shard: \[1, 2, 3, 4, 5, 6\]/);
   assert.match(ci, /WORKERS: \$\{\{ inputs\.renderer-workers \|\| '2' \}\}/);
-  assert.match(ci, /\[\[ "\$WORKERS" == 1 \|\| "\$WORKERS" == 2 \]\]/);
-  assert.match(ci, /--test-list "\$plan\/selected" --workers="\$WORKERS" --retries=0/);
+  assert.match(rendererRunner, /\[\[ "\$WORKERS" == 1 \|\| "\$WORKERS" == 2 \|\| "\$WORKERS" == 4 \]\]/);
+  assert.match(rendererRunner, /diff -u "\$plan\/selected"/);
+  assert.match(rendererRunner, /--test-list "\$plan\/selected" --workers="\$WORKERS" --retries=0/);
   assert.match(native, /- name: Run required packaged file tools acceptance\n\s+if: matrix\.lane == 'file-tools'\n\s+run: bash tools\/run-packaged-ci-native\.sh file-tools "\$PACKAGE" "\$PACKAGE_SHA256"\n/);
   for (const line of native.split('\n').filter(line => /pnpm nx run .*desktop:native-|--suite gitlab/.test(line))) {
     assert.ok(line.endsWith('--package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"'), line);
@@ -2802,6 +2809,11 @@ test('renderer CI scopes Chromium dependency installation to the signed Ubuntu a
   assert.match(ci, /run: bash tools\/install-ci-chromium\.sh/);
   assert.match(fast, /run: bash tools\/install-ci-chromium\.sh/);
   assert.equal((fast.match(/timeout-minutes: 10/g) ?? []).length, 2);
+  assert.match(fast, /run: pnpm nx run contracts:fast-check --output-style=static/);
+  const contracts = JSON.parse(await readFile(join(repositoryRoot, 'libs/contracts/project.json'), 'utf8'));
+  assert.doesNotMatch(contracts.targets['fast-check'].options.commands.join('\n'), /generate-ipc\.mjs --check|\bcargo\b/);
+  assert.deepEqual(contracts.targets.check.dependsOn, ['fast-check']);
+  assert.equal(contracts.targets.check.options.command, 'node tools/generate-ipc.mjs --check');
   assert.match(fast, /desktop:e2e:smoke [^\n]*--workers=2 --retries=0/);
   const recipe = (await readFile(join(repositoryRoot, 'tools/install-ci-chromium.sh'), 'utf8'))
     .replace('sources=/etc/apt/sources.list.d/ubuntu.sources', 'sources="$FIXTURE_SOURCES"');
