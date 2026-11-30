@@ -34,6 +34,11 @@ The cold package step also logs Cargo fingerprint invalidations automatically
 when the dependency cache reports an exact hit, so a cache restore can be
 distinguished from actual compiler reuse. Logging does not change compiler
 flags or the package and ABI checks.
+The dependency cache is segmented by the installed Jammy package versions
+and by native discovery variables, including `PKG_CONFIG_*` and `OPENSSL_*`.
+In hosted run 46534301769, Cargo reported that 17 build units were invalidated
+by the old hosted Python `PKG_CONFIG_PATH` even though the archive cache hit.
+The old cache namespace is not reused for new dependency builds.
 
 Linux Desktop CI runs the filtered LFS, signing, and large discard tests
 with the same locked Cargo workspace selection as the ordinary Rust suite.

@@ -306,7 +306,8 @@ test('packaged CI gates the native lanes on one verified archive and not on each
   assert.match(producer, /defaults:\n\s+run:\n\s+shell: bash/);
   assert.match(producer, /test "\$ID:\$VERSION_ID:\$\(dpkg --print-architecture\)" = ubuntu:22\.04:amd64/);
   assert.ok(producer.indexOf('Bootstrap the Jammy build container') < producer.indexOf('actions/checkout@v6'));
-  assert.match(producer, /prefix-key: packaged-jammy-container-v1/);
+  assert.match(producer, /id: jammy-system-key[\s\S]*?dpkg-query -W -f=.*\| LC_ALL=C sort \| sha256sum/);
+  assert.match(producer, /prefix-key: packaged-jammy-container-v2\n\s+key: \$\{\{ steps\.jammy-system-key\.outputs\.key \}\}\n\s+env-vars: CARGO CC CFLAGS CXX CMAKE RUST PKG_CONFIG OPENSSL/);
   assert.match(producer, /id: jammy-cache-verify[\s\S]*?run: task package:ubuntu:verify-cache/);
   assert.match(producer, /uses: Swatinem\/rust-cache@v2\n\s+id: jammy-rust-cache\n\s+if: \$\{\{ steps\.jammy-cache-verify\.outcome != 'success' \}\}/);
   assert.match(producer, /name: Prefetch locked Cargo metadata for offline package notices\n\s+if: \$\{\{ steps\.jammy-cache-verify\.outcome != 'success' \}\}/);

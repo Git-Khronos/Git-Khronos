@@ -333,10 +333,18 @@ jobs:
           export DEBIAN_FRONTEND=noninteractive
           apt-get install --yes libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf git-lfs openssh-client gnupg gpgsm fakeroot desktop-file-utils libglib2.0-bin openssl libssl-dev pkg-config dbus
       - run: pnpm install --frozen-lockfile
+      - name: Fingerprint the Jammy system dependencies
+        id: jammy-system-key
+        run: |
+          set -euo pipefail
+          fingerprint=$(dpkg-query -W -f='${binary:Package}\t${Version}\n' | LC_ALL=C sort | sha256sum)
+          printf 'key=%s\n' "${fingerprint%% *}" >> "$GITHUB_OUTPUT"
       - name: Fingerprint the Jammy build inputs on trusted dev runs
         if: ${{ github.repository == 'Git-Khronos/Git-Khronos' && github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
         id: jammy-cache-key
         continue-on-error: true
+        env:
+          JAMMY_SYSTEM_KEY: ${{ steps.jammy-system-key.outputs.key }}
         run: |
           set -euo pipefail
           fingerprint=$({
@@ -350,7 +358,7 @@ jobs:
             node tools/jammy-ci-build-recipe.mjs
             sha256sum tools/jammy-ci-build-recipe.mjs tools/cli-entry.mjs \
               .github/actions/jammy-python/action.yml .github/actions/jammy-python/setup.sh
-            dpkg-query -W -f='${binary:Package}\t${Version}\n' | LC_ALL=C sort
+            printf '%s\n' "$JAMMY_SYSTEM_KEY"
           } | sha256sum)
           printf 'key=jammy-ci-package-v1-%s\n' "${fingerprint%% *}" >> "$GITHUB_OUTPUT"
       - name: Restore exact Jammy build outputs
@@ -379,7 +387,9 @@ jobs:
         id: jammy-rust-cache
         if: ${{ steps.jammy-cache-verify.outcome != 'success' }}
         with:
-          prefix-key: packaged-jammy-container-v1
+          prefix-key: packaged-jammy-container-v2
+          key: ${{ steps.jammy-system-key.outputs.key }}
+          env-vars: CARGO CC CFLAGS CXX CMAKE RUST PKG_CONFIG OPENSSL
       - name: Prefetch locked Cargo metadata for offline package notices
         if: ${{ steps.jammy-cache-verify.outcome != 'success' }}
         run: cargo metadata --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu > /dev/null
