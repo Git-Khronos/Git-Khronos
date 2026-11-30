@@ -527,12 +527,13 @@ jobs:
         run: |
           set -euo pipefail
           export DEBIAN_FRONTEND=noninteractive
-          apt-get install --yes webkit2gtk-driver xvfb xauth libxtst6 git-lfs openssh-client openssh-server gnupg gpgsm fakeroot desktop-file-utils libglib2.0-bin libayatana-appindicator3-1 librsvg2-2 openssl libssl-dev pkg-config dbus
+          # GitLab acceptance inspects the package with readelf.
+          apt-get install --yes webkit2gtk-driver xvfb xauth libxtst6 git-lfs openssh-client openssh-server gnupg gpgsm fakeroot desktop-file-utils libglib2.0-bin libayatana-appindicator3-1 librsvg2-2 openssl libssl-dev pkg-config dbus binutils
           useradd --create-home --password '' "$GIT_KHRONOS_CI_NATIVE_USER"
           install -d -m 1777 /tmp/.X11-unix
           install -d -m 0755 /run/sshd
           install -d -o "$GIT_KHRONOS_CI_NATIVE_USER" -g "$GIT_KHRONOS_CI_NATIVE_USER" test-results/native
-          for tool in WebKitWebDriver dbus-daemon dbus-send dbus-run-session; do
+          for tool in WebKitWebDriver dbus-daemon dbus-send dbus-run-session readelf; do
             command -v "$tool"
           done
       - uses: actions/download-artifact@v7

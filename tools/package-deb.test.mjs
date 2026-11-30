@@ -968,6 +968,7 @@ esac
     'dbus-daemon': '#!/bin/sh\nexit 99\n',
     'dbus-send': '#!/bin/sh\nexit 99\n',
     'dbus-run-session': '#!/bin/sh\nexit 99\n',
+    readelf: '#!/bin/sh\nexit 99\n',
     'dpkg-query': `#!/bin/sh
 case "$*" in
   *libwebkit2gtk-4.1-0) printf '%s' "$RUNTIME_VERSION" ;;
@@ -1053,10 +1054,11 @@ esac
   const buildCalls = await readFile(buildLog, 'utf8');
   assert.match(buildCalls, / webkit2gtk-driver /);
   assert.match(buildCalls, / dbus\s/);
+  assert.match(buildCalls, / binutils\s/);
   assert.match(buildCalls, /^useradd --create-home --password  gk-native-ci$/m);
   assert.match(buildCalls, /^install -d -o gk-native-ci -g gk-native-ci test-results\/native$/m);
   assert.doesNotMatch(buildCalls, / dbus-(?:daemon|bin)(?:\s|$)/);
-  for (const tool of ['WebKitWebDriver', 'dbus-daemon', 'dbus-send', 'dbus-run-session']) {
+  for (const tool of ['WebKitWebDriver', 'dbus-daemon', 'dbus-send', 'dbus-run-session', 'readelf']) {
     assert.ok(build.stdout.includes(join(bin, tool)), `Missing Jammy discovery check for ${tool}`);
   }
 
