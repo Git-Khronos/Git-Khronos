@@ -559,11 +559,7 @@ jobs:
           name: jammy-ci-webdriver
           path: ${{ runner.temp }}/jammy-ci-webdriver
       - name: Verify and install the shared Tauri WebDriver bridge
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/jammy-ci-webdriver"
-          test "$(cat SHA256SUMS)" = "$(sha256sum -- tauri-driver)"
-          install -m 0755 tauri-driver /usr/local/bin/tauri-driver
+        run: bash tools/install-ci-webdriver.sh "$RUNNER_TEMP/jammy-ci-webdriver"
       - uses: actions/download-artifact@v7
         with:
           name: ubuntu-package
@@ -653,8 +649,10 @@ jobs:
 
   linux-runtime:
     name: Ubuntu and Debian exact-artifact acceptance
-    needs: packaged-build
+    needs: [packaged-build, jammy-webdriver]
+    if: ${{ !cancelled() && needs.packaged-build.result == 'success' }}
     uses: ./.github/workflows/linux-package-acceptance.yml
     with:
       artifact-name: ubuntu-package
       ref: ${{ github.sha }}
+      shared-webdriver-artifact: ${{ needs.jammy-webdriver.result == 'success' && 'jammy-ci-webdriver' || '' }}

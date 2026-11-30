@@ -343,7 +343,7 @@ test('packaged CI gates the native lanes on one verified archive and not on each
   assert.match(native, /needs: \[packaged-build, jammy-lfs, jammy-webdriver\]\n\s+if: \$\{\{ !cancelled\(\) \}\}/);
   assert.match(native, /if \[\[ "\$DRIVER_RESULT" != success \]\]; then[\s\S]*?exit 1/);
   assert.match(native, /name: jammy-ci-webdriver\n\s+path: \$\{\{ runner\.temp \}\}\/jammy-ci-webdriver/);
-  assert.match(native, /test "\$\(cat SHA256SUMS\)" = "\$\(sha256sum -- tauri-driver\)"\n\s+install -m 0755 tauri-driver \/usr\/local\/bin\/tauri-driver/);
+  assert.match(native, /bash tools\/install-ci-webdriver\.sh "\$RUNNER_TEMP\/jammy-ci-webdriver"/);
   assert.doesNotMatch(native, /cargo install|dtolnay\/rust-toolchain/);
   assert.match(native, /fail-fast: false\n\s+matrix:\n\s+lane: .*'\["primary","toolkit-editing","toolkit-workspace","toolkit-operations","file-tools","signing-and-reviews","gitlab"\]' \|\| '\["primary","file-tools","signing-and-reviews","gitlab"\]'/);
   assert.match(native, /Run packaged WebKitGTK acceptance\n\s+if: matrix\.lane == 'primary'/);
@@ -390,7 +390,8 @@ test('packaged CI gates the native lanes on one verified archive and not on each
     }
   }
   assert.match(native, /if \[\[ "\$BUILD_RESULT" != success \]\]; then[\s\S]*?exit 1/);
-  assert.match(installed, /needs: packaged-build\n[\s\S]*?artifact-name: ubuntu-package/);
+  assert.match(installed, /needs: \[packaged-build, jammy-webdriver\]\n[\s\S]*?artifact-name: ubuntu-package/);
+  assert.match(installed, /shared-webdriver-artifact: \$\{\{ needs\.jammy-webdriver\.result == 'success' && 'jammy-ci-webdriver' \|\| '' \}\}/);
   assert.match(native, /uses: actions\/download-artifact@v7\n\s+with:\n\s+name: ubuntu-package\n\s+path: ubuntu-package/);
   const check = native.match(/id: verify-native-package\n\s+run: \|\n([\s\S]*?)(?=      - name:)/)?.[1].replace(/^          /gm, '');
   assert.ok(check);
@@ -940,7 +941,9 @@ test('installed CI pins native runs to the Debian entry of a verified multi-asse
 
 test('Linux runtime CI provisions authenticated X11, D-Bus and matching WebDriver packages', async (t) => {
   const workflow = (await readFile(join(repositoryRoot, '.github/workflows/linux-package-acceptance.yml'), 'utf8')).replaceAll('\r\n', '\n');
-  const step = workflow.match(/      - name: Install runtime acceptance prerequisites\n([\s\S]*?)(?=      - name:)/)?.[1];
+  assert.equal((workflow.match(/USE_SHARED_WEBDRIVER: \$\{\{ inputs\.shared-webdriver-artifact != '' && !inputs\.expect-update-trust \}\}/g) ?? []).length, 2);
+  assert.equal((workflow.match(/bash tools\/install-ci-webdriver\.sh "\$RUNNER_TEMP\/shared-webdriver"/g) ?? []).length, 2);
+  const step = workflow.match(/      - name: Install runtime acceptance prerequisites\n([\s\S]*?)(?=      - )/)?.[1];
   assert.ok(step, 'Missing runtime prerequisite step');
   assert.match(step, /UBUNTU_RELEASE: \$\{\{ matrix\.ubuntu \}\}/);
   const script = step.split('        run: |\n')[1]?.replace(/^          /gm, '')
@@ -1004,6 +1007,14 @@ esac
     assert.doesNotMatch(calls, / iproute2 util-linux/);
     assert.match(calls, /cargo install tauri-driver --locked --version 2\.0\.6/);
     await writeFile(log, '');
+    const shared = spawnSync('bash', ['-c', script], {
+      encoding: 'utf8', env: { ...env, USE_SHARED_WEBDRIVER: 'true' },
+    });
+    assert.equal(shared.status, 0, shared.stderr);
+    const sharedCalls = await readFile(log, 'utf8');
+    assert.match(sharedCalls, new RegExp(`install --yes ${expected} libwebkit2gtk-4\\.1-0 `));
+    assert.doesNotMatch(sharedCalls, /cargo install/);
+    await writeFile(log, '');
     const trusted = spawnSync('bash', ['-c', script], {
       encoding: 'utf8', env: { ...env, EXPECT_UPDATE_TRUST: 'true' },
     });
@@ -1063,7 +1074,7 @@ esac
     assert.ok(build.stdout.includes(join(bin, tool)), `Missing Jammy discovery check for ${tool}`);
   }
 
-  const debianStep = workflow.match(/      - name: Install Debian runtime acceptance prerequisites\n([\s\S]*?)(?=      - name:)/)?.[1];
+  const debianStep = workflow.match(/      - name: Install Debian runtime acceptance prerequisites\n([\s\S]*?)(?=      - )/)?.[1];
   assert.ok(debianStep, 'Missing Debian runtime prerequisite step');
   assert.match(debianStep, /DEBIAN_RELEASE: \$\{\{ matrix\.debian \}\}/);
   const debianScript = debianStep.split('        run: |\n')[1]?.replace(/^          /gm, '');
@@ -1086,6 +1097,14 @@ esac
     assert.match(calls, /install -d -m 0755 \/run\/sshd/);
     assert.match(calls, /dbus-daemon dbus-bin/);
     assert.match(calls, /cargo install tauri-driver --locked --version 2\.0\.6/);
+    const shared = spawnSync('bash', ['-c', debianScript], {
+      encoding: 'utf8', env: { ...env, USE_SHARED_WEBDRIVER: 'true', COMMAND_LOG: `${log}-shared` },
+    });
+    assert.equal(shared.status, 0, shared.stderr);
+    assert.doesNotMatch(shared.stdout, /cargo|rustup/);
+    const sharedCalls = await readFile(`${log}-shared`, 'utf8');
+    assert.match(sharedCalls, new RegExp(`install --yes ${expected} libwebkit2gtk-4\\.1-0`));
+    assert.doesNotMatch(sharedCalls, /cargo install/);
     const mismatch = spawnSync('bash', ['-c', debianScript], {
       encoding: 'utf8', env: { ...env, COMMAND_LOG: `${log}-mismatch`, RUNTIME_VERSION: '2.50.0-1' },
     });
@@ -1101,12 +1120,39 @@ esac
   assert.match(debianWorkflow, /strategy:\n      fail-fast: false\n      matrix:\n        debian:/);
   const bootstrap = debianWorkflow.match(/      - name: Bootstrap tools for Debian container actions\n([\s\S]*?)(?=      - (?:name:|uses:))/)?.[1];
   assert.ok(bootstrap, 'Missing Debian container action prerequisites');
-  assert.match(bootstrap, /apt-get install --yes ca-certificates curl gcc git libc6-dev tar xz-utils/);
+  assert.match(bootstrap, /compiler_tools=\(gcc libc6-dev\)/);
+  assert.match(bootstrap, /apt-get install --yes ca-certificates curl git tar xz-utils "\$\{compiler_tools\[@\]\}"/);
   const bootstrapIndex = debianWorkflow.indexOf('Bootstrap tools for Debian container actions');
   for (const action of ['actions/setup-node@v6', 'dtolnay/rust-toolchain@master', 'Swatinem/rust-cache@v2']) {
     assert.ok(bootstrapIndex < debianWorkflow.indexOf(action), `Debian bootstrap must precede ${action}`);
   }
   assert.match(workflow, /name: debian-\$\{\{ matrix\.debian \}\}-runtime-\$\{\{ github\.run_id \}\}\n\s+path: \|\n\s+test-results\/native\/\*\*\n\s+ubuntu-package\/abi-runtime\.json/);
+});
+
+test('shared CI WebDriver verifies exact bytes before installing or launching the bridge', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'git-khronos-shared-webdriver-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const bin = join(root, 'bin');
+  await mkdir(bin);
+  const script = (await readFile(join(repositoryRoot, 'tools/install-ci-webdriver.sh'), 'utf8'))
+    .replaceAll('/usr/local/bin/tauri-driver', '"$TEST_DESTINATION"');
+  const driver = join(root, 'tauri-driver');
+  const destination = join(bin, 'tauri-driver');
+  const payload = '#!/bin/sh\ntest "$1" = --help\n';
+  await writeFile(driver, payload);
+  const digest = createHash('sha256').update(payload).digest('hex');
+  await writeFile(join(root, 'SHA256SUMS'), `${digest}  tauri-driver\n`);
+  await writeFile(join(bin, 'sudo'), '#!/bin/sh\nexec "$@"\n', { mode: 0o755 });
+  const run = () => spawnSync('bash', ['-c', script, 'install-ci-webdriver', root], {
+    encoding: 'utf8',
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TEST_DESTINATION: destination },
+  });
+  const valid = run();
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.equal(await readFile(destination, 'utf8'), payload);
+  await writeFile(driver, '#!/bin/sh\nexit 0\n');
+  assert.notEqual(run().status, 0);
+  assert.equal(await readFile(destination, 'utf8'), payload);
 });
 
 test('Jammy CI restores known dpkg hooks after successful and failed fixture runs', async (t) => {

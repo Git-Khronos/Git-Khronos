@@ -127,8 +127,12 @@ its own provisioning and acceptance gates.
 Desktop CI compiles the pinned Tauri WebDriver bridge once in the same Jammy
 image, in parallel with the package. Each extracted-package lane requires the
 tool job to pass, verifies the downloaded bridge against its SHA-256 manifest,
-and installs it before launching WebKit. Signed release and separately installed
-runtime qualification retain their own provisioning.
+and installs it before launching WebKit. Desktop CI's installed Ubuntu and
+Debian lanes use the same verified bridge when it is available. If the bridge
+job fails, the installed matrix can still build its own pinned bridge for
+diagnostics; the Jammy native gate cannot pass. All installed lanes still
+provision and verify their own matching WebKitGTK and WebKitWebDriver.
+Signed release qualification always builds its own pinned bridge.
 The aggregate gate also runs on Ubuntu
 24.04; it does not build or execute the package. It still requires
 the build, every Jammy lane, and the fixtures to succeed. In run

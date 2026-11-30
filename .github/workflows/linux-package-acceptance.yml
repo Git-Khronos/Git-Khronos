@@ -12,6 +12,9 @@ on:
       expect-update-trust:
         type: boolean
         default: false
+      shared-webdriver-artifact:
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -30,6 +33,8 @@ jobs:
             || '[{"ubuntu":"24.04","lane":"workspace-review"},{"ubuntu":"24.04","lane":"file-review"},{"ubuntu":"24.04","lane":"history-review"}]') }}
     runs-on: ubuntu-${{ matrix.ubuntu }}
     timeout-minutes: 45
+    env:
+      USE_SHARED_WEBDRIVER: ${{ inputs.shared-webdriver-artifact != '' && !inputs.expect-update-trust }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -59,9 +64,11 @@ jobs:
         with:
           python-version-file: .github/python-version
       - uses: dtolnay/rust-toolchain@master
+        if: env.USE_SHARED_WEBDRIVER != 'true'
         with:
           toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
+        if: env.USE_SHARED_WEBDRIVER != 'true'
         with:
           prefix-key: ubuntu-runtime-${{ matrix.ubuntu }}
       - name: Install runtime acceptance prerequisites
@@ -102,7 +109,17 @@ jobs:
             echo "WebKitWebDriver and WebKitGTK runtime versions differ." >&2
             exit 1
           fi
-          cargo install tauri-driver --locked --version 2.0.6
+          if [[ "${USE_SHARED_WEBDRIVER:-false}" != true ]]; then
+            cargo install tauri-driver --locked --version 2.0.6
+          fi
+      - uses: actions/download-artifact@v7
+        if: env.USE_SHARED_WEBDRIVER == 'true'
+        with:
+          name: ${{ inputs.shared-webdriver-artifact }}
+          path: ${{ runner.temp }}/shared-webdriver
+      - name: Verify and install the shared Tauri WebDriver bridge
+        if: env.USE_SHARED_WEBDRIVER == 'true'
+        run: bash tools/install-ci-webdriver.sh "$RUNNER_TEMP/shared-webdriver"
       - name: Check Jammy ABI and install the unchanged Debian package
         id: package_install
         run: |
@@ -227,6 +244,8 @@ jobs:
       matrix:
         debian: ["12", "13"]
     timeout-minutes: 45
+    env:
+      USE_SHARED_WEBDRIVER: ${{ inputs.shared-webdriver-artifact != '' && !inputs.expect-update-trust }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -252,14 +271,18 @@ jobs:
         run: |
           set -euo pipefail
           apt-get update
-          apt-get install --yes ca-certificates curl gcc git libc6-dev tar xz-utils
+          compiler_tools=()
+          if [[ "${USE_SHARED_WEBDRIVER:-false}" != true ]]; then compiler_tools=(gcc libc6-dev); fi
+          apt-get install --yes ca-certificates curl git tar xz-utils "${compiler_tools[@]}"
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
       - uses: dtolnay/rust-toolchain@master
+        if: env.USE_SHARED_WEBDRIVER != 'true'
         with:
           toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
+        if: env.USE_SHARED_WEBDRIVER != 'true'
         with:
           prefix-key: debian-runtime-${{ matrix.debian }}
       - name: Install Debian runtime acceptance prerequisites
@@ -290,10 +313,21 @@ jobs:
             echo "WebKitWebDriver and WebKitGTK runtime versions differ." >&2
             exit 1
           fi
-          for tool in cargo rustup; do
-            command -v "$tool"
-          done
-          cargo install tauri-driver --locked --version 2.0.6
+          if [[ "${USE_SHARED_WEBDRIVER:-false}" != true ]]; then
+            for tool in cargo rustup; do
+              command -v "$tool"
+            done
+            cargo install tauri-driver --locked --version 2.0.6
+          fi
+      - uses: actions/download-artifact@v7
+        if: env.USE_SHARED_WEBDRIVER == 'true'
+        with:
+          name: ${{ inputs.shared-webdriver-artifact }}
+          path: ${{ runner.temp }}/shared-webdriver
+      - name: Verify and install the shared Tauri WebDriver bridge
+        if: env.USE_SHARED_WEBDRIVER == 'true'
+        shell: bash
+        run: bash tools/install-ci-webdriver.sh "$RUNNER_TEMP/shared-webdriver"
       - name: Check Jammy ABI and install the unchanged Debian package
         id: package_install
         shell: bash
