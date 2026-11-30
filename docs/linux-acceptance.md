@@ -8,8 +8,12 @@ configuration, lockfile, toolchain and runner image match. The cache stores
 only an exact-key success marker, not executable output.
 
 On the same trusted branch, browser shards can reuse a JSON receipt for the
-exact Git tree, Node and pnpm versions, Ubuntu runner image and installed
-packages, worker count, and shard. Each runner still launches Chromium
+exact Git tree, Node and pnpm versions, Ubuntu runner image and relevant
+installed packages, worker count, and shard. The Ubuntu 24.04 fingerprint
+excludes only the AWS/Azure VM provisioning package differences identified
+by the [runner inventory probe](https://github.com/Git-Khronos/Git-Khronos/actions/runs/46537372484).
+Browser libraries, fonts, and unrecognized package changes still invalidate
+the receipt. Each runner still launches Chromium
 successfully and resolves its current case list before it checks the receipt.
 Only a completed run where every planned case passed once can publish one.
 The receipt binds the resolved case list and identifies its original run and

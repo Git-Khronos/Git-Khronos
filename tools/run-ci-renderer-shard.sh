@@ -15,7 +15,7 @@ pnpm exec playwright test --list --reporter=line --test-list "$plan/selected" > 
 diff -u "$plan/selected" <(sed -n '/^  \[chromium\] › /p' "$plan/resolved")
 key=${GK_RENDERER_CI_KEY:-}
 receipt=
-if [[ "$key" =~ ^renderer-ci-v1-[0-9a-f]{64}$ ]]; then
+if [[ "$key" =~ ^renderer-ci-v2-[0-9a-f]{64}$ ]]; then
   receipt="$RUNNER_TEMP/$key.passed.json"
   if [[ -f "$receipt" ]] && node tools/renderer-ci-receipt.mjs restore "$receipt" "$plan/selected"; then
     exit 0

@@ -3,8 +3,40 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import { isCliEntry } from './cli-entry.mjs';
 
-const keyPattern = /^renderer-ci-v1-[0-9a-f]{64}$/;
+const keyPattern = /^renderer-ci-v2-[0-9a-f]{64}$/;
 const positiveInt = /^[1-9]\d*$/;
+
+// ubuntu-24.04 can run on AWS or Azure under one image version. This is the
+// observed provider-only delta (boot, VM/volume tooling and debugger extras),
+// not a general exclusion of libraries. Unrecognized packages still invalidate.
+const runnerProvisioning = new Set([
+  'acpid', 'amd64-microcode', 'azure-vm-utils', 'cifs-utils', 'ec2-hibinit-agent',
+  'fio', 'hibagent', 'intel-microcode', 'irqbalance', 'iucode-tool', 'keyutils',
+  'libboost-iostreams1.83.0', 'libboost-thread1.83.0', 'libdaxctl1', 'libgfapi0',
+  'libgfrpc0', 'libgfxdr0', 'libglusterfs0', 'liblldb-16t64', 'liblldb-17t64',
+  'libnbd0', 'libndctl6', 'libpmem1', 'libpmemobj1', 'librados2', 'librbd1',
+  'librdmacm1t64', 'libtalloc2', 'libtss2-rc0t64', 'libwbclient0',
+  'linux-base-sgx', 'linux-cloud-tools-common', 'lsscsi', 'microcode-initrd',
+  'nvme-cli', 'python3-parted', 'python3-passlib', 'walinuxagent',
+]);
+const providerKernelPackage = /^linux-(?:(?:aws|azure)(?:-|$)|(?:headers|image|modules|tools|cloud-tools)(?:-[\d.-]+)?-(?:aws|azure)$)/;
+
+export function rendererSystemPackages(inventory, image) {
+  const rows = new Map();
+  for (const row of inventory.trim().split('\n')) {
+    const [status, name, version, ...extra] = row.split('\t');
+    if (!status || !/^[a-z0-9.+-]+(?::[a-z0-9-]+)?$/.test(name ?? '') || !version || extra.length
+        || rows.has(name)) throw new Error('Invalid renderer package inventory.');
+    rows.set(name, { status, version });
+  }
+  const filtered = [...rows].filter(([name, { status }]) => {
+    const [packageName] = name.split(':');
+    return status === 'installed' && (image !== 'ubuntu24'
+      || (!runnerProvisioning.has(packageName) && !providerKernelPackage.test(packageName)));
+  }).map(([name, { version }]) => [name, version]);
+  if (!filtered.length) throw new Error('Renderer package inventory is empty.');
+  return filtered.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+}
 
 export function rendererCiKey(tree, runtime, shard, total, workers) {
   if (!/^[0-9a-f]{40,64}$/.test(tree) || runtime.some(value => !value)
@@ -13,7 +45,7 @@ export function rendererCiKey(tree, runtime, shard, total, workers) {
     throw new Error('Renderer receipt identity is incomplete.');
   }
   const hash = createHash('sha256').update(JSON.stringify([tree, runtime, shard, total, workers]));
-  return `renderer-ci-v1-${hash.digest('hex')}`;
+  return `renderer-ci-v2-${hash.digest('hex')}`;
 }
 
 export function completeRendererSuite(progress, expected) {
@@ -46,7 +78,8 @@ function run(args, env) {
     if (command('git', ['status', '--porcelain', '--untracked-files=all'])) {
       throw new Error('Renderer receipt requires an unchanged checkout.');
     }
-    const packages = command('dpkg-query', ['-W', '-f=${binary:Package}\t${Version}\n']).split('\n').sort();
+    const inventory = command('dpkg-query', ['-W', '-f=${db:Status-Status}\t${binary:Package}\t${Version}\n']);
+    const packages = rendererSystemPackages(inventory, env.ImageOS);
     console.log(rendererCiKey(command('git', ['rev-parse', 'HEAD^{tree}']),
       [process.platform, process.arch, process.version, command('pnpm', ['--version']),
         env.ImageOS, env.ImageVersion, JSON.stringify(packages)],

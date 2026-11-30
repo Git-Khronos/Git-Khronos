@@ -10,7 +10,7 @@ import test from 'node:test';
 import { currentBootId, processStart } from './validation-status.mjs';
 import { validationSourceFingerprint } from './validation-source.mjs';
 import { requireValidationSnapshotSpace } from './validation-space.mjs';
-import { rendererCiKey } from './renderer-ci-receipt.mjs';
+import { rendererCiKey, rendererSystemPackages } from './renderer-ci-receipt.mjs';
 import RendererProgress from './renderer-progress-reporter.cjs';
 
 const launcher = fileURLToPath(new URL('./run-validation.mjs', import.meta.url));
@@ -22,7 +22,7 @@ test('renderer CI fingerprints isolate source, runtime, sharding and worker coun
   const tree = 'a'.repeat(40);
   const runtime = ['linux', 'x64', 'node', 'image', 'packages'];
   const base = rendererCiKey(tree, runtime, '1', '6', '2');
-  assert.match(base, /^renderer-ci-v1-[0-9a-f]{64}$/);
+  assert.match(base, /^renderer-ci-v2-[0-9a-f]{64}$/);
   assert.equal(base, rendererCiKey(tree, runtime, '1', '6', '2'));
   for (const [source, env, shard, total, workers] of [
     ['b'.repeat(40), runtime, '1', '6', '2'],
@@ -32,6 +32,25 @@ test('renderer CI fingerprints isolate source, runtime, sharding and worker coun
     [tree, runtime, '1', '6', '4'],
   ]) assert.notEqual(base, rendererCiKey(source, env, shard, total, workers));
   assert.throws(() => rendererCiKey(tree, [...runtime, ''], '1', '6', '2'), /incomplete/);
+});
+
+test('renderer CI ignores only observed cloud provisioning deltas on Ubuntu 24', () => {
+  const common = ['installed\tlibasound2t64:amd64\t1.2.11-1',
+    'installed\tlibgtk-3-0t64:amd64\t3.24.41-4', 'installed\tfonts-noto-color-emoji\t2.051-1',
+    'installed\tlinux-libc-dev:amd64\t6.8.0-60', 'installed\tlibnss3:amd64\t3.98-1'];
+  const aws = [...common, 'installed\tlinux-image-7.0.0-1018-aws\t7.0.0-1018',
+    'installed\tlibglusterfs0:amd64\t11.1-4', 'config-files\tobsolete-helper\t1'].join('\n');
+  const azure = [...common, 'installed\tlinux-azure-7.0-headers-7.0.0-1020\t7.0.0-1020',
+    'installed\tlibwbclient0:amd64\t4.19.5-1'].reverse().join('\n');
+  const identity = rendererSystemPackages(aws, 'ubuntu24');
+  assert.deepEqual(identity, rendererSystemPackages(azure, 'ubuntu24'));
+  assert.notDeepEqual(rendererSystemPackages(aws, 'ubuntu26'), rendererSystemPackages(azure, 'ubuntu26'));
+  for (const [from, to] of [['1.2.11-1', '1.2.11-2'], ['3.24.41-4', '3.24.41-5'],
+    ['2.051-1', '2.051-2'], ['6.8.0-60', '6.8.0-61'], ['libnss3', 'libnss4']]) {
+    assert.notDeepEqual(identity, rendererSystemPackages(azure.replace(from, to), 'ubuntu24'));
+  }
+  assert.notDeepEqual(identity, rendererSystemPackages(azure + '\ninstalled\tnew-native-helper\t1', 'ubuntu24'));
+  assert.throws(() => rendererSystemPackages(azure + '\nbad row', 'ubuntu24'), /invalid/i);
 });
 
 test('renderer CI only reuses complete successful results for the same case plan', t => {
