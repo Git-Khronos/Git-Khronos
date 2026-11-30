@@ -90,6 +90,11 @@ drop to a dedicated unprivileged user before running the Python harness
 against the pinned package checksum. They do not install JavaScript
 workspace dependencies. The separately installed runtime matrix retains
 its own provisioning and acceptance gates.
+Desktop CI compiles the pinned Tauri WebDriver bridge once in the same Jammy
+image, in parallel with the package. Each extracted-package lane requires the
+tool job to pass, verifies the downloaded bridge against its SHA-256 manifest,
+and installs it before launching WebKit. Signed release and separately installed
+runtime qualification retain their own provisioning.
 The aggregate gate also runs on Ubuntu
 24.04; it does not build or execute the package. It still requires
 the build, every Jammy lane, and the fixtures to succeed. In run

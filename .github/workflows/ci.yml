@@ -407,9 +407,45 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  jammy-webdriver:
+    name: Prepare the shared Jammy WebDriver bridge
+    runs-on: ubuntu-24.04
+    container:
+      image: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 10
+    steps:
+      - name: Bootstrap the Jammy driver build
+        run: |
+          set -euo pipefail
+          . /etc/os-release
+          test "$ID:$VERSION_ID:$(dpkg --print-architecture)" = ubuntu:22.04:amd64
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get -o APT::Update::Error-Mode=any update
+          apt-get install --yes --no-install-recommends ca-certificates curl build-essential
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - name: Build the pinned bridge
+        run: |
+          set -euo pipefail
+          cargo install tauri-driver --locked --version 2.0.6
+          mkdir -p "$RUNNER_TEMP/jammy-ci-webdriver"
+          cd "$RUNNER_TEMP/jammy-ci-webdriver"
+          install -m 0755 "$(command -v tauri-driver)" tauri-driver
+          sha256sum -- tauri-driver > SHA256SUMS
+      - uses: actions/upload-artifact@v6
+        with:
+          name: jammy-ci-webdriver
+          path: ${{ runner.temp }}/jammy-ci-webdriver/
+          if-no-files-found: error
+          retention-days: 7
+
   packaged-native-lanes:
     name: Jammy native acceptance (${{ matrix.lane }})
-    needs: [packaged-build, jammy-lfs]
+    needs: [packaged-build, jammy-lfs, jammy-webdriver]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     container:
@@ -426,10 +462,11 @@ jobs:
       NATIVE_SUITE: ${{ github.event_name == 'pull_request' && 'smoke' || (github.event_name == 'workflow_dispatch' && inputs['native-suite'] || 'full') }}
       GIT_KHRONOS_CI_NATIVE_USER: gk-native-ci
     steps:
-      - name: Require a successful package build and Git LFS tool
+      - name: Require a successful package build and native tools
         env:
           BUILD_RESULT: ${{ needs.packaged-build.result }}
           LFS_RESULT: ${{ needs.jammy-lfs.result }}
+          DRIVER_RESULT: ${{ needs.jammy-webdriver.result }}
         run: |
           if [[ "$BUILD_RESULT" != success ]]; then
             echo "::error::The Jammy package build did not succeed ($BUILD_RESULT)."
@@ -439,6 +476,10 @@ jobs:
             echo "::error::The pinned Git LFS archive was not available ($LFS_RESULT)."
             exit 1
           fi
+          if [[ "$DRIVER_RESULT" != success ]]; then
+            echo "::error::The pinned Tauri WebDriver bridge was not available ($DRIVER_RESULT)."
+            exit 1
+          fi
       - name: Bootstrap the Jammy native container
         run: |
           set -euo pipefail
@@ -446,15 +487,12 @@ jobs:
           test "$ID:$VERSION_ID:$(dpkg --print-architecture)" = ubuntu:22.04:amd64
           export DEBIAN_FRONTEND=noninteractive
           apt-get -o APT::Update::Error-Mode=any update
-          apt-get install --yes --no-install-recommends ca-certificates git sudo software-properties-common gnupg curl unzip xz-utils zstd libatomic1 build-essential python3
+          apt-get install --yes --no-install-recommends ca-certificates git sudo software-properties-common gnupg curl unzip xz-utils zstd libatomic1 python3
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: ./.github/actions/jammy-git
       - uses: ./.github/actions/jammy-python
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: 1.100.1
       - name: Install WebDriver and native acceptance prerequisites
         run: |
           set -euo pipefail
@@ -475,10 +513,16 @@ jobs:
         uses: ./.github/actions/qualification-git-lfs
         with:
           archive-directory: ${{ runner.temp }}/jammy-ci-lfs
-      - name: Install pinned Tauri WebDriver bridge
+      - uses: actions/download-artifact@v7
+        with:
+          name: jammy-ci-webdriver
+          path: ${{ runner.temp }}/jammy-ci-webdriver
+      - name: Verify and install the shared Tauri WebDriver bridge
         run: |
-          cargo install tauri-driver --locked --version 2.0.6
-          install -m 0755 "$(command -v tauri-driver)" /usr/local/bin/tauri-driver
+          set -euo pipefail
+          cd "$RUNNER_TEMP/jammy-ci-webdriver"
+          test "$(cat SHA256SUMS)" = "$(sha256sum -- tauri-driver)"
+          install -m 0755 tauri-driver /usr/local/bin/tauri-driver
       - uses: actions/download-artifact@v7
         with:
           name: ubuntu-package
