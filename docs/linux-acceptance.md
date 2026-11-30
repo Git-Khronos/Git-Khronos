@@ -35,6 +35,13 @@ when the dependency cache reports an exact hit, so a cache restore can be
 distinguished from actual compiler reuse. Logging does not change compiler
 flags or the package and ABI checks.
 
+Linux Desktop CI runs the filtered LFS, signing, and large discard tests
+with the same locked Cargo workspace selection as the ordinary Rust suite.
+The tests still run fresh, including ignored tests selected explicitly and
+the single-threaded integration fixtures. This reuses the already built
+test binaries instead of compiling the Git core again with a package-only
+dependency graph. The narrower local Nx targets are unchanged.
+
 ## Download hosted CI evidence
 
 By default, a new `dev` push waits behind the running Desktop CI run rather
