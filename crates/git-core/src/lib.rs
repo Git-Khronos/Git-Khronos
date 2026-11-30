@@ -11986,7 +11986,15 @@ mod tests {
                     loop {
                         let stat = match fs::read_to_string(&stat_path) {
                             Ok(stat) => stat,
-                            Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+                            // procfs can also return ESRCH if the helper exits
+                            // after its stat file is opened but before it is read.
+                            Err(error)
+                                if error.kind() == std::io::ErrorKind::NotFound
+                                    || error.raw_os_error()
+                                        == Some(rustix::io::Errno::SRCH.raw_os_error()) =>
+                            {
+                                break;
+                            }
                             Err(error) => panic!("cannot read owned helper {pid} state: {error}"),
                         };
                         let state = stat
