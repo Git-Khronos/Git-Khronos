@@ -188,6 +188,20 @@ Use `task install:linux:dry-run -- "/path/to/package.deb"` to preview a
 specific archive without rebuilding. This previews dependency resolution;
 it does not verify the archive's release signature or provenance.
 
+Local Debian builds from `task package:deb` or `task install:linux` embed the
+official publisher's public key by default. They do not need a private key
+and the local package stays unsigned. After restarting, open **Updates** and
+check manually for a newer signed release; automatic updates remain opt-in.
+For missing-trust testing, build with `GIT_KHRONOS_UPDATER_PUBLIC_KEY= task package:deb`.
+
+The in-app updater only offers newer versions. To switch a local build without
+publisher trust, or replace a local build with the signed release of the same
+version, choose an official release at least as new as your installed build.
+Verify the archive and its adjacent `.deb.sig` with
+`task release:verify-installer -- vX.Y.Z /path/to/package.deb /path/to/publisher.key.pub`,
+then install it with `sudo apt install --reinstall --no-remove /path/to/package.deb`.
+Use a publisher key obtained independently of the update feed.
+
 To actually open a trusted archive without installing it, run
 `task install:linux:preview -- "/path/to/package.deb" "$REVIEWED_SHA256"`
 as your desktop user. Obtain the checksum from a trusted source independently

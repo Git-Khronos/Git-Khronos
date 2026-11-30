@@ -1176,6 +1176,8 @@ if (process.env.FAIL_ABI) process.exit(1);
   await put('apps/desktop/src-tauri/Cargo.toml');
   await put('crates/git-core/src/lib.rs');
   await put('packaging/debian/changelog');
+  await copyFile(join(repositoryRoot, 'packaging/debian/updater-publisher.key.pub'),
+    join(root, 'packaging/debian/updater-publisher.key.pub'));
   await put('bin/pnpm', `#!/usr/bin/env node
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -1201,6 +1203,7 @@ if (process.argv[2] === '--version') {
   const lock = spawnSync('flock', ['-n', '-E', '73', 'target/.git-khronos-linux-package.lock', 'true']);
   if (lock.status !== 73) throw new Error('Package writes started without the workspace lock');
   writeFileSync('build-tmpdir', process.env.TMPDIR);
+  writeFileSync('build-updater-key', process.env.GIT_KHRONOS_UPDATER_PUBLIC_KEY ?? '');
   appendFileSync('calls', 'build\\n');
   if (process.env.PACKAGE_REAL_CARGO) {
     const probe = spawnSync('cargo', ['run', '--release', '--locked', '--offline', '--quiet'], { encoding: 'utf8' });
@@ -1412,12 +1415,14 @@ test('Rust environment overrides invalidate the Debian build even when source fi
 
 test('cache checks reject nonregular receipts and renderer outputs without hanging', { skip: process.platform !== 'linux' }, async (t) => {
   const f = await fixture(t);
-  f.ok();
+  // Direct receipt invocations do not inherit Task's local packaging defaults.
+  const env = { ...process.env, GIT_KHRONOS_UPDATER_PUBLIC_KEY: '' };
+  f.ok(undefined, env);
   const receipt = join(f.root, 'target/release/.git-khronos-package-build.v1.json');
   const renderer = join(f.root, 'dist/apps/desktop/browser/index.html');
   const { checksum } = JSON.parse(await readFile(receipt, 'utf8'));
   const check = () => spawnSync(process.execPath,
-    ['tools/package-build-receipt.mjs', 'check', checksum], { cwd: f.root, encoding: 'utf8', timeout: 2000 });
+    ['tools/package-build-receipt.mjs', 'check', checksum], { cwd: f.root, env, encoding: 'utf8', timeout: 2000 });
   for (const [file, message] of [
     [receipt, /Invalid package build receipt metadata/],
     [renderer, /Expected a bounded regular package build output/],
@@ -2687,6 +2692,24 @@ test('package cache binds the compiled updater public key including removing tru
   assert.equal(await f.builds(), ++previous);
   f.ok(undefined, { GIT_KHRONOS_UPDATER_PUBLIC_KEY: '' });
   assert.equal(await f.builds(), ++previous, 'removing trust must not reuse a previously trusted binary');
+});
+
+test('ordinary local Debian installs pin the release publisher by default and bind it to the build receipt', async (t) => {
+  const f = await fixture(t);
+  const env = { GIT_KHRONOS_UPDATER_PUBLIC_KEY: undefined };
+  const publisher = (await readFile(join(f.root, 'packaging/debian/updater-publisher.key.pub'), 'utf8')).trimEnd();
+  assert.ok(publisher);
+  f.ok(['install:linux'], env);
+  assert.ok((await f.calls()).includes('install'));
+  assert.equal(await readFile(join(f.root, 'build-updater-key'), 'utf8'), publisher);
+  const receipt = JSON.parse(await readFile(join(f.root, 'target/release/.git-khronos-package-build.v1.json'), 'utf8'));
+  assert.equal(receipt.buildConfiguration.updaterPublicKeySha256, createHash('sha256').update(publisher).digest('hex'));
+  const previous = await f.builds();
+  f.ok(undefined, env);
+  assert.equal(await f.builds(), previous, 'cache check must use the same key as the build');
+  f.ok(undefined, { GIT_KHRONOS_UPDATER_PUBLIC_KEY: '' });
+  assert.equal(await readFile(join(f.root, 'build-updater-key'), 'utf8'), '');
+  assert.equal(await f.builds(), previous + 1, 'an explicit empty key still creates a separate unconfigured build');
 });
 
 test('renderer CI scopes Chromium dependency installation to the signed Ubuntu archive', async t => {

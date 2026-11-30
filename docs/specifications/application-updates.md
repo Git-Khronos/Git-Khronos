@@ -107,6 +107,11 @@ not packaged updater, privileged-installer, Windows or macOS acceptance.
 
 The production builder uses a compile-time
 `GIT_KHRONOS_UPDATER_PUBLIC_KEY` (public verification key, never a private key).
+Local Debian packaging defaults to the checked-in official public key in
+`packaging/debian/updater-publisher.key.pub`; keep it in sync with the release
+configuration when rotating publisher trust. Release qualification still
+requires the key explicitly. An intentionally empty local build override
+preserves the missing-trust test path.
 Without this key the UI clearly reports unconfigured trust and cannot check,
 install or enable automatic updates. Native status may also be slow or unavailable:
 the dialog keeps **Refresh status** and the fixed **Browse official releases**

@@ -140,6 +140,16 @@ tasks:
     internal: true
     platforms: [linux]
     method: checksum
+    # Local packages may remain unsigned, but must know who can sign updates.
+    # An explicit empty value preserves the missing-trust test path.
+    env:
+      GIT_KHRONOS_UPDATER_PUBLIC_KEY:
+        sh: |
+          if [ "${GIT_KHRONOS_UPDATER_PUBLIC_KEY+x}" = x ]; then
+            printf '%s' "$GIT_KHRONOS_UPDATER_PUBLIC_KEY"
+          else
+            cat packaging/debian/updater-publisher.key.pub
+          fi
     sources: &debian_build_sources
       - Taskfile.yml
       - package.json
