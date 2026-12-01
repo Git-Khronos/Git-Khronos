@@ -133,6 +133,12 @@ tasks:
     cmds:
       - bash tools/download-qualified-debian.sh {{.CLI_ARGS}}
 
+  release:sign-and-submit:
+    desc: Download, sign offline, and submit a qualified Debian release for protected approval
+    platforms: [linux]
+    cmds:
+      - bash tools/sign-and-submit-qualified-debian.sh {{.CLI_ARGS}}
+
   package:deb:
     aliases: [deb]
     desc: Build the Debian/Ubuntu system package

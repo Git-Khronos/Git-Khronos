@@ -96,8 +96,8 @@ printf '%s\\trefs/tags/v0.1.6\\n%s\\trefs/tags/v0.1.6^{}\\n' '${head}' '${commit
     for (const name of ['download-qualified-debian.sh', 'check-debian-candidate-run.mjs', 'cli-entry.mjs']) {
       await copyFile(fileURLToPath(new URL('./' + name, import.meta.url)), join(fixtureTools, name));
     }
-    const invoke = (useDefaults = false) => spawnSync('bash', [
-      useDefaults ? join(fixtureTools, 'download-qualified-debian.sh') : script, 'v0.1.6', '123456',
+    const invoke = (useDefaults = false, ...flags) => spawnSync('bash', [
+      useDefaults ? join(fixtureTools, 'download-qualified-debian.sh') : script, ...flags, 'v0.1.6', '123456',
       ...(useDefaults ? [] : [publicKey, output]),
     ], {
       cwd: output, env: { ...process.env, HOME: fixtureHome, PATH: bin + delimiter + process.env.PATH,
@@ -143,12 +143,56 @@ printf '%s\\trefs/tags/v0.1.6\\n%s\\trefs/tags/v0.1.6^{}\\n' '${head}' '${commit
     const reused = invoke(true);
     assert.equal(reused.status, 0, reused.stderr);
     assert.ok(reused.stdout.includes(`Reused verified package: ${join(retained, 'candidate', pkgName)}`));
+    const directoryOnly = invoke(true, '--directory-only');
+    assert.equal(directoryOnly.status, 0, directoryOnly.stderr);
+    assert.equal(directoryOnly.stdout, retained + '\n');
+    assert.match(directoryOnly.stderr, /Qualified SHA-256:/);
     await writeFile(join(retained, 'qualified-package.sha256'), `${'b'.repeat(64)}  ${pkgName}\n`);
     const tampered = invoke(true);
     assert.equal(tampered.status, 1, tampered.stderr);
     assert.match(tampered.stderr, /did not reverify\. Do not sign/);
+    assert.equal(invoke(true, '--directory-only').stdout, '');
     assert.deepEqual((await readdir(defaultOutput)).filter(name => !name.startsWith('.')), [defaultWork]);
   });
+
+test('one-command handoff uses exactly the verified directory and stops on a failed gate', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'gk-release-handoff-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const directory = join(root, 'qualified release');
+  const candidateDir = join(directory, 'candidate');
+  const steps = join(root, 'steps');
+  await mkdir(candidateDir, { recursive: true });
+  await writeFile(join(directory, 'qualified-package.sha256'), 'receipt fixture');
+  const wrapper = join(root, 'sign-and-submit-qualified-debian.sh');
+  await copyFile(fileURLToPath(new URL('./sign-and-submit-qualified-debian.sh', import.meta.url)), wrapper);
+  const fixtures = {
+    'download-qualified-debian.sh': `test "$*" = '--directory-only v0.1.10 123456'
+printf 'download\n' >> "$STEPS"
+test "$FAIL" != download
+printf '%s\n' "$DIRECTORY"`,
+    'sign-downloaded-release.sh': `test "$#" = 1 && test "$1" = "$DIRECTORY"
+printf 'sign\n' >> "$STEPS"
+test "$FAIL" != sign`,
+    'submit-signed-debian-release.sh': `test "$#" = 1 && test "$1" = "$DIRECTORY"
+printf 'submit\n' >> "$STEPS"`,
+  };
+  for (const [file, contents] of Object.entries(fixtures)) {
+    await writeFile(join(root, file), 'set -eu\n' + contents + '\n');
+  }
+  const runHandoff = async (failure, expected, status) => {
+    await writeFile(steps, '');
+    const result = spawnSync('bash', [wrapper, 'v0.1.10', '123456'], {
+      encoding: 'utf8', env: { ...process.env, STEPS: steps, DIRECTORY: directory, FAIL: failure },
+    });
+    assert.equal(result.status, status, result.stderr);
+    assert.equal(await readFile(steps, 'utf8'), expected);
+  };
+  await runHandoff('download', 'download\n', 1);
+  await runHandoff('sign', 'download\nsign\n', 1);
+  await runHandoff('', 'download\nsign\nsubmit\n', 0);
+  await writeFile(join(candidateDir, 'Git-Khronos_0.1.10_amd64.deb.sig'), 'signature fixture');
+  await runHandoff('', 'download\nsubmit\n', 0);
+});
 
 test('signed submission pins the candidate and dispatches only the verified public sidecar', async t => {
   const root = await mkdtemp(join(tmpdir(), 'gk-submit-release-'));

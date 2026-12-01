@@ -418,8 +418,18 @@ changes and deletion.
    The Jammy publisher suite runs separately from Jammy smoke and GitLab.
    If a rerun does not produce the complete artifact set under its own
    attempt, start a fresh candidate run rather than mixing attempts.
-3. On a prepared Linux checkout, download and check the complete successful
-   attempt in one step:
+3. On the publisher's Linux checkout, use the same command for each release:
+
+   ```sh
+   task release:sign-and-submit -- "$RELEASE_TAG" "$RUN_ID"
+   ```
+
+   The command downloads and verifies the successful attempt, signs the exact
+   qualified archive using the offline key, then submits only the public
+   signature to the protected workflow. It uses the verified directory
+   automatically, and can reuse an existing signature after a failed submission
+   (the submit command verifies it again). It does not approve or publish the
+   release. To perform the steps separately, start with:
 
    ```sh
    task release:download -- "$RELEASE_TAG" "$RUN_ID"
@@ -447,7 +457,8 @@ changes and deletion.
    qualified attempts or lives elsewhere. The task displays the reviewed
    release and digest before asking for the passphrase. It writes only the
    public sidecar; it does not publish.
-4. Run `task release:submit -- /path/to/qualified-release-directory` to verify
+4. If you did the steps separately, run
+   `task release:submit -- /path/to/qualified-release-directory` to verify
    the signature with Minisign and submit the public sidecar for approval.
    You can also dispatch **Publish signed Debian release** on `main` with the
    tag, candidate run ID, and only the **public** `.deb.sig` content.

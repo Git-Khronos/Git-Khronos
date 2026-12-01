@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 # Read-only GitHub handoff. Never takes a private signing key or signs a file.
 set -euo pipefail
+directory_only=false
+if [[ ${1:-} == --directory-only ]]; then
+  directory_only=true
+  shift
+  # Reserve stdout for the verified directory. Keep diagnostics visible.
+  exec 3>&1 1>&2
+fi
 if (( $# != 2 && $# != 4 )) || [[ ! "$1" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || ! "$2" =~ ^[1-9][0-9]{0,15}$ ]]; then
-  echo 'Usage: task release:download -- TAG RUN-ID [PUBLIC-KEY OUTPUT-PARENT]' >&2
+  echo 'Usage: task release:download -- [--directory-only] TAG RUN-ID [PUBLIC-KEY OUTPUT-PARENT]' >&2
   exit 2
 fi
 tag=$1 run=$2
@@ -45,6 +52,11 @@ verify_package() {
     "$package" --reports-dir "$work/candidate-matrix" > "$1"
 }
 
+print_verified() {
+  printf '%s: %s\nQualified SHA-256: %s\n' "$1" "$package" "$digest"
+  if [[ $directory_only == true ]]; then printf '%s\n' "$work" >&3; fi
+}
+
 # The standard run directory is also where task sign looks for its next candidate.
 if (( $# == 2 )); then mkdir -p -- "$parent"; fi
 parent="$(cd -- "$parent" && pwd -P)"
@@ -70,7 +82,7 @@ if (( $# == 2 )); then
     verify_package /dev/null
     printf '%s  %s\n' "$digest" "${package##*/}" | cmp -- - "$saved"
     trap - ERR
-    printf 'Reused verified package: %s\nQualified SHA-256: %s\n' "$package" "$digest"
+    print_verified 'Reused verified package'
     exit 0
   fi
 fi
@@ -87,4 +99,4 @@ node "$tools/check-debian-candidate-run.mjs" "$work/candidate-run.json" "$run" \
 verify_package "$work/installed-release-matrix.json"
 printf '%s  %s\n' "$digest" "${package##*/}" > "$work/qualified-package.sha256"
 trap - ERR
-printf 'Verified package: %s\nQualified SHA-256: %s\n' "$package" "$digest"
+print_verified 'Verified package'
