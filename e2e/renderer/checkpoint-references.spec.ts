@@ -25,7 +25,7 @@ async function installCheckpointFixture(page: Page): Promise<void> {
       delayHistory: false,
       delayRefresh: false,
       delayStatus: false,
-      delayOpen: false,
+      delayOpenPath: null as string | null,
       statusOverride: null as null | unknown,
       resolvePage: null as null | ((page: unknown) => void),
       resolveRefresh: null as null | ((snapshot: unknown) => void),
@@ -92,7 +92,9 @@ async function installCheckpointFixture(page: Page): Promise<void> {
           return Promise.resolve(snapshot());
         }
         if (command === 'open_repository') {
-          if (fixture.delayOpen) return new Promise((resolve) => { fixture.resolveOpen = resolve; });
+          if (args['path'] === fixture.delayOpenPath) {
+            return new Promise((resolve) => { fixture.resolveOpen = resolve; });
+          }
           return Promise.resolve(snapshot());
         }
         if (command === 'refresh_repository_status') {
@@ -545,16 +547,20 @@ test('waits for an in-flight page before restoring the active workspace reposito
 
 test('resumes history paging after a workspace tab is restored', async ({ page }) => {
   const deferredPath = '/repos/deferred-checkout';
-  await page.evaluate(async (path) => {
+  await page.evaluate((path) => {
     const state = (window as any).__checkpointTest;
     state.base.historyTruncated = true;
+    state.delayOpenPath = path;
+    state.delayHistory = true;
     state.git.workspaces.update((workspaces: any[]) => [...workspaces, {
       id: 'restore-deferred', name: 'Restore deferred checkout',
       repositoryPaths: [state.base.path, path], activeRepositoryPath: state.base.path,
     }]);
-    await state.git.switchWorkspace('restore-deferred');
-    state.delayOpen = true;
-    state.delayHistory = true;
+    // An incoming link waits for all saved tabs before review. Exercise that
+    // restore path to test the history barrier without racing the idle timer.
+    state.git.incomingRepositoryLinksPending.set(true);
+    state.restore = state.git.switchWorkspace('restore-deferred')
+      .finally(() => state.git.incomingRepositoryLinksPending.set(false));
   }, deferredPath);
   await expect.poll(() => page.evaluate(() => !!(window as any).__checkpointTest.resolveOpen)).toBe(true);
   await page.evaluate(() => {
@@ -563,9 +569,10 @@ test('resumes history paging after a workspace tab is restored', async ({ page }
   });
   expect(await page.evaluate(() => (window as any).__checkpointTest.calls
     .filter((call: { command: string }) => call.command === 'load_more_commits'))).toHaveLength(0);
-  await page.evaluate((path) => {
+  await page.evaluate(async (path) => {
     const state = (window as any).__checkpointTest;
     state.resolveOpen({ ...state.snapshot(), id: 'deferred-checkout', path });
+    await state.restore;
   }, deferredPath);
   await expect.poll(() => page.evaluate(() => !!(window as any).__checkpointTest.resolvePage)).toBe(true);
   await page.evaluate(() => {

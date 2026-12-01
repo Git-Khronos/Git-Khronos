@@ -309,6 +309,8 @@ jobs:
           . /etc/os-release
           test "$ID:$VERSION_ID:$(dpkg --print-architecture)" = ubuntu:22.04:amd64
           export DEBIAN_FRONTEND=noninteractive
+          # Keep the signed Ubuntu sources and bound retries for mirror stalls.
+          printf '%s\n' 'Acquire::Retries "2";' 'Acquire::http::Timeout "20";' 'Acquire::https::Timeout "20";' >/etc/apt/apt.conf.d/99git-khronos-ci
           apt-get -o APT::Update::Error-Mode=any update
           apt-get install --yes --no-install-recommends ca-certificates git sudo gnupg curl unzip xz-utils zstd libatomic1 build-essential
       - uses: actions/checkout@v6
@@ -460,6 +462,7 @@ jobs:
           . /etc/os-release
           test "$ID:$VERSION_ID:$(dpkg --print-architecture)" = ubuntu:22.04:amd64
           export DEBIAN_FRONTEND=noninteractive
+          printf '%s\n' 'Acquire::Retries "2";' 'Acquire::http::Timeout "20";' 'Acquire::https::Timeout "20";' >/etc/apt/apt.conf.d/99git-khronos-ci
           apt-get -o APT::Update::Error-Mode=any update
           apt-get install --yes --no-install-recommends ca-certificates curl build-essential
       - uses: dtolnay/rust-toolchain@master
@@ -523,6 +526,7 @@ jobs:
           . /etc/os-release
           test "$ID:$VERSION_ID:$(dpkg --print-architecture)" = ubuntu:22.04:amd64
           export DEBIAN_FRONTEND=noninteractive
+          printf '%s\n' 'Acquire::Retries "2";' 'Acquire::http::Timeout "20";' 'Acquire::https::Timeout "20";' >/etc/apt/apt.conf.d/99git-khronos-ci
           apt-get -o APT::Update::Error-Mode=any update
           apt-get install --yes --no-install-recommends ca-certificates git sudo software-properties-common gnupg curl unzip xz-utils zstd libatomic1 python3
       - uses: actions/checkout@v6
