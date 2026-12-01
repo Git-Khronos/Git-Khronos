@@ -90,7 +90,11 @@ struct UpdateLog {
 
 impl Default for UpdateLog {
     fn default() -> Self {
-        Self { started: Instant::now(), previous_phase: None, entries: VecDeque::new() }
+        Self {
+            started: Instant::now(),
+            previous_phase: None,
+            entries: VecDeque::new(),
+        }
     }
 }
 
@@ -99,7 +103,10 @@ impl UpdateLog {
         if self.entries.len() == UPDATE_LOG_LIMIT {
             self.entries.pop_front();
         }
-        self.entries.push_back(format!("[+{}s] {message}", self.started.elapsed().as_secs()));
+        self.entries.push_back(format!(
+            "[+{}s] {message}",
+            self.started.elapsed().as_secs()
+        ));
     }
 
     fn record_phase(&mut self, phase: UpdatePhase) {
@@ -116,7 +123,9 @@ impl UpdateLog {
             UpdatePhase::Installing => "Install admitted; no automatic replay is allowed",
             UpdatePhase::Installed => "Installation confirmed",
             UpdatePhase::Refused => "Installation refused before execution",
-            UpdatePhase::Uncertain => "Installation is unconfirmed; the installer will not be replayed",
+            UpdatePhase::Uncertain => {
+                "Installation is unconfirmed; the installer will not be replayed"
+            }
             UpdatePhase::Failed => "An update action failed",
         });
     }
@@ -358,7 +367,8 @@ fn log_update_stage(
         }
         runtime.update_log.record(message);
         Ok(true)
-    }).unwrap_or(false);
+    })
+    .unwrap_or(false);
     if recorded {
         changed(app);
     }
@@ -563,10 +573,18 @@ fn begin_download(
         .and_then(|bytes| bytes.ok_or_else(|| "The package download returned no content.".into()));
         let result = match result {
             Ok(bytes) => {
-                log_update_stage(&handle, |runtime| {
-                    runtime.model.phase == UpdatePhase::Downloading
-                        && runtime.model.offer.as_ref().is_some_and(|offer| offer.token == offer_id)
-                }, "Download complete; verifying the publisher signature and package");
+                log_update_stage(
+                    &handle,
+                    |runtime| {
+                        runtime.model.phase == UpdatePhase::Downloading
+                            && runtime
+                                .model
+                                .offer
+                                .as_ref()
+                                .is_some_and(|offer| offer.token == offer_id)
+                    },
+                    "Download complete; verifying the publisher signature and package",
+                );
                 let candidate = update.clone();
                 tauri::async_runtime::spawn_blocking(move || {
                     verify_downloaded_package(&candidate, bytes, installer::format())
@@ -757,12 +775,22 @@ fn install_blocking(
     });
     changed(app);
     admission?;
-    let (outcome, refusal, diagnostic) = installer::install(&update, &bytes, format, prepared, |message| {
-        log_update_stage(app, |runtime| {
-            runtime.model.phase == UpdatePhase::Installing
-                && runtime.model.preferences.attempt.as_ref().is_some_and(|attempt| attempt.token == attempt_token)
-        }, message);
-    });
+    let (outcome, refusal, diagnostic) =
+        installer::install(&update, &bytes, format, prepared, |message| {
+            log_update_stage(
+                app,
+                |runtime| {
+                    runtime.model.phase == UpdatePhase::Installing
+                        && runtime
+                            .model
+                            .preferences
+                            .attempt
+                            .as_ref()
+                            .is_some_and(|attempt| attempt.token == attempt_token)
+                },
+                message,
+            );
+        });
     with_runtime(app, |runtime| {
         let mut next = runtime.model.preferences.clone();
         if outcome != InstallOutcome::Uncertain {
@@ -829,7 +857,9 @@ fn install_worker_failed(runtime: &mut Runtime, offer_id: &str) -> bool {
             runtime.message = "The installer worker ended without a confirmed outcome. Inspect the OS package manager; no automatic replay is allowed.".into();
             runtime.install_diagnostic =
                 Some("The installer worker ended without reporting a result".into());
-            runtime.update_log.record("The installer worker ended without reporting a result");
+            runtime
+                .update_log
+                .record("The installer worker ended without reporting a result");
             return true;
         }
     } else if runtime.model.phase == UpdatePhase::Ready
@@ -909,7 +939,9 @@ fn record_installation_observation(
             }
         };
         runtime.model.phase = UpdatePhase::Uncertain;
-        runtime.model.reconcile_confirmed_install(&observed, running, retired);
+        runtime
+            .model
+            .reconcile_confirmed_install(&observed, running, retired);
         runtime.message = if observed == running {
             "The native installation confirms the earlier update, and this window is running it."
         } else {
@@ -918,7 +950,9 @@ fn record_installation_observation(
     } else {
         runtime.message = "The requested installation is not confirmed. No installer was replayed. Inspect or repair it with the OS package manager.".into();
     }
-    runtime.update_log.record("Read the installed version from the native package state");
+    runtime
+        .update_log
+        .record("Read the installed version from the native package state");
     Ok(())
 }
 
@@ -929,13 +963,22 @@ pub async fn inspect_application_update(
 ) -> Result<ApplicationUpdateStatus, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         let format = installer::format();
-        let observed = native_installation_observation(format, env!("CARGO_PKG_VERSION"), format.and_then(installer::observed_version))
-            .ok_or_else(|| error("The installed version cannot be confirmed natively. No installer was replayed."))?;
+        let observed = native_installation_observation(
+            format,
+            env!("CARGO_PKG_VERSION"),
+            format.and_then(installer::observed_version),
+        )
+        .ok_or_else(|| {
+            error("The installed version cannot be confirmed natively. No installer was replayed.")
+        })?;
         with_runtime(&app, |runtime| {
             record_installation_observation(runtime, observed, env!("CARGO_PKG_VERSION"))
         })?;
-        changed(&app); snapshot(&app)
-    }).await.map_err(|_| error("Native update inspection could not finish."))?
+        changed(&app);
+        snapshot(&app)
+    })
+    .await
+    .map_err(|_| error("Native update inspection could not finish."))?
 }
 
 pub fn start(app: AppHandle) {

@@ -210,7 +210,12 @@ fn application_update_live_log_bounds_entries_and_deduplicates_polling() {
     log.record_phase(UpdatePhase::Uncertain);
     assert_eq!(log.entries.len(), UPDATE_LOG_LIMIT);
     assert!(log.entries[0].ends_with("Owned stage 1"));
-    assert!(log.entries.back().unwrap().ends_with("the installer will not be replayed"));
+    assert!(
+        log.entries
+            .back()
+            .unwrap()
+            .ends_with("the installer will not be replayed")
+    );
 }
 
 #[test]

@@ -212,9 +212,15 @@ pub(crate) fn install(
             let diagnostic = match stage {
                 TerminalStage::Setup => "Could not prepare WSL authorization handoff",
                 TerminalStage::Launch => "Could not launch the WSL authorization terminal",
-                TerminalStage::Connect => "The WSL authorization helper did not establish a trusted connection",
-                TerminalStage::Dispatch => "Could not deliver the update request to the WSL authorization helper",
-                TerminalStage::Reply => "The WSL authorization helper did not return a valid installer result",
+                TerminalStage::Connect => {
+                    "The WSL authorization helper did not establish a trusted connection"
+                }
+                TerminalStage::Dispatch => {
+                    "Could not deliver the update request to the WSL authorization helper"
+                }
+                TerminalStage::Reply => {
+                    "The WSL authorization helper did not return a valid installer result"
+                }
             };
             (Err(error), diagnostic.into())
         }
@@ -347,14 +353,21 @@ mod tests {
             HelperReply::Exit(1),
             HelperReply::Exit(127),
         ] {
-            assert_eq!(HelperReply::read(&mut &reply.encode()[..], |_| {}).unwrap(), reply);
+            assert_eq!(
+                HelperReply::read(&mut &reply.encode()[..], |_| {}).unwrap(),
+                reply
+            );
         }
         assert_eq!(
-            HelperReply::read(&mut &[1_u8][..], |_| {}).unwrap_err().kind(),
+            HelperReply::read(&mut &[1_u8][..], |_| {})
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::UnexpectedEof
         );
         assert_eq!(
-            HelperReply::read(&mut &[1_u8, 9][..], |_| {}).unwrap_err().kind(),
+            HelperReply::read(&mut &[1_u8, 9][..], |_| {})
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::InvalidData
         );
 
@@ -373,12 +386,15 @@ mod tests {
     fn application_update_terminal_progress_is_not_an_installer_result() {
         let mut stages = Vec::new();
         let frames = [AGENT_REGISTERED, HelperReply::Exit(0).encode()].concat();
-        let outcome = HelperReply::read(&mut frames.as_slice(), |stage| stages.push(stage)).unwrap();
+        let outcome =
+            HelperReply::read(&mut frames.as_slice(), |stage| stages.push(stage)).unwrap();
         assert_eq!(outcome, HelperReply::Exit(0));
         assert_eq!(stages.len(), 1);
         assert!(stages[0].contains("waiting for authorization"));
         assert_eq!(
-            HelperReply::read(&mut AGENT_REGISTERED.as_slice(), |_| {}).unwrap_err().kind(),
+            HelperReply::read(&mut AGENT_REGISTERED.as_slice(), |_| {})
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::UnexpectedEof,
         );
     }
