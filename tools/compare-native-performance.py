@@ -141,6 +141,13 @@ def graph_observation(phases):
     if dom < installed:
         raise ValueError("graph observation precedes observer installation")
     metrics["rendererGraphDomMs"] = dom
+    # These independent readiness milestones can occur in either order. The
+    # remaining wait is zero if all of that content was ready before the graph.
+    # An observer that missed either appearance cannot produce a sample.
+    for phase in ("FileList", "LineRecaps"):
+        ready = metrics.get("renderer" + phase + "DomMs")
+        if ready is not None:
+            metrics["rendererWaitAfterGraphFor" + phase + "DomMs"] = max(0, ready - dom)
     active = startup_marks(observation, ("repository-active",), "repository").get("repository-active")
     if active is not None and active <= dom:
         metrics["rendererActivationToGraphDomMs"] = dom - active

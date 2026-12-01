@@ -4536,6 +4536,10 @@ python3 tools/compare-native-performance.py \
 Use fresh, interleaved runs on the same host. The comparison reports medians,
 ranges, and sample counts; it rejects mixed archives within a cohort and
 different recorded display or startup diagnostic settings between cohorts.
+With startup DOM diagnostics, `rendererWaitAfterGraphForFileListDomMs` and
+`rendererWaitAfterGraphForLineRecapsDomMs` isolate the remaining wait after
+the first graph row. They are zero if the relevant content was already ready
+before that row, and omitted when the observer missed either appearance.
 Use `--performance-dirty-files 1000` to exercise the full initial file
 list while keeping the commit and worktree counts unchanged. The fixture
 edits tracked files, verifies exact staged and unstaged line totals, and
