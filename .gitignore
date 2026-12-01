@@ -7,6 +7,7 @@ target/
 apps/desktop/src-tauri/target/
 *.log
 playwright-report/
+.playwright-mcp/
 test-results/
 e2e/**/*-snapshots/
 .DS_Store

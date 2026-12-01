@@ -254,6 +254,7 @@ the guide's native build check.
 - [Linux package acceptance and release gates](docs/linux-acceptance.md)
 - [Signed application updates](docs/specifications/application-updates.md)
 - [State ownership and lifecycle guidance](docs/state-machines.md)
+- [Repository agent skills and MCP tools](docs/agent-tooling.md)
 - [Branch workflows](docs/specifications/branch-workflows.md)
 
 ## Architecture

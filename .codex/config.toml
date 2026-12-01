@@ -1,6 +1,32 @@
+# Forks and clean checkouts use the same server revision, not nx mcp's @latest.
 [mcp_servers.nx-mcp]
 command = "pnpm"
-args = [ "exec", "nx", "mcp" ]
+args = ["--silent", "dlx", "nx-mcp@0.25.4", "--disableTelemetry", "--minimal=false"]
+startup_timeout_sec = 60
+
+# Use an isolated browser only when explicitly enabled for a local renderer task.
+[mcp_servers.playwright-local]
+enabled = false
+command = "pnpm"
+args = [
+  "--silent", "dlx", "@playwright/mcp@0.0.86",
+  "--browser", "chromium", "--headless", "--isolated",
+  "--allowed-origins", "http://127.0.0.1:4200;http://localhost:4200;http://127.0.0.1:4201;http://localhost:4201",
+]
+startup_timeout_sec = 60
+enabled_tools = [
+  "browser_navigate", "browser_navigate_back", "browser_snapshot", "browser_take_screenshot",
+  "browser_click", "browser_hover", "browser_press_key", "browser_type", "browser_fill_form",
+  "browser_select_option", "browser_handle_dialog", "browser_console_messages",
+  "browser_resize", "browser_wait_for", "browser_close",
+]
+
+# Uses an existing local index; never initializes one during Codex startup.
+[mcp_servers.codegraph-local]
+enabled = false
+command = "codegraph"
+args = ["serve", "--mcp"]
+startup_timeout_sec = 20
 
 [features]
 multi_agent = true

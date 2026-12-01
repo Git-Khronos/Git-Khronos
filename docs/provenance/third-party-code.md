@@ -606,3 +606,25 @@ non-Linux packages were separately checked against their published manifests.
 Generated Tauri ACL/schema files are build output from these pinned dependencies;
 they are not manually transcribed third-party source. License and copyright notices
 remain in package dependency notices. No proprietary material was introduced.
+
+## Repository agent tooling
+
+- [Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance)
+  (Apache-2.0): the unmodified skill entry point at revision
+  [9eb7c288](https://github.com/GoogleChrome/modern-web-guidance/blob/9eb7c2884b645e85d6da1731fcaa96f5146f01a6/skills/modern-web-guidance/SKILL.md)
+  is checked in under `.agents/skills/modern-web-guidance/` with the upstream
+  license. Guides are retrieved on demand; the guide catalog and assets are
+  not vendored.
+- [Nx MCP](https://github.com/nrwl/nx-console) (MIT) and
+  [Playwright MCP](https://github.com/microsoft/playwright-mcp) (Apache-2.0)
+  are development tools fetched at pinned versions by MCP clients. No server
+  source is vendored or included in the shipped app.
+
+- [Angular Agent Skills](https://angular.dev/ai/agent-skills) (MIT):
+  `angular-developer` and `angular-new-app` are from
+  [angular/skills at cc8825d6](https://github.com/angular/skills/tree/cc8825d628a800d87cab7d7c7971f9d7f5d5c259),
+  generated from the matching
+  [Angular source at 99535e17](https://github.com/angular/angular/tree/99535e17870888c4060674cd5f9d1c49cc46e7b7/skills/dev-skills).
+  The corresponding Angular MIT license is included in each skill directory.
+  The only adaptation moves `angular-new-app`'s compatibility note from
+  frontmatter into the instructions for local skill validation.

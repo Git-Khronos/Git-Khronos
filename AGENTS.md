@@ -1344,6 +1344,9 @@ maximum similarity to an existing proprietary application
 - When the Nx MCP server is available, use its tools to help the user
 - For Nx plugin best practices, check `node_modules/@nx/<plugin>/PLUGIN.md`. Not all plugins have this file - proceed without it if unavailable.
 - NEVER guess CLI flags - always check nx_docs or `--help` first when unsure
+- Use the official `angular-developer` skill for framework guidance.
+  Keep Nx generators and targets as the entry point within this workspace;
+  the standalone `angular-new-app` skill does not replace them.
 
 ## Scaffolding & Generators
 
