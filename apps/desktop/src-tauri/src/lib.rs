@@ -214,7 +214,7 @@ impl RepositorySession {
     }
 }
 
-const INITIAL_HISTORY_LIMIT: usize = 80;
+const INITIAL_HISTORY_LIMIT: usize = 40;
 const HISTORY_PAGE_SIZE: usize = 160;
 const INITIAL_STATUS_LIMIT: usize = 1_000;
 const STATUS_PAGE_SIZE: usize = 1_000;
@@ -4715,6 +4715,8 @@ fn default_shell() -> String {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(target_os = "linux")]
+    configure_wsl_startup_graphics();
+    #[cfg(target_os = "linux")]
     wsl_accessibility::route_before_gtk(display_environment::running_under_wsl());
     let bindings = ipc_registry();
     let state = AppState::default();
@@ -4809,6 +4811,24 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("Git Khronos could not start");
+}
+
+/// Selects WebKit's non-composited path by default under WSL, where cold-start
+/// measurements show substantially faster first paint and scrolling. Keep a
+/// process-level opt-out for hosts whose graphics stack works better with the
+/// default compositor.
+#[cfg(target_os = "linux")]
+fn configure_wsl_startup_graphics() {
+    if !display_environment::running_under_wsl()
+        || std::env::var_os("GIT_KHRONOS_WEBKIT_COMPOSITING").is_some_and(|value| value == "1")
+        || std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_some()
+    {
+        return;
+    }
+
+    // This runs at the start of the main entry point, before GTK/WebKit or
+    // application worker threads are initialized; WebKit reads this at init.
+    unsafe { std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1") };
 }
 
 pub fn ipc_registry() -> tauri_specta::Builder<tauri::Wry> {
