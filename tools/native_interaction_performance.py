@@ -51,6 +51,41 @@ def observe_action(driver, *, event, target, feedback, act, result=None, key=Non
                        timeout=8)
 
 
+def observe_repository_switch(driver, selector, path, head):
+    # A new footer alone does not mean history is usable. The destination's
+    # own HEAD row rules out counting a still-visible row from the old view.
+    return observe_action(
+        driver, event="click", target=selector,
+        feedback=[".status-repository-path", str(path)],
+        result=[f'.commit-row[data-commit-oid="{head}"]', None],
+        act=lambda: driver.click_visible(selector),
+    )
+
+
+def measure_workspace_switches(driver, repository, other, head):
+    layouts = [
+        {"id": "performance-alternate", "name": "Performance alternate", "repositoryPaths": [str(other)],
+         "activeRepositoryPath": str(other)},
+        {"id": "performance-history", "name": "Performance history", "repositoryPaths": [str(repository)],
+         "activeRepositoryPath": str(repository)},
+    ]
+    driver.script("""localStorage.clear();
+      localStorage.setItem('git-khronos.workspaces.v1', JSON.stringify(arguments[0]));
+      localStorage.setItem('git-khronos.active-workspace.v1', arguments[0][0].id);""", layouts)
+    driver.reload()
+    driver.wait("return document.querySelector('.status-repository-path')?.textContent.trim() === " + json.dumps(str(other)))
+
+    def open_menu(layout):
+        driver.click_visible(".workspace-toggle")
+        return '.workspace-list [role=menuitemradio][aria-label^=' + json.dumps(layout["name"] + ",") + ']'
+
+    uncached = observe_repository_switch(driver, open_menu(layouts[1]), repository, head)
+    driver.click_visible(open_menu(layouts[0]))
+    driver.wait("return document.querySelector('.status-repository-path')?.textContent.trim() === " + json.dumps(str(other)))
+    cached = observe_repository_switch(driver, open_menu(layouts[1]), repository, head)
+    return {"switchWorkspaceUncached": uncached, "switchWorkspaceCached": cached}
+
+
 def measure_interactions(driver, fixtures, repository, other):
     # Exercise an existing pair of tabs, without racing the cold-start probe.
     driver.script("""localStorage.clear();
@@ -60,12 +95,12 @@ def measure_interactions(driver, fixtures, repository, other):
     tabs = ".repo-tab-main[data-repository-tab-id]"
     driver.wait(f"return document.querySelectorAll({json.dumps(tabs)}).length === 2 && !!document.querySelector('.commit-row')")
     inactive = tabs + '[aria-selected="false"]'
-    results = {"switchTab": observe_action(
-        driver, event="click", target=inactive, feedback=[".status-repository-path", str(other)],
-        act=lambda: driver.click_visible(inactive),
-    )}
-    driver.click_visible(inactive)
-    driver.wait("return document.querySelector('.status-repository-path')?.textContent.trim() === " + json.dumps(str(repository)))
+    head = fixtures.git(repository, "rev-parse", "HEAD").strip()
+    alternate_head = fixtures.git(other, "rev-parse", "HEAD").strip()
+    results = {
+        "switchTab": observe_repository_switch(driver, inactive, other, alternate_head),
+        "switchToHistoryTab": observe_repository_switch(driver, inactive, repository, head),
+    }
     selected = driver.wait("""const first = document.querySelector('.commit-row[data-commit-oid]');
       if (!first) return null;
       first.focus({preventScroll: true});
@@ -102,4 +137,5 @@ def measure_interactions(driver, fixtures, repository, other):
         )
         cached = fixtures.git(repository, "diff", "--cached", "--", "fixture.txt")
         assert bool(cached) == (verb == "Stage"), (verb, cached)
+    results.update(measure_workspace_switches(driver, repository, other, head))
     return results

@@ -18,6 +18,10 @@ AFTER_SEED_METRICS = {
     "lineTotalsAfterSeedMs": "workingTreeReadyMs",
 }
 FIXTURES = {(20_000, 64, 36), (100_000, 64, 36)}
+INTERACTION_ACTIONS = {
+    "typeFileFilter", "graphArrow", "switchTab", "switchToHistoryTab",
+    "switchWorkspaceUncached", "switchWorkspaceCached", "stage", "unstage",
+}
 
 
 def milliseconds(value):
@@ -278,7 +282,7 @@ def cohort(paths, *, large_diff=False):
             if not isinstance(interactions, dict):
                 raise ValueError("invalid interaction measurements")
             for action, measurement in interactions.items():
-                if action not in ("typeFileFilter", "graphArrow", "switchTab", "stage", "unstage") or not isinstance(measurement, dict):
+                if action not in INTERACTION_ACTIONS or not isinstance(measurement, dict):
                     raise ValueError("invalid interaction measurement")
                 for phase in ("deliveryMs", "feedbackMs", "feedbackFromEventMs", "progressDomMs",
                               "confirmedResultDomMs"):

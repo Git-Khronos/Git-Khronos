@@ -4862,6 +4862,10 @@ checks the Git index for stage/unstage. First feedback is whichever is
 observed first: the pending state or the confirmed result. A mutation
 that completes before the pending state is observed has a feedback
 sample, but no progress sample.
+The switch probes cover both tab directions plus uncached and cached
+workspace visits. For a switch, the destination footer is feedback and the
+destination's own visible HEAD row is the result. Counting any visible
+commit row could mistake the old graph for the new one.
 
 An interleaved comparison of `e133d8f` and `f133360` found that the
 newer package eliminated 6,000 token elements per layout. With two
@@ -5012,6 +5016,25 @@ The comparison, exact package, and diagnostics are retained in
 `diff-shader-cache-control`, and both `wslg-keyboard-proof-*` runs.
 
 ### Startup and ordinary interaction limits
+
+A checksum-pinned diagnostic on the workspace-recovery package
+(`7c530b37…`) ran normal → compatibility → compatibility → normal
+on the same private display. The first Page Down callback took
+1,957–1,961 ms in normal mode versus 17–18 ms in compatibility mode.
+These are two samples per mode, not p95 values or measured paint.
+Keep the opt-in launch mode; this does not qualify a default switch.
+
+Two cold-process diagnostic runs on that archive, with 1,000 dirty paths
+and the 100,000-commit fixture first, observed the destination HEAD row in
+122–163 ms when switching back to the large tab, 510–638 ms on the first
+workspace visit, and 115–200 ms on a cached workspace visit. Cold graph DOM
+arrived at 422–495 ms on the navigation clock, but line recaps at
+1,096–1,312 ms. The slow-read stack identified `syncGraphHeader` as the
+caller of a `clientWidth` access that took 144 ms in one 20,000-commit
+trial. That read can pay for earlier layout work; it does not prove that
+the graph header builds an expensive layout itself. The same read took
+14 ms on the other fixture. Receipts:
+`target/local-review/performance-priority-baseline.fQBzNQZJ`.
 
 On the 100,000-commit, 1,000-dirty-path fixture, the scoped fonts in
 compatibility mode reduced median process-to-graph from 1,171 to 792 ms

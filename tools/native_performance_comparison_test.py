@@ -64,6 +64,24 @@ class NativePerformanceComparisonTest(unittest.TestCase):
         self.assertEqual(metrics["stageConfirmedResultDomMs"]["delta"], -90)
         self.assertNotIn("stageProgressDomMs", metrics)
 
+    def test_workspace_switch_keeps_first_feedback_and_destination_history_separate(self):
+        before = self.report("switch-before.json")
+        after = self.report("switch-after.json", "b" * 64)
+        for path, ready in ((before, 250), (after, 190)):
+            data = json.loads(path.read_text())
+            for row in data["performance"]:
+                row["interactions"] = {
+                    "switchWorkspaceUncached": {"feedbackFromEventMs": 40, "confirmedResultDomMs": ready},
+                    "switchWorkspaceCached": {"feedbackFromEventMs": 30, "confirmedResultDomMs": 45},
+                    "switchToHistoryTab": {"feedbackFromEventMs": 20, "confirmedResultDomMs": 40},
+                }
+            path.write_text(json.dumps(data))
+        metrics = COMPARE([before], [after])["fixtures"][0]["metrics"]
+        self.assertEqual(metrics["switchWorkspaceUncachedFeedbackFromEventMs"]["delta"], 0)
+        self.assertEqual(metrics["switchWorkspaceUncachedConfirmedResultDomMs"]["delta"], -60)
+        self.assertEqual(metrics["switchWorkspaceCachedConfirmedResultDomMs"]["delta"], 0)
+        self.assertEqual(metrics["switchToHistoryTabConfirmedResultDomMs"]["delta"], 0)
+
     def test_large_diff_keeps_open_first_input_and_steady_scroll_separate(self):
         def diff(name, digest, frame, patch=252_127):
             jump = {"delivery": 5, "nextFrame": frame}

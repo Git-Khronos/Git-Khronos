@@ -18,7 +18,11 @@ function measured(api, original, receiver, args) {
     if (elapsed >= 4 && slow.length < 64) {
       const node = (receiver instanceof Element ? receiver : args[0] instanceof Element ? args[0] : null);
       slow.push({api, started, elapsed, tag: node?.localName ?? null,
-        classes: node?.getAttribute('class')?.slice(0, 120) ?? null});
+        classes: node?.getAttribute('class')?.slice(0, 120) ?? null,
+        // A geometry read can pay for earlier DOM work. Keep its caller
+        // separate from the elapsed time and don't claim it owns the layout.
+        callers: (new Error().stack ?? '').split('\\n').slice(0, 6).map(frame => frame.slice(0, 240)),
+      });
     }
   }
 }
