@@ -297,7 +297,8 @@ jobs:
     name: Build and verify Jammy package
     runs-on: ubuntu-24.04
     container:
-      image: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+      # Jammy with CA certificates available before the first APT request.
+      image: buildpack-deps:jammy-curl@sha256:1059119270cd21310714140aa3e39969245a3154ec3ae905ef8e60fa82f1a40f
     defaults:
       run:
         shell: bash
@@ -309,7 +310,10 @@ jobs:
           . /etc/os-release
           test "$ID:$VERSION_ID:$(dpkg --print-architecture)" = ubuntu:22.04:amd64
           export DEBIAN_FRONTEND=noninteractive
-          # Keep the signed Ubuntu sources and bound retries for mirror stalls.
+          test -s /etc/ssl/certs/ca-certificates.crt
+          sed -Ei 's#^deb http://(archive|security)\.ubuntu\.com/ubuntu/ #deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://azure.archive.ubuntu.com/ubuntu/ #' /etc/apt/sources.list
+          grep -q '^deb .*https://azure\.archive\.ubuntu\.com/ubuntu/' /etc/apt/sources.list
+          if grep -q '^deb http:' /etc/apt/sources.list; then exit 1; fi
           printf '%s\n' 'Acquire::Retries "2";' 'Acquire::http::Timeout "20";' 'Acquire::https::Timeout "20";' >/etc/apt/apt.conf.d/99git-khronos-ci
           apt-get -o APT::Update::Error-Mode=any update
           apt-get install --yes --no-install-recommends ca-certificates git sudo gnupg curl unzip xz-utils zstd libatomic1 build-essential
@@ -450,7 +454,8 @@ jobs:
     name: Prepare the shared Jammy WebDriver bridge
     runs-on: ubuntu-24.04
     container:
-      image: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+      # Jammy with CA certificates available before the first APT request.
+      image: buildpack-deps:jammy-curl@sha256:1059119270cd21310714140aa3e39969245a3154ec3ae905ef8e60fa82f1a40f
     defaults:
       run:
         shell: bash
@@ -462,6 +467,10 @@ jobs:
           . /etc/os-release
           test "$ID:$VERSION_ID:$(dpkg --print-architecture)" = ubuntu:22.04:amd64
           export DEBIAN_FRONTEND=noninteractive
+          test -s /etc/ssl/certs/ca-certificates.crt
+          sed -Ei 's#^deb http://(archive|security)\.ubuntu\.com/ubuntu/ #deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://azure.archive.ubuntu.com/ubuntu/ #' /etc/apt/sources.list
+          grep -q '^deb .*https://azure\.archive\.ubuntu\.com/ubuntu/' /etc/apt/sources.list
+          if grep -q '^deb http:' /etc/apt/sources.list; then exit 1; fi
           printf '%s\n' 'Acquire::Retries "2";' 'Acquire::http::Timeout "20";' 'Acquire::https::Timeout "20";' >/etc/apt/apt.conf.d/99git-khronos-ci
           apt-get -o APT::Update::Error-Mode=any update
           apt-get install --yes --no-install-recommends ca-certificates curl build-essential
@@ -489,7 +498,8 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     container:
-      image: ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+      # Jammy with CA certificates available before the first APT request.
+      image: buildpack-deps:jammy-curl@sha256:1059119270cd21310714140aa3e39969245a3154ec3ae905ef8e60fa82f1a40f
     defaults:
       run:
         shell: bash
@@ -526,6 +536,10 @@ jobs:
           . /etc/os-release
           test "$ID:$VERSION_ID:$(dpkg --print-architecture)" = ubuntu:22.04:amd64
           export DEBIAN_FRONTEND=noninteractive
+          test -s /etc/ssl/certs/ca-certificates.crt
+          sed -Ei 's#^deb http://(archive|security)\.ubuntu\.com/ubuntu/ #deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://azure.archive.ubuntu.com/ubuntu/ #' /etc/apt/sources.list
+          grep -q '^deb .*https://azure\.archive\.ubuntu\.com/ubuntu/' /etc/apt/sources.list
+          if grep -q '^deb http:' /etc/apt/sources.list; then exit 1; fi
           printf '%s\n' 'Acquire::Retries "2";' 'Acquire::http::Timeout "20";' 'Acquire::https::Timeout "20";' >/etc/apt/apt.conf.d/99git-khronos-ci
           apt-get -o APT::Update::Error-Mode=any update
           apt-get install --yes --no-install-recommends ca-certificates git sudo software-properties-common gnupg curl unzip xz-utils zstd libatomic1 python3
