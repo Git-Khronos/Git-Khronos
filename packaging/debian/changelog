@@ -1,3 +1,12 @@
+git-khronos (0.1.10) unstable; urgency=medium
+
+  * Keep the correct scroll position when jumping between changes in a
+    large diff, even if a scroll event arrives late.
+  * Let locally built Debian packages verify and install official signed
+    updates by default. Update signatures are still required.
+
+ -- Maurizio Casciano <maurizio.casciano@eng.it>  Tue, 01 Dec 2026 09:51:53 +0100
+
 git-khronos (0.1.9) unstable; urgency=medium
 
   * Render large diffs in a bounded window while keeping exact patch copy,
