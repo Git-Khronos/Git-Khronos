@@ -100,6 +100,7 @@ test('update diagnostics copy only the reviewed support summary and handle clipb
     const state = (window as any).__updates;
     state.replace({ phase: 'refused', verified: true, offeredVersion: '0.2.0',
       offerId: 'private-offer', notes: 'remote text', installBlocker: '/private/installer',
+      installDiagnostic: 'WSL terminal opened, but polkit agent registration failed',
       message: '/private/home', storageError: '/private/storage' });
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
       writeText: async (value: string) => {
@@ -123,6 +124,7 @@ test('update diagnostics copy only the reviewed support summary and handle clipb
   const text = await page.evaluate(() => (window as any).__updates.diagnostics);
   expect(text).toBe(await summary.inputValue());
   expect(text).toContain('Install blocker reported: yes');
+  expect(text).toContain('Last install diagnostic: WSL terminal opened, but polkit agent registration failed');
   expect(text).not.toMatch(/private|remote text/);
   await page.evaluate(() => { (window as any).__updates.denyClipboard = true; });
   await copy.click();
@@ -150,6 +152,30 @@ test('command palette opens Updates without checking or changing consent', async
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(origin).toBeFocused();
+});
+
+test('update diagnostics show and copy live installer stages while install is pending', async ({ page }) => {
+  const dialog = await open(page);
+  await dialog.getByText('Update diagnostics', { exact: true }).click();
+  await page.evaluate(() => {
+    const state = (window as any).__updates;
+    state.replace({ phase: 'installing', updateLog: ['[+1s] Launching the WSL authorization terminal'] });
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async (value: string) => { state.diagnostics = value; },
+    } });
+  });
+  const summary = dialog.getByLabel('Update status summary');
+  await expect(summary).toHaveValue(/\[\+1s\] Launching the WSL authorization terminal/);
+  await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeDisabled();
+  await page.evaluate(() => {
+    (window as any).__updates.replace({ updateLog: [
+      '[+1s] Launching the WSL authorization terminal',
+      '[+2s] WSL polkit agent registered; waiting for authorization or the installer',
+    ] });
+  });
+  await expect(summary).toHaveValue(/\[\+2s\] WSL polkit agent registered/);
+  await dialog.getByRole('button', { name: 'Copy update diagnostics' }).click();
+  expect(await page.evaluate(() => (window as any).__updates.diagnostics)).toBe(await summary.inputValue());
 });
 
 test('manual check, verify and install work while automatic mode stays off', { tag: '@daily-driver-smoke' }, async ({ page }) => {

@@ -6,6 +6,7 @@ use model::{
 };
 use serde::Serialize;
 use std::{
+    collections::VecDeque,
     path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -44,6 +45,10 @@ pub struct ApplicationUpdateStatus {
     pub storage_error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub install_blocker: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub install_diagnostic: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub update_log: Option<Vec<String>>,
     pub can_check: bool,
     pub can_download: bool,
     pub can_install: bool,
@@ -68,7 +73,53 @@ struct Runtime {
     total: Option<usize>,
     message: String,
     storage_error: Option<String>,
+    install_diagnostic: Option<String>,
+    update_log: UpdateLog,
     next_check: Instant,
+}
+
+// Session-only support events; never put command output, URLs, paths,
+// unverified release metadata, or credentials in this log.
+const UPDATE_LOG_LIMIT: usize = 32;
+
+struct UpdateLog {
+    started: Instant,
+    previous_phase: Option<UpdatePhase>,
+    entries: VecDeque<String>,
+}
+
+impl Default for UpdateLog {
+    fn default() -> Self {
+        Self { started: Instant::now(), previous_phase: None, entries: VecDeque::new() }
+    }
+}
+
+impl UpdateLog {
+    fn record(&mut self, message: &str) {
+        if self.entries.len() == UPDATE_LOG_LIMIT {
+            self.entries.pop_front();
+        }
+        self.entries.push_back(format!("[+{}s] {message}", self.started.elapsed().as_secs()));
+    }
+
+    fn record_phase(&mut self, phase: UpdatePhase) {
+        if self.previous_phase.replace(phase) == Some(phase) {
+            return;
+        }
+        self.record(match phase {
+            UpdatePhase::Unconfigured => "Publisher update trust is not configured",
+            UpdatePhase::Idle => "No update action is active",
+            UpdatePhase::Checking => "Checking the official release feed",
+            UpdatePhase::Available => "A newer release is available",
+            UpdatePhase::Downloading => "Downloading the update package",
+            UpdatePhase::Ready => "Package signature and signed version verified",
+            UpdatePhase::Installing => "Install admitted; no automatic replay is allowed",
+            UpdatePhase::Installed => "Installation confirmed",
+            UpdatePhase::Refused => "Installation refused before execution",
+            UpdatePhase::Uncertain => "Installation is unconfirmed; the installer will not be replayed",
+            UpdatePhase::Failed => "An update action failed",
+        });
+    }
 }
 
 #[derive(Default)]
@@ -144,6 +195,8 @@ fn with_runtime<T>(
             total: None,
             message: message.into(),
             storage_error,
+            install_diagnostic: None,
+            update_log: UpdateLog::default(),
             next_check: Instant::now(),
         });
     }
@@ -271,6 +324,9 @@ fn snapshot(app: &AppHandle) -> Result<ApplicationUpdateStatus, AppError> {
                 InstallReadiness::Blocked(reason) => Some(reason.to_owned()),
                 _ => None,
             },
+            install_diagnostic: runtime.install_diagnostic.clone(),
+            update_log: (!runtime.update_log.entries.is_empty())
+                .then(|| runtime.update_log.entries.iter().cloned().collect()),
             can_check: model.can_check(Origin::Manual),
             can_download: model.configured
                 && matches!(model.phase, UpdatePhase::Available | UpdatePhase::Failed)
@@ -282,11 +338,29 @@ fn snapshot(app: &AppHandle) -> Result<ApplicationUpdateStatus, AppError> {
 }
 fn changed(app: &AppHandle) {
     let _ = with_runtime(app, |runtime| {
+        runtime.update_log.record_phase(runtime.model.phase);
         runtime.revision = runtime.revision.saturating_add(1);
         Ok(())
     });
     if let Ok(state) = snapshot(app) {
         let _ = ApplicationUpdateChanged { state }.emit(app);
+    }
+}
+
+fn log_update_stage(
+    app: &AppHandle,
+    owns_stage: impl FnOnce(&Runtime) -> bool,
+    message: &'static str,
+) {
+    let recorded = with_runtime(app, |runtime| {
+        if !owns_stage(runtime) {
+            return Ok(false);
+        }
+        runtime.update_log.record(message);
+        Ok(true)
+    }).unwrap_or(false);
+    if recorded {
+        changed(app);
     }
 }
 
@@ -489,6 +563,10 @@ fn begin_download(
         .and_then(|bytes| bytes.ok_or_else(|| "The package download returned no content.".into()));
         let result = match result {
             Ok(bytes) => {
+                log_update_stage(&handle, |runtime| {
+                    runtime.model.phase == UpdatePhase::Downloading
+                        && runtime.model.offer.as_ref().is_some_and(|offer| offer.token == offer_id)
+                }, "Download complete; verifying the publisher signature and package");
                 let candidate = update.clone();
                 tauri::async_runtime::spawn_blocking(move || {
                     verify_downloaded_package(&candidate, bytes, installer::format())
@@ -674,11 +752,17 @@ fn install_blocking(
         runtime.message =
             "Installing the verified update through the OS installer. Do not replay this action."
                 .into();
+        runtime.install_diagnostic = None;
         Ok(())
     });
     changed(app);
     admission?;
-    let (outcome, refusal) = installer::install(&update, &bytes, format, prepared);
+    let (outcome, refusal, diagnostic) = installer::install(&update, &bytes, format, prepared, |message| {
+        log_update_stage(app, |runtime| {
+            runtime.model.phase == UpdatePhase::Installing
+                && runtime.model.preferences.attempt.as_ref().is_some_and(|attempt| attempt.token == attempt_token)
+        }, message);
+    });
     with_runtime(app, |runtime| {
         let mut next = runtime.model.preferences.clone();
         if outcome != InstallOutcome::Uncertain {
@@ -701,6 +785,8 @@ fn install_blocking(
         runtime
             .model
             .finish_install(&attempt_token, outcome, retired);
+        runtime.update_log.record(&diagnostic);
+        runtime.install_diagnostic = Some(diagnostic);
         match outcome {
             InstallOutcome::Confirmed => {
                 runtime.installed_version = Some(update.version);
@@ -741,6 +827,9 @@ fn install_worker_failed(runtime: &mut Runtime, offer_id: &str) -> bool {
             .finish_install(&attempt.token, InstallOutcome::Uncertain, false)
         {
             runtime.message = "The installer worker ended without a confirmed outcome. Inspect the OS package manager; no automatic replay is allowed.".into();
+            runtime.install_diagnostic =
+                Some("The installer worker ended without reporting a result".into());
+            runtime.update_log.record("The installer worker ended without reporting a result");
             return true;
         }
     } else if runtime.model.phase == UpdatePhase::Ready
@@ -789,6 +878,50 @@ pub async fn install_application_update(
     install_owned(app, offer_id, Origin::Manual).await
 }
 
+fn record_installation_observation(
+    runtime: &mut Runtime,
+    observed: String,
+    running: &str,
+) -> Result<(), AppError> {
+    if runtime.model.busy() {
+        return Err(error("Wait for the active updater action to finish."));
+    }
+    // An older version is still useful evidence, but it does not retire the
+    // attempt or allow the updater to replay it.
+    runtime.installed_version = Some(observed.clone());
+    if runtime
+        .model
+        .preferences
+        .attempt
+        .as_ref()
+        .is_some_and(|attempt| attempt.version == observed)
+    {
+        let mut next = runtime.model.preferences.clone();
+        next.attempt = None;
+        let retired = match model::save_preferences(&runtime.store, &next) {
+            Ok(()) => {
+                runtime.storage_error = None;
+                true
+            }
+            Err(message) => {
+                runtime.storage_error = Some(message);
+                false
+            }
+        };
+        runtime.model.phase = UpdatePhase::Uncertain;
+        runtime.model.reconcile_confirmed_install(&observed, running, retired);
+        runtime.message = if observed == running {
+            "The native installation confirms the earlier update, and this window is running it."
+        } else {
+            "The native installed version confirms the earlier update. Restart when convenient to use it."
+        }.into();
+    } else {
+        runtime.message = "The requested installation is not confirmed. No installer was replayed. Inspect or repair it with the OS package manager.".into();
+    }
+    runtime.update_log.record("Read the installed version from the native package state");
+    Ok(())
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn inspect_application_update(
@@ -799,18 +932,7 @@ pub async fn inspect_application_update(
         let observed = native_installation_observation(format, env!("CARGO_PKG_VERSION"), format.and_then(installer::observed_version))
             .ok_or_else(|| error("The installed version cannot be confirmed natively. No installer was replayed."))?;
         with_runtime(&app, |runtime| {
-            if runtime.model.busy() { return Err(error("Wait for the active updater action to finish.")); }
-            if runtime.model.preferences.attempt.as_ref().is_some_and(|attempt| attempt.version == observed) {
-                let mut next = runtime.model.preferences.clone(); next.attempt = None;
-                let retired = match model::save_preferences(&runtime.store, &next) { Ok(()) => { runtime.storage_error = None; true }, Err(message) => { runtime.storage_error = Some(message); false } };
-                runtime.model.phase = UpdatePhase::Uncertain;
-                runtime.model.reconcile_confirmed_install(&observed, env!("CARGO_PKG_VERSION"), retired);
-                runtime.installed_version = Some(observed);
-                runtime.message = if runtime.installed_version.as_deref() == Some(env!("CARGO_PKG_VERSION")) {
-                    "The native installation confirms the earlier update, and this window is running it."
-                } else { "The native installed version confirms the earlier update. Restart when convenient to use it." }.into();
-            } else { runtime.message = "The requested installation is not confirmed. No installer was replayed. Inspect or repair it with the OS package manager.".into(); }
-            Ok(())
+            record_installation_observation(runtime, observed, env!("CARGO_PKG_VERSION"))
         })?;
         changed(&app); snapshot(&app)
     }).await.map_err(|_| error("Native update inspection could not finish."))?

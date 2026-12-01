@@ -707,9 +707,18 @@ anything or qualified an upgrade to a later public version.
 
 ### Sharing update diagnostics
 
-In **Updates → Update diagnostics**, review the summary and choose **Copy update
-diagnostics**. It includes the running build and version, installed/offered
+In **Updates → Update diagnostics**, watch the update log and choose **Copy update
+diagnostics**, even while the installer is waiting. The clipboard includes
+the latest 32 timestamped events from the current app session and the status
+summary. It includes the running build and version, installed/offered
 versions, update phase, verification, authorization availability indicators,
-and WSL status. Raw errors, release notes, and repository paths are left out.
+and WSL status. After an installation attempt, the same app session also
+reports the last installer handoff result, such as a missing helper response,
+polkit registration failure or a numeric installer exit status. On WSL
+the log reports when terminal launch is requested, the helper connects,
+and the polkit agent registers, without waiting for the installer to finish.
+Inspecting the installation does not replay it and reports the native package version
+even when it is still the older version. Raw errors, release notes, and
+repository paths are left out.
 Nothing is uploaded. If clipboard access fails, the summary is selected for
 manual copying.

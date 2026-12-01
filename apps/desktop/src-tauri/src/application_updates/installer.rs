@@ -403,50 +403,77 @@ pub(super) fn install(
     bytes: &[u8],
     package_format: &str,
     prepared: PreparedPackage,
-) -> (InstallOutcome, Option<InstallerRefusal>) {
+    mut progress: impl FnMut(&'static str),
+) -> (InstallOutcome, Option<InstallerRefusal>, String) {
     // Reverify immediately before the installation boundary, not only download.
     if install_blocker(Some(package_format)).is_some() {
         return (
             InstallOutcome::RefusedBeforeExecution,
             Some(InstallerRefusal::Preflight),
+            "The OS installer was unavailable at preflight".into(),
         );
     }
     if update.verify(bytes).is_err() {
         return (
             InstallOutcome::RefusedBeforeExecution,
             Some(InstallerRefusal::Preflight),
+            "Final verification of the signed package did not pass".into(),
         );
     }
     #[cfg(target_os = "linux")]
     if matches!(package_format, "deb" | "rpm") {
         if observed_version(package_format).as_deref() == Some(update.version.as_str()) {
-            return (InstallOutcome::Confirmed, None);
+            return (
+                InstallOutcome::Confirmed,
+                None,
+                "The target package version was already installed".into(),
+            );
         }
         if refuse_downgrade(package_format, &update.version).is_err() {
             return (
                 InstallOutcome::RefusedBeforeExecution,
                 Some(InstallerRefusal::Preflight),
+                "The installed version or downgrade check blocked the installer".into(),
             );
         }
         let path = prepared
             .directory
             .path()
             .join(format!("package.{package_format}"));
-        let status = if use_authorization_terminal(Some(package_format)) {
-            crate::update_authorization_terminal::install(&path)
+        let (status, diagnostic) = if use_authorization_terminal(Some(package_format)) {
+            crate::update_authorization_terminal::install(&path, &mut progress)
         } else {
-            privileged_command(package_format, &path).status()
+            progress("Waiting for system authorization or the package installer");
+            let status = privileged_command(package_format, &path).status();
+            let diagnostic = match &status {
+                Ok(status) => status.code().map_or_else(
+                    || "The system installer ended without an exit code".into(),
+                    |code| format!("System installer returned exit status {code}"),
+                ),
+                Err(_) => "The system authorization launcher could not start".into(),
+            };
+            (status, diagnostic)
         };
-        return classify_package_outcome(
+        let (outcome, refusal) = classify_package_outcome(
             package_format,
             status,
             observed_version(package_format).as_deref() == Some(update.version.as_str()),
         );
+        return (outcome, refusal, diagnostic);
     }
     let _ = (package_format, prepared);
+    progress("Waiting for the application bundle installer");
     match update.install(bytes) {
-        Ok(()) => (InstallOutcome::Confirmed, None),
-        Err(_) => (InstallOutcome::Uncertain, None),
+        Ok(()) => (
+            InstallOutcome::Confirmed,
+            None,
+            "The application bundle installer completed".into(),
+        ),
+        Err(_) => (
+            InstallOutcome::Uncertain,
+            None,
+            "The application bundle installer did not confirm success".into(),
+        ),
     }
 }
 

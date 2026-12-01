@@ -80,9 +80,9 @@ export interface ApplicationUpdatesRequest { readonly id: number; readonly retur
           @if (status) {
             <details class="update-diagnostics">
               <summary>Update diagnostics</summary>
-              <p class="help">Review this summary before sharing it. It omits repository paths, release notes, and raw errors.</p>
+              <p class="help">The update log refreshes while checking, downloading, or installing. Review it before sharing; it omits repository paths, release notes, and raw errors.</p>
               <label>Update status summary
-                <textarea #diagnostics rows="6" readonly [value]="diagnosticSummary(status)" spellcheck="false"></textarea>
+                <textarea #diagnostics rows="8" readonly [value]="diagnosticSummary(status)" spellcheck="false"></textarea>
               </label>
               <button type="button" [disabled]="copyingDiagnostics()" (click)="copyDiagnostics(target, diagnostics)">Copy update diagnostics</button>
               <p role="status">{{ diagnosticFeedback() }}</p>
@@ -180,6 +180,9 @@ export class ApplicationUpdatesDialogComponent {
     const yes = (value: boolean) => value ? 'yes' : 'no';
     return [
       'Git Khronos update diagnostics',
+      'Update log (current session)',
+      ...(state.updateLog?.length ? state.updateLog : ['No update events recorded yet.']),
+      '',
       'Running version: ' + state.runningVersion,
       'Build ID: ' + (state.buildInputId ?? 'not available'),
       'Installed version: ' + (state.installedVersion ?? 'unknown'),
@@ -191,6 +194,7 @@ export class ApplicationUpdatesDialogComponent {
       'Verified package: ' + yes(state.verified),
       'Install available: ' + yes(state.canInstall),
       'Install blocker reported: ' + yes(!!state.installBlocker),
+      'Last install diagnostic: ' + (state.installDiagnostic ?? 'not available'),
       'Storage error reported: ' + yes(!!state.storageError),
       'Status is stale: ' + yes(!!this.updates.statusError()),
       'WSL: ' + (this.git.systemInfo() ? yes(!!this.git.systemInfo()?.windowsSubsystemForLinux) : 'unknown'),

@@ -190,8 +190,27 @@ fn runtime_with_model(store: PathBuf, model: UpdateModel) -> Runtime {
         total: None,
         message: String::new(),
         storage_error: None,
+        install_diagnostic: None,
+        update_log: UpdateLog::default(),
         next_check: Instant::now(),
     }
+}
+
+#[test]
+fn application_update_live_log_bounds_entries_and_deduplicates_polling() {
+    let mut log = UpdateLog::default();
+    for _ in 0..50 {
+        log.record_phase(UpdatePhase::Downloading);
+    }
+    assert_eq!(log.entries.len(), 1);
+    assert!(log.entries[0].ends_with("Downloading the update package"));
+    for index in 0..UPDATE_LOG_LIMIT {
+        log.record(&format!("Owned stage {index}"));
+    }
+    log.record_phase(UpdatePhase::Uncertain);
+    assert_eq!(log.entries.len(), UPDATE_LOG_LIMIT);
+    assert!(log.entries[0].ends_with("Owned stage 1"));
+    assert!(log.entries.back().unwrap().ends_with("the installer will not be replayed"));
 }
 
 #[test]
@@ -709,6 +728,14 @@ fn application_update_worker_failure_releases_installing_ui_but_retains_uncertai
     assert!(install_worker_failed(&mut runtime, "owned"));
     assert_eq!(runtime.model.phase, UpdatePhase::Uncertain);
     assert!(!runtime.model.busy());
+    assert_eq!(
+        runtime.install_diagnostic.as_deref(),
+        Some("The installer worker ended without reporting a result")
+    );
+    record_installation_observation(&mut runtime, "0.1.9".into(), "0.1.9").unwrap();
+    assert_eq!(runtime.installed_version.as_deref(), Some("0.1.9"));
+    assert_eq!(runtime.model.phase, UpdatePhase::Uncertain);
+    assert!(runtime.install_diagnostic.is_some());
     assert_eq!(
         runtime.model.preferences.attempt.as_ref().unwrap().token,
         "attempt"
