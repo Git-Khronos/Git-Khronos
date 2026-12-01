@@ -67,6 +67,44 @@ async function openFromBranchMenu(page: Page, branch: string) {
   return page.getByRole('dialog', { name: 'Bring changes into main' });
 }
 
+test('fast-forwards the checked-out branch from a branch tip commit menu', async ({ page }) => {
+  await installBackend(page, { incomingCount: 2, outgoingCount: 0, outgoingPublished: 0 });
+  const tips = await page.evaluate(() => {
+    const snapshot = (window as any).ng.getComponent(document.querySelector('gk-app')).git.repository();
+    return { main: snapshot.headOid, release: snapshot.branches.find((branch: any) => !branch.remote && branch.name === 'release').oid };
+  });
+  const source = page.getByRole('button', { name: 'Local branch release', exact: true });
+  const action = { name: 'Fast-forward main to release', exact: true } as const;
+
+  await source.click({ button: 'right' });
+  const branchMenu = page.getByRole('menu', { name: 'Actions for branch release', exact: true });
+  await expect(branchMenu.getByRole('menuitem').nth(1)).toHaveAccessibleName(action.name);
+  await page.keyboard.press('Escape');
+  await source.click();
+  const commit = page.locator(`.commit-row[data-commit-oid="${tips.release}"]`);
+  await commit.click({ button: 'right' });
+  const commitMenu = page.getByRole('menu', { name: /^Actions for commit / });
+  await expect(commitMenu.getByRole('menuitem').nth(1)).toHaveAccessibleName(action.name);
+  await commitMenu.getByRole('menuitem', action).press('Enter');
+  await expect.poll(() => calls(page, 'integrate_branch')).toEqual([
+    {
+      command: 'integrate_branch',
+      args: expect.objectContaining({ name: 'release', strategy: 'ff-only', review: {
+        receivingBranch: 'main', receivingOid: tips.main, sourceBranch: 'release', sourceOid: tips.release,
+      } }),
+    },
+  ]);
+  expect(await calls(page, 'checkout_branch')).toEqual([]);
+});
+
+test('does not offer a branch fast-forward from the commit already at HEAD', async ({ page }) => {
+  const oid = await page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).git.repository().headOid);
+  await page.locator(`.commit-row[data-commit-oid="${oid}"]`).click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: /^Actions for commit / });
+  await expect(menu.getByRole('menuitem', { name: 'Checkout this commit', exact: true })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: /Fast-forward/ })).toHaveCount(0);
+});
+
 test('recommends fast-forward when the current branch is only behind', async ({ page }) => {
   await installBackend(page, { incomingCount: 2, outgoingCount: 0, outgoingPublished: 0 });
   const dialog = await openFromBranchMenu(page, 'release');

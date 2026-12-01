@@ -15734,7 +15734,13 @@ export class AppComponent implements OnInit, OnDestroy {
     };
     const repository = this.git.repository();
     const receiving = repository?.status.branch;
-    const pair = kind === 'branch' && receiving ? this.captureBranchPair(label, receiving) : null;
+    // A commit menu can reuse the native branch-tip review only when one
+    // selected commit is the tip of a different local branch.
+    const source = kind === 'branch' ? label
+      : kind === 'commit' && oids.length === 1 && oid !== repository?.headOid
+        ? repository?.branches.find(branch => !branch.remote && branch.name !== receiving && branch.oid === oid)?.name
+        : undefined;
+    const pair = source && receiving ? this.captureBranchPair(source, receiving) : null;
     const integration = pair && pair.sourceOid === oid && pair.targetOid === repository?.headOid
       ? { scope: this.git.activeRepositoryReadScope(), review: pair } : undefined;
     this.actionOverlays.open({ kind: 'context', value: {

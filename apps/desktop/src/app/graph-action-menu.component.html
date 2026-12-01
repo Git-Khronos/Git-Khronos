@@ -21,6 +21,9 @@
       <button type="button" role="menuitem" [disabled]="(menu.kind !== 'tag' && view.git.busy()) || (menu.kind === 'commit' && menu.oids.length > 1) || (menu.kind === 'branch' && menu.label === view.git.repository()?.status?.branch)" (click)="view.checkoutContextTarget()">
         <span><gk-icon [name]="menu.kind === 'tag' ? 'tag' : menu.kind === 'remote' ? 'remote' : menu.kind === 'branch' ? (menu.label === view.git.repository()?.status?.branch ? 'check' : 'branch') : 'git-commit'" [size]="13" /></span>{{ menu.kind === 'commit' ? 'Checkout this commit' : menu.kind === 'tag' ? 'View tagged commit' : menu.kind === 'remote' ? 'Fetch and check out local branch' : menu.label === view.git.repository()?.status?.branch ? 'Current branch' : 'Checkout branch' }}
       </button>
+      @if (menu.integration; as integration) {
+        <button type="button" role="menuitem" [disabled]="view.git.busy()" (click)="view.integrateContextBranch('ff-only', integration)"><span><gk-icon name="merge" [size]="13" /></span>Fast-forward {{ integration.review.target }} to {{ integration.review.source }}</button>
+      }
       @if (menu.kind === 'remote') {
         <button type="button" role="menuitem" [disabled]="!view.fixedFetchTarget(menu)" (click)="view.openContextFetchBranch(menu)">
           <span><gk-icon name="refresh" [size]="13" /></span>Fetch this branch only…
@@ -111,7 +114,6 @@
           @if (menu.integration; as integration) {
             <div class="context-divider"></div>
             <div class="context-section-label" aria-hidden="true">Integrate into {{ integration.review.target }}</div>
-            <button type="button" role="menuitem" [disabled]="view.git.busy()" (click)="view.integrateContextBranch('ff-only', integration)"><span><gk-icon name="merge" [size]="13" /></span>Fast-forward {{ integration.review.target }} to {{ integration.review.source }}</button>
             <button type="button" role="menuitem" [disabled]="view.git.busy()" (click)="view.integrateContextBranch('merge', integration)"><span><gk-icon name="merge" [size]="13" /></span>Merge {{ integration.review.source }} into {{ integration.review.target }}</button>
             <button type="button" role="menuitem" [disabled]="view.git.busy()" (click)="view.integrateContextBranch('squash', integration)"><span><gk-icon name="merge" [size]="13" /></span>Squash {{ integration.review.source }} into {{ integration.review.target }}</button>
             <button type="button" role="menuitem" [disabled]="view.git.busy()" (click)="view.requestContextRebase(integration)"><span><gk-icon name="refresh" [size]="13" /></span>Rebase {{ integration.review.target }} onto {{ integration.review.source }}…</button>

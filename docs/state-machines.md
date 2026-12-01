@@ -1003,7 +1003,9 @@ A refusal preserves the replay and staged state. This does not predict
 later commits in the sequence after Skip.
 Merge, squash, fast-forward, and rebase from the branch context menu carry a
 separate review tied to that menu opening, the repository visit, and both
-branch tips. Their labels retain the selected receiver instead of mutating
+branch tips. The commit menu exposes fast-forward only for one selected
+commit that is a different local branch’s tip. Its review is the same as
+the branch menu’s. Their labels retain the selected receiver instead of mutating
 with a refresh. The renderer refuses a changed checkout or tip before
 dispatch; native checks the same identities against Git. A detached or
 unborn checkout does not offer these direct integrations. The rebase
