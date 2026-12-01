@@ -5,16 +5,18 @@ from native_worktree_scenarios import checkout_footprint
 
 
 def wait_for_saved_restore_failures(driver, count):
-    label = f"{count} saved {'repository' if count == 1 else 'repositories'} couldn’t open."
-    driver.wait('return document.querySelector(".repository-restore-banner [role=status]")'
+    label = f"{count} saved {'repository' if count == 1 else 'repositories'} couldn’t open. See Repository overview."
+    driver.wait('return document.querySelector("#saved-repository-restore-warning")'
                 '?.textContent.trim() === ' + json.dumps(label), 60)
 
 
 def review_saved_repositories(driver):
     if driver.owned_display:
-        driver.click_scrolled_text('.repository-restore-banner button', 'Review saved repositories', wait_for_ready=True)
+        driver.click_visible('.workspace-toggle')
+        driver.click_scrolled_text('.workspace-menu-actions [role=menuitem]', 'Repository overview', wait_for_ready=True)
     else:
-        driver.activate_visible_by_key('.repository-restore-banner button', 'Review saved repositories')
+        driver.activate_visible_by_key('.workspace-toggle')
+        driver.activate_visible_by_key('.workspace-menu-actions [role=menuitem]', 'Repository overview')
 
 
 def saved_checkout_status(driver, fixtures, report):

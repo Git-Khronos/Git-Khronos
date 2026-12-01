@@ -148,7 +148,7 @@ test('restores a saved repository without mounting the welcome launcher', { tag:
   await page.evaluate(() => (window as any).__savedStartup.start());
   await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.success)).toBe('function');
   await expect(startup).toBeVisible();
-  await expect(page.locator('.repository-restore-banner').getByRole('status')).toHaveText('Opening 1 saved repository…');
+  await expect(page.locator('.repository-restore-banner')).toHaveCount(0);
   const phases = () => page.evaluate(() => performance.getEntriesByType('mark')
     .filter(entry => entry.name.startsWith('gk:startup:') && !entry.name.startsWith('gk:startup:graph-module-'))
     .map(entry => entry.name.slice('gk:startup:'.length)));
@@ -159,7 +159,7 @@ test('restores a saved repository without mounting the welcome launcher', { tag:
   await page.evaluate(() => (window as any).__savedStartup.success());
   await expect(page.locator('.commit-row').first()).toBeVisible();
   await expect(startup).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Review saved repositories' })).toHaveCount(0);
+  await expect(page.locator('#saved-repository-restore-warning')).toBeEmpty();
   expect((await phases()).slice(-3)).toEqual(['repository-open-start', 'repository-open-ready', 'repository-active']);
   expect(await page.evaluate(() => (window as any).__savedStartup.mounts)).toBe(0);
 });
@@ -236,22 +236,26 @@ test('shows the welcome launcher after startup cannot restore a saved repository
   await expect(page.locator('gk-welcome-launcher')).toHaveCount(0);
   await page.evaluate(() => (window as any).__savedStartup.failure());
   await expect(page.locator('gk-welcome-launcher').getByRole('button', { name: /Open repository/ })).toBeVisible();
-  await expect(page.locator('.repository-restore-banner').getByRole('status')).toHaveText('1 saved repository couldn’t open.');
+  await expect(page.locator('#saved-repository-restore-warning')).toContainText('1 saved repository couldn’t open.');
+  await expect(page.locator('.repository-restore-banner')).toHaveCount(0);
   await expect(page.locator('.error-toast')).toHaveCount(0);
-  const review = page.getByRole('button', { name: 'Review saved repositories' });
+  const toggle = page.getByRole('button', { name: /^Workspace:/ });
+  const review = page.getByRole('menuitem', { name: 'Repository overview', exact: true });
   const overview = page.getByRole('dialog', { name: 'Workspace center', exact: true });
-  await review.focus();
+  await expect(toggle).toHaveAccessibleDescription(/1 saved repository couldn’t open/);
+  await toggle.press('Enter');
   await review.press('Enter');
   await expect(overview.getByRole('listitem').filter({ hasText: '/owned/startup-project' })).toContainText('Couldn’t open');
   await page.keyboard.press('Escape');
   await expect(overview).toHaveCount(0);
-  await expect(review).toBeFocused();
+  await expect(toggle).toBeFocused();
+  await toggle.press('Enter');
   await review.press('Enter');
   await overview.getByRole('button', { name: 'Retry opening /owned/startup-project', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__savedStartup.calls.filter((call: any) => call.command === 'open_repository').length)).toBe(2);
   await page.evaluate(() => (window as any).__savedStartup.success());
   await expect(page.locator('.commit-row').first()).toBeVisible();
-  await expect(review).toHaveCount(0);
+  await expect(page.locator('#saved-repository-restore-warning')).toBeEmpty();
 });
 
 test('a keyboard user can request the launcher before saved restoration completes', async ({ page }) => {
@@ -318,7 +322,8 @@ test('preserves unavailable paths when another saved repository restores', async
     };
     await git.initialize();
   });
-  await expect(page.locator('.repository-restore-banner').getByRole('status')).toHaveText('1 saved repository couldn’t open.');
+  await expect(page.locator('#saved-repository-restore-warning')).toContainText('1 saved repository couldn’t open.');
+  await expect(page.locator('.repository-restore-banner')).toHaveCount(0);
   const state = await page.evaluate(() => {
     const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
     return {
@@ -368,8 +373,8 @@ test('marks queued restores and prevents a duplicate retry from Repository Overv
     };
     await git.switchWorkspace(workspace.id);
   });
-  const banner = page.locator('.repository-restore-banner');
-  await expect(banner.getByRole('status')).toHaveText('Opening 1 saved repository…');
+  await expect(page.locator('.repository-restore-banner')).toHaveCount(0);
+  await expect(page.locator('#saved-repository-restore-warning')).toBeEmpty();
   await page.setViewportSize({ width: 620, height: 900 });
   const launcher = page.getByRole('button', { name: 'Open left panel', exact: true });
   await expect(launcher).toBeVisible();
@@ -377,7 +382,8 @@ test('marks queued restores and prevents a duplicate retry from Repository Overv
     const workspace = document.querySelector('#repository-workspace')!;
     return button.getBoundingClientRect().top - workspace.getBoundingClientRect().top;
   })).toBeCloseTo(4, 0);
-  await banner.getByRole('button', { name: 'Review saved repositories' }).click();
+  await page.getByRole('button', { name: 'Workspace: Target', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Repository overview', exact: true }).click();
   const overview = page.getByRole('dialog', { name: 'Workspace center', exact: true });
   const row = overview.getByRole('listitem').filter({ hasText: '/owned/queued' });
   const retry = row.getByRole('button', { name: 'Retry opening /owned/queued', exact: true });
@@ -386,11 +392,12 @@ test('marks queued restores and prevents a duplicate retry from Repository Overv
   await expect.poll(() => page.evaluate(() => typeof (window as any).failQueuedRestore)).toBe('function');
   await page.evaluate(() => (window as any).failQueuedRestore());
   await expect(row.getByText('Couldn’t open', { exact: true })).toBeVisible();
+  await expect(page.locator('#saved-repository-restore-warning')).toContainText('1 saved repository couldn’t open.');
   await expect(retry).toBeEnabled();
   await row.getByRole('button', { name: 'Remove /owned/queued from workspace', exact: true }).click();
   await expect(overview.getByRole('status').filter({ hasText: 'No files were changed.' })).toBeVisible();
   await expect(row).toHaveCount(0);
-  await expect(banner.getByRole('button')).toHaveCount(0);
+  await expect(page.locator('#saved-repository-restore-warning')).toBeEmpty();
 });
 
 test('announces operation outcomes in a persistent status region', async ({ page }) => {

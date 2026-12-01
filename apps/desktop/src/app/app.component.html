@@ -38,13 +38,7 @@
 </ng-template>
 
 @let operationState = repositoryOperation();
-<div class="app-shell" [class.is-busy]="git.busy()" [class.has-restore-banner]="repositoryRestoreMessage()" [style.--zoom-controls-width.px]="zoomControlsWidth()">
-  <div class="repository-restore-banner">
-    <span role="status">{{ repositoryRestoreMessage() }}</span>
-    @if (repositoryRestoreMessage()) {
-      <button #reviewSavedRepositories type="button" [disabled]="git.busy()" (click)="openWorkspaceCenter('overview', reviewSavedRepositories)">Review saved repositories</button>
-    }
-  </div>
+<div class="app-shell" [class.is-busy]="git.busy()" [style.--zoom-controls-width.px]="zoomControlsWidth()">
   @defer (on immediate) {
     <gk-authentication />
   } @error {
@@ -1613,13 +1607,15 @@
   <ng-template #workspaceControl>
     @let activeWorkspace = git.activeWorkspace();
     @let activeWorkspaceCount = git.workspaceRepositoryCount(activeWorkspace);
+    @let restoreWarning = savedRepositoryRestoreWarning();
     <div class="workspace-control" [class.welcome-workspace-control]="!git.repository()" (click)="$event.stopPropagation()">
-      <button #workspaceToggle class="workspace-toggle" type="button" [attr.title]="'Workspace: ' + activeWorkspace.name + ' — switch workspace'" aria-label="Workspace: {{ activeWorkspace.name }}" aria-haspopup="menu" [attr.aria-expanded]="workspaceMenuOpen()" (click)="toggleWorkspaceMenu($event)">
-        <gk-icon name="repo" [size]="13" />
+      <button #workspaceToggle class="workspace-toggle" type="button" [attr.title]="restoreWarning || ('Workspace: ' + activeWorkspace.name + ' — switch workspace')" aria-label="Workspace: {{ activeWorkspace.name }}" [attr.aria-describedby]="restoreWarning ? 'saved-repository-restore-warning' : null" aria-haspopup="menu" [attr.aria-expanded]="workspaceMenuOpen()" (click)="toggleWorkspaceMenu($event)">
+        <gk-icon [name]="restoreWarning ? 'warning' : 'repo'" [size]="13" aria-hidden="true" />
         <span>{{ activeWorkspace.name }}</span>
         <small [title]="activeWorkspaceCount + ' ' + (activeWorkspaceCount === 1 ? 'repository' : 'repositories') + ' in this workspace'">{{ activeWorkspaceCount }}</small>
         <gk-icon name="chevron-down" [size]="11" />
       </button>
+      <span class="sr-only" id="saved-repository-restore-warning" role="status">{{ restoreWarning }}</span>
       @if (git.incomingRepositoryLinksPending() || git.incomingRepositoryLinksError()) {
         <button class="chrome-icon notification-button incoming-link-inbox" type="button" aria-label="Incoming repository links" title="Review queued external links after finishing any current dialog" [attr.aria-expanded]="repositoryLinkDialog()?.mode === 'inbox'" [disabled]="git.busy() || !git.incomingRepositoryLinksReady()" (click)="openIncomingLinks()"><gk-icon name="repo" [size]="14" /><b aria-hidden="true">{{ git.incomingRepositoryLinks().requests.length || '!' }}</b></button>
         <span class="sr-only" role="status" aria-live="polite">{{ git.incomingRepositoryLinks().requests.length }} incoming repository links. {{ git.incomingRepositoryLinksError() }}</span>
