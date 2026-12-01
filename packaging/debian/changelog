@@ -1,3 +1,13 @@
+git-khronos (0.1.11) unstable; urgency=medium
+
+  * Improve in-app update authorization on WSLg with Alacritty. The
+    authorization window prefers local X11 when available, without changing
+    desktop settings or replaying an installer after handoff.
+  * View and copy live update diagnostics while the app checks, downloads,
+    verifies, or waits for the system installer.
+
+ -- Maurizio Casciano <maurizio.casciano@eng.it>  Tue, 01 Dec 2026 13:28:47 +0100
+
 git-khronos (0.1.10) unstable; urgency=medium
 
   * Keep the correct scroll position when jumping between changes in a
