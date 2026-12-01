@@ -16,6 +16,14 @@ import { jammyCiBuildRecipe } from './jammy-ci-build-recipe.mjs';
 
 const repositoryRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 
+function expectJammyContainer(job) {
+  const image = job.match(/^    runs-on: ubuntu-24\.04\n    container:\n(?:      #[^\n]*\n)*      image: (buildpack-deps:jammy-curl@sha256:[a-f0-9]{64})[ \t]*$/m)?.[1];
+  assert.ok(image, 'use a digest-pinned Jammy container with CA certificates already installed');
+  assert.match(job, /test "\$ID:\$VERSION_ID:\$\(dpkg --print-architecture\)" = ubuntu:22\.04:amd64/);
+  assert.match(job, /test -s \/etc\/ssl\/certs\/ca-certificates\.crt\n[^\n]*signed-by=\/usr\/share\/keyrings\/ubuntu-archive-keyring\.gpg\] https:\/\/azure\.archive\.ubuntu\.com\/ubuntu\/[\s\S]*?apt-get -o APT::Update::Error-Mode=any update/);
+  return image;
+}
+
 test('task run follows the Cargo output directory without falling back to an old executable', { skip: process.platform === 'win32' }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'gk-cargo-launch-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -303,9 +311,8 @@ test('packaged CI gates the native lanes on one verified archive and not on each
   assert.ok(regressionJob.indexOf('Install package fixture prerequisites') < regressionJob.indexOf('actions/setup-node@v6'));
   assert.match(regressionJob, /uses: \.\/\.github\/actions\/debian-package-regressions/);
   assert.doesNotMatch(producer, /debian-package-regressions|needs: packaged-regressions/);
-  assert.match(producer, /runs-on: ubuntu-24\.04\n\s+container:\n\s+image: ubuntu:22\.04@sha256:[a-f0-9]{64}/);
+  const buildImage = expectJammyContainer(producer);
   assert.match(producer, /defaults:\n\s+run:\n\s+shell: bash/);
-  assert.match(producer, /test "\$ID:\$VERSION_ID:\$\(dpkg --print-architecture\)" = ubuntu:22\.04:amd64/);
   assert.ok(producer.indexOf('Bootstrap the Jammy build container') < producer.indexOf('actions/checkout@v6'));
   assert.match(producer, /id: jammy-system-key[\s\S]*?dpkg-query -W -f=.*\| LC_ALL=C sort \| sha256sum/);
   assert.match(producer, /prefix-key: packaged-jammy-container-v2\n\s+key: \$\{\{ steps\.jammy-system-key\.outputs\.key \}\}\n\s+env-vars: CARGO CC CFLAGS CXX CMAKE RUST PKG_CONFIG OPENSSL/);
@@ -322,9 +329,7 @@ test('packaged CI gates the native lanes on one verified archive and not on each
   assert.ok(producer.indexOf('node tools/check-linux-abi.mjs "$package"') < producer.indexOf('Save verified Jammy build outputs'));
   assert.doesNotMatch(producer, /uses: \.\/\.github\/actions\/jammy-git/);
   assert.match(native, /apt-get install --yes --no-install-recommends[^\n]*\bgnupg\b[\s\S]*uses: \.\/\.github\/actions\/jammy-git/);
-  const runtimeImage = native.match(/image: (ubuntu:22\.04@sha256:[a-f0-9]{64})/)?.[1];
-  assert.ok(runtimeImage && producer.includes(`image: ${runtimeImage}`));
-  assert.match(native, /runs-on: ubuntu-24\.04\n\s+container:/);
+  assert.equal(expectJammyContainer(native), buildImage);
   assert.match(native, /GIT_KHRONOS_CI_NATIVE_USER: gk-native-ci/);
   assert.match(native, /uses: \.\/\.github\/actions\/jammy-python/);
   assert.match(producer, /uses: \.\/\.github\/actions\/jammy-python/);
@@ -338,7 +343,7 @@ test('packaged CI gates the native lanes on one verified archive and not on each
   assert.match(tool, /setup\.sh --fetch "\$RUNNER_TEMP\/jammy-ci-lfs"/);
   assert.match(tool, /name: jammy-ci-lfs\n\s+path: \$\{\{ runner\.temp \}\}\/jammy-ci-lfs\/\*\.tar\.gz/);
   assert.doesNotMatch(driver, /^\s*needs:/m);
-  assert.ok(driver.includes(`image: ${runtimeImage}`));
+  assert.equal(expectJammyContainer(driver), buildImage);
   assert.match(driver, /cargo install tauri-driver --locked --version 2\.0\.6/);
   assert.match(driver, /sha256sum -- tauri-driver > SHA256SUMS[\s\S]*?name: jammy-ci-webdriver/);
   assert.match(native, /needs: \[packaged-build, jammy-lfs, jammy-webdriver\]\n\s+if: \$\{\{ !cancelled\(\) \}\}/);
@@ -548,10 +553,7 @@ test('release qualification refuses installer and native version drift before bu
   const workflow = (await readFile(join(repositoryRoot, '.github/workflows/release.yml'), 'utf8')).replaceAll('\r\n', '\n');
   const ci = (await readFile(join(repositoryRoot, '.github/workflows/ci.yml'), 'utf8')).replaceAll('\r\n', '\n');
   const producer = ci.split('\n  packaged-build:\n')[1].split('\n  packaged-native-lanes:\n')[0];
-  const image = producer.match(/image: (ubuntu:22\.04@sha256:[a-f0-9]{64})/)?.[1];
-  assert.ok(image);
-  assert.ok(workflow.includes(`runs-on: ubuntu-24.04\n    container:\n      image: ${image}`));
-  assert.match(workflow, /test "\$ID:\$VERSION_ID:\$\(dpkg --print-architecture\)" = ubuntu:22\.04:amd64/);
+  assert.equal(expectJammyContainer(workflow), expectJammyContainer(producer));
   assert.match(workflow, /apt-get install --yes --no-install-recommends[^\n]*\bjq\b/);
   assert.match(workflow, /apt-get install --yes --no-install-recommends[^\n]*\bpython3\b/);
   assert.doesNotMatch(workflow, /actions\/setup-python/);
