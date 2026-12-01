@@ -1,3 +1,7 @@
+# This repo supplies its own narrow RTK hook rather than RTK's global hook.
+[shell_environment_policy.set]
+RTK_SUPPRESS_HOOK_WARNING = "1"
+
 # Forks and clean checkouts use the same server revision, not nx mcp's @latest.
 [mcp_servers.nx-mcp]
 command = "pnpm"
@@ -27,6 +31,14 @@ enabled = false
 command = "codegraph"
 args = ["serve", "--mcp"]
 startup_timeout_sec = 20
+
+[[hooks.PreToolUse]]
+matcher = "^Bash$"
+
+[[hooks.PreToolUse.hooks]]
+type = "command"
+command = 'node "$(git rev-parse --show-toplevel)/.codex/hooks/rtk.mjs"'
+timeout = 3
 
 [features]
 multi_agent = true

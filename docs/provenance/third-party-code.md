@@ -628,3 +628,6 @@ remain in package dependency notices. No proprietary material was introduced.
   The corresponding Angular MIT license is included in each skill directory.
   The only adaptation moves `angular-new-app`'s compatibility note from
   frontmatter into the instructions for local skill validation.
+- [CodeGraph](https://github.com/colbymchenry/codegraph) (MIT) and
+  [RTK OSS](https://github.com/rtk-ai/rtk) (Apache-2.0) are optional developer
+  CLIs. No source or binary is vendored; the separate RTK proxy is not used.

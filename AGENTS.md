@@ -1360,6 +1360,12 @@ maximum similarity to an existing proprietary application
 
 <!-- nx configuration end-->
 
+## Optional terminal output
+
+The repo-local Codex hook may compact routine, interactive Git summaries
+with RTK. Use raw commands for parsed output, failure diagnostics, benchmarks,
+package validation, and release evidence. See [agent tooling](docs/agent-tooling.md).
+
 ## Local validation storage
 
 - Treat build and dependency caches as disposable, not evidence. For each

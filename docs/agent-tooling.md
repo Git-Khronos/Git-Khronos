@@ -14,6 +14,8 @@ also appears in the skill picker.
   cover framework guidance and standalone app scaffolding. Use
   `angular-developer` for this app. Within this repo, build and generate
   through Nx rather than applying the standalone CLI commands.
+- **Git Khronos Rust**: use it for Cargo and Clippy checks, native worker
+  boundaries, platform-specific changes, and generated Tauri contracts.
 - **Git Khronos Git safety**: use it when connecting UI actions to Git
   mutations or changing native write semantics. It points to the existing
   review and checkout invariants and distinguishes renderer from native tests.
@@ -70,6 +72,34 @@ codegraph status
 codex -c 'mcp_servers.codegraph-local.enabled=true'
 ```
 
-The repository does not initialize an index. If `codegraph status` reports
-that it is not initialized, continue with ordinary search until the checkout
-owner decides to index it. Do not check an index into Git.
+An index is local to the checkout; the repo does not create one automatically.
+If `codegraph status` reports that it is not initialized, use ordinary search
+until the checkout owner opts in with `codegraph init`. The index stays ignored
+by Git. When an index exists, prefer the existing CodeGraph tools or
+`codegraph explore` for cross-layer tracing.
+
+## Optional compact terminal output
+
+[RTK](https://github.com/rtk-ai/rtk) is an optional developer CLI, not an MCP
+server or an app dependency. Install the open-source CLI separately for your
+platform. To match the tested Linux setup, use the
+[RTK OSS v1.3.0 release](https://github.com/rtk-ai/rtk/releases/tag/v1.3.0)
+and verify the download against its published checksums.
+
+The repo's [Codex hook](https://developers.openai.com/codex/hooks/) uses RTK
+automatically for a small allowlist of plain Git summaries when `rtk` is on
+the developer's PATH. Open Codex in a checkout that includes the hook, then
+review and trust it once with `/hooks`. If a linked worktree doesn't show the
+hook, check the primary checkout; Codex can load project hooks from there. The hook doesn't affect normal
+terminal commands, Git writes, shell pipelines, test logs, CI, or package
+and benchmark evidence. Without RTK, Codex runs the original command.
+
+For the raw output of an allowlisted command, use `command git status` in
+a POSIX shell, or disable this hook for a whole CLI session:
+
+```bash
+GIT_KHRONOS_RTK=0 codex
+```
+
+No global hook, proxy, or provider integration is installed. Validate the
+project hook with `node --test .codex/hooks/rtk.test.mjs`.
