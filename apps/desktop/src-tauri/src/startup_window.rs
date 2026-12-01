@@ -1,4 +1,4 @@
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
 const WORK_AREA_FRACTION: f64 = 0.85;
 
@@ -40,6 +40,52 @@ fn center_in_work_area(
     )
 }
 
+#[cfg(target_os = "linux")]
+fn prepare_placement(
+    window: &WebviewWindow,
+    origin: PhysicalPosition<i32>,
+    area: PhysicalSize<u32>,
+    requested: PhysicalSize<u32>,
+) {
+    use gtk::{glib::ControlFlow, prelude::*};
+
+    let Ok(native) = window.gtk_window() else {
+        return;
+    };
+    // GTK Wayland cannot position a top-level window. Also respect other
+    // backends that don't expose desktop coordinates.
+    if native.display().type_().name() != "GdkX11Display" {
+        return;
+    }
+
+    let _ = window.set_position(center_in_work_area(origin, area, requested));
+    // The X11 window manager can only supply the frame extent after mapping.
+    // Correct once on the first frame; never recenter on reposition or focus.
+    native.add_tick_callback(move |native, _| {
+        if let Some(surface) = native.window()
+            && !surface.state().intersects(
+                gtk::gdk::WindowState::MAXIMIZED
+                    | gtk::gdk::WindowState::FULLSCREEN
+                    | gtk::gdk::WindowState::ICONIFIED,
+            )
+        {
+            let frame = surface.frame_extents();
+            if frame.width() > 0 && frame.height() > 0 {
+                let scale = f64::from(native.scale_factor());
+                let size =
+                    tauri::LogicalSize::new(frame.width(), frame.height()).to_physical(scale);
+                let (x, y) = center_in_work_area(origin, area, size)
+                    .to_logical::<i32>(scale)
+                    .into();
+                if (frame.x(), frame.y()) != (x, y) {
+                    native.move_(x, y);
+                }
+            }
+        }
+        ControlFlow::Break
+    });
+}
+
 pub(crate) fn show_main_window(app: &AppHandle) -> tauri::Result<()> {
     let Some(window) = app.get_webview_window("main") else {
         return Ok(());
@@ -55,14 +101,14 @@ pub(crate) fn show_main_window(app: &AppHandle) -> tauri::Result<()> {
         if let Some(size) = preferred_size(*monitor.size(), work_area.size)
             && window.set_size(size).is_ok()
         {
-            // The hidden window can still report its pre-resize GTK allocation.
-            // Position using the requested size, not the current allocation.
             let (origin, area) = if work_area.size.width == 0 || work_area.size.height == 0 {
                 (*monitor.position(), *monitor.size())
             } else {
                 (work_area.position, work_area.size)
             };
-            // Wayland may choose placement itself; sizing is still useful.
+            #[cfg(target_os = "linux")]
+            prepare_placement(&window, origin, area, size);
+            #[cfg(not(target_os = "linux"))]
             let _ = window.set_position(center_in_work_area(origin, area, size));
         }
     }
@@ -122,6 +168,23 @@ mod tests {
                 PhysicalSize::new(780, 560),
             ),
             PhysicalPosition::new(10, 20),
+        );
+    }
+
+    #[test]
+    fn startup_placement_centers_the_frame_instead_of_the_content() {
+        let origin = PhysicalPosition::new(-1920, 0);
+        let area = PhysicalSize::new(1920, 1040);
+        let content = PhysicalSize::new(1572, 884);
+        let frame = PhysicalSize::new(1574, 909);
+
+        assert_eq!(
+            center_in_work_area(origin, area, content),
+            PhysicalPosition::new(-1746, 78),
+        );
+        assert_eq!(
+            center_in_work_area(origin, area, frame),
+            PhysicalPosition::new(-1747, 65),
         );
     }
 

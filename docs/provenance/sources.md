@@ -1280,9 +1280,14 @@ Debian compatibility is claimed. No source code copied.
 
 - [Tauri monitor work-area API](https://docs.rs/tauri/latest/tauri/window/struct.Monitor.html)
 - [Tauri window position API](https://docs.rs/tauri/latest/tauri/webview/struct.WebviewWindow.html#method.set_position)
+- [GTK window positioning](https://docs.gtk.org/gtk3/method.Window.move.html)
+- [GDK window frame extents](https://docs.gtk.org/gdk3/method.Window.get_frame_extents.html)
+- [WSLg's Weston RAIL shell startup placement](https://github.com/microsoft/weston-mirror/blob/04d436c7d9a0cd55fa64b6612c7fa678d6fcd077/rdprail-shell/shell.c#L4102-L4181)
 
-Used to position the requested window size within the monitor's physical
-work area without relying on the hidden window's pre-resize allocation.
+Used to request a centered position within the monitor's physical work
+area and to account for the decorated X11 frame once the window is mapped.
+GTK Wayland does not support setting the position of a top-level window;
+the cited WSLg compositor build randomizes the initial position.
 No source code copied.
 
 ## Native window title updates
