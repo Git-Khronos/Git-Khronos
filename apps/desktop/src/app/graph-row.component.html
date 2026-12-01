@@ -95,7 +95,7 @@
         [title]="view.referenceStackTooltip(decorations)"
         (click)="view.openReferenceStackFromTrigger($event, row.commit.oid)"
         (dblclick)="view.checkoutPrimaryReference($event, decorations, row.commit.oid)"
-        (contextmenu)="view.openReferenceStackFromTrigger($event, row.commit.oid, true)"
+        (contextmenu)="view.openPrimaryReferenceMenu($event, decorations, row.commit.oid)"
         (keydown)="view.handleReferenceStackTriggerKeydown($event, row.commit.oid)"
     ><span class="reference-stack-locations" aria-hidden="true">@for (location of referenceSummary.locations; track location.decoration) { <gk-icon [class.local-reference-location]="location.kind === 'head' || location.kind === 'local'" [class.remote-reference-location]="location.kind === 'remote'" [name]="location.kind === 'tag' ? 'tag' : location.kind === 'remote' ? view.remoteIconForDecoration(location.decoration) : location.kind === 'checkpoint' || location.kind === 'original' ? 'archive' : location.kind === 'head' ? 'check' : 'branch'" [size]="9" /> }</span><span class="reference-stack-label">{{ referenceSummary.label }}</span>@if (referenceSummary.hiddenCount) { <b>+{{ referenceSummary.hiddenCount }}</b> }<gk-icon class="reference-stack-chevron" name="chevron-down" [size]="10" /></button>
       <span class="reference-stack-popover" role="menu" aria-label="References on this commit" [style.--reference-location-offset]="((referenceSummary.locations.length - 1) * 10) + 'px'" (keydown)="view.handleReferenceStackMenuKeydown($event, row.commit.oid)">

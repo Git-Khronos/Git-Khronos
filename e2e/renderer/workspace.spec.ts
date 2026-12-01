@@ -7148,7 +7148,24 @@ test('exposes consistent remote branch actions wherever a reference appears', as
   await expect(sidebarRemote).toBeFocused();
 
   const graphStack = page.locator('[data-commit-oid="83e6d15fb82672899688b93f59251dfc669888a3"] .commit-ref-stack');
-  await graphStack.locator('.reference-stack-trigger').focus();
+  const graphStackTrigger = graphStack.locator('.reference-stack-trigger');
+  await graphStackTrigger.click({ button: 'right' });
+  let graphStackMenu = page.locator('.context-menu[role="menu"]');
+  await expect(graphStackMenu).toBeVisible();
+  await expect(graphStackMenu).toContainText('origin/main');
+  await expect(graphStack.locator('.reference-stack-popover')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(graphStackMenu).toBeHidden();
+
+  await graphStackTrigger.focus();
+  await page.keyboard.press('ContextMenu');
+  graphStackMenu = page.locator('.context-menu[role="menu"]');
+  await expect(graphStackMenu).toBeVisible();
+  await expect(graphStackMenu).toContainText('origin/main');
+  await expect(graphStack.locator('.reference-stack-popover')).toBeHidden();
+  await page.keyboard.press('Escape');
+
+  await graphStackTrigger.focus();
   await page.keyboard.press('Enter');
   const graphRemote = graphStack.getByRole('menuitem', { name: 'Remote branch origin/main' });
   await expect(graphRemote).toBeVisible();

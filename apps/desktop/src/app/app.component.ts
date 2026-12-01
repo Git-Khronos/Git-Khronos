@@ -3922,6 +3922,7 @@ export class AppComponent implements OnInit, OnDestroy {
     openBranchMenu: this.openBranchMenu.bind(this),
     openCheckpointMenu: this.openCheckpointMenu.bind(this),
     openOriginalReferenceMenu: this.openOriginalReferenceMenu.bind(this),
+    openPrimaryReferenceMenu: this.openPrimaryReferenceMenu.bind(this),
     openCommitMenu: this.openCommitMenu.bind(this),
     openReferenceStack: this.openReferenceStack.bind(this),
     openReferenceStackFromTrigger: this.openReferenceStackFromTrigger.bind(this),
@@ -9977,7 +9978,21 @@ export class AppComponent implements OnInit, OnDestroy {
       return;
     }
     const contextRequest = event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
-    if (!contextRequest && !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    if (contextRequest) {
+      event.preventDefault();
+      event.stopPropagation();
+      const trigger = event.currentTarget as HTMLElement;
+      const bounds = trigger.getBoundingClientRect();
+      trigger.dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        view: window,
+        clientX: bounds.left + Math.min(bounds.width / 2, 24),
+        clientY: bounds.bottom,
+      }));
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
     event.stopPropagation();
     this.prepareActionMenu('stack');
@@ -9988,6 +10003,28 @@ export class AppComponent implements OnInit, OnDestroy {
     const stack = (event.currentTarget as HTMLElement).closest<HTMLElement>('.commit-ref-stack');
     this.positionReferenceStack(oid, stack);
     this.focusReferenceStackItem(stack, event.key === 'ArrowUp' || event.key === 'End');
+  }
+
+  protected openPrimaryReferenceMenu(event: MouseEvent, decorations: readonly string[], oid: string): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const group = primaryReferenceGroup(this.referenceGroups(decorations));
+    if (!group) return;
+    const branch = this.branchForReferenceGroup(group);
+    if (branch) {
+      this.openBranchMenu(event, branch.name, oid);
+      return;
+    }
+    const location = group.locations[0];
+    if (!location) return;
+    switch (location.kind) {
+      case 'head':
+      case 'local': this.openBranchMenu(event, group.label, oid); break;
+      case 'tag': this.openTagMenu(event, location.label, oid); break;
+      case 'remote': this.openRemoteMenu(event, location.label, oid); break;
+      case 'checkpoint': this.openCheckpointMenu(event, location.decoration, oid); break;
+      case 'original': this.openOriginalReferenceMenu(event, location.decoration, oid); break;
+    }
   }
 
   protected handleReferenceStackMenuKeydown(event: KeyboardEvent, oid: string): void {
