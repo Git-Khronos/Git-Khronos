@@ -6,7 +6,7 @@ use std::{
     os::fd::AsRawFd,
     os::unix::{
         ffi::{OsStrExt, OsStringExt},
-        fs::MetadataExt,
+        fs::{FileTypeExt, MetadataExt},
         net::{UnixListener, UnixStream},
         process::{CommandExt, ExitStatusExt},
     },
@@ -33,6 +33,48 @@ fn terminal_command(executable: &Path, socket: &Path) -> Command {
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     command
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TerminalBackend {
+    Configured,
+    WslgX11,
+}
+
+fn local_x11_socket(display: &str) -> Option<PathBuf> {
+    let display = display.strip_prefix(':')?;
+    let (number, screen) = display.split_once('.').unwrap_or((display, "0"));
+    let number = number.parse::<u16>().ok()?;
+    screen.parse::<u16>().ok()?;
+    Some(PathBuf::from(format!("/tmp/.X11-unix/X{number}")))
+}
+
+fn preferred_terminal_backend() -> TerminalBackend {
+    let alacritty = std::fs::canonicalize(TERMINAL)
+        .ok()
+        .is_some_and(|path| path.file_name() == Some(OsStr::new("alacritty")));
+    let local_x11 = std::env::var("DISPLAY")
+        .ok()
+        .and_then(|display| local_x11_socket(&display))
+        .and_then(|socket| std::fs::metadata(socket).ok())
+        .is_some_and(|entry| entry.file_type().is_socket());
+    if alacritty && local_x11 && Path::new("/mnt/wslg").is_dir() {
+        TerminalBackend::WslgX11
+    } else {
+        TerminalBackend::Configured
+    }
+}
+
+fn select_backend(command: &mut Command, backend: TerminalBackend) {
+    if backend == TerminalBackend::WslgX11 {
+        // The WSLg Wayland connection can disappear in the authorization
+        // terminal even while the desktop app stays open. Prefer the local
+        // XWayland bridge for this Alacritty process only.
+        command
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("WAYLAND_SOCKET")
+            .env("WINIT_UNIX_BACKEND", "x11");
+    }
 }
 
 fn package_command(package: &Path) -> Option<Command> {
@@ -143,6 +185,7 @@ impl HelperReply {
 
 fn dispatch_in_terminal(
     package: &Path,
+    backend: TerminalBackend,
     mut progress: impl FnMut(&'static str),
 ) -> Result<HelperReply, (TerminalStage, io::Error)> {
     let setup = |error| (TerminalStage::Setup, error);
@@ -153,8 +196,13 @@ fn dispatch_in_terminal(
     let listener = UnixListener::bind(&socket).map_err(setup)?;
     listener.set_nonblocking(true).map_err(setup)?;
     let executable = std::env::current_exe().map_err(setup)?;
-    progress("Launching the WSL authorization terminal");
-    let mut terminal = terminal_command(&executable, &socket)
+    progress(match backend {
+        TerminalBackend::Configured => "Launching the WSL authorization terminal",
+        TerminalBackend::WslgX11 => "Launching the WSL authorization terminal through local X11",
+    });
+    let mut command = terminal_command(&executable, &socket);
+    select_backend(&mut command, backend);
+    let mut terminal = command
         .spawn()
         .map_err(|error| (TerminalStage::Launch, error))?;
     // The terminal may delegate to a GUI server and exit before the helper
@@ -162,7 +210,12 @@ fn dispatch_in_terminal(
     thread::spawn(move || {
         let _ = terminal.wait();
     });
-    let deadline = Instant::now() + Duration::from_secs(8);
+    let connect_seconds = if backend == TerminalBackend::WslgX11 {
+        4
+    } else {
+        8
+    };
+    let deadline = Instant::now() + Duration::from_secs(connect_seconds);
     let mut stream = loop {
         match listener.accept() {
             Ok((stream, _)) if same_app_peer(&stream).unwrap_or(false) => break stream,
@@ -202,11 +255,36 @@ fn dispatch_in_terminal(
     HelperReply::read(&mut stream, progress).map_err(|error| (TerminalStage::Reply, error))
 }
 
+fn with_terminal_fallback<T, E>(
+    preferred: TerminalBackend,
+    mut dispatch: impl FnMut(TerminalBackend) -> Result<T, (TerminalStage, E)>,
+) -> Result<T, (TerminalStage, E)> {
+    match dispatch(preferred) {
+        Err((TerminalStage::Launch | TerminalStage::Connect, _))
+            if preferred == TerminalBackend::WslgX11 =>
+        {
+            // The first listener and its private socket have been dropped.
+            // No trusted helper connected, so that attempt never received a
+            // path. Never try another terminal after connecting or dispatch.
+            dispatch(TerminalBackend::Configured)
+        }
+        result => result,
+    }
+}
+
 pub(crate) fn install(
     package: &Path,
-    progress: impl FnMut(&'static str),
+    mut progress: impl FnMut(&'static str),
 ) -> (io::Result<ExitStatus>, String) {
-    match dispatch_in_terminal(package, progress) {
+    let preferred = preferred_terminal_backend();
+    match with_terminal_fallback(preferred, |backend| {
+        if preferred != backend {
+            progress(
+                "No authorization helper connected through X11; trying the configured display",
+            );
+        }
+        dispatch_in_terminal(package, backend, &mut progress)
+    }) {
         Ok(reply) => reply.result(),
         Err((stage, error)) => {
             let diagnostic = match stage {
@@ -342,6 +420,70 @@ pub fn helper_entry() -> Option<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn application_update_x11_override_only_accepts_a_local_display_and_changes_its_child() {
+        assert_eq!(
+            local_x11_socket(":0.1").as_deref(),
+            Some(Path::new("/tmp/.X11-unix/X0")),
+        );
+        for invalid in ["", "remote:0", ":../name", ":2.screen", ":0.0.0"] {
+            assert!(local_x11_socket(invalid).is_none());
+        }
+        let mut launcher =
+            terminal_command(Path::new("/private/app"), Path::new("/private/socket"));
+        select_backend(&mut launcher, TerminalBackend::Configured);
+        assert_eq!(launcher.get_envs().count(), 0);
+        select_backend(&mut launcher, TerminalBackend::WslgX11);
+        let vars = launcher
+            .get_envs()
+            .collect::<std::collections::BTreeMap<_, _>>();
+        assert_eq!(vars.get(OsStr::new("WAYLAND_DISPLAY")), Some(&None));
+        assert_eq!(vars.get(OsStr::new("WAYLAND_SOCKET")), Some(&None));
+        assert_eq!(
+            vars.get(OsStr::new("WINIT_UNIX_BACKEND")),
+            Some(&Some(OsStr::new("x11")))
+        );
+        assert_eq!(vars.len(), 3);
+    }
+
+    #[test]
+    fn application_update_terminal_fallback_cannot_replay_a_dispatched_installer() {
+        for stage in [
+            TerminalStage::Setup,
+            TerminalStage::Launch,
+            TerminalStage::Connect,
+            TerminalStage::Dispatch,
+            TerminalStage::Reply,
+        ] {
+            let mut tried = Vec::new();
+            let result = with_terminal_fallback(TerminalBackend::WslgX11, |backend| {
+                tried.push(backend);
+                if backend == TerminalBackend::WslgX11 {
+                    Err((stage, ()))
+                } else {
+                    Ok(7)
+                }
+            });
+            if matches!(stage, TerminalStage::Launch | TerminalStage::Connect) {
+                assert_eq!(
+                    tried,
+                    [TerminalBackend::WslgX11, TerminalBackend::Configured]
+                );
+                assert_eq!(result, Ok(7));
+            } else {
+                assert_eq!(tried, [TerminalBackend::WslgX11]);
+                assert_eq!(result, Err((stage, ())));
+            }
+        }
+        let mut calls = 0;
+        let result = with_terminal_fallback(TerminalBackend::Configured, |_| {
+            calls += 1;
+            Err::<(), _>((TerminalStage::Connect, ()))
+        });
+        assert_eq!(calls, 1);
+        assert_eq!(result, Err((TerminalStage::Connect, ())));
+    }
 
     #[test]
     fn application_update_terminal_reply_distinguishes_agent_launch_and_exit() {

@@ -728,6 +728,11 @@ reports the last installer handoff result, such as a missing helper response,
 polkit registration failure or a numeric installer exit status. On WSL
 the log reports when terminal launch is requested, the helper connects,
 and the polkit agent registers, without waiting for the installer to finish.
+With Alacritty on WSLg, the updater prefers the local X11 display for
+the authorization window when its socket is available. If no trusted helper
+connects, it can open the configured display instead. It never switches
+terminals after a trusted helper has connected, and it does not change the
+desktop session or terminal settings.
 Inspecting the installation does not replay it and reports the native package version
 even when it is still the older version. Raw errors, release notes, and
 repository paths are left out.
