@@ -57,7 +57,7 @@ gk-diff-workspace { display: contents; }
 .diff-file-menu .change-kind[data-status='R'], .diff-file-menu .change-kind[data-status='C'] { background: #49407a; color: #bcb4ff; }
 
 /* Focused diff workspace: replace only the center graph and preserve context. */
-.diff-workspace { position: fixed; z-index: 20; top: 92px; bottom: var(--statusbar-height); min-width: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) 27px; container-type: inline-size; background: #151520; box-shadow: inset 1px 0 #0b0b12, inset -1px 0 #0b0b12, 0 -1px #0b0b12; }
+.diff-workspace { position: fixed; z-index: 20; top: var(--workspace-top, 92px); bottom: var(--statusbar-height); min-width: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) 27px; container-type: inline-size; background: #151520; box-shadow: inset 1px 0 #0b0b12, inset -1px 0 #0b0b12, 0 -1px #0b0b12; }
 .diff-workspace-toolbar { min-width: 0; min-height: 46px; display: grid; grid-template-columns: auto minmax(120px, 1fr) auto auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 0 9px; border-bottom: 1px solid #39384c; background: #242437; }
 .diff-back { height: 29px; display: inline-flex; align-items: center; gap: 5px; padding: 0 8px 0 6px; border-radius: 3px; background: transparent; color: #aaa9bb; font-size: 12px; font-weight: 700; }
 .diff-back:hover, .diff-back:focus-visible { background: #3b3a51; color: white; }

@@ -4,6 +4,19 @@ import json
 from native_worktree_scenarios import checkout_footprint
 
 
+def wait_for_saved_restore_failures(driver, count):
+    label = f"{count} saved {'repository' if count == 1 else 'repositories'} couldn’t open."
+    driver.wait('return document.querySelector(".repository-restore-banner [role=status]")'
+                '?.textContent.trim() === ' + json.dumps(label), 60)
+
+
+def review_saved_repositories(driver):
+    if driver.owned_display:
+        driver.click_scrolled_text('.repository-restore-banner button', 'Review saved repositories', wait_for_ready=True)
+    else:
+        driver.activate_visible_by_key('.repository-restore-banner button', 'Review saved repositories')
+
+
 def saved_checkout_status(driver, fixtures, report):
     """Read a recovered saved path without opening it; keep a missing path's error local."""
     active = fixtures.repository('saved-status-active', commits=2)
@@ -30,7 +43,7 @@ def saved_checkout_status(driver, fixtures, report):
     driver.reload()
     driver.wait('return document.querySelector(".status-repository-path")?.textContent.trim() === '
                 + json.dumps(str(active)), 60)
-    driver.wait('return document.querySelector(".error-toast")?.textContent.includes("Could not restore 2 saved repositories")', 60)
+    wait_for_saved_restore_failures(driver, 2)
     parked.rename(saved)
     assert checkout_footprint(fixtures, saved, files) == before
     index = (saved / '.git/index').read_bytes()
@@ -265,14 +278,19 @@ def saved_workspace_repository_workflow(driver, fixtures, report):
         driver.wait('return document.querySelector(".status-repository-path")?.textContent.trim() === '
                     + json.dumps(str(path)), 60)
 
-    def wait_for_failed_restore():
-        driver.wait('''return document.querySelector('.error-toast')?.textContent
-                       .includes('Could not restore 2 saved repositories')''', 60)
+    def activate_review_action(selector, text):
+        if driver.owned_display:
+            driver.click_scrolled_text(selector, text, wait_for_ready=True)
+        else:
+            driver.activate_visible_by_key(selector, text)
 
     def switch(workspace):
-        driver.click_visible(toggle)
         selector = '.workspace-list [role=menuitemradio][aria-label^=' + json.dumps(workspace['name'] + ',') + ']'
-        driver.click_visible(selector)
+        # Exercise the keyboard route on interactive compositors, where an
+        # automated pointer click can complete without delivering activation.
+        activate = driver.click_visible if driver.owned_display else driver.activate_visible_by_key
+        activate(toggle)
+        activate(selector)
         driver.wait('return document.querySelector(".workspace-toggle")?.getAttribute("aria-label") === '
                     + json.dumps('Workspace: ' + workspace['name']))
 
@@ -283,7 +301,7 @@ def saved_workspace_repository_workflow(driver, fixtures, report):
         """, primary['id'])
 
     wait_checkout(kept)
-    wait_for_failed_restore()
+    wait_for_saved_restore_failures(driver, 2)
     assert stored() == saved, 'Failed startup reads lost saved membership'
     switch(empty)
     after_switch = stored()
@@ -291,13 +309,12 @@ def saved_workspace_repository_workflow(driver, fixtures, report):
 
     switch(primary)
     wait_checkout(kept)
-    wait_for_failed_restore()
-    driver.click_visible(toggle)
-    driver.click_scrolled_text('.workspace-menu-actions [role=menuitem]', 'Repository overview', wait_for_ready=True)
+    wait_for_saved_restore_failures(driver, 2)
+    review_saved_repositories(driver)
     driver.wait('return document.querySelector(' + json.dumps(saved_region) + ')?.textContent.includes('
                 + json.dumps(str(returning)) + ')')
     remove = '[aria-label=' + json.dumps(f'Remove {forgotten} from workspace') + ']'
-    driver.click_scrolled_text(saved_region + ' button' + remove, 'Remove from workspace', wait_for_ready=True)
+    activate_review_action(saved_region + ' button' + remove, 'Remove from workspace')
     driver.wait('return !!document.querySelector(' + json.dumps(saved_region + ' [role="status"]') + ')')
     assert stored() == saved[:2], 'Removal changed more than one workspace path'
     assert checkout_footprint(fixtures, parked[1], files) == before[2]
@@ -305,7 +322,7 @@ def saved_workspace_repository_workflow(driver, fixtures, report):
     parked[0].rename(returning)
     parked[1].rename(forgotten)
     retry = '[aria-label=' + json.dumps(f'Retry opening {returning}') + ']'
-    driver.click_scrolled_text(saved_region + ' button' + retry, 'Retry opening', wait_for_ready=True)
+    activate_review_action(saved_region + ' button' + retry, 'Retry opening')
     wait_checkout(returning)
     assert stored() == saved[:2], 'Retry did not preserve saved membership'
     driver.reload()
@@ -355,8 +372,7 @@ def remove_saved_workspace_paths(driver, fixtures, report):
     def wait_restored(failures):
         driver.wait('return document.querySelector(".status-repository-path")?.textContent.trim() === '
                     + json.dumps(str(active)), 60)
-        driver.wait('return document.querySelector(".error-toast")?.textContent.includes('
-                    + json.dumps(f'Could not restore {failures} saved repositor') + ')', 60)
+        wait_for_saved_restore_failures(driver, failures)
         driver.wait('return document.querySelectorAll(".repo-tab-main[role=tab]").length === 1', 60)
 
     wait_restored(3)

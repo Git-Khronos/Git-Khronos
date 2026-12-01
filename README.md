@@ -158,6 +158,13 @@ for the complete renderer journeys and `task ci` for the full local CI checks.
 For desktop TypeScript unit tests without compiling Rust or opening a browser,
 run `pnpm nx run desktop:renderer-unit-test`.
 
+Before pushing, run `task prepush`. It checks Rust formatting without editing
+files, then tests changes since the merge base with the locally known upstream,
+including unpushed commits and working-tree changes. It never fetches or pushes.
+With no local upstream it checks working-tree changes only. To override the
+selection, pass the usual planner options explicitly, for example
+`task prepush -- --base origin/dev`. Broad checks still require `--allow-full`.
+
 If the Linux app opens a large diff but stalls on the first scroll, try
 **Launch in Graphics Compatibility Mode** once, or compare
 `WEBKIT_DISABLE_COMPOSITING_MODE=1 git-khronos` with a normal launch.

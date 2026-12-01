@@ -6,7 +6,7 @@ import { OperationTracker } from './operation-tracker';
 import type { IncomingLinksController } from './incoming-links-controller';
 import type { RepositoryFileActionLifecycle } from './repository-file-actions';
 import type { PullStrategy } from './pull-strategy';
-import { Injectable, computed, signal, type OnDestroy } from '@angular/core';
+import { Injectable, computed, signal, type OnDestroy, type WritableSignal } from '@angular/core';
 import { isTauri } from '@tauri-apps/api/core';
 import { ipc, type BranchComparison } from '@git-khronos/contracts';
 import { invokeCommand, type SnapshotCommand, type StatusCommand, type MutationOptions, type CommandArgs } from '@git-khronos/contracts';
@@ -255,10 +255,12 @@ export interface RepositoryWorkspace {
   activeRepositoryPath: string | null;
 }
 
+type SavedRepositoryRestorePhase = 'opening' | 'failed';
+const EMPTY_RESTORE_PATHS: ReadonlyMap<string, SavedRepositoryRestorePhase> = new Map();
+
 interface RepositoryRestoration {
   workspaceId: string;
-  pending: Set<string>;
-  failed: Set<string>;
+  paths: WritableSignal<ReadonlyMap<string, SavedRepositoryRestorePhase>>;
 }
 
 interface MutationResult {
@@ -446,7 +448,11 @@ export class GitKhronosService implements OnDestroy {
   private readonly workspaceRepositoryCache = new Map<string, RepositorySnapshot[]>();
   private workspaceVisit = 0;
   private startupStatusTrace?: { repositoryId: string; visit: number; phases: Set<StartupStatusPhase> };
-  private repositoryRestoration: RepositoryRestoration | null = null;
+  private readonly repositoryRestoration = signal<RepositoryRestoration | null>(null);
+  readonly savedRepositoryRestorePaths = computed(() => {
+    const restoration = this.repositoryRestoration();
+    return restoration?.workspaceId === this.activeWorkspaceId() ? restoration.paths() : EMPTY_RESTORE_PATHS;
+  });
   private tagDetailsRequest = 0;
   private readonly previewBisectStarts = new Map<string, { head: string; branch: string | null }>();
   private fileRequest = 0;
@@ -494,6 +500,7 @@ export class GitKhronosService implements OnDestroy {
 
   async initialize(): Promise<void> {
     const initialization = ++this.incomingInitializationRequest;
+    this.repositoryRestoration.set(null);
     this.startupRestoreWorkspace.set(this.savedStartupWorkspace());
     try {
       await this.initializeWorkspace(initialization);
@@ -878,8 +885,7 @@ export class GitKhronosService implements OnDestroy {
         throw error;
       }
       opened.snapshot = snapshot;
-      this.repositoryRestoration?.pending.delete(savedPath);
-      this.repositoryRestoration?.failed.delete(savedPath);
+      this.forgetSavedRepositoryRestorePaths([savedPath, snapshot.path]);
       this.storeSnapshot(snapshot, true);
       const savedOrder = reopening ? this.closedTabSavedOrder(reopening, snapshot.path) : undefined;
       this.orderRestoredRepositoryTabs(savedPath, snapshot.path, savedOrder);
@@ -3398,7 +3404,7 @@ export class GitKhronosService implements OnDestroy {
 
     this.persistOpenTabs();
     this.workspaceRepositoryCache.set(this.activeWorkspaceId(), this.repositories());
-    this.repositoryRestoration = null;
+    this.repositoryRestoration.set(null);
     this.cancelRepositoryChangeRefreshes();
     this.workspaceVisit++;
     this.activeReadVisit.update(visit => visit + 1);
@@ -3468,8 +3474,7 @@ export class GitKhronosService implements OnDestroy {
     const closingIndex = repositories.findIndex((repository) => repository.id === repoId);
     const closingRepository = repositories[closingIndex];
     if (!closingRepository) return;
-    this.repositoryRestoration?.pending.delete(closingRepository.path);
-    this.repositoryRestoration?.failed.delete(closingRepository.path);
+    this.forgetSavedRepositoryRestorePaths([closingRepository.path]);
     // A reopened path may reuse the same ID, but not the closed session's page.
     if (this.historyRequest?.repoId === repoId) {
       this.historyRequest = null;
@@ -3509,10 +3514,7 @@ export class GitKhronosService implements OnDestroy {
     if (paths.some(path => !saved.has(path) || open.has(path))) return false;
     // A queued or in-flight restore must not reinsert a removed membership.
     const removedPaths = new Set(paths);
-    for (const path of removedPaths) {
-      this.repositoryRestoration?.pending.delete(path);
-      this.repositoryRestoration?.failed.delete(path);
-    }
+    this.forgetSavedRepositoryRestorePaths(removedPaths);
     this.persistOpenTabs({ removedPaths });
     return true;
   }
@@ -4362,16 +4364,15 @@ export class GitKhronosService implements OnDestroy {
     if (!workspace || !paths.length) return;
     const restoration: RepositoryRestoration = {
       workspaceId: workspace.id,
-      pending: new Set(paths),
-      failed: new Set(),
+      paths: signal<ReadonlyMap<string, SavedRepositoryRestorePhase>>(new Map(paths.map(path => [path, 'opening']))),
     };
-    this.repositoryRestoration = restoration;
+    this.repositoryRestoration.set(restoration);
 
     // Serve the current/active tab first. The other saved tabs remain durable
     // intent while their native reads are deferred; a cache hit isn't completion.
     if (!this.repository()) {
       const activePath = workspace.activeRepositoryPath;
-      const ordered = activePath && restoration.pending.has(activePath)
+      const ordered = activePath && restoration.paths().has(activePath)
         ? [activePath, ...paths.filter(path => path !== activePath)] : paths;
       const activityId = this.nextActivityId++;
       this.operations.start(activityId, null, null);
@@ -4391,7 +4392,7 @@ export class GitKhronosService implements OnDestroy {
       }
     }
     if (!this.ownsRepositoryRestoration(restoration)) return;
-    if (this.incomingRepositoryLinksPending() || !restoration.pending.size) {
+    if (this.incomingRepositoryLinksPending() || ![...restoration.paths().values()].includes('opening')) {
       await this.restoreRepositoryTabs(restoration);
     } else {
       this.restoreRepositoryTabsWhenIdle(restoration);
@@ -4399,7 +4400,19 @@ export class GitKhronosService implements OnDestroy {
   }
 
   private ownsRepositoryRestoration(restoration: RepositoryRestoration): boolean {
-    return this.repositoryRestoration === restoration && this.activeWorkspaceId() === restoration.workspaceId;
+    return this.repositoryRestoration() === restoration && this.activeWorkspaceId() === restoration.workspaceId;
+  }
+
+  private forgetSavedRepositoryRestorePaths(paths: Iterable<string>): void {
+    const restoration = this.repositoryRestoration();
+    if (!restoration || !this.ownsRepositoryRestoration(restoration)) return;
+    restoration.paths.update(current => {
+      let next: Map<string, SavedRepositoryRestorePhase> | undefined;
+      for (const path of paths) {
+        if (current.has(path)) (next ??= new Map(current)).delete(path);
+      }
+      return next ?? current;
+    });
   }
 
   private restoreRepositoryTabsWhenIdle(restoration: RepositoryRestoration): void {
@@ -4419,9 +4432,9 @@ export class GitKhronosService implements OnDestroy {
   }
 
   private async restoreSavedRepository(restoration: RepositoryRestoration, path: string, traceStartup = false): Promise<boolean> {
-    if (!restoration.pending.has(path)) return false;
+    if (!this.ownsRepositoryRestoration(restoration) || restoration.paths().get(path) !== 'opening') return false;
     if (this.repositories().some(repository => repository.path === path)) {
-      restoration.pending.delete(path);
+      this.forgetSavedRepositoryRestorePaths([path]);
       return true;
     }
     let snapshot: RepositorySnapshot;
@@ -4434,12 +4447,15 @@ export class GitKhronosService implements OnDestroy {
       snapshot = await ipc.open_repository({ path });
       if (traceStartup) performance.mark('gk:startup:repository-open-ready');
     } catch {
-      if (this.ownsRepositoryRestoration(restoration) && restoration.pending.delete(path)) restoration.failed.add(path);
+      if (this.ownsRepositoryRestoration(restoration) && restoration.paths().get(path) === 'opening') {
+        restoration.paths.update(paths => new Map(paths).set(path, 'failed'));
+      }
       return false;
     }
     // A workspace can be visited again while an earlier read is in flight.
     // Explicit tab closure can also revoke this exact pending path.
-    if (!this.ownsRepositoryRestoration(restoration) || !restoration.pending.delete(path)) return false;
+    if (!this.ownsRepositoryRestoration(restoration) || restoration.paths().get(path) !== 'opening') return false;
+    this.forgetSavedRepositoryRestorePaths([path, snapshot.path]);
     if (!this.repositories().some(repository => repository.id === snapshot.id)) {
       this.storeSnapshot(snapshot, true);
       this.orderRestoredRepositoryTabs(path, snapshot.path);
@@ -4472,23 +4488,18 @@ export class GitKhronosService implements OnDestroy {
     const finishHistoryBarrier = this.beginHistoryBarrier();
     try {
       if (this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight);
-      for (const path of restoration.pending) {
+      for (const path of restoration.paths().keys()) {
         if (!this.ownsRepositoryRestoration(restoration)) return;
         await this.restoreSavedRepository(restoration, path);
       }
-      if (!this.ownsRepositoryRestoration(restoration)) return;
-      this.repositoryRestoration = null;
-      if (restoration.failed.size) this.reportRestoreFailures([...restoration.failed]);
+      // Failed paths remain reviewable for this visit until opened, replaced
+      // or removed. No pending read is kept alive to display them.
+      if (this.ownsRepositoryRestoration(restoration) && !restoration.paths().size) {
+        this.repositoryRestoration.set(null);
+      }
     } finally {
       finishHistoryBarrier();
     }
-  }
-
-  private reportRestoreFailures(paths: readonly string[]): void {
-    const labels = paths.map((path) => this.pathLabel(path));
-    this.error.set(
-      `Could not restore ${paths.length} saved ${paths.length === 1 ? 'repository' : 'repositories'}: ${labels.join(', ')}. Open Repository overview to retry, locate or remove saved paths.`,
-    );
   }
 
   private persistOpenTabs({ removedPaths, canonical, savedOrder, preserveSavedOrder = false }: {

@@ -562,9 +562,9 @@ test('removing a saved path revokes its pending restore only in this workspace',
       });
       return Promise.reject(Error(`Unexpected command: ${command}`));
     } };
-    const restoration = { workspaceId: workspace.id, pending: new Set([path]), failed: new Set() };
-    git.repositoryRestoration = restoration;
-    fixture.restore = git.restoreRepositoryTabs(restoration);
+    git.incomingRepositoryLinksPending.set(true);
+    fixture.restore = git.restoreRepositories();
+    git.incomingRepositoryLinksPending.set(false);
   });
   await expect.poll(() => page.evaluate(() => typeof (window as any).__center.finishRestore)).toBe('function');
   const dialog = await open(page);
@@ -616,9 +616,9 @@ async function prepareSavedRemoval(page: Page, holdRestore = false) {
       return Promise.reject(Error(`Unexpected command: ${command}`));
     } };
     if (hold) {
-      const restoration = { workspaceId: workspace.id, pending: new Set(paths), failed: new Set() };
-      git.repositoryRestoration = restoration;
-      fixture.savedRestore = git.restoreRepositoryTabs(restoration);
+      git.incomingRepositoryLinksPending.set(true);
+      fixture.savedRestore = git.restoreRepositories();
+      git.incomingRepositoryLinksPending.set(false);
     }
   }, { paths: removablePaths, retained: retainedPath, hold: holdRestore });
 }
@@ -669,7 +669,7 @@ test('reviews and removes selected unopened paths in one workspace without dispa
   expect(current).toEqual({
     open: ['/owned/alpha', '/owned/beta'], active: '/owned/alpha',
     currentPaths: ['/owned/alpha', retainedPath, '/owned/beta'], otherPaths: removablePaths,
-    opened: [removablePaths[0]],
+    opened: [removablePaths[0], retainedPath],
   });
 });
 
@@ -716,6 +716,7 @@ async function installSavedPathPicker(page: Page) {
         if (args.path === path) return new Promise(resolve => {
           fixture.restoreOld = () => resolve({ ...fixture.first, id: 'stale-restored-checkout', path });
         });
+        if (args.path === '/saved/offline') return Promise.reject(Error('Saved checkout unavailable'));
         if (fixture.failOpen) return Promise.reject({ message: 'Not a Git repository' });
         if (fixture.holdOpen) return new Promise(resolve => { fixture.finishOpen = () => resolve(fixture.replacement); });
         return Promise.resolve(fixture.replacement);
@@ -737,13 +738,13 @@ async function chooseRelocationFolder(page: Page, path: string | null) {
 
 test('locates a moved checkout in its saved slot and revokes a late restore of the old path', async ({ page }) => {
   await installSavedPathPicker(page);
-  await page.evaluate(path => {
+  await page.evaluate(() => {
     const fixture = (window as any).__center;
     const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
-    const restoration = { workspaceId: git.activeWorkspaceId(), pending: new Set([path]), failed: new Set() };
-    git.repositoryRestoration = restoration;
-    fixture.restore = git.restoreRepositoryTabs(restoration);
-  }, movedPath);
+    git.incomingRepositoryLinksPending.set(true);
+    fixture.restore = git.restoreRepositories();
+    git.incomingRepositoryLinksPending.set(false);
+  });
   await expect.poll(() => page.evaluate(() => typeof (window as any).__center.restoreOld)).toBe('function');
   const dialog = await open(page);
   await dialog.getByRole('button', { name: 'Locate and open ' + movedPath, exact: true }).click();
@@ -775,6 +776,7 @@ test('locates a moved checkout in its saved slot and revokes a late restore of t
       { command: 'plugin:dialog|open', options: { directory: true, multiple: false, defaultPath: movedPath,
         title: 'Locate the new folder for moved checkout' } },
       { command: 'open_repository', path: '/alias/selected folder' },
+      { command: 'open_repository', path: '/saved/offline' },
     ],
   });
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();

@@ -101,11 +101,13 @@ describe('deferred restoration of saved repository tabs', () => {
     await vi.advanceTimersByTimeAsync(3_000);
     expect(native.open).toHaveBeenLastCalledWith({ path: '/b' });
     await service.switchWorkspace('empty');
+    expect(service.savedRepositoryRestorePaths().size).toBe(0);
     await service.switchWorkspace('saved');
 
     deferred.finish(snapshot('/b'));
     await vi.advanceTimersByTimeAsync(0);
     expect(loaded(service)).toEqual(['/a']);
+    expect([...service.savedRepositoryRestorePaths()]).toEqual([['/b', 'opening'], ['/c', 'opening']]);
     expect(saved()).toEqual(['/a', '/b', '/c']);
     await vi.advanceTimersByTimeAsync(3_000);
     expect(loaded(service)).toEqual(['/a', '/b', '/c']);
@@ -132,9 +134,30 @@ describe('deferred restoration of saved repository tabs', () => {
     await service.switchWorkspace('saved');
     expect(service.repository()?.path).toEqual('/b');
     expect(saved()).toEqual(['/a', '/b', '/c']);
+    expect([...service.savedRepositoryRestorePaths()]).toEqual([['/a', 'failed'], ['/c', 'opening']]);
     await vi.advanceTimersByTimeAsync(3_000);
     expect(loaded(service)).toEqual(['/b', '/c']);
     expect(saved()).toEqual(['/a', '/b', '/c']);
-    expect(service.error()).toContain('Could not restore 1 saved repository: a');
+    expect([...service.savedRepositoryRestorePaths()]).toEqual([['/a', 'failed']]);
+    expect(service.error()).toBeNull();
+    expect(service.removeUnopenedWorkspaceRepositories('saved', ['/a'])).toBe(true);
+    expect(service.savedRepositoryRestorePaths().size).toBe(0);
+    expect(saved()).toEqual(['/b', '/c']);
+  });
+
+  it('never restores a saved entry removed while its read is in flight', async () => {
+    const deferred = heldRead();
+    const service = new GitKhronosService();
+    await service.switchWorkspace('saved');
+    native.open.mockImplementationOnce(() => deferred.promise);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(native.open).toHaveBeenLastCalledWith({ path: '/b' });
+    expect(service.removeUnopenedWorkspaceRepositories('saved', ['/b'])).toBe(true);
+    expect(service.savedRepositoryRestorePaths().has('/b')).toBe(false);
+    deferred.finish(snapshot('/b'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(loaded(service)).toEqual(['/a', '/c']);
+    expect(saved()).toEqual(['/a', '/c']);
+    expect(service.repository()?.path).toBe('/a');
   });
 });

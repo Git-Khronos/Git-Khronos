@@ -168,6 +168,10 @@ check instance identity, including when the user leaves and returns to the same
 workspace. Closing a tab revokes that pending path so an earlier read cannot
 reopen it. Renderer incoming-link tests cover saved-path restoration before
 review, and the packaged workspace scenario checks returning to cached tabs.
+The renderer shows queued and in-flight paths as opening, and only failed
+reads as couldn't open. Failed paths stay reviewable for that visit without
+changing saved membership. Opening, replacing or removing a path clears its
+status; switching visits drops the previous visit's status.
 
 The first usable snapshot may omit tags. Its full metadata read stays pending
 while a status read or foreground action is active, with at most one deferred

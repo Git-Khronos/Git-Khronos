@@ -95,8 +95,10 @@ interface WorkspaceActionResult { id: string; path: string; action: 'fetch' | 'p
               @if (savedStatusNotice()) { <p role="status">{{ savedStatusNotice() }}</p> }
               <ul>@for (path of unopenedPaths(); track path) {
                 <li><label class="saved-path"><input type="checkbox" [attr.aria-label]="'Select saved path ' + path" [checked]="selectedSavedPaths().includes(path)" [disabled]="overviewBusy()" (change)="toggleSavedPath(path, $any($event.target).checked)" /><code>{{ path }}</code></label>
+                  @let restorePhase = git.savedRepositoryRestorePaths().get(path);
+                  @if (restorePhase) { <p>{{ restorePhase === 'opening' ? 'Opening' : 'Couldn’t open' }}</p> }
                   <div class="tools">
-                    <button type="button" [attr.aria-label]="'Retry opening ' + path" [disabled]="overviewBusy() || git.browserPreview()" (click)="retrySavedPath(path)">Retry opening</button>
+                    <button type="button" [attr.aria-label]="'Retry opening ' + path" [disabled]="overviewBusy() || git.browserPreview() || restorePhase === 'opening'" (click)="retrySavedPath(path)">Retry opening</button>
                     <button type="button" [attr.aria-label]="'Locate and open ' + path" [disabled]="overviewBusy() || git.browserPreview()" (click)="locateSavedPath(path, $event)">Locate and open…</button>
                     <button type="button" [attr.aria-label]="'Remove ' + path + ' from workspace'" [disabled]="overviewBusy()" (click)="removeSavedPath(path)">Remove from workspace</button>
                   </div>
@@ -661,6 +663,7 @@ export class WorkspaceCenterComponent implements OnDestroy {
 
   retrySavedPath(path: string): void {
     if (this.destroyed || this.overviewBusy() || this.git.browserPreview()
+      || this.git.savedRepositoryRestorePaths().get(path) === 'opening'
       || this.request().workspaceId !== this.git.activeWorkspaceId() || !this.unopenedPaths().includes(path)) return;
     this.close();
     this.savedRepositoryRequested.emit(path);

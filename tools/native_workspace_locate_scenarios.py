@@ -3,6 +3,7 @@ import json
 
 from native_folder_picker import respond_to_owned_picker
 from native_worktree_scenarios import checkout_footprint
+from native_workspace_edit_scenarios import review_saved_repositories, wait_for_saved_restore_failures
 
 
 def locate_workspace_paths(driver, fixtures, report, batch, *, start_nearby=False):
@@ -46,10 +47,9 @@ def locate_workspace_paths(driver, fixtures, report, batch, *, start_nearby=Fals
         """)
 
     wait_active(active)
-    driver.wait('return document.querySelector(".error-toast")?.textContent.includes("Could not restore 3 saved repositories")', 60)
+    wait_for_saved_restore_failures(driver, 3)
     assert memberships() == {primary['id']: saved, other['id']: [str(first)]}
-    driver.click_visible('.workspace-toggle')
-    driver.click_scrolled_text('.workspace-menu-actions [role=menuitem]', 'Repository overview', wait_for_ready=True)
+    review_saved_repositories(driver)
     overview = 'gk-workspace-center [aria-label="Workspace center"]'
     saved_region = overview + ' [aria-label="Saved repositories not open"]'
     evidence = report['workspacePathLocation'] = {'pickerInputs': [], 'before': memberships()}

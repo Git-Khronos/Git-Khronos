@@ -1182,6 +1182,18 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly workspaceMenuOpen = signal(false);
   protected readonly branchWorkflowRequest = signal<BranchWorkflowDialogRequest | null>(null);
   protected readonly workspaceCenterRequest = signal<WorkspaceCenterRequest | null>(null);
+  protected readonly repositoryRestoreMessage = computed(() => {
+    let opening = 0;
+    let failed = 0;
+    for (const phase of this.git.savedRepositoryRestorePaths().values()) {
+      if (phase === 'opening') opening++;
+      else failed++;
+    }
+    return [
+      opening && `Opening ${opening} saved ${opening === 1 ? 'repository' : 'repositories'}…`,
+      failed && `${failed} saved ${failed === 1 ? 'repository' : 'repositories'} couldn’t open.`,
+    ].filter(Boolean).join(' ');
+  });
   protected readonly workspaceDialogMode = signal<'create' | 'rename' | null>(null);
   protected readonly workspaceName = signal('');
   protected readonly pendingWorkspaceDelete = signal<RepositoryWorkspace | null>(null);

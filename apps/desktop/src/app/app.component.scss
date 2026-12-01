@@ -1,13 +1,33 @@
 @use "inspector-shared" as inspector;
 
 :host { display: block; height: 100vh; background: var(--bg); }
-.app-shell { height: 100%; position: relative; overflow: hidden; }
+.app-shell { height: 100%; position: relative; overflow: hidden; --workspace-top: calc(92px + var(--restore-banner-height, 0px)); }
+.app-shell.has-restore-banner { --restore-banner-height: 2.5rem; }
+.repository-restore-banner { position: absolute; }
+.has-restore-banner .repository-restore-banner {
+  position: relative;
+  block-size: var(--restore-banner-height);
+  display: flex;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 2px 12px;
+  border-bottom: 1px solid var(--status-border);
+  background: var(--status-surface);
+  color: var(--status-text);
+  font-size: var(--font-size-caption);
+}
+.repository-restore-banner button { min-height: 28px; padding-inline: 8px; }
+.has-restore-banner gk-welcome-launcher { display: block; height: calc(100% - var(--restore-banner-height)); }
+@media (max-width: 640px) {
+  .app-shell.has-restore-banner { --restore-banner-height: 4.5rem; }
+  .has-restore-banner .repository-restore-banner { flex-direction: column; align-items: flex-start; justify-content: center; }
+}
 .saved-startup { width: min(100%, 40rem); margin-inline: auto; padding: clamp(24px, 7vw, 80px) 20px; }
 .saved-startup h1 { margin: 16px 0 8px; font-size: 20px; }
 .saved-startup p { margin: 0 0 16px; color: var(--muted); }
 .saved-startup button { min-height: 44px; padding-inline: 12px; }
 /* Three-panel repository layout */
-.workspace { position: relative; min-height: 0; display: grid; grid-template-columns: 250px minmax(480px, 1fr) minmax(320px, 355px); height: calc(100% - 92px - var(--statusbar-height)); overflow: hidden; }
+.workspace { position: relative; min-height: 0; display: grid; grid-template-columns: 250px minmax(480px, 1fr) minmax(320px, 355px); height: calc(100% - var(--workspace-top) - var(--statusbar-height)); overflow: hidden; }
 .panel-hidden { display: none !important; }
 .sidebar, .detail-panel { background: var(--panel); }
 .sidebar { position: relative; display: flex; flex-direction: column; min-width: 0; overflow: auto; border-right: 1px solid var(--pane-edge); }
@@ -480,7 +500,7 @@
   .workspace { position: relative; grid-template-columns: 190px minmax(390px, 1fr) !important; }
   .toolbar-actions .tool-button { width: 45px; }
   .toolbar-actions .toolbar-split .split-main { width: 34px; }
-  .detail-panel:not(.panel-hidden) { position: fixed; z-index: 19; isolation: isolate; top: 92px; right: 0; bottom: var(--statusbar-height); width: var(--responsive-detail-width); min-width: 280px; border-left-color: #45435d; background: var(--panel); box-shadow: -18px 0 42px #090911c7; animation: inspector-in .14s ease-out; }
+  .detail-panel:not(.panel-hidden) { position: fixed; z-index: 19; isolation: isolate; top: var(--workspace-top, 92px); right: 0; bottom: var(--statusbar-height); width: var(--responsive-detail-width); min-width: 280px; border-left-color: #45435d; background: var(--panel); box-shadow: -18px 0 42px #090911c7; animation: inspector-in .14s ease-out; }
   .workspace > .panel-resizer { display: none; }
 }
 @media (max-width: 945px) {
@@ -566,7 +586,7 @@
   .toolbar-actions .toolbar-split .split-main { width: 32px; }
   .toolbar-menu.compact-action-menu {
     position: fixed;
-    top: 92px;
+    top: var(--workspace-top, 92px);
     right: 10px;
     left: auto;
     width: min(300px, calc(100vw - 20px));
