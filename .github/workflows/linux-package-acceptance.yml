@@ -96,10 +96,16 @@ jobs:
               echo "Missing Ubuntu archive configuration: $sources" >&2
               exit 1
             fi
-            apt_sources=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-)
+            # Keep Ubuntu's suites, architectures and signing key, but avoid
+            # the hosted runner mirror list for these isolated test installs.
+            scoped_sources="$RUNNER_TEMP/git-khronos-ubuntu.sources"
+            sed -E 's#^URIs:.*$#URIs: https://azure.archive.ubuntu.com/ubuntu/#' "$sources" > "$scoped_sources"
+            grep -Fxq 'URIs: https://azure.archive.ubuntu.com/ubuntu/' "$scoped_sources"
+            apt_sources=(-o "Dir::Etc::sourcelist=$scoped_sources" -o Dir::Etc::sourceparts=-
+              -o Acquire::https::CaInfo=/etc/ssl/certs/ca-certificates.crt)
           fi
-          sudo apt-get "${apt_sources[@]}" -o APT::Update::Error-Mode=any update
-          sudo apt-get "${apt_sources[@]}" install --yes "$webdriver_package" libwebkit2gtk-4.1-0 xvfb xauth libxtst6 git-lfs openssh-client openssh-server desktop-file-utils libglib2.0-bin openssl dbus libssl-dev pkg-config "${consent_prerequisites[@]}"
+          sudo apt-get "${apt_sources[@]}" -o Acquire::Retries=2 -o APT::Update::Error-Mode=any update
+          sudo apt-get "${apt_sources[@]}" -o Acquire::Retries=2 install --yes "$webdriver_package" libwebkit2gtk-4.1-0 xvfb xauth libxtst6 git-lfs openssh-client openssh-server desktop-file-utils libglib2.0-bin openssl dbus libssl-dev pkg-config "${consent_prerequisites[@]}"
           sudo install -d -m 1777 /tmp/.X11-unix
           for tool in WebKitWebDriver dbus-daemon dbus-send dbus-run-session; do
             command -v "$tool"
@@ -128,7 +134,15 @@ jobs:
           actual="$(sha256sum < "$package")"
           [[ "${actual%% *}" == "$PACKAGE_SHA256" ]]
           node tools/check-linux-abi.mjs "$package" > ubuntu-package/abi-runtime.json
-          sudo apt-get install --yes --no-remove "$package"
+          apt_sources=()
+          scoped_sources="$RUNNER_TEMP/git-khronos-ubuntu.sources"
+          if [[ -s "$scoped_sources" ]]; then
+            apt_sources=(-o "Dir::Etc::sourcelist=$scoped_sources" -o Dir::Etc::sourceparts=-
+              -o Acquire::https::CaInfo=/etc/ssl/certs/ca-certificates.crt)
+          fi
+          # Test the package's required runtime dependencies, not optional
+          # desktop tools chosen by this runner's APT resolver.
+          sudo apt-get "${apt_sources[@]}" -o Acquire::Retries=2 install --yes --no-remove --no-install-recommends "$package"
           dpkg-query -W git-khronos git libc6 libwebkit2gtk-4.1-0
           sudo apt-get check
       - name: Exercise the installed executable with isolated repositories and profile

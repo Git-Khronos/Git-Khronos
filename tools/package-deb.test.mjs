@@ -983,7 +983,9 @@ test('Linux runtime CI provisions authenticated X11, D-Bus and matching WebDrive
   const bin = join(root, 'bin');
   await mkdir(bin);
   const sources = join(root, 'ubuntu.sources');
-  await writeFile(sources, 'Types: deb\n');
+  const originalSources = 'Types: deb\nURIs: mirror+file:/etc/apt/apt-mirrors.txt\nSuites: noble noble-security\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n';
+  await writeFile(sources, originalSources);
+  const scopedSources = join(root, 'git-khronos-ubuntu.sources');
   const commands = {
     sudo: `#!/bin/sh
 printf '%s\\n' "$*" >> "$COMMAND_LOG"
@@ -1017,7 +1019,7 @@ esac
   ]) {
     const log = join(root, release);
     const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, COMMAND_LOG: log,
-      OFFICIAL_APT_SOURCES: sources, FAIL_APT_REFRESH: '',
+      OFFICIAL_APT_SOURCES: sources, RUNNER_TEMP: root, FAIL_APT_REFRESH: '',
       UBUNTU_RELEASE: release, ACCEPTANCE_LANE: 'runtime', EXPECT_UPDATE_TRUST: 'false', RUNTIME_VERSION: '2.52.0-1' };
     const result = spawnSync('bash', ['-c', script], { encoding: 'utf8', env });
     assert.equal(result.status, 0, result.stderr);
@@ -1025,10 +1027,15 @@ esac
       assert.ok(result.stdout.includes(join(bin, tool)), `Missing discovery check for ${tool}`);
     }
     const calls = await readFile(log, 'utf8');
-    const scope = release === '22.04' ? '' : ` -o Dir::Etc::sourcelist=${sources} -o Dir::Etc::sourceparts=-`;
+    const scope = release === '22.04' ? '' : ` -o Dir::Etc::sourcelist=${scopedSources} -o Dir::Etc::sourceparts=- -o Acquire::https::CaInfo=/etc/ssl/certs/ca-certificates.crt`;
     const [update, install] = calls.split('\n');
-    assert.equal(update, `apt-get${scope} -o APT::Update::Error-Mode=any update`);
-    assert.ok(install.startsWith(`apt-get${scope} install --yes `), install);
+    assert.equal(update, `apt-get${scope} -o Acquire::Retries=2 -o APT::Update::Error-Mode=any update`);
+    assert.ok(install.startsWith(`apt-get${scope} -o Acquire::Retries=2 install --yes `), install);
+    if (release !== '22.04') {
+      assert.equal(await readFile(sources, 'utf8'), originalSources);
+      assert.equal(await readFile(scopedSources, 'utf8'),
+        originalSources.replace('mirror+file:/etc/apt/apt-mirrors.txt', 'https://azure.archive.ubuntu.com/ubuntu/'));
+    }
     assert.match(calls, new RegExp(`install --yes ${expected} libwebkit2gtk-4\\.1-0 `));
     assert.match(calls, / xvfb xauth /);
     assert.match(calls, / dbus\s/);
@@ -1142,10 +1149,11 @@ esac
     assert.doesNotMatch(await readFile(`${log}-mismatch`, 'utf8'), /cargo/);
   }
   assert.match(workflow, /debian: \["12", "13"\]/);
-  assert.match(workflow, /apt-get install --yes --no-remove "\$package"/);
   assert.match(workflow, /sha256sum --check SHA256SUMS/);
-  const debianWorkflow = workflow.split('  debian-runtime:\n')[1];
+  const [ubuntuWorkflow, debianWorkflow] = workflow.split('  debian-runtime:\n');
+  assert.match(ubuntuWorkflow, /id: package_install[\s\S]*?check-linux-abi\.mjs "\$package"[\s\S]*?apt-get "\$\{apt_sources\[@\]\}" -o Acquire::Retries=2 install --yes --no-remove --no-install-recommends "\$package"/);
   assert.ok(debianWorkflow, 'Missing Debian runtime job');
+  assert.match(debianWorkflow, /apt-get install --yes --no-remove "\$package"/);
   assert.match(debianWorkflow, /strategy:\n      fail-fast: false\n      matrix:\n        debian:/);
   const bootstrap = debianWorkflow.match(/      - name: Bootstrap tools for Debian container actions\n([\s\S]*?)(?=      - (?:name:|uses:))/)?.[1];
   assert.ok(bootstrap, 'Missing Debian container action prerequisites');
