@@ -19,9 +19,20 @@ const snapshot = (path: string): RepositorySnapshot => ({
 });
 function heldRead() {
   let finish!: (snapshot: RepositorySnapshot) => void;
-  const promise = new Promise<RepositorySnapshot>(resolve => { finish = resolve; });
-  return { promise, finish };
+  let fail!: (error: Error) => void;
+  const promise = new Promise<RepositorySnapshot>((resolve, reject) => {
+    finish = resolve;
+    fail = reject;
+  });
+  return { promise, finish, fail };
 }
+
+// Exhaust the small schedule space rather than sampling seeds that could miss
+// a specific ordering. Vitest identifies the exact schedule on failure.
+const replyOutcomes = ['success', 'failure'] as const;
+const revisitSchedules = (['older first', 'current first'] as const).flatMap(order =>
+  replyOutcomes.flatMap(older => replyOutcomes.flatMap(current =>
+    (['keep', 'remove'] as const).map(membership => ({ order, older, current, membership })))));
 
 describe('deferred restoration of saved repository tabs', () => {
   const storage = new Map<string, string>();
@@ -160,4 +171,63 @@ describe('deferred restoration of saved repository tabs', () => {
     expect(saved()).toEqual(['/a', '/c']);
     expect(service.repository()?.path).toBe('/a');
   });
+
+  it.each(revisitSchedules)(
+    'keeps restore ownership with $order, older=$older, current=$current, membership=$membership',
+    async ({ order, older, current, membership }) => {
+      const service = new GitKhronosService();
+      const firstRead = heldRead();
+      const secondRead = heldRead();
+      const reads = [firstRead, secondRead];
+      let dispatched = 0;
+      native.open.mockImplementation(({ path }: { path: string }) => {
+        if (path !== '/b') return Promise.resolve(snapshot(path));
+        const read = reads[dispatched++];
+        if (!read) throw new Error('Unexpected extra open for /b');
+        return read.promise;
+      });
+
+      await service.switchWorkspace('saved');
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(dispatched).toBe(1);
+      await service.switchWorkspace('empty');
+      expect(service.savedRepositoryRestorePaths().size).toBe(0);
+      await service.switchWorkspace('saved');
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(dispatched).toBe(2);
+      expect((await service.openRepository('/chosen')).status).toBe('success');
+      const removed = membership === 'remove';
+      if (removed) expect(service.removeUnopenedWorkspaceRepositories('saved', ['/b'])).toBe(true);
+
+      const deliver = async (read: ReturnType<typeof heldRead>, outcome: (typeof replyOutcomes)[number]) => {
+        if (outcome === 'success') read.finish(snapshot('/b'));
+        else read.fail(new Error('Checkout unavailable'));
+        await vi.advanceTimersByTimeAsync(0);
+      };
+      const assertState = (currentDelivered: boolean) => {
+        const opened = currentDelivered && current === 'success' && !removed;
+        const paths = removed ? ['/a', '/c', '/chosen'] : ['/a', '/b', '/c', '/chosen'];
+        expect(loaded(service)).toEqual(paths.filter(path =>
+          (path !== '/b' || opened) && (path !== '/c' || currentDelivered)));
+        expect(saved()).toEqual(paths);
+        expect(JSON.parse(storage.get(OPEN)!)).toEqual(paths);
+        expect(service.repository()?.path).toBe('/chosen');
+        expect(service.savedRepositoryRestorePaths().get('/b'))
+          .toBe(removed || opened ? undefined : currentDelivered ? 'failed' : 'opening');
+      };
+
+      assertState(false);
+      if (order === 'older first') {
+        await deliver(firstRead, older);
+        assertState(false);
+      }
+      await deliver(secondRead, current);
+      assertState(true);
+      if (order === 'current first') {
+        await deliver(firstRead, older);
+        assertState(true);
+      }
+      expect(dispatched).toBe(2);
+    },
+  );
 });

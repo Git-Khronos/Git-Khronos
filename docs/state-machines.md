@@ -172,6 +172,10 @@ The renderer shows queued and in-flight paths as opening, and only failed
 reads as couldn't open. Failed paths stay reviewable for that visit without
 changing saved membership. Opening, replacing or removing a path clears its
 status; switching visits drops the previous visit's status.
+`repository-restoration.spec.ts` exhausts the two reply orders and both
+outcomes for the same saved path across two visits, with and without removal.
+It drives the service with a fake clock and held native replies, then checks
+the selection, displayed restore status, and saved order after each delivery.
 
 The first usable snapshot may omit tags. Its full metadata read stays pending
 while a status read or foreground action is active, with at most one deferred
