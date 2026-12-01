@@ -18,6 +18,9 @@ receipt=
 if [[ "$key" =~ ^renderer-ci-v2-[0-9a-f]{64}$ ]]; then
   receipt="$RUNNER_TEMP/$key.passed.json"
   if [[ -f "$receipt" ]] && node tools/renderer-ci-receipt.mjs restore "$receipt" "$plan/selected"; then
+    if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+      printf 'receipt-reused=true\n' >> "$GITHUB_OUTPUT" || echo 'Could not signal verified renderer reuse.'
+    fi
     exit 0
   fi
 fi

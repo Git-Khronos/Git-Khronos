@@ -583,6 +583,35 @@ Then, in the older installation:
 Downloading or installing the second release by hand does not pass this check.
 Neither does validating just the manifest or testing the offline updater.
 
+#### Local unsigned Debian build to official signed release
+
+Use a disposable amd64 Ubuntu desktop VM with working polkit. Build and install
+a local Debian package from a revision that defaults to the official publisher
+key, with a package version strictly lower than the current signed release.
+Do not pass an empty key override. Keep the local archive and record its source
+commit and build command. Launch the installed app as the desktop user.
+
+Download the latest stable official release's `.deb` and adjacent `.deb.sig`
+from GitHub into the same directory, **without installing them**. With Node and
+Minisign installed, run in the VM as the desktop user:
+
+```bash
+task release:check-local-upgrade -- --disposable-desktop \
+  /path/to/local.deb vX.Y.Z /path/to/Git-Khronos_X.Y.Z_amd64.deb \
+  /path/to/new-evidence-directory
+```
+
+The command verifies the official publisher signature, checks the installed
+files and running executable against the local archive, and waits while you
+check for the expected version, download it, and install it through **Updates**.
+Approve only the expected OS authorization. Save screenshots of the verified
+offer and the restart-required result. After you quit and relaunch, the command
+checks the package database, installed files, and running executable against
+the signed archive. Retain the evidence directory and both archives. The
+command does not invoke an installer; the operator and screenshots are the
+evidence that the app, not a manual package-manager command, performed the
+installation. A download, an offer, or a headless check does not pass.
+
 On Linux, a verified package can be downloaded even if the desktop cannot
 authorize an in-app installation. For Debian and RPM, a missing or unusable
 `/usr/bin/pkexec` disables the install action and suppresses automatic installer

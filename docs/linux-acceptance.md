@@ -22,6 +22,11 @@ tree, even a documentation change, intentionally runs the browser tests fresh.
 Pull requests, the renderer benchmark, native package and ABI checks, and
 signed-release qualification do not use browser result receipts.
 
+The **Desktop CI run summary** reports verified reuse versus execution for each
+renderer shard, whether the Jammy package was rebuilt or restored and
+ABI-verified, and the longest completed job's runner time. It is diagnostic
+only; the existing acceptance jobs still determine whether the run qualifies.
+
 Desktop CI uses eight Chromium shards with two workers each. Hosted
 [run 46534671250](https://github.com/Git-Khronos/Git-Khronos/actions/runs/46534671250)
 passed the same 3,024 case IDs as the six-shard baseline, once each, in

@@ -217,6 +217,9 @@ jobs:
           GIT_KHRONOS_RENDERER_REPORT_DIR: test-results/renderer-report/shard-${{ matrix.shard }}
           GIT_KHRONOS_RENDERER_PROGRESS_FILE: test-results/renderer-progress/shard-${{ matrix.shard }}.json
         run: bash tools/run-ci-renderer-shard.sh
+      - name: Record verified renderer receipt reuse
+        if: ${{ steps.renderer-ci-test.outputs.receipt-reused == 'true' }}
+        run: echo 'The exact shard receipt was verified; browser tests did not rerun.'
       - name: Save complete renderer shard success
         if: ${{ steps.renderer-ci-test.outputs.receipt-created == 'true' && steps.renderer-ci-cache.outputs.cache-hit != 'true' }}
         continue-on-error: true
@@ -650,3 +653,28 @@ jobs:
       artifact-name: ubuntu-package
       ref: ${{ github.sha }}
       shared-webdriver-artifact: ${{ needs.jammy-webdriver.result == 'success' && 'jammy-ci-webdriver' || '' }}
+
+  run-summary:
+    name: Desktop CI run summary
+    needs: [windows-repository-files, checks, packaged-native, linux-runtime]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Summarize completed jobs
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100"
+          if ! timeout 30s gh api --paginate --slurp "$endpoint" | node tools/desktop-ci-summary.mjs >> "$GITHUB_STEP_SUMMARY"; then
+            echo 'Job timings unavailable; see the individual jobs.' >> "$GITHUB_STEP_SUMMARY"
+          fi

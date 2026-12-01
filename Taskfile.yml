@@ -115,6 +115,12 @@ tasks:
     cmds:
       - bash tools/verify-signed-debian-installer.sh {{.CLI_ARGS}}
 
+  release:check-local-upgrade:
+    desc: Record an in-app upgrade from a local Debian build in a disposable desktop VM
+    platforms: [linux]
+    cmds:
+      - bash tools/check-local-to-official-debian-upgrade.sh {{.CLI_ARGS}}
+
   release:submit:
     desc: Submit a qualified signed Debian release for protected publication on GitHub
     platforms: [linux]
