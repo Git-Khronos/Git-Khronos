@@ -1309,6 +1309,10 @@ return-focus target. Confirmation checks source scope, rendered request identity
 and busy state before dispatch. Publish remote selection and the handoff to the
 remote editor use the same guard. Force-push keeps the existing pinned local
 and remote object IDs and native force-with-lease authority unchanged.
+The toolbar may open a fresh force-push review after a status redraw only
+when the same menu opening still owns the same upstream name and branch.
+A replaced menu or changed destination cannot open a review from its old
+button. Activation alone does not dispatch a push.
 
 Push to a selected branch, Publish Branch and Force Push with Lease send only
 the requested branch ref. They do not inherit automatic annotated-tag push or

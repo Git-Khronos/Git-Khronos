@@ -12742,6 +12742,18 @@ export class AppComponent implements OnInit, OnDestroy {
       }
       return;
     }
+    if (action === 'forcePush') {
+      // This only opens a review. A status refresh can redraw the count
+      // between input and activation without changing the open menu or its
+      // destination. Never accept an action from a replaced menu or target.
+      if (view.kind === 'push' && currentView?.kind === 'push' && currentView.visit === view.visit
+        && view.destination.upstream && currentView.destination.upstream
+        && currentView.destination.remote === view.destination.remote
+        && currentView.destination.branch === view.destination.branch) {
+        this.requestForcePush();
+      }
+      return;
+    }
     if (currentView !== view) return;
     if (typeof action !== 'string') {
       if (action.kind === 'checkout') void this.checkoutFromToolbar(action.branch);
@@ -12752,7 +12764,6 @@ export class AppComponent implements OnInit, OnDestroy {
     switch (action) {
       case 'fetchAll': this.toolbarOverlays.close('fetch'); void this.runAutoFetchNow(); break;
       case 'push': this.toolbarOverlays.close('push'); void this.pushCurrentBranch(); break;
-      case 'forcePush': this.requestForcePush(); break;
       case 'createBranch': this.openBranchCreatorFromToolbarMenu(); break;
       case 'previousBranch': this.toolbarOverlays.close('branch'); void this.findPreviousLocalBranch(opener ?? null); break;
       case 'integrate': this.openIntegrationFromToolbarMenu(); break;

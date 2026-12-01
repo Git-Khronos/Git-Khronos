@@ -47,3 +47,60 @@ for (const viewport of [{ width: 780, height: 560 }, { width: 1100, height: 700 
     expect(await page.evaluate(() => (window as any).__layoutPushes)).toBe(0);
   });
 }
+
+for (const change of ['status refresh', 'menu reopened', 'destination changed'] as const) {
+  test(`force-push review respects the originating menu after ${change}`, async ({ page }) => {
+    await page.goto('/');
+    const opener = page.getByRole('button', { name: 'Push options', exact: true });
+    await opener.click();
+    const item = page.getByRole('menuitem', { name: /^Force Push with Lease/ });
+    await expect(item).toBeEnabled();
+
+    // Dispatch to the still-rendered control before Angular redraws the menu.
+    const result = await item.evaluate((button: HTMLButtonElement, change) => {
+      const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+      const before = app.toolbarOptionsView();
+      const original = app.git.repository();
+      let pushes = 0;
+      app.git.forcePushWithLease = () => { pushes++; };
+      if (change === 'menu reopened') {
+        app.toolbarOverlays.close('push');
+        app.toolbarOverlays.open({ kind: 'push', scope: before.visit.scope }, before.visit.returnFocus);
+      } else {
+        const branches = original.branches.map((branch: any) => branch.current ? {
+          ...branch,
+          tracking: 'ahead 3, behind 1',
+          ...(change === 'destination changed' ? {
+            upstreamTarget: { ...branch.upstreamTarget, branch: 'another-destination' },
+          } : {}),
+        } : branch);
+        app.git.repositories.update((repositories: any[]) => repositories.map(repo =>
+          repo.id === original.id ? { ...repo, branches } : repo));
+      }
+      const after = app.toolbarOptionsView();
+      button.click();
+      const request = app.pendingForcePush();
+      return {
+        refreshed: before !== after,
+        sameMenu: before.visit === after.visit,
+        destination: request?.remoteBranch ?? null,
+        pushes,
+      };
+    }, change);
+
+    expect(result).toEqual({
+      refreshed: true,
+      sameMenu: change !== 'menu reopened',
+      destination: change === 'status refresh' ? 'main' : null,
+      pushes: 0,
+    });
+    const dialog = page.getByRole('alertdialog', { name: 'Force push main', exact: true });
+    if (change === 'status refresh') {
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(opener).toBeFocused();
+    } else {
+      await expect(dialog).toHaveCount(0);
+    }
+  });
+}
