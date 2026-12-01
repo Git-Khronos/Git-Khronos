@@ -1,7 +1,11 @@
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::{AppHandle, Manager};
+#[cfg(target_os = "linux")]
+use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow};
 
+#[cfg(target_os = "linux")]
 const WORK_AREA_FRACTION: f64 = 0.85;
 
+#[cfg(target_os = "linux")]
 fn preferred_size(
     display: PhysicalSize<u32>,
     work_area: PhysicalSize<u32>,
@@ -26,6 +30,7 @@ fn preferred_size(
     ))
 }
 
+#[cfg(target_os = "linux")]
 fn center_in_work_area(
     origin: PhysicalPosition<i32>,
     area: PhysicalSize<u32>,
@@ -86,10 +91,8 @@ fn prepare_placement(
     });
 }
 
-pub(crate) fn show_main_window(app: &AppHandle) -> tauri::Result<()> {
-    let Some(window) = app.get_webview_window("main") else {
-        return Ok(());
-    };
+#[cfg(target_os = "linux")]
+fn prepare_linux_startup(window: &WebviewWindow) {
     let display = window
         .current_monitor()
         .ok()
@@ -106,17 +109,46 @@ pub(crate) fn show_main_window(app: &AppHandle) -> tauri::Result<()> {
             } else {
                 (work_area.position, work_area.size)
             };
-            #[cfg(target_os = "linux")]
-            prepare_placement(&window, origin, area, size);
-            #[cfg(not(target_os = "linux"))]
-            let _ = window.set_position(center_in_work_area(origin, area, size));
+            prepare_placement(window, origin, area, size);
         }
     }
-    // Always show, even when the display query or resize is unsupported.
+
+    // Tao can defer the configured maximization until GTK has drawn a
+    // normal frame. Apply the same state natively before mapping instead.
+    if let Ok(native) = window.gtk_window() {
+        use gtk::prelude::*;
+        native.maximize();
+    }
+}
+
+pub(crate) fn show_main_window(app: &AppHandle) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window("main") else {
+        return Ok(());
+    };
+    #[cfg(target_os = "linux")]
+    prepare_linux_startup(&window);
+    // On Windows and macOS, the native builder has already configured the
+    // maximized state. Resizing or moving now can undo that state.
     window.show()
 }
 
 #[cfg(test)]
+#[test]
+fn desktop_config_starts_maximized_not_fullscreen() {
+    let config: serde_json::Value =
+        serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+    let main = config["app"]["windows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|window| window["label"] == "main")
+        .unwrap();
+    assert_eq!(main["maximized"], true);
+    assert_eq!(main["fullscreen"], false);
+    assert_eq!(main["visible"], false);
+}
+
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 

@@ -22,7 +22,8 @@
         "height": 1000,
         "minWidth": 780,
         "minHeight": 560,
-        "center": true,
+        "maximized": true,
+        "fullscreen": false,
         "visible": false,
         "decorations": true,
         "backgroundColor": "#151521"

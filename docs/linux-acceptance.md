@@ -2095,11 +2095,18 @@ file, and leave the merge, index entries, references and files unchanged.
 The exact-artifact Ubuntu 24.04 CI job and local release checklist require
 both scenarios.
 
-## Check startup window sizing
+## Check startup maximization and windowed fallback
+
+The app starts maximized, not fullscreen, on Windows, macOS, and Linux.
+On a desktop with a window manager, verify that the first window fills the
+usable display area without covering the taskbar, panel, or Dock. Restore
+should return it to a normal decorated window. Activating an existing
+window must not maximize it again.
 
 To verify an exact package on the harness's private 1920 × 1080 Xvfb display,
 append `--expect-startup-size 1632x918` to a focused native run such as the
-one above. The probe checks that the visible, unresized webview is centered
+one above. This display has no window manager to honor maximization, so
+the probe checks that the visible, unresized fallback webview is centered
 on the private Xvfb display, using CSS pixels, before any scenario opens
 repositories or changes window geometry. The JSON receipt records the
 viewport size and origin, display size, and device pixel ratio,
@@ -2115,10 +2122,10 @@ The exact-artifact Ubuntu 24.04 file-review lane uses this portrait setting
 for the installed tracked-file search suite without adding another build or
 running the suite twice.
 
-Sizing and placement are separate. On WSLg, the app can request its initial
-size, but the Wayland compositor and Windows remote-app host place the
-window. Do not treat a successful viewport check as evidence that a window
-opened at the exact center of the physical display or its usable area.
+The private Xvfb viewport check does not exercise real desktop maximization
+or WSLg. On WSLg, verify the frame against the Windows monitor work area.
+After Restore, normal-window placement remains under the compositor's
+control.
 
 ## Focused diff line selection
 
