@@ -10354,6 +10354,8 @@ export class AppComponent implements OnInit, OnDestroy {
     event.preventDefault();
     event.stopPropagation();
     const nextOid = rows[nextIndex].commit.oid;
+    if (!event.shiftKey && nextIndex === currentIndex && this.selectedCommits().length === 1
+      && this.selectedCommit() === nextOid && !this.changesOpen()) return;
     if (event.shiftKey) this.extendCommitSelection(oid, nextOid);
     else this.selectCommit(nextOid);
     this.scrollGraphCommitIntoView(nextOid, 'nearest');

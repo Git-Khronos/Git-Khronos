@@ -82,8 +82,10 @@ async function outputDigest(path) {
   } finally { await file.close(); }
 }
 async function outputDigests() {
-  // print-package validates the actual Debian payload before returning its path.
-  const result = spawnSync('bash', [join(root, 'tools/manage-linux-package.sh'), 'print-package'], { cwd: root, encoding: 'utf8', maxBuffer: 1024 * 1024 });
+  // Select exactly the archive install would use. Local cache hits compare its
+  // bytes to the verified receipt; completion and CI restore inspect the payload.
+  const command = action === 'check-local' ? 'receipt-candidate' : 'print-package';
+  const result = spawnSync('bash', [join(root, 'tools/manage-linux-package.sh'), command], { cwd: root, encoding: 'utf8', maxBuffer: 1024 * 1024 });
   if (result.status !== 0) fail(result.stderr.trim() || 'The Debian package could not be verified.');
   const packagePath = resolve(result.stdout.trim());
   if (dirname(packagePath) !== join(cargo, 'release/bundle/deb') || !packagePath.endsWith('.deb')) fail('The verified Debian package is outside the selected Cargo output.');
@@ -109,8 +111,8 @@ function validBase(value) {
   return validSource(value) && validConfiguration(value);
 }
 async function main() {
-  if (!['begin', 'complete', 'check', 'build-id'].includes(action) || !/^[A-Za-z0-9_:+/=.-]{1,256}$/.test(checksum ?? '')) {
-    fail('Usage: package-build-receipt.mjs {begin|complete|check|build-id} <Task source checksum> [flavor]');
+  if (!['begin', 'complete', 'check', 'check-local', 'build-id'].includes(action) || !/^[A-Za-z0-9_:+/=.-]{1,256}$/.test(checksum ?? '')) {
+    fail('Usage: package-build-receipt.mjs {begin|complete|check|check-local|build-id} <Task source checksum> [flavor]');
   }
   if (action === 'build-id') {
     if (!['local', 'ubuntu-jammy'].includes(flavor)) fail('Expected a Debian package flavor.');

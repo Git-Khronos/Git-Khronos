@@ -143,14 +143,29 @@ tasks:
     aliases: [deb]
     desc: Build the Debian/Ubuntu system package
     platforms: [linux]
-    deps: [doctor]
     cmds:
       - task: package:deb:build
       - tools/manage-linux-package.sh verify
 
+  package:git-core:source-checksum:
+    desc: Print the native core input checksum for local package builds
+    method: checksum
+    sources:
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .cargo/**/*
+      - apps/desktop/src-tauri/Cargo.toml
+      - crates/git-core/**/*
+      - exclude: crates/git-core/tests/**/*
+    status: ['exit 1']
+    cmds:
+      - printf '%s\n' '{{.CHECKSUM}}'
+
   package:deb:build:
     internal: true
     platforms: [linux]
+    deps: [doctor]
     method: checksum
     # Local packages may remain unsigned, but must know who can sign updates.
     # An explicit empty value preserves the missing-trust test path.
@@ -187,6 +202,7 @@ tasks:
       # The production renderer report rejects imports of these test modules.
       - exclude: apps/desktop/src/**/*.spec.ts
       - crates/**/*
+      - exclude: crates/git-core/tests/**/*
       - libs/**/*
       - packaging/**/*
       - LICENSE
@@ -217,7 +233,7 @@ tasks:
       - dist/apps/desktop/3rdpartylicenses.txt
       - dist/apps/desktop/browser/index.html
     status:
-      - node tools/package-build-receipt.mjs check "{{.CHECKSUM}}" >/dev/null 2>&1
+      - node tools/package-build-receipt.mjs check-local "{{.CHECKSUM}}" >/dev/null 2>&1
     cmds:
       - bash tools/build-linux-package.sh local "{{.CHECKSUM}}" "{{.TAURI_CONFIG}}"
 
@@ -285,13 +301,12 @@ tasks:
     aliases: [install:linux]
     desc: Build and install Git Khronos system-wide on Debian/Ubuntu
     platforms: [linux]
+    preconditions:
+      - sh: '{{if .CLI_ARGS}}false{{else}}true{{end}}'
+        msg: 'task install:linux takes no archive argument. Use install:linux:dry-run or install:linux:status to inspect a selected archive.'
     cmds:
-      - >-
-        {{if .CLI_ARGS}}
-        printf '%s\n' 'task install:linux takes no archive argument. Use install:linux:dry-run or install:linux:status to inspect a selected archive.' >&2; exit 2
-        {{else}}
-        task package:deb && tools/manage-linux-package.sh install
-        {{end}}
+      - task: package:deb:build
+      - tools/manage-linux-package.sh install
 
   install:system:dry-run:
     aliases: [install:linux:dry-run]

@@ -1344,6 +1344,7 @@ if (process.env.FAIL_ABI) process.exit(1);
   await put('apps/desktop/src-tauri/tauri.conf.json');
   await put('apps/desktop/src-tauri/Cargo.toml');
   await put('crates/git-core/src/lib.rs');
+  await copyFile(join(repositoryRoot, 'crates/git-core/build.rs'), join(root, 'crates/git-core/build.rs'));
   await put('packaging/debian/changelog');
   await copyFile(join(repositoryRoot, 'packaging/debian/updater-publisher.key.pub'),
     join(root, 'packaging/debian/updater-publisher.key.pub'));
@@ -1432,6 +1433,8 @@ test -z "$FAIL_CARGO_CLEAN"
 `);
   await put('tools/manage-linux-package.sh', `#!/bin/sh
 [ "$1" = name ] && exit 0
+[ "$1" = print-package ] && [ -n "$FAIL_RECEIPT_UNPACK" ] && exit 1
+[ "$1" = receipt-candidate ] && { printf '%s\\n' "\${CARGO_TARGET_DIR:-target}/release/bundle/deb/Git-Khronos_0.1.0_amd64.deb"; exit 0; }
 [ "$1" = print-package ] && { package="\${CARGO_TARGET_DIR:-target}/release/bundle/deb/Git-Khronos_0.1.0_amd64.deb"; grep -qx built "$package" || exit $?; case "$package" in /*) printf '%s\\n' "$package" ;; *) printf '%s\\n' "$PWD/$package" ;; esac; exit 0; }
 if [ "$1" = installed-status ]; then
   [ "$#" -le 2 ] || exit 2
@@ -1505,6 +1508,7 @@ test('unchanged packaging skips Tauri but still verifies, including the deb alia
   await utimes(join(f.root, 'apps/desktop/src/main.ts'), new Date(), new Date());
   await f.put('apps/desktop/src-tauri/gen/schemas/capabilities.json', 'regenerated');
   await f.put('apps/desktop/src-tauri/target/debug/generated', 'regenerated');
+  await f.put('crates/git-core/tests/fixtures/media/tiles.png', 'test-only bytes');
   f.ok();
   assert.equal(await f.builds(), 1);
 });
@@ -1766,7 +1770,7 @@ test('a changed Rust workspace member is compiled even when its file is older th
   const f = await fixture(t);
   await f.put('Cargo.toml', '[workspace]\nmembers = ["crates/git-core", "apps/desktop/src-tauri"]\nresolver = "2"\n');
   await f.put('crates/git-core/Cargo.toml', '[package]\nname = "probe-core"\nversion = "0.1.0"\nedition = "2021"\n');
-  await f.put('apps/desktop/src-tauri/Cargo.toml', '[package]\nname = "probe-app"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\nprobe-core = { path = "../../../crates/git-core" }\n');
+  await f.put('apps/desktop/src-tauri/Cargo.toml', '[package]\nname = "git-khronos-desktop"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\nprobe-core = { path = "../../../crates/git-core" }\n');
   await f.put('apps/desktop/src-tauri/src/main.rs', 'fn main() { println!("{}", probe_core::value()); }\n');
   const core = 'crates/git-core/src/lib.rs';
   await f.put(core, 'pub fn value() -> u8 { 1 }\n');
@@ -1776,13 +1780,19 @@ test('a changed Rust workspace member is compiled even when its file is older th
   const value = () => readFile(join(f.root, 'native-probe'), 'utf8');
   f.ok(undefined, env);
   assert.equal(await value(), '1\n');
+  const deps = join(f.root, 'target/release/deps');
+  const rlib = join(deps, (await readdir(deps)).find(name => /^libprobe_core-.*\.rlib$/.test(name)));
+  const compiled = (await stat(rlib, { bigint: true })).mtimeNs;
+  await f.put('apps/desktop/src/main.ts', 'renderer-only change');
+  f.ok(undefined, env);
+  assert.equal((await stat(rlib, { bigint: true })).mtimeNs, compiled, 'renderer edits reuse the core artifact');
   await f.put(core, 'pub fn value() -> u8 { 2 }\n');
   await utimes(join(f.root, core), new Date(0), new Date(0));
   f.ok(undefined, env);
-  assert.equal(await f.builds(), 2, 'Task noticed the changed bytes and invoked the package build');
+  assert.equal(await f.builds(), 3, 'Task noticed the changed bytes and invoked the package build');
   assert.equal(await value(), '2\n', 'the new package build must not reuse old native code');
   f.ok(undefined, env);
-  assert.equal(await f.builds(), 2, 'an unchanged receipt still skips the build entirely');
+  assert.equal(await f.builds(), 3, 'an unchanged receipt still skips the build entirely');
 });
 
 test('failure to invalidate Cargo workspace outputs cannot qualify a package under a new source checksum', async (t) => {
@@ -1862,8 +1872,8 @@ test('packaging honors absolute and relative Cargo outputs without reusing anoth
 test('system installation uses the same incremental packaging path', async (t) => {
   const f = await fixture(t);
   f.ok(['install:system']);
-  f.ok(['install:system']);
-  assert.deepEqual(await f.calls(), ['build', 'verify', 'install', 'verify', 'install']);
+  f.ok(['install:system'], { FAIL_RECEIPT_UNPACK: '1' });
+  assert.deepEqual(await f.calls(), ['build', 'install', 'install']);
 });
 
 test('system installation rejects archive arguments instead of building or installing another package', async (t) => {

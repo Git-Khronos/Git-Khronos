@@ -2685,6 +2685,16 @@ test('navigates the virtualized commit history with standard list keys', async (
   await expect(last).toBeFocused();
   await expect(last).toHaveClass(/selected/);
 
+  const file = page.locator('.commit-panel .commit-file').nth(1);
+  await file.click();
+  await page.getByRole('button', { name: 'Close diff' }).click();
+  await expect(file).toHaveAttribute('aria-current', 'true');
+  await last.focus();
+  await last.press('ArrowDown');
+  await last.press('ArrowDown');
+  await expect(last).toBeFocused();
+  await expect(file).toHaveAttribute('aria-current', 'true');
+
   await last.press('Home');
   await expect(first).toBeFocused();
   await expect(first).toHaveAttribute('aria-pressed', 'true');

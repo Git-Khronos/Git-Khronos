@@ -325,5 +325,6 @@ case "${1:-}" in
   installed-status) [[ $# -le 2 ]] || fail "usage: $0 installed-status [PACKAGE.deb]"; installed_status "${2:-}" ;;
   uninstall) uninstall_package ;;
   print-package) print_package ;;
-  *) fail "usage: $0 {name|verify|install|simulate-install|installed-status|uninstall|print-package}" ;;
+  receipt-candidate) latest_package ;;
+  *) fail "usage: $0 {name|verify|install|simulate-install|installed-status|uninstall|print-package|receipt-candidate}" ;;
 esac

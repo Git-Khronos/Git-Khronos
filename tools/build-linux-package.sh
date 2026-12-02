@@ -60,7 +60,14 @@ main() {
   # Task saw changed inputs (or requested a rebuild). Cargo's timestamp check
   # can still accept an older workspace executable after a checkout or archive
   # restore. Invalidate just workspace release artifacts, not dependency caches.
-  cargo clean --release --workspace --locked
+  if [[ "$flavor" == local ]]; then
+    core_checksum="$(task --silent package:git-core:source-checksum)"
+    [[ "$core_checksum" =~ ^[0-9a-f]+$ ]] || { printf 'Missing Git-core source checksum.\n' >&2; exit 1; }
+    export GIT_KHRONOS_CORE_INPUT_ID="$core_checksum"
+    cargo clean --release -p git-khronos-desktop --locked
+  else
+    cargo clean --release --workspace --locked
+  fi
   export TMPDIR="${TMPDIR:-$PWD/target/package-tmp}"
   mkdir -p -- "$TMPDIR"
   if [[ "$bundle" == deb ]]; then

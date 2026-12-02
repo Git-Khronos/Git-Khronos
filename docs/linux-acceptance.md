@@ -4554,9 +4554,16 @@ crates in 4m25s on the first build and compiled only the desktop crate in
 tests verified backdated core edits invalidated the cache, and the warm
 package passed 21 native smoke scenarios. The Rust saving was too small
 in this sample to add a second cache variant and extra fingerprinting
-logic. Keep the full workspace clean policy for changed package inputs.
+logic in that experiment.
 The candidate patch, timing receipts and verified warm archive are under
 `target/local-review/dev-local-core-cache.olF4sF`.
+
+The current local Debian build instead passes a core-only source checksum
+to Cargo's build-script fingerprint. Renderer edits can reuse the same
+core artifact without a second profile or target directory. The desktop
+crate is still cleaned on a package miss, and Jammy builds still clean
+both workspace crates. The historical timings above are not measurements
+of this implementation.
 
 To run a fresh interleaved comparison of two reviewed packages, use a new
 output directory and avoid running package builds at the same time:
