@@ -2431,7 +2431,11 @@ def hosted_workflow_jobs(driver, fixtures, original_repository, report):
         assert failed["url"] == "https://github.com/owned-fixture/native-repo/actions/runs/1/job/9002"
         first = driver.invoke("load_hosted_workflow_jobs", repoId=repo_id, remote="origin",
                               selection=selection | {"runAttempt": 1}, page=1, operationId=str(uuid.uuid4()))
-        assert [job["name"] for job in first["jobs"]] == ["owned-first-attempt-job"]
+        assert first["jobs"][0]["name"] == "owned-first-attempt-job" and len(first["jobs"]) == 50
+        assert first["mayHaveMore"] and first["nextPage"] == 2
+        last = driver.invoke("load_hosted_workflow_jobs", repoId=repo_id, remote="origin",
+                             selection=selection | {"runAttempt": 1}, page=3, operationId=str(uuid.uuid4()))
+        assert len(last["jobs"]) == 20 and not last["mayHaveMore"] and last["nextPage"] is None
         for bad in [selection | {"runId": "01"}, selection | {"headOid": "d" * 40}, selection | {"repository": "other/repo"}]:
             try:
                 driver.invoke("load_hosted_workflow_jobs", repoId=repo_id, remote="origin", selection=bad,

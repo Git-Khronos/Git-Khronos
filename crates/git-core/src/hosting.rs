@@ -1007,6 +1007,17 @@ pub fn load_hosted_workflow_jobs(
     page: u32,
     cancellation: &CancellationToken,
 ) -> Result<HostedWorkflowJobs, AppError> {
+    load_workflow_jobs_for_remote(path, remote, selection, page, |endpoint| {
+        request(endpoint, cancellation)
+    })
+}
+fn load_workflow_jobs_for_remote(
+    path: &Path,
+    remote: &str,
+    selection: &HostedWorkflowSelection,
+    page: u32,
+    fetch: impl FnMut(&str) -> Result<Value, AppError>,
+) -> Result<HostedWorkflowJobs, AppError> {
     if canonical_id(&selection.run_id).is_none()
         || !(1..=MAX_RUN_ATTEMPT as u32).contains(&selection.run_attempt)
         || !valid_oid(&selection.head_oid)
@@ -1025,9 +1036,7 @@ pub fn load_hosted_workflow_jobs(
     if !repository.eq_ignore_ascii_case(&selection.repository) {
         return Err(stale());
     }
-    let result = load_workflow_jobs_from(&repository, selection, page, |endpoint| {
-        request(endpoint, cancellation)
-    })?;
+    let result = load_workflow_jobs_from(&repository, selection, page, fetch)?;
     if repository_for_remote(path, remote)? != repository {
         return Err(stale());
     }
@@ -1526,6 +1535,168 @@ mod tests {
                 })
             },
         )
+        .unwrap_err();
+        assert_eq!(cancelled.kind, "operationCancelled");
+    }
+
+    fn scratch_repository(url: &str) -> std::path::PathBuf {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "git-khronos-jobs-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let git = |args: &[&str]| {
+            let output = Command::new("git")
+                .arg("-C")
+                .arg(&path)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{args:?}");
+        };
+        std::fs::create_dir_all(&path).unwrap();
+        git(&["init", "-q"]);
+        git(&["remote", "add", "origin", url]);
+        path
+    }
+    #[test]
+    fn workflow_jobs_refuse_invalid_requests_before_repository_or_network_access() {
+        let path = Path::new("/not-an-open-repository");
+        let token = CancellationToken::default();
+        let mut cases = Vec::new();
+        for page in [0, MAX_JOB_PAGE + 1] {
+            cases.push((selection(), page));
+        }
+        for attempt in [0, MAX_RUN_ATTEMPT as u32 + 1] {
+            cases.push((
+                HostedWorkflowSelection {
+                    run_attempt: attempt,
+                    ..selection()
+                },
+                1,
+            ));
+        }
+        for oid in ["", "xyz", &"c".repeat(39)] {
+            cases.push((
+                HostedWorkflowSelection {
+                    head_oid: oid.into(),
+                    ..selection()
+                },
+                1,
+            ));
+        }
+        for (selected, page) in cases {
+            assert_eq!(
+                load_hosted_workflow_jobs(path, "origin", &selected, page, &token)
+                    .unwrap_err()
+                    .kind,
+                "hostingRequest"
+            );
+        }
+    }
+    #[test]
+    fn workflow_jobs_detect_a_remote_that_differs_or_changes_during_the_read() {
+        let repository = scratch_repository("https://github.com/team/repo.git");
+        let mut calls = 0;
+        let ok = load_workflow_jobs_for_remote(&repository, "origin", &selection(), 1, |_| {
+            calls += 1;
+            Ok(if calls == 1 {
+                run_json()
+            } else {
+                json!({"jobs":[]})
+            })
+        });
+        assert!(ok.is_ok());
+        let mut selected = selection();
+        selected.repository = "other/repo".into();
+        let mut requested = false;
+        let error = load_workflow_jobs_for_remote(&repository, "origin", &selected, 1, |_| {
+            requested = true;
+            Ok(json!({}))
+        })
+        .unwrap_err();
+        assert!(error.kind == "hostingStale" && !requested);
+        let mut calls = 0;
+        let error = load_workflow_jobs_for_remote(&repository, "origin", &selection(), 1, |_| {
+            calls += 1;
+            if calls == 2 {
+                let output = Command::new("git")
+                    .arg("-C")
+                    .arg(&repository)
+                    .args([
+                        "remote",
+                        "set-url",
+                        "origin",
+                        "https://github.com/other/project.git",
+                    ])
+                    .output()
+                    .unwrap();
+                assert!(output.status.success());
+            }
+            Ok(if calls == 1 {
+                run_json()
+            } else {
+                json!({"jobs":[]})
+            })
+        })
+        .unwrap_err();
+        assert_eq!(error.kind, "hostingStale");
+        let _ = std::fs::remove_dir_all(&repository);
+    }
+    #[test]
+    fn workflow_jobs_cap_a_page_and_keep_attempts_and_reads_separate() {
+        let many = (1..=60)
+            .map(|id| json!({"id":id,"name":"job","status":"completed","conclusion":"success"}))
+            .collect::<Vec<_>>();
+        let mut calls = 0;
+        let result = load_workflow_jobs_from("team/repo", &selection(), 1, |_| {
+            calls += 1;
+            Ok(if calls == 1 {
+                run_json()
+            } else {
+                json!({"jobs":many})
+            })
+        })
+        .unwrap();
+        assert_eq!(result.jobs.len(), LIMIT);
+        assert!(result.may_have_more && result.next_page == Some(2));
+        let mut endpoints = Vec::new();
+        for attempt in [1_u32, 2] {
+            let selected = HostedWorkflowSelection {
+                run_attempt: attempt,
+                ..selection()
+            };
+            let mut run = run_json();
+            run["run_attempt"] = json!(attempt);
+            run["conclusion"] = json!(if attempt == 1 { "failure" } else { "cancelled" });
+            let mut calls = 0;
+            let loaded = load_workflow_jobs_from("team/repo", &selected, 1, |endpoint| {
+                endpoints.push(endpoint.to_owned());
+                calls += 1;
+                Ok(if calls == 1 {
+                    run.clone()
+                } else {
+                    json!({"jobs":[{"id":attempt,"name":format!("attempt-{attempt}")}]})
+                })
+            })
+            .unwrap();
+            assert_eq!(loaded.run_attempt, attempt);
+            assert_eq!(loaded.jobs[0].name, format!("attempt-{attempt}"));
+            assert_eq!(
+                loaded.run_conclusion.as_deref(),
+                Some(if attempt == 1 { "failure" } else { "cancelled" })
+            );
+        }
+        assert!(endpoints.iter().all(|endpoint| {
+            endpoint.starts_with("repos/team/repo/actions/runs/77/attempts/")
+                && !endpoint.contains("logs")
+                && !endpoint.contains("rerun")
+                && !endpoint.contains("cancel")
+        }));
+        let cancelled = load_workflow_jobs_from("team/repo", &selection(), 1, |_| {
+            Err(AppError::new("operationCancelled", "cancelled", None))
+        })
         .unwrap_err();
         assert_eq!(cancelled.kind, "operationCancelled");
     }

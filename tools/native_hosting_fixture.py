@@ -126,7 +126,10 @@ def workflow_attempt(config, route, query, page):
                            {"number": 2, "name": "owned-unit-tests", "status": "completed", "conclusion": "failure"}]},
                 {"id": 9003, "name": "owned-sibling", "status": "completed", "conclusion": "cancelled", "steps": []}]
     else:
-        jobs = [{"id": 9101, "name": "owned-first-attempt-job", "status": "completed", "conclusion": "failure", "html_url": base + "9101", "steps": []}]
+        everything = [{"id": 9101, "name": "owned-first-attempt-job", "status": "completed", "conclusion": "failure", "html_url": base + "9101", "steps": []}]
+        everything += [{"id": 9101 + index, "name": f"owned-bulk-{index}", "status": "completed", "conclusion": "success", "steps": []} for index in range(1, 120)]
+        jobs = everything[(page - 1) * 50:page * 50]
+        return {"total_count": len(everything), "jobs": [job | {"run_id": run_id, "run_attempt": attempt, "head_sha": oid} for job in jobs]}
     return {"total_count": len(jobs), "jobs": [job | {"run_id": run_id, "run_attempt": attempt, "head_sha": oid} for job in jobs]}
 
 

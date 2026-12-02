@@ -209,7 +209,11 @@ test('workflow runs drill into the pinned attempt, show distinct states and keep
   await expect(detail).toContainText('Step 2: unit tests · failure');
   await expect(detail).toContainText('GitHub did not report a failed step');
   await expect(detail).toContainText('No step data was reported for this job');
+  await expect(detail.getByRole('button', { name: 'Open job log on GitHub', exact: true })).toHaveCount(1);
   await detail.getByRole('button', { name: 'Open job log on GitHub', exact: true }).click();
+  await detail.getByRole('button', { name: 'Open run attempt on GitHub', exact: true }).click();
+  const opened = await page.evaluate(() => (window as any).__hosting.calls.filter((call: any) => call.command === 'open_external_url').map((call: any) => call.args.url));
+  expect(opened).toEqual(['https://github.com/team/repo/actions/runs/12/job/2', 'https://github.com/team/repo/actions/runs/12/attempts/2']);
   await detail.getByRole('button', { name: 'Next workflow jobs page', exact: true }).click();
   await expect(detail.getByRole('navigation', { name: 'workflow jobs pages', exact: true })).toContainText('Page 2');
   const calls = await page.evaluate(() => (window as any).__hosting.calls.filter((call: any) => call.command === 'load_hosted_workflow_jobs'));
@@ -237,4 +241,23 @@ test('workflow detail replies are discarded after cancellation or a changed sele
   await expect(dialog.getByRole('region', { name: 'Workflow run jobs', exact: true })).toHaveCount(0);
   await expect(dialog).not.toContainText('unit tests');
   await expect(dialog).toContainText('1 records loaded');
+});
+
+test('workflow detail never survives a changed remote or a closed dialog', async ({ page }) => {
+  let dialog = await open(page);
+  await dialog.getByLabel('Hosted section', { exact: true }).selectOption('workflows');
+  await dialog.getByRole('button', { name: 'Load from GitHub', exact: true }).click();
+  await page.evaluate(() => (window as any).__hosting.jobsHold = true);
+  await dialog.getByRole('button', { name: 'View jobs for #12', exact: true }).click();
+  await page.evaluate(() => {
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    git.repositories.update((items: any[]) => items.map(repo => ({ ...repo, remotes: [{ ...repo.remotes[0], fetchUrl: 'https://github.com/other/project.git' }] })));
+  });
+  await page.evaluate(() => (window as any).__hosting.finish());
+  await expect(dialog).not.toContainText('unit tests');
+  await expect(dialog).not.toContainText('records loaded');
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  dialog = await open(page);
+  await expect(dialog).not.toContainText('unit tests');
+  await expect(dialog.getByRole('region', { name: 'Workflow run jobs', exact: true })).toHaveCount(0);
 });
