@@ -143,8 +143,18 @@ The 0.1.11 source expected SVG to be presented as text; SVG image comparison
 support landed after the release. The [matching-tag rehearsal](https://github.com/Git-Khronos/Test-Repo/actions/runs/46877026584)
 then passed 21 installed runtime checks and 341 publisher environment checks,
 including the running app's recognition of publisher trust. Both reports and
-ABI checks bind to the same archive. This is a runner rehearsal, not a
-production workflow change or qualification of a new release.
+ABI checks bind to the same archive. That run rehearsed the setup; it did
+not qualify a new release.
+
+The installed Jammy runtime and publisher jobs use the same digest-pinned
+Jammy image on an Ubuntu 24.04 host. Only those two jobs run in the container;
+the Ubuntu 24.04 and 26.04 installed jobs stay on their original host images
+and in the same fail-fast matrix. Jammy verifies the container's glibc 2.35,
+installs the unchanged ABI-checked archive, and runs its native checks and
+desktop launcher as a dedicated unprivileged user. Runtime smoke still uses
+the distribution's Git LFS; release-only snapshot and publisher tests use
+the pinned JSON-capable Git LFS. The release evidence artifact names and
+the package checksum requirement are unchanged.
 
 Desktop CI compiles the pinned Tauri WebDriver bridge once in the same Jammy
 image, in parallel with the package. Each extracted-package lane requires the

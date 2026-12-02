@@ -34,14 +34,40 @@ jobs:
           ${{ fromJSON(inputs.expect-update-trust
             && '[{"ubuntu":"24.04","lane":"workspace-review"},{"ubuntu":"24.04","lane":"file-review"},{"ubuntu":"24.04","lane":"history-review"},{"ubuntu":"22.04","lane":"publisher"}]'
             || '[{"ubuntu":"24.04","lane":"workspace-review"},{"ubuntu":"24.04","lane":"file-review"},{"ubuntu":"24.04","lane":"history-review"}]') }}
-    runs-on: ubuntu-${{ matrix.ubuntu }}
+    # Keep Jammy in the same fail-fast matrix without using its retiring hosted image.
+    runs-on: ${{ matrix.ubuntu == '22.04' && 'ubuntu-24.04' || format('ubuntu-{0}', matrix.ubuntu) }}
+    container: ${{ matrix.ubuntu == '22.04' && 'buildpack-deps:jammy-curl@sha256:1059119270cd21310714140aa3e39969245a3154ec3ae905ef8e60fa82f1a40f' || '' }}
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 45
     env:
       USE_SHARED_WEBDRIVER: ${{ inputs.shared-webdriver-artifact != '' && !inputs.expect-update-trust }}
+      JAMMY_NATIVE_USER: ${{ matrix.ubuntu == '22.04' && 'gk-native-ci' || '' }}
     steps:
+      - name: Bootstrap the installed Jammy container
+        if: matrix.ubuntu == '22.04'
+        run: |
+          set -euo pipefail
+          . /etc/os-release
+          test "$ID:$VERSION_ID:$(dpkg --print-architecture):$EUID" = ubuntu:22.04:amd64:0
+          test "$(getconf GNU_LIBC_VERSION)" = 'glibc 2.35'
+          export DEBIAN_FRONTEND=noninteractive
+          test -s /etc/ssl/certs/ca-certificates.crt
+          sed -Ei 's#^deb http://(archive|security)\.ubuntu\.com/ubuntu/ #deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://azure.archive.ubuntu.com/ubuntu/ #' /etc/apt/sources.list
+          grep -q '^deb .*https://azure\.archive\.ubuntu\.com/ubuntu/' /etc/apt/sources.list
+          if grep -q '^deb http:' /etc/apt/sources.list; then exit 1; fi
+          printf '%s\n' 'Acquire::Retries "2";' 'Acquire::http::Timeout "20";' 'Acquire::https::Timeout "20";' >/etc/apt/apt.conf.d/99git-khronos-ci
+          apt-get -o APT::Update::Error-Mode=any update
+          compiler_tools=()
+          if [[ "$USE_SHARED_WEBDRIVER" != true ]]; then compiler_tools=(gcc libc6-dev); fi
+          apt-get install --yes --no-install-recommends git sudo software-properties-common gnupg zstd libatomic1 binutils "${compiler_tools[@]}"
+          useradd --create-home --password '' "$JAMMY_NATIVE_USER"
+          install -d -m 0755 /run/sshd
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.ref }}
+          persist-credentials: false
       - uses: actions/download-artifact@v7
         with:
           name: ${{ inputs.artifact-name }}
@@ -64,8 +90,11 @@ jobs:
         with:
           node-version-file: .nvmrc
       - uses: actions/setup-python@v7.1.0
+        if: matrix.ubuntu != '22.04'
         with:
           python-version-file: .github/python-version
+      - uses: ./.github/actions/jammy-python
+        if: matrix.ubuntu == '22.04'
       - uses: dtolnay/rust-toolchain@master
         if: env.USE_SHARED_WEBDRIVER != 'true'
         with:
@@ -81,6 +110,7 @@ jobs:
           ACCEPTANCE_LANE: ${{ matrix.lane }}
         run: |
           set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
           case "$UBUNTU_RELEASE" in
             22.04|24.04) webdriver_package=webkit2gtk-driver ;;
             26.04) webdriver_package=webkitgtk-webdriver ;;
@@ -120,6 +150,9 @@ jobs:
           fi
           if [[ "${USE_SHARED_WEBDRIVER:-false}" != true ]]; then
             cargo install tauri-driver --locked --version 2.0.6
+            if [[ "$UBUNTU_RELEASE" == 22.04 ]]; then
+              install -m 0755 "$(command -v tauri-driver)" /usr/local/bin/tauri-driver
+            fi
           fi
       - uses: actions/download-artifact@v7
         if: env.USE_SHARED_WEBDRIVER == 'true'
@@ -148,14 +181,25 @@ jobs:
           sudo apt-get "${apt_sources[@]}" -o Acquire::Retries=2 install --yes --no-remove --no-install-recommends "$package"
           dpkg-query -W git-khronos git libc6 libwebkit2gtk-4.1-0
           sudo apt-get check
+          if [[ -n "$JAMMY_NATIVE_USER" ]]; then
+            install -d -o "$JAMMY_NATIVE_USER" -g "$JAMMY_NATIVE_USER" test-results/native
+          fi
       - name: Exercise the installed executable with isolated repositories and profile
         if: matrix.lane == 'runtime'
-        run: bash tools/run-native-suites.sh --expect-package-sha256 "$PACKAGE_SHA256" "$PACKAGE" smoke gitlab
+        run: |
+          worker=()
+          if [[ -n "$JAMMY_NATIVE_USER" ]]; then
+            chown -- "$JAMMY_NATIVE_USER" "$GITHUB_STEP_SUMMARY"
+            worker=(runuser -u "$JAMMY_NATIVE_USER" -- env PATH="$PATH")
+          fi
+          "${worker[@]}" bash tools/run-native-suites.sh --expect-package-sha256 "$PACKAGE_SHA256" "$PACKAGE" smoke gitlab
       - name: Verify the installed desktop entry and command both render
         if: ${{ !cancelled() && steps.package_install.outcome == 'success' && matrix.lane == 'runtime' }}
         run: |
           set -o pipefail
-          { sha256sum -- "$PACKAGE" && bash tools/check-installed-x11-launch.sh "$PACKAGE"; } \
+          worker=()
+          if [[ -n "$JAMMY_NATIVE_USER" ]]; then worker=(runuser -u "$JAMMY_NATIVE_USER" -- env PATH="$PATH"); fi
+          { sha256sum -- "$PACKAGE" && "${worker[@]}" bash tools/check-installed-x11-launch.sh "$PACKAGE"; } \
             2>&1 | tee ubuntu-package/installed-launch.log
       - name: Verify the installed app recovers from renderer crashes
         if: ${{ !cancelled() && steps.package_install.outcome == 'success' && matrix.ubuntu == '24.04' && matrix.lane == 'runtime' }}
@@ -204,7 +248,9 @@ jobs:
           local-mutation-responsiveness
       - name: Verify installed packed-ref refresh under contention
         if: ${{ !cancelled() && steps.package_install.outcome == 'success' && inputs.expect-update-trust && matrix.ubuntu == '22.04' && matrix.lane == 'runtime' }}
-        run: python3 tools/native_acceptance.py --suite watcher-refresh --headless --installed --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
+        run: |
+          runuser -u "$JAMMY_NATIVE_USER" -- env PATH="$PATH" "${GIT_KHRONOS_ACCEPTANCE_PYTHON}" \
+            tools/native_acceptance.py --suite watcher-refresh --headless --installed --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
       - name: Provision JSON-capable Git LFS for full Jammy qualification
         id: qualification_lfs
         # Runtime smoke above still exercises the distribution's Git LFS.
@@ -213,13 +259,17 @@ jobs:
       - name: Exercise Git LFS snapshots on the exact installed Jammy candidate
         if: ${{ !cancelled() && steps.qualification_lfs.outcome == 'success' && matrix.lane == 'runtime' }}
         shell: bash
-        run: bash tools/run-native-suites.sh --expect-package-sha256 "$PACKAGE_SHA256" "$PACKAGE" lfs-counts lfs-snapshot-timeout
+        run: |
+          chown -- "$JAMMY_NATIVE_USER" "$GITHUB_STEP_SUMMARY"
+          runuser -u "$JAMMY_NATIVE_USER" -- env PATH="$PATH" \
+            bash tools/run-native-suites.sh --expect-package-sha256 "$PACKAGE_SHA256" "$PACKAGE" lfs-counts lfs-snapshot-timeout
       - name: Qualify publisher trust on the exact installed Jammy candidate
         if: ${{ !cancelled() && steps.qualification_lfs.outcome == 'success' && matrix.lane == 'publisher' }}
         env:
           GIT_KHRONOS_NATIVE_EXPECT_UPDATE_TRUST: "1"
         run: |
-          python3 tools/native_acceptance.py --suite environment --headless --installed \
+          runuser -u "$JAMMY_NATIVE_USER" -- env PATH="$PATH" GIT_KHRONOS_NATIVE_EXPECT_UPDATE_TRUST=1 "${GIT_KHRONOS_ACCEPTANCE_PYTHON}" \
+            tools/native_acceptance.py --suite environment --headless --installed \
             --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256" --output test-results/native/release-qualification
           reports=(test-results/native/release-qualification/environment-*/report.json)
           test "${#reports[@]}" -eq 1

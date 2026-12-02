@@ -453,7 +453,7 @@ test('installed review diagnostics continue within a failed job without publishi
   const [ubuntu, debian] = workflow.split('\n  debian-runtime:\n');
   assert.ok(debian);
   assert.match(ubuntu, /id: package_install/);
-  assert.match(ubuntu, /run: bash tools\/run-native-suites\.sh --expect-package-sha256 "\$PACKAGE_SHA256" "\$PACKAGE" smoke gitlab/);
+  assert.match(ubuntu, /"\${worker\[@\]}" bash tools\/run-native-suites\.sh --expect-package-sha256 "\$PACKAGE_SHA256" "\$PACKAGE" smoke gitlab/);
   assert.match(ubuntu, /Verify installed GitLab refusal and occupied branch handling\n\s+if: \$\{\{ !cancelled\(\) && steps\.package_install\.outcome == 'success' && matrix\.ubuntu == '26\.04' \}\}\n\s+run: bash tools\/run-native-suites\.sh --expect-package-sha256 "\$PACKAGE_SHA256" "\$PACKAGE" gitlab-connect-refused worktrees/);
   assert.match(ubuntu, /Verify the installed app recovers from renderer crashes\n\s+if: \$\{\{ !cancelled\(\) && steps\.package_install\.outcome == 'success' && matrix\.ubuntu == '24\.04' && matrix\.lane == 'runtime' \}\}[\s\S]*?set -o pipefail[\s\S]*?check-installed-x11-launch\.sh --renderer-recovery "\$PACKAGE"[\s\S]*?tee ubuntu-package\/renderer-recovery\.log/);
   assert.match(ubuntu, /path: \|\n(?:\s+[^\n]+\n)*\s+ubuntu-package\/renderer-recovery\.log/);
@@ -492,13 +492,42 @@ test('publisher-enabled Jammy acceptance uses independent runtime and publisher 
   const jammy = lanes => JSON.parse(lanes).filter(lane => lane.ubuntu === '22.04');
   assert.deepEqual(jammy(include[1]), [{ ubuntu: '22.04', lane: 'publisher' }]);
   assert.deepEqual(jammy(include[2]), []);
-  assert.match(ubuntu, /Exercise the installed executable[^\n]*\n\s+if: matrix\.lane == 'runtime'\n\s+run: .* smoke gitlab/);
+  assert.match(ubuntu, /Exercise the installed executable[^\n]*\n\s+if: matrix\.lane == 'runtime'\n\s+run: \|[\s\S]*? smoke gitlab/);
   assert.match(ubuntu, /Verify installed packed-ref refresh[^\n]*\n\s+if: [^\n]*matrix\.lane == 'runtime'/);
   assert.match(ubuntu, /Exercise Git LFS snapshots[^\n]*\n\s+if: [^\n]*matrix\.lane == 'runtime'/);
   assert.match(ubuntu, /id: qualification_lfs\n[\s\S]*?inputs\.expect-update-trust[^\n]*matrix\.ubuntu == '22\.04'[^\n]*\n\s+uses: \.\/\.github\/actions\/qualification-git-lfs/);
   assert.ok(ubuntu.indexOf('Exercise the installed executable') < ubuntu.indexOf('uses: ./.github/actions/qualification-git-lfs'));
   assert.match(ubuntu, /Qualify publisher trust[^\n]*\n\s+if: [^\n]*matrix\.lane == 'publisher'/);
   assert.match(ubuntu, /name: ubuntu-\$\{\{ matrix\.ubuntu \}\}-\$\{\{ matrix\.lane \}\}-/);
+});
+
+test('installed Jammy lanes run on Noble in the pinned Jammy container without running the app as root', async () => {
+  const workflow = await readFile(join(repositoryRoot, '.github/workflows/linux-package-acceptance.yml'), 'utf8');
+  const desktop = await readFile(join(repositoryRoot, '.github/workflows/ci.yml'), 'utf8');
+  const image = desktop.match(/image: (buildpack-deps:jammy-curl@sha256:[a-f0-9]{64})/)?.[1];
+  assert.ok(image);
+  const ubuntu = workflow.split('\n  debian-runtime:\n')[0];
+  assert.ok(ubuntu.includes("runs-on: ${{ matrix.ubuntu == '22.04' && 'ubuntu-24.04' || format('ubuntu-{0}', matrix.ubuntu) }}"));
+  assert.ok(ubuntu.includes(`container: \${{ matrix.ubuntu == '22.04' && '${image}' || '' }}`));
+  assert.match(ubuntu, /Bootstrap the installed Jammy container\n\s+if: matrix\.ubuntu == '22\.04'[\s\S]*?ubuntu:22\.04:amd64:0[\s\S]*?getconf GNU_LIBC_VERSION.*glibc 2\.35/);
+  assert.match(ubuntu, /actions\/setup-python@[^\n]*\n\s+if: matrix\.ubuntu != '22\.04'[\s\S]*?actions\/jammy-python\n\s+if: matrix\.ubuntu == '22\.04'/);
+  assert.match(ubuntu, /install -d -o "\$JAMMY_NATIVE_USER" -g "\$JAMMY_NATIVE_USER" test-results\/native/);
+  const before = (name) => {
+    const step = ubuntu.split(`      - name: ${name}\n`)[1]?.split('\n      - ')[0];
+    assert.ok(step, name);
+    return step;
+  };
+  for (const [name, executable] of [
+    ['Exercise the installed executable with isolated repositories and profile', 'run-native-suites.sh'],
+    ['Verify the installed desktop entry and command both render', 'check-installed-x11-launch.sh'],
+    ['Verify installed packed-ref refresh under contention', '--suite watcher-refresh'],
+    ['Exercise Git LFS snapshots on the exact installed Jammy candidate', 'lfs-counts lfs-snapshot-timeout'],
+    ['Qualify publisher trust on the exact installed Jammy candidate', '--suite environment'],
+  ]) {
+    const step = before(name);
+    assert.ok(step.indexOf('runuser -u "$JAMMY_NATIVE_USER" -- env PATH="$PATH"') >= 0, name);
+    assert.ok(step.indexOf(executable) > step.indexOf('runuser'), name);
+  }
 });
 
 test('Git LFS qualification pins the Linux archive and probes the feature before exporting it', async () => {
