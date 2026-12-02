@@ -857,9 +857,9 @@
             <div class="reference-section-resizer" role="separator" tabindex="0" aria-label="Resize Remote section" aria-controls="reference-section-remote" aria-orientation="horizontal" [attr.aria-valuemin]="70" [attr.aria-valuemax]="420" [attr.aria-valuenow]="referenceSectionAriaHeight('remote')" [attr.aria-valuetext]="referenceSectionAriaHeight('remote') + ' pixels'" title="Drag or use Up/Down to resize · Shift for larger steps · Double-click to restore automatic sizing" (focus)="prepareReferenceSectionResize('remote', $event)" (keydown)="handleReferenceSectionResizeKeydown('remote', $event)" (dblclick)="resetReferenceSectionHeight('remote', $event)" (pointerdown)="beginReferenceSectionResize('remote', $event)"></div>
           }
         </div>
-        <div class="reference-section" [class.pane-hidden]="!referencePaneVisible('pullRequests')" [class.collapsed]="!pullRequestsOpen()">
+        <div id="reference-section-pullRequests" class="reference-section" [class.pane-hidden]="!referencePaneVisible('pullRequests')" [class.collapsed]="!pullRequestsOpen()" [class.maximized]="maximizedReferenceSection() === 'pullRequests'" [class.resized]="referenceSectionHeight('pullRequests') !== null" [style.height.px]="referenceSectionHeight('pullRequests')">
           <div class="sidebar-heading" (contextmenu)="openReferencePaneMenu($event)">
-            <button class="heading-toggle" type="button" [attr.aria-expanded]="pullRequestsOpen()" (click)="toggleReferenceSectionOpen('pullRequests')"><span><i><gk-icon [name]="pullRequestsOpen() ? 'chevron-down' : 'chevron-right'" [size]="11" /></i> {{ hostedReviewRequests()?.sectionLabel ?? 'Pull Requests' }}</span></button>
+            <button class="heading-toggle" type="button" [attr.aria-expanded]="pullRequestsOpen()" (click)="toggleReferenceSectionOpen('pullRequests')" (dblclick)="maximizeReferenceSection('pullRequests')"><span><i><gk-icon [name]="pullRequestsOpen() ? 'chevron-down' : 'chevron-right'" [size]="11" /></i> {{ hostedReviewRequests()?.sectionLabel ?? 'Pull Requests' }}</span></button>
             @if (hostedReviewRequests(); as destination) {
               <button type="button" title="{{ destination.actionLabel }} on {{ destination.provider }}" [attr.aria-label]="destination.actionLabel + ' on ' + destination.provider" (click)="openHostedReviewRequests()"><gk-icon name="globe" [size]="12" /></button>
             }
@@ -876,6 +876,7 @@
                 <div class="empty-ref">No supported hosting remote</div>
               }
             </div>
+            <div class="reference-section-resizer" role="separator" tabindex="0" aria-label="Resize {{ hostedReviewRequests()?.sectionLabel ?? 'Pull Requests' }} section" aria-controls="reference-section-pullRequests" aria-orientation="horizontal" [attr.aria-valuemin]="70" [attr.aria-valuemax]="420" [attr.aria-valuenow]="referenceSectionAriaHeight('pullRequests')" [attr.aria-valuetext]="referenceSectionAriaHeight('pullRequests') + ' pixels'" title="Drag or use Up/Down to resize · Shift for larger steps · Double-click to restore automatic sizing" (focus)="prepareReferenceSectionResize('pullRequests', $event)" (keydown)="handleReferenceSectionResizeKeydown('pullRequests', $event)" (dblclick)="resetReferenceSectionHeight('pullRequests', $event)" (pointerdown)="beginReferenceSectionResize('pullRequests', $event)"></div>
           }
         </div>
         <div id="reference-section-tags" class="reference-section" [class.pane-hidden]="!referencePaneVisible('tags')" [class.collapsed]="!tagsOpen()" [class.maximized]="maximizedReferenceSection() === 'tags'" [class.resized]="referenceSectionHeight('tags') !== null" [style.height.px]="referenceSectionHeight('tags')">

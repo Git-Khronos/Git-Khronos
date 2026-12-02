@@ -2843,6 +2843,10 @@ test('persists Left Panel disclosures and opens hosted pull requests', async ({ 
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   const hostedLink = page.getByRole('button', { name: 'Open pull requests', exact: true });
+  const splitter = page.getByRole('separator', { name: 'Resize Pull Requests section' });
+  const section = page.locator('#reference-section-pullRequests');
+  await splitter.press('End');
+  await expect(section).toHaveCSS('height', '420px');
   await expect(hostedLink).toBeVisible();
   await expect(hostedLink).toContainText('origin · GitHub');
   await page.evaluate(() => {
@@ -2858,6 +2862,9 @@ test('persists Left Panel disclosures and opens hosted pull requests', async ({ 
   await page.reload();
   toggle = page.getByRole('button', { name: 'Pull Requests', exact: true });
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(section).toHaveCSS('height', '420px');
+  await splitter.dblclick();
+  await expect(section).not.toHaveClass(/resized/);
   await expect(page.getByRole('button', { name: 'Open pull requests', exact: true })).toBeVisible();
 
   await toggle.click();

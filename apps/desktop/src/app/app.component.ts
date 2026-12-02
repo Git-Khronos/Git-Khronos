@@ -623,9 +623,8 @@ interface BranchDropState {
 export type GraphColumn = 'branch' | 'graph' | 'message' | 'author' | 'date' | 'sha';
 type PreferencesSection = 'general' | 'graph' | 'git' | 'editor' | 'terminal';
 type AuthorMarkerStyle = 'initials' | 'color';
-type ReferenceSection = 'worktrees' | 'local' | 'remote' | 'tags' | 'stashes' | 'submodules';
-type ReferenceDisclosureSection = ReferenceSection | 'pullRequests';
-type ReferencePane = Exclude<ReferenceSection, 'local'> | 'pullRequests';
+type ReferenceSection = 'worktrees' | 'local' | 'remote' | 'pullRequests' | 'tags' | 'stashes' | 'submodules';
+type ReferencePane = Exclude<ReferenceSection, 'local'>;
 type ResizablePanel = 'sidebar' | 'details';
 type TerminalCursorStyle = 'block' | 'underline' | 'bar';
 type WorkingTreeViewMode = 'path' | 'tree';
@@ -2032,6 +2031,7 @@ export class AppComponent implements OnInit, OnDestroy {
     worktrees: this.readReferenceSectionHeight('worktrees'),
     local: this.readReferenceSectionHeight('local'),
     remote: this.readReferenceSectionHeight('remote'),
+    pullRequests: this.readReferenceSectionHeight('pullRequests'),
     tags: this.readReferenceSectionHeight('tags'),
     stashes: this.readReferenceSectionHeight('stashes'),
     submodules: this.readReferenceSectionHeight('submodules'),
@@ -2040,6 +2040,7 @@ export class AppComponent implements OnInit, OnDestroy {
     worktrees: REFERENCE_SECTION_FALLBACK_HEIGHT,
     local: REFERENCE_SECTION_FALLBACK_HEIGHT,
     remote: REFERENCE_SECTION_FALLBACK_HEIGHT,
+    pullRequests: REFERENCE_SECTION_FALLBACK_HEIGHT,
     tags: REFERENCE_SECTION_FALLBACK_HEIGHT,
     stashes: REFERENCE_SECTION_FALLBACK_HEIGHT,
     submodules: REFERENCE_SECTION_FALLBACK_HEIGHT,
@@ -6314,6 +6315,7 @@ export class AppComponent implements OnInit, OnDestroy {
       worktrees: null,
       local: null,
       remote: null,
+      pullRequests: null,
       tags: null,
       stashes: null,
       submodules: null,
@@ -6388,7 +6390,7 @@ export class AppComponent implements OnInit, OnDestroy {
         'git-khronos.terminal.cursor-style',
       ];
       for (const key of exactKeys) localStorage.removeItem(key);
-      for (const section of ['worktrees', 'local', 'remote', 'tags', 'stashes', 'submodules']) {
+      for (const section of ['worktrees', 'local', 'remote', 'pullRequests', 'tags', 'stashes', 'submodules']) {
         localStorage.removeItem(`git-khronos.sidebar.section.${section}.height`);
       }
       const graphPrefix = this.graphPreferenceKey('');
@@ -6988,7 +6990,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   protected toggleReferencePane(pane: ReferencePane): void {
     const visible = !this.referencePaneVisibility()[pane];
-    if (!visible && pane !== 'pullRequests' && this.maximizedReferenceSection() === pane) {
+    if (!visible && this.maximizedReferenceSection() === pane) {
       this.maximizeReferenceSection(pane);
     }
     this.referencePaneVisibility.update((panes) => ({ ...panes, [pane]: visible }));
@@ -13204,10 +13206,8 @@ export class AppComponent implements OnInit, OnDestroy {
     }));
   }
 
-  protected toggleReferenceSectionOpen(section: ReferenceDisclosureSection): void {
-    const open = section === 'pullRequests'
-      ? this.pullRequestsOpen
-      : this.referenceSectionOpenSignal(section);
+  protected toggleReferenceSectionOpen(section: ReferenceSection): void {
+    const open = this.referenceSectionOpenSignal(section);
     const next = !open();
     open.set(next);
     const preference = section === 'pullRequests' ? 'pull-requests' : section;
@@ -13232,6 +13232,7 @@ export class AppComponent implements OnInit, OnDestroy {
         this.worktreesOpen.set(snapshot.worktrees);
         this.localBranchesOpen.set(snapshot.local);
         this.remoteBranchesOpen.set(snapshot.remote);
+        this.pullRequestsOpen.set(snapshot.pullRequests);
         this.tagsOpen.set(snapshot.tags);
         this.stashesOpen.set(snapshot.stashes);
         this.submodulesOpen.set(snapshot.submodules);
@@ -13243,6 +13244,7 @@ export class AppComponent implements OnInit, OnDestroy {
       worktrees: this.worktreesOpen(),
       local: this.localBranchesOpen(),
       remote: this.remoteBranchesOpen(),
+      pullRequests: this.pullRequestsOpen(),
       tags: this.tagsOpen(),
       stashes: this.stashesOpen(),
       submodules: this.submodulesOpen(),
@@ -13260,6 +13262,7 @@ export class AppComponent implements OnInit, OnDestroy {
       worktrees: this.worktreesOpen,
       local: this.localBranchesOpen,
       remote: this.remoteBranchesOpen,
+      pullRequests: this.pullRequestsOpen,
       tags: this.tagsOpen,
       stashes: this.stashesOpen,
       submodules: this.submodulesOpen,

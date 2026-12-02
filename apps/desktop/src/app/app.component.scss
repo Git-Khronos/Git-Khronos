@@ -72,7 +72,7 @@
 .reference-section.maximized { min-height: 0; flex: 1 1 auto; }
 .reference-section-resizer { position: relative; z-index: 4; flex: 0 0 12px; height: 12px; cursor: row-resize; touch-action: none; }
 .reference-section.maximized > .reference-section-resizer { display: none; }
-.reference-section-resizer::after { content: ''; position: absolute; top: 50%; right: 0; left: 0; height: 1px; transform: translateY(-50%); background: transparent; }
+.reference-section-resizer::after { content: ''; position: absolute; top: 50%; left: 50%; width: 28px; height: 2px; border-radius: 2px; transform: translate(-50%, -50%); background: var(--nav-muted-text); }
 .reference-section-resizer:hover { background: var(--splitter-hover); }
 .reference-section-resizer:active { background: var(--splitter-active); }
 .reference-section-resizer:hover::after, .reference-section-resizer:active::after { background: var(--purple); }
