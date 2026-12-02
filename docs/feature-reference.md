@@ -1199,7 +1199,8 @@ a filesystem transaction.
 ## Workspace overview, identity profiles and hosted reviews
 
 Open the workspace menu (or command palette) and choose **Repository overview**,
-**Identity profiles**, or **Reviews and checks**.
+**Identity profiles**, **Reviews and checks**, or the toolbar **Runs** button
+for the **CI/CD** view (one tab per detected provider; GitHub Actions today).
 
 - The overview summarizes open repositories in the current workspace. **Refresh
   local state** reads Git status and metadata without fetching, up to two open

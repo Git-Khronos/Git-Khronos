@@ -1,3 +1,4 @@
+import { CiPanelComponent } from './ci-panel.component';
 import { HostingPanelComponent } from './hosting-panel.component';
 import { ChangeDetectionStrategy, Component, ElementRef, HostListener, Injector, OnDestroy, afterNextRender, afterRenderEffect, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
@@ -15,7 +16,7 @@ import { WorkspaceCloneComponent } from './workspace-clone.component';
 const SAVED_STATUS_LIMIT = 32;
 type SavedStatusResult = { status: SavedCheckoutStatus; at: number } | { error: string };
 
-export interface WorkspaceCenterRequest { workspaceId: string; panel: 'overview' | 'identities' | 'hosting' | 'files'; returnFocus: HTMLElement | null; hostedLaunch?: 'workflows'; hostedRun?: string }
+export interface WorkspaceCenterRequest { workspaceId: string; panel: 'overview' | 'identities' | 'hosting' | 'ci' | 'files'; returnFocus: HTMLElement | null; ciLaunch?: true; ciRun?: string }
 export interface WorkspaceTabsCloseRequest { workspaceId: string; scope: string; tabs: readonly Pick<RepositorySnapshot, 'id' | 'path'>[] }
 interface SavedPathsRemoval { workspaceId: string; scope: string; paths: readonly string[] }
 interface FileDeletionReview { file: RepositoryFiles['files'][number]; repositoryId: string; path: string; scope: string }
@@ -23,14 +24,14 @@ interface WorkspaceActionResult { id: string; path: string; action: 'fetch' | 'p
 
 @Component({
   selector: 'gk-workspace-center',
-  imports: [BackgroundOperationWarningsComponent, DatePipe, HostingPanelComponent, WorkspaceCloneComponent],
+  imports: [BackgroundOperationWarningsComponent, DatePipe, CiPanelComponent, HostingPanelComponent, WorkspaceCloneComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="backdrop" [inert]="suspended()" (click)="close()"><section #dialog role="dialog" aria-modal="true" aria-label="Workspace center" (click)="$event.stopPropagation()" (keydown)="handleKey($event)">
       <div [inert]="reviewPending()">
       <header><div><h2 id="workspace-center-title">Workspace center</h2><p>{{ git.activeWorkspace().name }}</p></div><button type="button" (click)="close()">Close</button></header>
       @if (!suspended() && git.backgroundOperationWarnings().length) { <gk-background-operation-warnings /> }
-      <nav aria-label="Workspace center sections"><button type="button" [disabled]="!!locatingPath()" [attr.aria-pressed]="panel() === 'overview'" (click)="panel.set('overview')">Repository overview</button><button type="button" [disabled]="!!locatingPath()" [attr.aria-pressed]="panel() === 'files'" (click)="panel.set('files')">Repository files</button><button type="button" [disabled]="!!locatingPath()" [attr.aria-pressed]="panel() === 'identities'" (click)="panel.set('identities')">Identity profiles</button><button type="button" [disabled]="!!locatingPath()" [attr.aria-pressed]="panel() === 'hosting'" (click)="panel.set('hosting')">Reviews and checks</button></nav>
+      <nav aria-label="Workspace center sections"><button type="button" [disabled]="!!locatingPath()" [attr.aria-pressed]="panel() === 'overview'" (click)="panel.set('overview')">Repository overview</button><button type="button" [disabled]="!!locatingPath()" [attr.aria-pressed]="panel() === 'files'" (click)="panel.set('files')">Repository files</button><button type="button" [disabled]="!!locatingPath()" [attr.aria-pressed]="panel() === 'identities'" (click)="panel.set('identities')">Identity profiles</button><button type="button" [disabled]="!!locatingPath()" [attr.aria-pressed]="panel() === 'hosting'" (click)="panel.set('hosting')">Reviews and checks</button><button type="button" [disabled]="!!locatingPath()" [attr.aria-pressed]="panel() === 'ci'" (click)="panel.set('ci')">CI/CD</button></nav>
       @if (panel() === 'overview') {
         <p>Local repository state. Ahead and behind counts use tracking references already fetched.</p>
         <div class="tools"><label>Filter repositories<input #filter type="search" [value]="query()" (input)="query.set($any($event.target).value)" /></label>
@@ -156,7 +157,9 @@ interface WorkspaceActionResult { id: string; path: string; action: 'fetch' | 'p
           <div class="tools"><button type="button" [disabled]="filePage() === 0 || filesLoading()" (click)="previousFilePage()">Previous</button><span>Page {{ filePage() + 1 }}</span><button type="button" [disabled]="!files()?.nextCursor || filesLoading()" (click)="nextFilePage()">Next</button></div>
         }
       } @else if (panel() === 'hosting') {
-        <gk-hosting-panel [launch]="request().hostedLaunch ?? null" [launchRun]="request().hostedRun ?? null" />
+        <gk-hosting-panel />
+      } @else if (panel() === 'ci') {
+        <gk-ci-panel [launch]="!!request().ciLaunch" [launchRun]="request().ciRun ?? null" />
       } @else {
         <p>Save reusable commit names and email addresses on this device. Profiles contain no authentication credentials. Applying a profile writes local Git identity settings only for the displayed repository.</p>
         @if (error()) { <p role="alert">{{ error() }}</p> }
@@ -250,7 +253,7 @@ export class WorkspaceCenterComponent implements OnDestroy {
   readonly repositorySelected = output<string>();
   readonly savedRepositoryRequested = output<string>();
   readonly openFileRequested = output<RepositoryFiles['files'][number]>();
-  readonly panel = signal<'overview' | 'identities' | 'hosting' | 'files'>('overview');
+  readonly panel = signal<'overview' | 'identities' | 'hosting' | 'ci' | 'files'>('overview');
   readonly query = signal('');
   readonly attentionOnly = signal(false);
   readonly refreshing = signal(false);

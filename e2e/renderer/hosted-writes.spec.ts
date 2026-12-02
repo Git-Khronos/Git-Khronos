@@ -87,7 +87,9 @@ test('fork draft creation previews the account and exact text before a single im
   expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(0);
   const request = await page.evaluate(() => (window as any).__writes.calls.find((call: any) => call.command === 'prepare_hosted_write').args.request);
   expect(request).toEqual({ kind: 'createPull', headRemote: 'fork', headBranch: 'feature/owned', baseBranch: 'main', title: 'Original $(literal) title', body: '<script>Original text</script>\nSecond line', draft: true });
+  await page.evaluate(() => (window as any).__writes.holdSubmit = true);
   await form.getByRole('button', { name: 'Create draft pull request', exact: true }).click({ clickCount: 2 });
+  await page.evaluate(() => (window as any).__writes.finishSubmit());
   await expect(form.locator('[data-write-receipt]')).toBeFocused();
   await expect(form).toContainText('Provider confirmed');
   expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(1);

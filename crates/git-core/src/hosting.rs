@@ -14,6 +14,11 @@ const MAX_NAME_CHARS: usize = 200;
 pub enum HostingSection {
     PullRequests,
     Issues,
+}
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum RecordSection {
+    PullRequests,
+    Issues,
     Workflows,
 }
 #[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, specta::Type)]
@@ -575,10 +580,10 @@ fn number(value: &Value, key: &str) -> Result<String, AppError> {
 }
 fn parse_page(
     repository: &str,
-    section: HostingSection,
+    section: RecordSection,
     value: Value,
 ) -> Result<HostingPage, AppError> {
-    let records = if matches!(section, HostingSection::Workflows) {
+    let records = if matches!(section, RecordSection::Workflows) {
         value.get("workflow_runs")
     } else {
         Some(&value)
@@ -593,15 +598,15 @@ fn parse_page(
     })?;
     let mut entries = Vec::new();
     for item in records.iter().take(LIMIT) {
-        if matches!(section, HostingSection::Issues) && item.get("pull_request").is_some() {
+        if matches!(section, RecordSection::Issues) && item.get("pull_request").is_some() {
             continue;
         }
-        let workflow = matches!(section, HostingSection::Workflows);
+        let workflow = matches!(section, RecordSection::Workflows);
         let number = number(item, if workflow { "id" } else { "number" })?;
         let route = match section {
-            HostingSection::PullRequests => "pull",
-            HostingSection::Issues => "issues",
-            HostingSection::Workflows => "actions/runs",
+            RecordSection::PullRequests => "pull",
+            RecordSection::Issues => "issues",
+            RecordSection::Workflows => "actions/runs",
         };
         let title = if workflow {
             let title = text(item, "display_title");
@@ -671,7 +676,7 @@ fn parse_page(
 
 fn list_endpoint(
     repository: &str,
-    section: HostingSection,
+    section: RecordSection,
     query: &HostingQuery,
 ) -> Result<String, AppError> {
     if query.page == 0 {
@@ -683,7 +688,7 @@ fn list_endpoint(
     }
     let branch = match (&query.branch, section) {
         (None, _) => String::new(),
-        (Some(name), HostingSection::Workflows) => {
+        (Some(name), RecordSection::Workflows) => {
             format!(
                 "&branch={}",
                 encode_branch(name).ok_or_else(invalid_branch)?
@@ -697,15 +702,15 @@ fn list_endpoint(
         HostingState::All => "all",
     };
     Ok(match section {
-        HostingSection::PullRequests => format!(
+        RecordSection::PullRequests => format!(
             "repos/{repository}/pulls?state={state}&sort=updated&direction=desc&per_page={LIMIT}&page={}",
             query.page
         ),
-        HostingSection::Issues => format!(
+        RecordSection::Issues => format!(
             "repos/{repository}/issues?state={state}&sort=updated&direction=desc&per_page={LIMIT}&page={}",
             query.page
         ),
-        HostingSection::Workflows => format!(
+        RecordSection::Workflows => format!(
             "repos/{repository}/actions/runs?per_page={LIMIT}&page={}{branch}",
             query.page
         ),
@@ -732,10 +737,25 @@ fn encode_branch(name: &str) -> Option<String> {
     }
     Some(encoded)
 }
+/// Pull requests and issues. Workflow runs are read through the CI/CD module.
 pub fn load_hosting_page(
     path: &Path,
     remote: &str,
     section: HostingSection,
+    query: &HostingQuery,
+    cancellation: &CancellationToken,
+) -> Result<HostingPage, AppError> {
+    let section = match section {
+        HostingSection::PullRequests => RecordSection::PullRequests,
+        HostingSection::Issues => RecordSection::Issues,
+    };
+    load_hosting_records(path, remote, section, query, cancellation)
+}
+
+pub(crate) fn load_hosting_records(
+    path: &Path,
+    remote: &str,
+    section: RecordSection,
     query: &HostingQuery,
     cancellation: &CancellationToken,
 ) -> Result<HostingPage, AppError> {
@@ -771,7 +791,7 @@ pub fn load_hosting_page(
 /// The workflow run attempt captured from an explicitly loaded run list.
 #[derive(Debug, Clone, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct HostedWorkflowSelection {
+pub struct CiRunSelection {
     pub repository: String,
     /// Positive canonical decimal GitHub run ID (not the displayed run number).
     pub run_id: String,
@@ -780,7 +800,7 @@ pub struct HostedWorkflowSelection {
 }
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct HostedWorkflowStep {
+pub struct CiStep {
     pub number: u32,
     pub name: String,
     /// Normalized: queued, in_progress, completed, pending, waiting or unknown.
@@ -790,21 +810,21 @@ pub struct HostedWorkflowStep {
 }
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct HostedWorkflowJob {
+pub struct CiJob {
     pub id: String,
     pub name: String,
     pub status: String,
     pub conclusion: Option<String>,
     /// GitHub supplied a step list for this job (it may be empty).
     pub has_step_data: bool,
-    pub steps: Vec<HostedWorkflowStep>,
+    pub steps: Vec<CiStep>,
     pub steps_truncated: bool,
     /// Validated GitHub job-log page; not a failed-step permalink.
     pub url: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
-pub struct HostedWorkflowJobs {
+pub struct CiRunDetails {
     pub repository: String,
     pub run_id: String,
     pub run_attempt: u32,
@@ -816,7 +836,7 @@ pub struct HostedWorkflowJobs {
     pub page: u32,
     pub next_page: Option<u32>,
     pub may_have_more: bool,
-    pub jobs: Vec<HostedWorkflowJob>,
+    pub jobs: Vec<CiJob>,
 }
 
 fn canonical_id(value: &str) -> Option<u64> {
@@ -873,7 +893,7 @@ fn normalized_conclusion(value: &Value) -> Option<String> {
         .to_owned(),
     )
 }
-fn job_failed(job: &HostedWorkflowJob) -> bool {
+fn job_failed(job: &CiJob) -> bool {
     matches!(
         job.conclusion.as_deref(),
         Some("failure" | "timed_out" | "startup_failure")
@@ -902,7 +922,7 @@ fn job_url(repository: &str, run_id: u64, job_id: u64, provided: &str) -> Option
         "https://github.com/{repository}/actions/runs/{run_id}/job/{job_id}"
     ))
 }
-fn parse_steps(job: &Value) -> Result<(bool, Vec<HostedWorkflowStep>, bool), AppError> {
+fn parse_steps(job: &Value) -> Result<(bool, Vec<CiStep>, bool), AppError> {
     let Some(raw) = job.get("steps").filter(|steps| !steps.is_null()) else {
         return Ok((false, Vec::new(), false));
     };
@@ -916,7 +936,7 @@ fn parse_steps(job: &Value) -> Result<(bool, Vec<HostedWorkflowStep>, bool), App
             .and_then(Value::as_u64)
             .filter(|number| (1..=u64::from(u32::MAX)).contains(number))
             .ok_or_else(|| response_error("GitHub returned invalid step data."))?;
-        steps.push(HostedWorkflowStep {
+        steps.push(CiStep {
             number: number as u32,
             name: bounded_text(step, "name"),
             status: normalized_status(step),
@@ -929,10 +949,10 @@ fn parse_steps(job: &Value) -> Result<(bool, Vec<HostedWorkflowStep>, bool), App
 
 fn load_workflow_jobs_from(
     repository: &str,
-    selection: &HostedWorkflowSelection,
+    selection: &CiRunSelection,
     page: u32,
     mut fetch: impl FnMut(&str) -> Result<Value, AppError>,
-) -> Result<HostedWorkflowJobs, AppError> {
+) -> Result<CiRunDetails, AppError> {
     let run_id = canonical_id(&selection.run_id).ok_or_else(invalid_workflow_selection)?;
     let attempt = selection.run_attempt;
     let prefix = format!("repos/{repository}/actions/runs/{run_id}/attempts/{attempt}");
@@ -981,7 +1001,7 @@ fn load_workflow_jobs_from(
             ));
         }
         let (has_step_data, steps, steps_truncated) = parse_steps(raw)?;
-        jobs.push(HostedWorkflowJob {
+        jobs.push(CiJob {
             id: id.to_string(),
             name: bounded_text(raw, "name"),
             status: normalized_status(raw),
@@ -1002,7 +1022,7 @@ fn load_workflow_jobs_from(
         .get("total_count")
         .and_then(Value::as_u64)
         .map_or(raw_jobs.len() >= LIMIT, |total| total > consumed);
-    Ok(HostedWorkflowJobs {
+    Ok(CiRunDetails {
         repository: repository.to_owned(),
         run_id: run_id.to_string(),
         run_attempt: attempt,
@@ -1037,10 +1057,10 @@ fn invalid_workflow_selection() -> AppError {
 pub fn load_hosted_workflow_jobs(
     path: &Path,
     remote: &str,
-    selection: &HostedWorkflowSelection,
+    selection: &CiRunSelection,
     page: u32,
     cancellation: &CancellationToken,
-) -> Result<HostedWorkflowJobs, AppError> {
+) -> Result<CiRunDetails, AppError> {
     load_workflow_jobs_for_remote(path, remote, selection, page, |endpoint| {
         request(endpoint, cancellation)
     })
@@ -1048,10 +1068,10 @@ pub fn load_hosted_workflow_jobs(
 fn load_workflow_jobs_for_remote(
     path: &Path,
     remote: &str,
-    selection: &HostedWorkflowSelection,
+    selection: &CiRunSelection,
     page: u32,
     fetch: impl FnMut(&str) -> Result<Value, AppError>,
-) -> Result<HostedWorkflowJobs, AppError> {
+) -> Result<CiRunDetails, AppError> {
     if canonical_id(&selection.run_id).is_none()
         || !(1..=MAX_RUN_ATTEMPT as u32).contains(&selection.run_attempt)
         || !valid_oid(&selection.head_oid)
@@ -1106,35 +1126,35 @@ mod tests {
     #[test]
     fn public_api_lists_preserve_states_filter_pull_requests_from_issues_and_build_safe_urls() {
         let data = json!([{"number": 12,"title":"Fix <script>","state":"open","draft":true,"head":{"sha":"a".repeat(40),"ref":"feature"},"user":{"login":"author"},"body":"Original description", "html_url":"javascript:bad"}]);
-        let page = parse_page("team/repo", HostingSection::PullRequests, data).unwrap();
+        let page = parse_page("team/repo", RecordSection::PullRequests, data).unwrap();
         assert_eq!(page.entries[0].url, "https://github.com/team/repo/pull/12");
         assert_eq!(page.entries[0].state, "open · draft");
         assert_eq!(page.entries[0].body, "Original description");
         let issues =
             json!([{"number":1,"pull_request":{}},{"number":2,"title":"Issue","state":"open"}]);
         assert_eq!(
-            parse_page("team/repo", HostingSection::Issues, issues)
+            parse_page("team/repo", RecordSection::Issues, issues)
                 .unwrap()
                 .entries
                 .len(),
             1
         );
         let runs = json!({"workflow_runs":[{"id":99,"display_title":"CI","status":"completed","conclusion":"failure","head_sha":"b".repeat(40),"head_branch":"dev"}]});
-        let page = parse_page("team/repo", HostingSection::Workflows, runs).unwrap();
+        let page = parse_page("team/repo", RecordSection::Workflows, runs).unwrap();
         assert_eq!(page.entries[0].state, "completed · failure");
         assert_eq!(page.entries[0].commit_oid, "b".repeat(40));
-        assert!(parse_page("team/repo", HostingSection::Issues, json!({})).is_err());
+        assert!(parse_page("team/repo", RecordSection::Issues, json!({})).is_err());
         assert!(
             parse_page(
                 "team/repo",
-                HostingSection::Issues,
+                RecordSection::Issues,
                 json!([{"number":"unsafe"}])
             )
             .is_err()
         );
     }
-    fn selection() -> HostedWorkflowSelection {
-        HostedWorkflowSelection {
+    fn selection() -> CiRunSelection {
+        CiRunSelection {
             repository: "team/repo".into(),
             run_id: "77".into(),
             run_attempt: 2,
@@ -1278,7 +1298,7 @@ mod tests {
             {"id":1,"status":"completed","run_attempt":3},
             {"id":2,"status":"completed","run_attempt":0},
             {"id":3,"status":"completed"}]});
-        let page = parse_page("team/repo", HostingSection::Workflows, runs).unwrap();
+        let page = parse_page("team/repo", RecordSection::Workflows, runs).unwrap();
         assert_eq!(
             page.entries
                 .iter()
@@ -1292,7 +1312,7 @@ mod tests {
         let items = (1..=50)
             .map(|n| json!({"number":n,"pull_request":{}}))
             .collect::<Vec<_>>();
-        let page = parse_page("team/repo", HostingSection::Issues, json!(items)).unwrap();
+        let page = parse_page("team/repo", RecordSection::Issues, json!(items)).unwrap();
         assert!(page.may_have_more);
         assert!(page.entries.is_empty());
     }
@@ -1415,7 +1435,7 @@ mod tests {
             state: HostingState::Closed,
             branch: None,
         };
-        let endpoint = list_endpoint("team/repo", HostingSection::PullRequests, &query).unwrap();
+        let endpoint = list_endpoint("team/repo", RecordSection::PullRequests, &query).unwrap();
         assert!(endpoint.contains("state=closed") && endpoint.ends_with("page=2"));
         let query = HostingQuery {
             page: 3,
@@ -1423,12 +1443,12 @@ mod tests {
             branch: None,
         };
         assert!(
-            list_endpoint("team/repo", HostingSection::Issues, &query)
+            list_endpoint("team/repo", RecordSection::Issues, &query)
                 .unwrap()
                 .contains("state=all")
         );
         assert!(
-            list_endpoint("team/repo", HostingSection::Workflows, &query)
+            list_endpoint("team/repo", RecordSection::Workflows, &query)
                 .unwrap()
                 .ends_with("page=3")
         );
@@ -1605,7 +1625,7 @@ mod tests {
         };
         let endpoint = list_endpoint(
             "team/repo",
-            HostingSection::Workflows,
+            RecordSection::Workflows,
             &query("feat/a b&x=1#é"),
         )
         .unwrap();
@@ -1616,16 +1636,20 @@ mod tests {
         assert!(
             list_endpoint(
                 "team/repo",
-                HostingSection::Workflows,
+                RecordSection::Workflows,
                 &HostingQuery::default()
             )
             .unwrap()
             .ends_with("page=1")
         );
         for bad in ["", "a\nb", &"x".repeat(256)] {
-            assert!(list_endpoint("team/repo", HostingSection::Workflows, &query(bad)).is_err());
+            assert!(list_endpoint("team/repo", RecordSection::Workflows, &query(bad)).is_err());
         }
-        assert!(list_endpoint("team/repo", HostingSection::Issues, &query("main")).is_err());
+        assert!(list_endpoint("team/repo", RecordSection::Issues, &query("main")).is_err());
+    }
+    #[test]
+    fn the_hosting_page_command_refuses_workflow_runs() {
+        assert!(serde_json::from_str::<HostingSection>("\"workflows\"").is_err());
     }
     #[test]
     fn workflow_jobs_refuse_invalid_requests_before_repository_or_network_access() {
@@ -1637,7 +1661,7 @@ mod tests {
         }
         for attempt in [0, MAX_RUN_ATTEMPT as u32 + 1] {
             cases.push((
-                HostedWorkflowSelection {
+                CiRunSelection {
                     run_attempt: attempt,
                     ..selection()
                 },
@@ -1646,7 +1670,7 @@ mod tests {
         }
         for oid in ["", "xyz", &"c".repeat(39)] {
             cases.push((
-                HostedWorkflowSelection {
+                CiRunSelection {
                     head_oid: oid.into(),
                     ..selection()
                 },
@@ -1730,7 +1754,7 @@ mod tests {
         assert!(result.may_have_more && result.next_page == Some(2));
         let mut endpoints = Vec::new();
         for attempt in [1_u32, 2] {
-            let selected = HostedWorkflowSelection {
+            let selected = CiRunSelection {
                 run_attempt: attempt,
                 ..selection()
             };

@@ -2036,19 +2036,57 @@ async fn load_hosted_review(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
-async fn load_hosted_workflow_jobs(
+async fn list_ci_providers(
     repo_id: String,
     remote: String,
-    selection: git_khronos_git_core::HostedWorkflowSelection,
+    app: AppHandle,
+) -> Result<Vec<git_khronos_git_core::CiProviderInfo>, AppError> {
+    with_repository_background_read(repo_id, app, move |path| {
+        git_khronos_git_core::list_ci_providers(path, &remote)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn load_ci_runs(
+    repo_id: String,
+    remote: String,
+    provider: git_khronos_git_core::CiProviderId,
+    query: Option<git_khronos_git_core::CiRunsQuery>,
+    operation_id: String,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::CiRunsPage, AppError> {
+    let (cancellation, _operation) = register_active_operation(&app, operation_id)?;
+    with_repository_background_read(repo_id, app, move |path| {
+        git_khronos_git_core::load_ci_runs(
+            path,
+            &remote,
+            provider,
+            &query.unwrap_or_default(),
+            &cancellation,
+        )
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn load_ci_run_details(
+    repo_id: String,
+    remote: String,
+    provider: git_khronos_git_core::CiProviderId,
+    selection: git_khronos_git_core::CiRunSelection,
     page: u32,
     operation_id: String,
     app: AppHandle,
-) -> Result<git_khronos_git_core::HostedWorkflowJobs, AppError> {
+) -> Result<git_khronos_git_core::CiRunDetails, AppError> {
     let (cancellation, _operation) = register_active_operation(&app, operation_id)?;
     with_repository_background_read(repo_id, app, move |path| {
-        git_khronos_git_core::load_hosted_workflow_jobs(
+        git_khronos_git_core::load_ci_run_details(
             path,
             &remote,
+            provider,
             &selection,
             page,
             &cancellation,
@@ -5106,7 +5144,9 @@ pub fn ipc_registry() -> tauri_specta::Builder<tauri::Wry> {
             compare_branches,
             load_hosting_page,
             load_hosted_review,
-            load_hosted_workflow_jobs,
+            list_ci_providers,
+            load_ci_runs,
+            load_ci_run_details,
             branch_workflow_commands::load_branch_workflow,
             branch_workflow_commands::prepare_branch_workflow,
             branch_workflow_commands::execute_branch_workflow,

@@ -370,7 +370,7 @@ implemented in-app capability.
 | H09 | Work with stacked review requests and their branch/dependency relationships where supported | Discovery and implementation required; generic branch graphs are not proof |
 | H10 | Filter/list/inspect/create/edit/link provider issues, create branches from issues and preserve issue context | Partial: GitHub issue listing only; writes and branch linkage missing |
 | H11 | Integrate the documented Jira/Trello and provider issue-tracker workflows | Missing dedicated tracker adapters and account configuration |
-| H12 | Inspect CI/workflow status and actionable logs/artifacts for current review/repository context | Partial: GitHub run list, browser links and a read-only per-attempt job/step view (failed steps first, validated GitHub job-log links) exist; embedded log viewing, log/artifact download and reruns remain unimplemented |
+| H12 | Inspect CI/workflow status and actionable logs/artifacts for current review/repository context | Partial: provider-neutral CI/CD view (GitHub Actions is the only provider) with run list, browser links and a read-only per-attempt job/step view (failed steps first, validated GitHub job-log links) exist; embedded log viewing, log/artifact download and reruns remain unimplemented |
 | H13 | Diagnose access, SSO, certificate, authentication, rate-limit and transient network failures | Partial: generic diagnostics and uncertain-write protection exist; provider-specific recovery and live qualification remain |
 
 ## Workspaces, identities and external tools

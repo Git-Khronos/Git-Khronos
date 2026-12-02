@@ -650,10 +650,18 @@ prefix. A new preview reads the annotation again: the tag object may have
 changed even when its target commit has not. Missing or moved tags and failed
 reads report unavailable details rather than assuming a lightweight tag.
 
-### Hosted workflow run jobs
+### CI/CD runs and jobs
+
+CI/CD access is provider-neutral. Native code names each provider with a closed
+id (currently only GitHub Actions), reports each provider's availability for the
+selected remote (`list_ci_providers`), and maps provider state into a neutral
+run status (queued, running, success, failure, cancelled, unknown) while
+keeping the provider's own wording for display. The CI/CD view shows one tab
+per provider, disabling unavailable tabs. Pull requests and issues
+remain under Reviews and checks; the old workflow commands were removed.
 
 The toolbar Runs button and the Workflow runs palette command open the
-workspace center on the workflow list and load it once for the current branch
+CI/CD view in the workspace center and load it once for the current branch
 (a visible checkbox widens it to all branches). The branch filter is part of
 the list owner key, so changing it hides earlier results and cancels any
 in-flight request; later loads remain explicit. The sidebar CI/CD group is
@@ -1897,6 +1905,7 @@ coverage, not proof of all transitions.
 | F25 LFS | `lfs-tracking-dialog.component.ts`, `AppComponent`, native commands | Inspect -> fetch/hydrate/lock/prune review -> execute -> result; distinct target and auth scopes. | `lfs-tracking.spec.ts`, `lfs-locks.spec.ts`, `lfs-prune.spec.ts`, `desktop:test-lfs` |
 | F26 Integrity/maintenance | `integrity-panel.component.ts` | Scan -> result/error/cancelling; separate maintenance confirmation -> pending -> complete/error. | `integrity.spec.ts` |
 | F27 Workspace center | `workspace-center.component.ts`, `workspace-actions.ts` | Parallel overview refresh, sequential batch/per-item outcomes, identity validation/persist/apply, file search/review/mutate. | `workspace-center.spec.ts`, `file-operation-lifecycle.spec.ts`, unit `identity-profiles.spec.ts` |
+| F28 CI/CD runs | `ci-panel.component.ts`, `sidebar-runs.component.ts`, core `ci.rs` | Provider detected -> keyed runs/detail pending -> loaded/error/cancelled; remote, provider or branch change invalidates reads. | `hosting-center.spec.ts` |
 | F28 Hosted reads | `hosting-panel.component.ts`, core `hosting.rs` | Keyed page/review pending -> loaded/error/cancelling; context change invalidates read. | `hosting-center.spec.ts`, `hosted-writes.spec.ts` |
 | F29 Hosted writes | `hosted-write-panel.component.ts`, core `hosting_writes.rs` | Edit -> prepare -> immutable reviewed plan -> submit -> confirmed/refused/uncertain; unknown blocks replay. | `hosted-writes.spec.ts`, core hosting-write tests |
 | F30 Hosted browsing/clone | `hosted-repository-browser.component.ts` | Filter/page -> select -> inspect -> options -> prepare -> review -> clone -> opened/failure/cancel. | `hosted-repositories.spec.ts`, `clone-options.spec.ts` |

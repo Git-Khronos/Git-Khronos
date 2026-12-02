@@ -1792,7 +1792,7 @@ def main():
         "stash-review", "stash-selection", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "windowed-diff-keyboard", "large-diff-performance",
         "watcher-checkout", "watcher-reftable", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "first-status", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
-        "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-fork-ui", "hosted-fork-remote", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history",
+        "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-fork-ui", "hosted-fork-remote", "ci-runs", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history",
         "commit-responsiveness", "history-control-responsiveness", "local-mutation-responsiveness", "ignore-responsiveness", "conflict-navigation", "conflict-draft-copy", "revision-comparison", "comparison-patch", "branch-picker-exact", "previous-branch", "tag-preview", "history-depth",
     )
     forced_inherited = ("environment",)
@@ -2205,7 +2205,7 @@ def main():
             if args.suite in ("full", "environment"):
                 application_env.update(fixtures.terminal_environment())
                 application_env.update(fixtures.history_environment())
-            if args.suite in ("full", "environment", "hosted-fork-ui", "hosted-fork-remote"):
+            if args.suite in ("full", "environment", "hosted-fork-ui", "hosted-fork-remote", "ci-runs"):
                 application_env.update(fixtures.hosting_environment(application_env.get("PATH")))
             if args.suite in ("repository-open-scope", "checkout-snapshot", "checkout-responsiveness", "comparison-responsiveness", "merge-rebase-review",
                               "stash-responsiveness", "commit-responsiveness", "history-control-responsiveness",
@@ -2315,6 +2315,11 @@ def main():
                 repository = fixtures.repository()
                 repo_id = open_ui(driver, repository)
                 branch_workflow_restart_and_abort(driver, fixtures, repository, report)
+            elif args.suite == "ci-runs":
+                from native_scenarios import hosted_workflow_jobs
+                repository = fixtures.repository()
+                repo_id = open_ui(driver, repository)
+                hosted_workflow_jobs(driver, fixtures, repository, report)
             elif args.suite == "hosted-fork-ui":
                 from native_scenarios import hosted_fork_requests
                 repository = fixtures.repository()

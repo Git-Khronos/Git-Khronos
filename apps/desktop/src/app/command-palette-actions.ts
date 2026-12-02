@@ -52,8 +52,8 @@ export function buildCommandActions(source: CommandPaletteActionSources, search:
         icon: 'repo',
       };
     }),
-    { id: 'workflow-runs', group: 'Workspace', label: 'Workflow runs', detail: 'Show GitHub Actions runs for the current branch', enabled: !!repository && !busy, icon: 'activity' },
-    { id: 'hosting-center', group: 'Workspace', label: 'Reviews and checks', detail: 'Inspect GitHub pull requests, issues and workflow runs', enabled: !!repository && !busy, icon: 'repo' },
+    { id: 'workflow-runs', group: 'Workspace', label: 'Workflow runs', detail: 'Show CI/CD runs for the current branch', enabled: !!repository && !busy, icon: 'activity' },
+    { id: 'hosting-center', group: 'Workspace', label: 'Reviews and checks', detail: 'Inspect GitHub pull requests and issues', enabled: !!repository && !busy, icon: 'repo' },
     { id: 'workspace-overview', group: 'Workspace', label: 'Repository overview', detail: 'Inspect local changes and tracking state across open repositories', enabled: !busy, icon: 'repo' },
     { id: 'identity-profiles', group: 'Workspace', label: 'Identity profiles', detail: 'Save and explicitly apply repository commit identities', enabled: !busy, icon: 'edit' },
     { id: 'workspace-create', group: 'Workspace', label: 'New Workspace', detail: 'Create a separate set of repository tabs', enabled: !busy, icon: 'plus' },

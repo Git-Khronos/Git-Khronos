@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, effect, inject, output, signal, untracked } from '@angular/core';
-import { ipc, type HostedEntry, type HostingPage } from '@git-khronos/contracts';
+import { ipc, type CiProviderId, type CiProviderInfo, type CiRun, type CiRunStatus, type CiRunsPage } from '@git-khronos/contracts';
+import { CiProviderTabsComponent, unavailableCiProviders } from './ci-provider-tabs.component';
 import { GitKhronosService } from './git-khronos.service';
 import { IconComponent } from './icon.component';
 
@@ -8,7 +9,7 @@ const GITHUB_REMOTE = /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@gi
 /** Collapsible sidebar group listing recent workflow runs for the checked-out branch. */
 @Component({
   selector: 'gk-sidebar-runs',
-  imports: [IconComponent],
+  imports: [IconComponent, CiProviderTabsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (remote(); as remote) {
@@ -18,6 +19,7 @@ const GITHUB_REMOTE = /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@gi
             <gk-icon [name]="open() ? 'chevron-down' : 'chevron-right'" [size]="11" /> CI/CD
           </button>
           @if (open()) {
+            <gk-ci-provider-tabs [providers]="providers()" [selected]="provider()" [disabled]="loading()" panelId="sidebar-runs-list" (select)="load($event)" />
             <button class="icon" type="button" data-runs-refresh aria-label="Refresh workflow runs" title="Refresh workflow runs" [disabled]="loading() || git.busy()" (click)="load()"><gk-icon name="refresh" [size]="11" /></button>
           }
         </div>
@@ -27,10 +29,10 @@ const GITHUB_REMOTE = /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@gi
             @if (loading()) { <div class="note" role="status">Loading runs…</div> }
             @else if (error()) { <div class="note error" role="alert">{{ error() }}</div> }
             @else if (visible(); as page) {
-              @for (entry of page.entries; track entry.number) {
-                <div role="listitem" class="row"><button class="run" type="button" [attr.data-run]="entry.number" [attr.aria-label]="'Run ' + entry.number + ', ' + entry.title + ', ' + entry.state" [title]="entry.title + ' · ' + entry.state" (click)="selected.emit(entry.number)">
-                  <span class="dot" [attr.data-tone]="tone(entry)" aria-hidden="true"></span><span class="name">{{ entry.title }}</span><code>#{{ entry.number }}</code>
-                </button><button class="icon" type="button" [attr.data-run-link]="entry.number" [attr.aria-label]="'Open run ' + entry.number + ' on GitHub'" title="Open on GitHub in your browser" [disabled]="git.busy()" (click)="openOnGithub(entry)"><gk-icon name="globe" [size]="11" /></button></div>
+              @for (run of page.runs; track run.id) {
+                <div role="listitem" class="row"><button class="run" type="button" [attr.data-run]="run.id" [attr.aria-label]="'Run ' + run.id + ', ' + run.name + ', ' + run.statusText" [title]="run.name + ' · ' + run.statusText" (click)="selected.emit(run.id)">
+                  <span class="dot" [attr.data-tone]="tone(run)" aria-hidden="true"></span><span class="name">{{ run.name }}</span><code>#{{ run.id }}</code>
+                </button><button class="icon" type="button" [attr.data-run-link]="run.id" [attr.aria-label]="'Open run ' + run.id + ' on GitHub'" title="Open on GitHub in your browser" [disabled]="git.busy()" (click)="openRunLink(run)"><gk-icon name="globe" [size]="11" /></button></div>
               } @empty { <div class="note">No runs on this branch</div> }
               <button class="all" type="button" data-runs-all (click)="selected.emit(null)">Open all runs…</button>
             } @else { <div class="note">Not loaded</div> }
@@ -70,7 +72,9 @@ export class SidebarRunsComponent implements OnDestroy {
   readonly open = signal(false);
   readonly loading = signal(false);
   readonly error = signal('');
-  private readonly result = signal<{ key: string; page: HostingPage } | null>(null);
+  readonly providers = signal<readonly CiProviderInfo[]>(unavailableCiProviders);
+  readonly provider = signal<CiProviderId | null>(null);
+  private readonly result = signal<{ key: string; page: CiRunsPage } | null>(null);
   private operation: { id: string; key: string } | null = null;
   private destroyed = false;
 
@@ -87,6 +91,7 @@ export class SidebarRunsComponent implements OnDestroy {
       const key = this.key();
       untracked(() => {
         this.cancel();
+        this.providers.set(unavailableCiProviders); this.provider.set(null);
         this.error.set('');
         if (this.open() && this.remote() && !this.git.browserPreview() && key) void this.load();
       });
@@ -101,19 +106,16 @@ export class SidebarRunsComponent implements OnDestroy {
     if (next && !this.visible() && !this.loading()) void this.load();
   }
 
-  openOnGithub(entry: HostedEntry): void {
-    if (this.visible()?.entries.includes(entry)) void this.git.openExternalUrl(entry.url);
+  openRunLink(run: CiRun): void {
+    if (this.visible()?.runs.includes(run)) void this.git.openExternalUrl(run.url);
   }
 
-  tone(entry: HostedEntry): 'ok' | 'bad' | 'active' | 'neutral' {
-    const state = entry.state.toLocaleLowerCase();
-    if (/failure|timed_out|startup_failure/.test(state)) return 'bad';
-    if (/success/.test(state)) return 'ok';
-    if (/in_progress|queued|waiting|pending|requested/.test(state)) return 'active';
-    return 'neutral';
+  tone(run: CiRun): 'ok' | 'bad' | 'active' | 'neutral' {
+    const tones: Record<CiRunStatus, 'ok' | 'bad' | 'active' | 'neutral'> = { success: 'ok', failure: 'bad', queued: 'active', running: 'active', cancelled: 'neutral', unknown: 'neutral' };
+    return tones[run.status];
   }
 
-  async load(): Promise<void> {
+  async load(selected = this.provider()): Promise<void> {
     const repoId = this.git.activeRepositoryId(), remote = this.remote(), branch = this.branch();
     if (!repoId || !remote || !branch || this.git.browserPreview()) return;
     this.cancel();
@@ -122,7 +124,13 @@ export class SidebarRunsComponent implements OnDestroy {
     this.loading.set(true);
     this.error.set('');
     try {
-      const page = await ipc.load_hosting_page({ repoId, remote: remote.name, section: 'workflows', query: { page: 1, state: 'all', branch }, operationId: operation.id });
+      const providers = await ipc.list_ci_providers({ repoId, remote: remote.name });
+      if (this.destroyed || this.operation !== operation || this.key() !== key) return;
+      this.providers.set(providers);
+      const provider = providers.find(item => item.available && item.id === selected)?.id ?? providers.find(item => item.available)?.id ?? null;
+      this.provider.set(provider); this.result.set(null);
+      if (!provider) { this.error.set('No CI/CD provider is available for this remote.'); return; }
+      const page = await ipc.load_ci_runs({ repoId, remote: remote.name, provider, query: { page: 1, branch }, operationId: operation.id });
       if (!this.destroyed && this.operation === operation && this.key() === key) this.result.set({ key, page });
     } catch (error) {
       if (!this.destroyed && this.operation === operation && this.key() === key) this.error.set((error as { message?: string })?.message || 'Workflow runs could not be loaded.');

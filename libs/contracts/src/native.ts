@@ -83,6 +83,43 @@ export type BundleExportRange = { branch: string; tipOid: string; baseOid: strin
 export type BundleRequest = { file: string; fingerprint: string; bytes: number; tips: BundleTip[] }
 export type BundleReview = { request: BundleRequest; verification: string }
 export type BundleTip = { reference: string; oid: string }
+export type CiJob = { id: string; name: string; status: string; conclusion: string | null;
+/**
+ * GitHub supplied a step list for this job (it may be empty).
+ */
+hasStepData: boolean; steps: CiStep[]; stepsTruncated: boolean;
+/**
+ * Validated GitHub job-log page; not a failed-step permalink.
+ */
+url: string | null }
+export type CiProviderId = "githubActions"
+export type CiProviderInfo = { id: CiProviderId; label: string; available: boolean }
+export type CiRun = { id: string; name: string; status: CiRunStatus;
+/**
+ * Provider wording for the state, for display only.
+ */
+statusText: string; branch: string; commitOid: string; author: string; url: string; attempt: number | null; hasDetails: boolean }
+export type CiRunDetails = { repository: string; runId: string; runAttempt: number; headOid: string; workflowName: string; runStatus: string; runConclusion: string | null; runUrl: string; page: number; nextPage: number | null; mayHaveMore: boolean; jobs: CiJob[] }
+/**
+ * The workflow run attempt captured from an explicitly loaded run list.
+ */
+export type CiRunSelection = { repository: string;
+/**
+ * Positive canonical decimal GitHub run ID (not the displayed run number).
+ */
+runId: string; runAttempt: number; headOid: string }
+export type CiRunStatus = "queued" | "running" | "success" | "failure" | "cancelled" | "unknown"
+export type CiRunsPage = { provider: CiProviderId; repository: string; runs: CiRun[]; mayHaveMore: boolean; page: number; nextPage: number | null }
+export type CiRunsQuery = { page: number; branch: string | null }
+export type CiStep = { number: number; name: string;
+/**
+ * Normalized: queued, in_progress, completed, pending, waiting or unknown.
+ */
+status: string;
+/**
+ * Absent until GitHub reports one; otherwise a known conclusion or unknown.
+ */
+conclusion: string | null }
 export type CommitAuthorInput = { name: string; email: string }
 export type CommitComparison = { baseOid: string; targetOid: string; workingTree: boolean; files: CommitFile[]; lineTotalsPartial: boolean }
 export type CommitDetails = { oid: string; message: string; signature: CommitSignature; files: CommitFile[]; filesTruncated: boolean }
@@ -279,33 +316,6 @@ export type HostedReviewFile = { path: string; state: string; additions: number;
 export type HostedReviewQuery = { filesPage: number; reviewsPage: number; checksPage: number; statusesPage: number }
 export type HostedReviewSections = { files: boolean; reviews: boolean; checks: boolean; statuses: boolean }
 export type HostedReviewStatus = { name: string; state: string; body: string }
-export type HostedWorkflowJob = { id: string; name: string; status: string; conclusion: string | null;
-/**
- * GitHub supplied a step list for this job (it may be empty).
- */
-hasStepData: boolean; steps: HostedWorkflowStep[]; stepsTruncated: boolean;
-/**
- * Validated GitHub job-log page; not a failed-step permalink.
- */
-url: string | null }
-export type HostedWorkflowJobs = { repository: string; runId: string; runAttempt: number; headOid: string; workflowName: string; runStatus: string; runConclusion: string | null; runUrl: string; page: number; nextPage: number | null; mayHaveMore: boolean; jobs: HostedWorkflowJob[] }
-/**
- * The workflow run attempt captured from an explicitly loaded run list.
- */
-export type HostedWorkflowSelection = { repository: string;
-/**
- * Positive canonical decimal GitHub run ID (not the displayed run number).
- */
-runId: string; runAttempt: number; headOid: string }
-export type HostedWorkflowStep = { number: number; name: string;
-/**
- * Normalized: queued, in_progress, completed, pending, waiting or unknown.
- */
-status: string;
-/**
- * Absent until GitHub reports one; otherwise a known conclusion or unknown.
- */
-conclusion: string | null }
 export type HostedWritePlan = { repository: string; actor: string; actorId: string; sourceRepository: string | null; headOid: string; baseOid: string; baseBranch: string; request: HostedWriteRequest }
 export type HostedWriteReceipt = { repository: string; number: number; url: string; actor: string; commitOid: string; notice: string | null }
 export type HostedWriteRequest = { kind: "createPull"; headRemote: string; headBranch: string; baseBranch: string; title: string; body: string; draft: boolean } | { kind: "review"; number: number; expectedHeadOid: string; event: HostedReviewEvent; body: string } | { kind: "merge"; number: number; expectedHeadOid: string; method: HostedMergeMethod; title: string; body: string }
@@ -319,7 +329,7 @@ export type HostingQuery = { page: number; state: HostingState;
  * Workflow runs only: restrict the list to one branch name.
  */
 branch: string | null }
-export type HostingSection = "pullRequests" | "issues" | "workflows"
+export type HostingSection = "pullRequests" | "issues"
 export type HostingState = "open" | "closed" | "all"
 export type IncomingRepositoryLink = { id: string; payload: IncomingRepositoryLinkPayload }
 export type IncomingRepositoryLinkPayload = { kind: "ready"; uri: string; link: RepositoryLink } | { kind: "rejected"; message: string }
@@ -823,7 +833,9 @@ export const preview_merge: (args: { repoId: string; request: MergePreviewReques
 export const compare_branches: (args: { repoId: string; target: string; source: string }) => Promise<BranchComparison> = /* @__PURE__ */ __bindCommand__("compare_branches");
 export const load_hosting_page: (args: { repoId: string; remote: string; section: HostingSection; query?: HostingQuery | null; operationId: string }) => Promise<HostingPage> = /* @__PURE__ */ __bindCommand__("load_hosting_page");
 export const load_hosted_review: (args: { repoId: string; remote: string; pullNumber: number; expectedHeadOid: string; query?: HostedReviewQuery | null; operationId: string }) => Promise<HostedReview> = /* @__PURE__ */ __bindCommand__("load_hosted_review");
-export const load_hosted_workflow_jobs: (args: { repoId: string; remote: string; selection: HostedWorkflowSelection; page: number; operationId: string }) => Promise<HostedWorkflowJobs> = /* @__PURE__ */ __bindCommand__("load_hosted_workflow_jobs");
+export const list_ci_providers: (args: { repoId: string; remote: string }) => Promise<CiProviderInfo[]> = /* @__PURE__ */ __bindCommand__("list_ci_providers");
+export const load_ci_runs: (args: { repoId: string; remote: string; provider: CiProviderId; query?: CiRunsQuery | null; operationId: string }) => Promise<CiRunsPage> = /* @__PURE__ */ __bindCommand__("load_ci_runs");
+export const load_ci_run_details: (args: { repoId: string; remote: string; provider: CiProviderId; selection: CiRunSelection; page: number; operationId: string }) => Promise<CiRunDetails> = /* @__PURE__ */ __bindCommand__("load_ci_run_details");
 export const load_branch_workflow: (args: { repoId: string; operationId: string }) => Promise<BranchWorkflowView> = /* @__PURE__ */ __bindCommand__("load_branch_workflow");
 export const prepare_branch_workflow: (args: { repoId: string; request: BranchWorkflowRequest; operationId: string }) => Promise<PreparedBranchWorkflow> = /* @__PURE__ */ __bindCommand__("prepare_branch_workflow");
 export const execute_branch_workflow: (args: { repoId: string; token: string; operationId: string }) => Promise<BranchWorkflowFinishStatus | null> = /* @__PURE__ */ __bindCommand__("execute_branch_workflow");
@@ -1123,7 +1135,9 @@ export type CommandMap = {
   compare_branches: typeof compare_branches;
   load_hosting_page: typeof load_hosting_page;
   load_hosted_review: typeof load_hosted_review;
-  load_hosted_workflow_jobs: typeof load_hosted_workflow_jobs;
+  list_ci_providers: typeof list_ci_providers;
+  load_ci_runs: typeof load_ci_runs;
+  load_ci_run_details: typeof load_ci_run_details;
   load_branch_workflow: typeof load_branch_workflow;
   prepare_branch_workflow: typeof prepare_branch_workflow;
   execute_branch_workflow: typeof execute_branch_workflow;

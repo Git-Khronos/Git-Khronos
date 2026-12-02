@@ -2422,40 +2422,44 @@ def hosted_workflow_jobs(driver, fixtures, original_repository, report):
     try:
         repo_id = open_ui(driver, repository)
         selection = {"repository": "owned-fixture/native-repo", "runId": "1", "runAttempt": 2, "headOid": oid}
-        detail = driver.invoke("load_hosted_workflow_jobs", repoId=repo_id, remote="origin", selection=selection,
+        detail = driver.invoke("load_ci_run_details", repoId=repo_id, remote="origin", provider="githubActions", selection=selection,
                                page=1, operationId=str(uuid.uuid4()))
         assert detail["runAttempt"] == 2 and detail["runConclusion"] == "cancelled"
         assert [job["name"] for job in detail["jobs"]][:1] == ["owned-renderer"]
         failed = detail["jobs"][0]
         assert [step["name"] for step in failed["steps"] if step["conclusion"] == "failure"] == ["owned-unit-tests"]
         assert failed["url"] == "https://github.com/owned-fixture/native-repo/actions/runs/1/job/9002"
-        first = driver.invoke("load_hosted_workflow_jobs", repoId=repo_id, remote="origin",
+        first = driver.invoke("load_ci_run_details", repoId=repo_id, remote="origin", provider="githubActions",
                               selection=selection | {"runAttempt": 1}, page=1, operationId=str(uuid.uuid4()))
         assert first["jobs"][0]["name"] == "owned-first-attempt-job" and len(first["jobs"]) == 50
         assert first["mayHaveMore"] and first["nextPage"] == 2
-        last = driver.invoke("load_hosted_workflow_jobs", repoId=repo_id, remote="origin",
+        last = driver.invoke("load_ci_run_details", repoId=repo_id, remote="origin", provider="githubActions",
                              selection=selection | {"runAttempt": 1}, page=3, operationId=str(uuid.uuid4()))
         assert len(last["jobs"]) == 20 and not last["mayHaveMore"] and last["nextPage"] is None
         for bad in [selection | {"runId": "01"}, selection | {"headOid": "d" * 40}, selection | {"repository": "other/repo"}]:
             try:
-                driver.invoke("load_hosted_workflow_jobs", repoId=repo_id, remote="origin", selection=bad,
+                driver.invoke("load_ci_run_details", repoId=repo_id, remote="origin", provider="githubActions", selection=bad,
                               page=1, operationId=str(uuid.uuid4()))
                 raise AssertionError("Mismatched workflow selection unexpectedly succeeded")
             except RuntimeError as error:
                 assert "hosting" in str(error), str(error)
         report["scenarios"].append("native-hosted-workflow-jobs-pin-attempt-and-reject-mismatches")
         branch = "feature/a b&x=1"
-        filtered = driver.invoke("load_hosting_page", repoId=repo_id, remote="origin", section="workflows",
-                                 query={"page": 1, "state": "all", "branch": branch}, operationId=str(uuid.uuid4()))
-        assert filtered["entries"][0]["title"] == f"Owned workflow on {branch}", filtered["entries"][0]["title"]
-        for bad_query, section in [({"page": 1, "state": "all", "branch": ""}, "workflows"),
-                                   ({"page": 1, "state": "all", "branch": "main"}, "pullRequests")]:
+        providers = driver.invoke("list_ci_providers", repoId=repo_id, remote="origin")
+        assert providers == [{"id": "githubActions", "label": "GitHub Actions", "available": True}], providers
+        filtered = driver.invoke("load_ci_runs", repoId=repo_id, remote="origin", provider="githubActions",
+                                 query={"page": 1, "branch": branch}, operationId=str(uuid.uuid4()))
+        assert filtered["runs"][0]["name"] == f"Owned workflow on {branch}", filtered["runs"][0]["name"]
+        assert filtered["runs"][0]["status"] in {"queued", "running", "success", "failure", "cancelled", "unknown"}
+        for method, kwargs in [("load_ci_runs", dict(provider="githubActions", query={"page": 1, "branch": ""})),
+                               ("load_ci_runs", dict(provider="jenkins", query={"page": 1, "branch": None})),
+                               ("load_hosting_page", dict(section="workflows", query={"page": 1, "state": "all", "branch": None})),
+                               ("load_hosting_page", dict(section="pullRequests", query={"page": 1, "state": "all", "branch": "main"}))]:
             try:
-                driver.invoke("load_hosting_page", repoId=repo_id, remote="origin", section=section,
-                              query=bad_query, operationId=str(uuid.uuid4()))
-                raise AssertionError("Invalid branch filter unexpectedly succeeded")
+                driver.invoke(method, repoId=repo_id, remote="origin", operationId=str(uuid.uuid4()), **kwargs)
+                raise AssertionError("Invalid CI/CD request unexpectedly succeeded")
             except RuntimeError as error:
-                assert "hosting" in str(error), str(error)
+                assert str(error)
         report["scenarios"].append("native-hosted-workflow-runs-filter-by-encoded-branch")
         hold, started = fixtures.hosting_gate / "hold", fixtures.hosting_gate / "started"
         started.unlink(missing_ok=True)
@@ -2464,10 +2468,10 @@ def hosted_workflow_jobs(driver, fixtures, original_repository, report):
         try:
             driver.script("""
               window.__ownedJobsCancel = {done: false};
-              window.__TAURI_INTERNALS__.invoke('load_hosted_workflow_jobs', arguments[0]).then(
+              window.__TAURI_INTERNALS__.invoke('load_ci_run_details', arguments[0]).then(
                 value => { window.__ownedJobsCancel = {done: true, value}; },
                 error => { window.__ownedJobsCancel = {done: true, error}; });
-            """, dict(repoId=repo_id, remote="origin", selection=selection, page=1, operationId=operation))
+            """, dict(repoId=repo_id, remote="origin", provider="githubActions", selection=selection, page=1, operationId=operation))
             deadline = time.monotonic() + 3
             while not started.exists() and time.monotonic() < deadline:
                 time.sleep(0.01)
@@ -2483,18 +2487,16 @@ def hosted_workflow_jobs(driver, fixtures, original_repository, report):
         driver.click('.workspace-toggle')
         driver.click_scrolled_text('.workspace-menu-actions button', 'Reviews and checks', wait_for_ready=True)
         driver.wait("return !!document.querySelector('gk-hosting-panel #hosting-section')")
-        driver.script("""
-          const select = document.querySelector('gk-hosting-panel #hosting-section');
-          select.value = 'workflows'; select.dispatchEvent(new Event('change', {bubbles: true}));
-        """)
-        driver.click_text('gk-hosting-panel button', 'Load from GitHub')
-        driver.wait("return document.querySelector('gk-hosting-panel')?.textContent.includes('Owned workflow')")
-        driver.click_text('gk-hosting-panel button', 'View jobs for #1')
-        driver.wait("return document.querySelector('gk-hosting-panel [data-workflow-detail]')?.textContent.includes('owned-unit-tests')")
-        text = driver.script("return document.querySelector('gk-hosting-panel [data-workflow-detail]').textContent")
+        driver.click_text('gk-workspace-center nav button', 'CI/CD')
+        driver.wait("return !!document.querySelector('gk-ci-panel [data-ci-provider=githubActions][aria-selected=true]')")
+        driver.click_text('gk-ci-panel button', 'Load runs')
+        driver.wait("return document.querySelector('gk-ci-panel')?.textContent.includes('Owned workflow')")
+        driver.click_text('gk-ci-panel button', 'View jobs for #1')
+        driver.wait("return document.querySelector('gk-ci-panel [data-workflow-detail]')?.textContent.includes('owned-unit-tests')")
+        text = driver.script("return document.querySelector('gk-ci-panel [data-workflow-detail]').textContent")
         assert "attempt 2" in text and "owned-renderer" in text and "Open job log on GitHub" in text
-        driver.click_text('gk-hosting-panel button', 'Back to runs')
-        driver.wait("return !document.querySelector('gk-hosting-panel [data-workflow-detail]')")
+        driver.click_text('gk-ci-panel button', 'Back to runs')
+        driver.wait("return !document.querySelector('gk-ci-panel [data-workflow-detail]')")
         driver.click_text('gk-workspace-center header button', 'Close')
         assert fixtures.git(repository, "show-ref") == before_refs
         requests = [json.loads(line) for line in request_log.read_text().splitlines()[request_start:]]

@@ -11851,18 +11851,18 @@ export class AppComponent implements OnInit, OnDestroy {
     this.git.dismissBackgroundOperationWarning(operationId);
   }
 
-  protected openWorkspaceCenter(panel: 'overview' | 'identities' | 'hosting' | 'files', returnFocus: HTMLElement | null = null, hostedLaunch?: 'workflows', hostedRun?: string): void {
+  protected openWorkspaceCenter(panel: 'overview' | 'identities' | 'hosting' | 'ci' | 'files', returnFocus: HTMLElement | null = null, ciLaunch?: true, ciRun?: string): void {
     if (this.git.busy()) return;
     const opener = returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     this.workspaceMenuOpen.set(false);
     this.identityPopoverOpen.set(false);
-    this.workspaceCenterRequest.set({ workspaceId: this.git.activeWorkspaceId(), panel, returnFocus: opener?.getAttribute('role') === 'menuitem' ? this.workspaceToggle()?.nativeElement ?? null : opener, ...(hostedLaunch ? { hostedLaunch } : {}), ...(hostedRun ? { hostedRun } : {}) });
+    this.workspaceCenterRequest.set({ workspaceId: this.git.activeWorkspaceId(), panel, returnFocus: opener?.getAttribute('role') === 'menuitem' ? this.workspaceToggle()?.nativeElement ?? null : opener, ...(ciLaunch ? { ciLaunch } : {}), ...(ciRun ? { ciRun } : {}) });
   }
 
   protected readonly hasGithubRemote = computed(() => (this.git.repository()?.remotes ?? []).some(remote => /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)/.test(remote.fetchUrl)));
 
   protected openRunFromSidebar(run: string | null, returnFocus: HTMLElement | null = null): void {
-    this.openWorkspaceCenter('hosting', returnFocus, 'workflows', run ?? undefined);
+    this.openWorkspaceCenter('ci', returnFocus, true, run ?? undefined);
   }
 
   protected openWorkspaceFile(file: RepositoryFile): void {
@@ -12551,7 +12551,7 @@ export class AppComponent implements OnInit, OnDestroy {
     }
     switch (action.id) {
       case 'branch-workflows': this.openBranchWorkflows(paletteReturnFocus); break;
-      case 'workflow-runs': this.openWorkspaceCenter('hosting', paletteReturnFocus, 'workflows'); break;
+      case 'workflow-runs': this.openWorkspaceCenter('ci', paletteReturnFocus, true); break;
       case 'hosting-center': this.openWorkspaceCenter('hosting', paletteReturnFocus); break;
       case 'workspace-overview': this.openWorkspaceCenter('overview', paletteReturnFocus); break;
       case 'identity-profiles': this.openWorkspaceCenter('identities', paletteReturnFocus); break;

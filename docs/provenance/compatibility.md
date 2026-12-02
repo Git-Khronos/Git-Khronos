@@ -2536,3 +2536,11 @@ Implementation sources: Microsoft documentation for Application User Model IDs,
 IShellLinkW, IPersistFile and IPropertyStore, the public WSLg issue
 tracker, and black-box observation on the developer's own machine. No
 proprietary implementation details were used.
+
+## CI/CD provider tabs
+
+GitHub Actions is the first provider. Its adapter reads the documented GitHub
+REST workflow runs and attempt-specific jobs endpoints through the existing
+`gh` integration. A branch filter applies to the run list; inspecting jobs
+keeps the selected repository, run, attempt and commit pinned. A provider tab
+does not imply that another CI service or a write operation is supported.

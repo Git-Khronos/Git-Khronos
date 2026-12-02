@@ -4,6 +4,12 @@ async function open(page: Page) {
   await page.getByRole('menuitem', { name: 'Reviews and checks', exact: true }).click();
   return page.getByRole('dialog', { name: 'Workspace center', exact: true });
 }
+async function openCi(page: Page) {
+  const dialog = await open(page);
+  await dialog.getByRole('button', { name: 'CI/CD', exact: true }).click();
+  await expect(dialog.getByRole('tab', { name: 'GitHub Actions', exact: true })).toHaveAttribute('aria-selected', 'true');
+  return dialog;
+}
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.commit-row').first()).toBeVisible();
@@ -23,6 +29,14 @@ test.beforeEach(async ({ page }) => {
         if (fixture.hold) return new Promise(resolve => fixture.finish = () => resolve(page));
         return page;
       }
+      if (command === 'list_ci_providers') return [{ id: 'githubActions', label: 'GitHub Actions', available: true }];
+      if (command === 'load_ci_runs') {
+        if (fixture.fail) throw { kind: 'hostingUnavailable', message: 'GitHub data could not be loaded.', hint: 'Check gh authentication.' };
+        const run = { id: '12', name: '<script>literal title</script>', status: 'failure', statusText: 'completed · failure', branch: 'feature', commitOid: 'a'.repeat(40), author: 'reviewer', url: 'https://github.com/team/repo/actions/runs/12', attempt: 2, hasDetails: true };
+        const page = { provider: 'githubActions', repository: 'team/repo', page: args.query?.page ?? 1, nextPage: null, mayHaveMore: false, runs: [run] };
+        if (fixture.hold) return new Promise(resolve => fixture.finish = () => resolve(page));
+        return page;
+      }
       if (command === 'load_hosted_review') {
         const query = args.query ?? { filesPage: 1, reviewsPage: 1, checksPage: 1, statusesPage: 1 };
         return { headOid: args.expectedHeadOid, baseBranch: 'main', headBranch: 'feature', query,
@@ -35,7 +49,7 @@ test.beforeEach(async ({ page }) => {
           legacyStatuses: fixture.partial ? [] : [{ name: 'external-ci', state: 'failure', body: 'Owned failed status' }], legacyState: fixture.partial ? null : 'failure',
           filesMayHaveMore: query.filesPage < 2, reviewsMayHaveMore: query.reviewsPage < 2, checksMayHaveMore: query.checksPage < 2, statusesMayHaveMore: query.statusesPage < 2 };
       }
-      if (command === 'load_hosted_workflow_jobs') {
+      if (command === 'load_ci_run_details') {
         if (fixture.jobsFail) throw { kind: 'hostingUnavailable', message: 'GitHub data could not be loaded.', hint: null };
         const value = { repository: args.selection.repository, runId: args.selection.runId, runAttempt: args.selection.runAttempt, headOid: args.selection.headOid, workflowName: 'CI', runStatus: 'completed', runConclusion: 'cancelled',
           runUrl: `https://github.com/team/repo/actions/runs/${args.selection.runId}/attempts/${args.selection.runAttempt}`, page: args.page, nextPage: args.page < 2 ? 2 : null, mayHaveMore: args.page < 2,
@@ -73,7 +87,7 @@ test('only explicit loads contact GitHub and inspections bind to the captured PR
   await expect(inspection).toContainText('More files may exist');
   const call = await page.evaluate(() => (window as any).__hosting.calls.find((call: any) => call.command === 'load_hosted_review'));
   expect(call.args).toMatchObject({ remote: 'origin', pullNumber: 12, expectedHeadOid: 'a'.repeat(40) });
-  await dialog.getByLabel('Hosted section', { exact: true }).selectOption('workflows');
+  await dialog.getByLabel('Hosted section', { exact: true }).selectOption('issues');
   await expect(inspection).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Inspect #12', exact: true })).toHaveCount(0);
 });
@@ -192,13 +206,12 @@ test('cancelling a subsequent list page discards its late reply and never restor
 });
 
 test('workflow runs drill into the pinned attempt, show distinct states and keep the list on failure', async ({ page }) => {
-  const dialog = await open(page);
-  await dialog.getByLabel('Hosted section', { exact: true }).selectOption('workflows');
-  await dialog.getByRole('button', { name: 'Load from GitHub', exact: true }).click();
+  const dialog = await openCi(page);
+  await dialog.getByRole('button', { name: 'Load runs', exact: true }).click();
   const opener = dialog.getByRole('button', { name: 'View jobs for #12', exact: true });
   await page.evaluate(() => (window as any).__hosting.jobsFail = true);
   await opener.click();
-  const detail = dialog.getByRole('region', { name: 'Workflow run jobs', exact: true });
+  const detail = dialog.getByRole('region', { name: 'Run jobs', exact: true });
   await expect(detail.getByRole('alert')).toContainText('could not be loaded');
   await page.evaluate(() => (window as any).__hosting.jobsFail = false);
   await detail.getByRole('button', { name: 'Retry', exact: true }).click();
@@ -216,37 +229,35 @@ test('workflow runs drill into the pinned attempt, show distinct states and keep
   expect(opened).toEqual(['https://github.com/team/repo/actions/runs/12/job/2', 'https://github.com/team/repo/actions/runs/12/attempts/2']);
   await detail.getByRole('button', { name: 'Next workflow jobs page', exact: true }).click();
   await expect(detail.getByRole('navigation', { name: 'workflow jobs pages', exact: true })).toContainText('Page 2');
-  const calls = await page.evaluate(() => (window as any).__hosting.calls.filter((call: any) => call.command === 'load_hosted_workflow_jobs'));
-  expect(calls.at(-1).args).toMatchObject({ remote: 'origin', page: 2, selection: { repository: 'team/repo', runId: '12', runAttempt: 2, headOid: 'a'.repeat(40) } });
+  const calls = await page.evaluate(() => (window as any).__hosting.calls.filter((call: any) => call.command === 'load_ci_run_details'));
+  expect(calls.at(-1).args).toMatchObject({ remote: 'origin', provider: 'githubActions', page: 2, selection: { repository: 'team/repo', runId: '12', runAttempt: 2, headOid: 'a'.repeat(40) } });
   expect(await page.evaluate(() => (window as any).__hosting.calls.map((call: any) => call.command).filter((name: string) => /write|merge|rerun|cancel_run/.test(name)))).toEqual([]);
   await detail.getByRole('button', { name: 'Back to runs', exact: true }).click();
   await expect(opener).toBeFocused();
-  await expect(dialog).toContainText('1 records loaded');
+  await expect(dialog).toContainText('1 runs loaded');
 });
 
 test('workflow detail replies are discarded after cancellation or a changed selection', async ({ page }) => {
-  const dialog = await open(page);
-  await dialog.getByLabel('Hosted section', { exact: true }).selectOption('workflows');
-  await dialog.getByRole('button', { name: 'Load from GitHub', exact: true }).click();
+  const dialog = await openCi(page);
+  await dialog.getByRole('button', { name: 'Load runs', exact: true }).click();
   await page.evaluate(() => (window as any).__hosting.jobsHold = true);
   await dialog.getByRole('button', { name: 'View jobs for #12', exact: true }).click();
-  await dialog.getByRole('button', { name: 'Cancel hosted request', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Cancel request', exact: true }).click();
   await page.evaluate(() => (window as any).__hosting.finish());
-  const detail = dialog.getByRole('region', { name: 'Workflow run jobs', exact: true });
+  const detail = dialog.getByRole('region', { name: 'Run jobs', exact: true });
   await expect(detail.getByRole('alert')).toContainText('cancelled');
   await expect(detail).not.toContainText('unit tests');
   await detail.getByRole('button', { name: 'Retry', exact: true }).click();
   await detail.getByRole('button', { name: 'Back to runs', exact: true }).click();
   await page.evaluate(() => (window as any).__hosting.finish());
-  await expect(dialog.getByRole('region', { name: 'Workflow run jobs', exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole('region', { name: 'Run jobs', exact: true })).toHaveCount(0);
   await expect(dialog).not.toContainText('unit tests');
-  await expect(dialog).toContainText('1 records loaded');
+  await expect(dialog).toContainText('1 runs loaded');
 });
 
 test('workflow detail never survives a changed remote or a closed dialog', async ({ page }) => {
-  let dialog = await open(page);
-  await dialog.getByLabel('Hosted section', { exact: true }).selectOption('workflows');
-  await dialog.getByRole('button', { name: 'Load from GitHub', exact: true }).click();
+  let dialog = await openCi(page);
+  await dialog.getByRole('button', { name: 'Load runs', exact: true }).click();
   await page.evaluate(() => (window as any).__hosting.jobsHold = true);
   await dialog.getByRole('button', { name: 'View jobs for #12', exact: true }).click();
   await page.evaluate(() => {
@@ -255,27 +266,27 @@ test('workflow detail never survives a changed remote or a closed dialog', async
   });
   await page.evaluate(() => (window as any).__hosting.finish());
   await expect(dialog).not.toContainText('unit tests');
-  await expect(dialog).not.toContainText('records loaded');
+  await expect(dialog).not.toContainText('runs loaded');
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   dialog = await open(page);
   await expect(dialog).not.toContainText('unit tests');
-  await expect(dialog.getByRole('region', { name: 'Workflow run jobs', exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole('region', { name: 'Run jobs', exact: true })).toHaveCount(0);
 });
 
 test('the Runs toolbar button opens workflow runs for the current branch and loads them once', async ({ page }) => {
   await page.locator('[data-workflow-runs]').click();
   const dialog = page.getByRole('dialog', { name: 'Workspace center', exact: true });
-  await expect(dialog.getByLabel('Hosted section', { exact: true })).toHaveValue('workflows');
+  await expect(dialog.getByRole('tab', { name: 'GitHub Actions', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(dialog.getByRole('button', { name: 'View jobs for #12', exact: true })).toBeVisible();
   const branch = await page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).git.repository().status.branch);
-  const loads = () => page.evaluate(() => (window as any).__hosting.calls.filter((call: any) => call.command === 'load_hosting_page').map((call: any) => call.args));
+  const loads = () => page.evaluate(() => (window as any).__hosting.calls.filter((call: any) => call.command === 'load_ci_runs').map((call: any) => call.args));
   const first = await loads();
   expect(first).toHaveLength(1);
-  expect(first[0]).toMatchObject({ section: 'workflows', query: { page: 1, branch } });
+  expect(first[0]).toMatchObject({ provider: 'githubActions', query: { page: 1, branch } });
   await dialog.locator('[data-branch-filter]').uncheck();
   await expect(dialog.getByRole('button', { name: 'View jobs for #12', exact: true })).toHaveCount(0);
   expect(await loads()).toHaveLength(1);
-  await dialog.getByRole('button', { name: 'Load from GitHub', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Load runs', exact: true }).click();
   await expect(dialog.getByRole('button', { name: 'View jobs for #12', exact: true })).toBeVisible();
   expect((await loads())[1].query.branch).toBeNull();
 });
@@ -288,21 +299,22 @@ test('the Runs toolbar button is unavailable without a GitHub remote', async ({ 
 test('the CI/CD sidebar group loads branch runs on expansion and opens the jobs of a chosen run', async ({ page }) => {
   const toggle = page.locator('[data-runs-toggle]');
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  expect(await page.evaluate(() => (window as any).__hosting.calls.filter((call: any) => call.command === 'load_hosting_page').length)).toBe(0);
+  expect(await page.evaluate(() => (window as any).__hosting.calls.filter((call: any) => call.command === 'load_ci_runs').length)).toBe(0);
   await toggle.click();
   const run = page.locator('[data-run="12"]');
   await expect(run).toBeVisible();
+  await expect(page.getByRole('region', { name: 'CI/CD', exact: true }).getByRole('tab', { name: 'GitHub Actions' })).toHaveAttribute('aria-selected', 'true');
   const branch = await page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).git.repository().status.branch);
-  const calls = await page.evaluate(() => (window as any).__hosting.calls.filter((call: any) => call.command === 'load_hosting_page').map((call: any) => call.args));
+  const calls = await page.evaluate(() => (window as any).__hosting.calls.filter((call: any) => call.command === 'load_ci_runs').map((call: any) => call.args));
   expect(calls).toHaveLength(1);
-  expect(calls[0]).toMatchObject({ section: 'workflows', query: { page: 1, branch } });
+  expect(calls[0]).toMatchObject({ provider: 'githubActions', query: { page: 1, branch } });
   await page.locator('[data-run-link="12"]').click();
   const opened = await page.evaluate(() => (window as any).__hosting.calls.filter((call: any) => call.command === 'open_external_url').map((call: any) => call.args.url));
   expect(opened).toHaveLength(1);
   expect(opened[0]).toMatch(/^https:\/\/github\.com\//);
   await run.click();
   const dialog = page.getByRole('dialog', { name: 'Workspace center', exact: true });
-  await expect(dialog.getByRole('region', { name: 'Workflow run jobs', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('region', { name: 'Run jobs', exact: true })).toBeVisible();
 });
 
 test('the CI/CD sidebar group reports failures and is absent without a GitHub remote', async ({ page }) => {
