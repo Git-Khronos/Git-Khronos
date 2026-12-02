@@ -131,6 +131,21 @@ drop to a dedicated unprivileged user before running the Python harness
 against the pinned package checksum. They do not install JavaScript
 workspace dependencies. The separately installed runtime matrix retains
 its own provisioning and acceptance gates.
+
+An isolated [Jammy-on-24.04-host rehearsal](https://github.com/Git-Khronos/Test-Repo/actions/runs/46875781980)
+installed the public, signed 0.1.11 archive (SHA-256
+`e5738b2298d31a68307048dfc209615597e1bdece94a71a5e8f307f1aeabddba`)
+in a digest-pinned Jammy container. The publisher signature, Jammy glibc
+2.35 baseline, and installed runtime smoke passed. The full publisher
+environment rehearsal did not pass: the historical archive failed the
+current harness's SVG after-side preview check in `toolkit-links-and-media`.
+The 0.1.11 source expected SVG to be presented as text; SVG image comparison
+support landed after the release. The [matching-tag rehearsal](https://github.com/Git-Khronos/Test-Repo/actions/runs/46877026584)
+then passed 21 installed runtime checks and 341 publisher environment checks,
+including the running app's recognition of publisher trust. Both reports and
+ABI checks bind to the same archive. This is a runner rehearsal, not a
+production workflow change or qualification of a new release.
+
 Desktop CI compiles the pinned Tauri WebDriver bridge once in the same Jammy
 image, in parallel with the package. Each extracted-package lane requires the
 tool job to pass, verifies the downloaded bridge against its SHA-256 manifest,
@@ -3388,7 +3403,7 @@ clicks it once; menu loading is not mistaken for a missing action.
 ## Focused linked-worktree navigation acceptance
 
 From the repository root, the `worktrees` suite runs the normal packaged smoke
-checks plus three real-UI cases for an occupied local branch:
+checks, occupied-branch navigation, and linked-worktree reviews:
 
 ```sh
 package=$(task --silent package:deb:path)
@@ -3410,6 +3425,23 @@ driver uses a private Xvfb display and session bus. The installed Jammy
 `environment` release gate now requires all four branch-navigation
 receipts, including the graph double-click assertion, from the exact
 candidate package.
+
+For the lock and registration review openers, `report.json` includes bounded
+`worktreeReviewInput` traces. They show trusted input, focus, and whether the
+menu or dialog was present. A timeout waiting for the reason field alone
+does not establish that the lock dialog opened. The trace never retries an
+activation or relaxes the existing assertions.
+
+After the [Ubuntu 26.04 lock-review timeout](https://github.com/Git-Khronos/Git-Khronos/actions/runs/46867088034/job/143412086796),
+19 local runs used the exact failing and succeeding CI archives. The lock
+scenario passed every time; four runs then failed to open the registration
+review. One trace captured a trusted click on the expected item with the menu
+still open and no review. A renderer regression test independently reproduced
+that symptom by replacing the repository snapshot before the menu handled the
+click. Review opening now accepts an unchanged worktree in the same live menu
+after a refresh, without allowing stale actions to unlock anything. The trace
+does not prove the cause of the original hosted timeout. Local receipts are
+under `target/local-review/worktree-focus-edb0ba44/`.
 
 Local package `8ac462f068de8c18caf78a9b82e7622840fdcb6d080bcd96ab1f71ffda68cbab`
 passed all 23 extracted-package `worktrees` scenarios, including

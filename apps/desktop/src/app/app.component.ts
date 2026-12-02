@@ -1369,10 +1369,10 @@ export class AppComponent implements OnInit, OnDestroy {
     const busy = this.git.busy();
     if (menu.kind === 'worktree') {
       const item = repo?.worktrees.find(worktree => worktree.path === menu.value);
-      return item ? { kind: 'worktree', item, busy, open: this.isWorktreeOpen(item.path) } : null;
+      return item ? { kind: 'worktree', item, busy, menuOwner: menu, open: this.isWorktreeOpen(item.path) } : null;
     }
     const item = repo?.submodules.find(submodule => submodule.path === menu.value);
-    return item ? { kind: 'submodule', item, busy } : null;
+    return item ? { kind: 'submodule', item, busy, menuOwner: menu } : null;
   });
   protected readonly referencePaneMenu = computed(() => {
     const active = this.actionOverlays.activeOverlay();
@@ -7628,7 +7628,20 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   protected runSidebarItemAction(view: SidebarItemActionsView, action: SidebarItemAction): void {
-    if (view !== this.sidebarItemActionsView()) return;
+    const current = this.sidebarItemActionsView();
+    if (!current) return;
+    if (view !== current) {
+      // A repository refresh can replace the snapshot before the menu renders it.
+      // Carry only review openings across that gap, never an immediate unlock.
+      if (current.menuOwner !== view.menuOwner || current.busy || view.busy
+        || current.kind !== 'worktree' || view.kind !== 'worktree'
+        || (action !== 'registrations' && (action !== 'toggle-lock' || view.item.locked || current.item.locked))) return;
+      const before = view.item;
+      const after = current.item;
+      if (before.path !== after.path || before.oid !== after.oid || before.branch !== after.branch
+        || before.current !== after.current || before.prunable !== after.prunable || before.locked !== after.locked) return;
+    }
+    view = current;
     if (action === 'copy-path' || (action === 'copy-url' && view.kind === 'submodule')) {
       const value = action === 'copy-url' && view.kind === 'submodule' ? view.item.url : view.item.path;
       this.dismissSidebarActionMenu(true);

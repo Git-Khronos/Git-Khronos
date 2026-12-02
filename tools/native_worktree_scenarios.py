@@ -1,6 +1,7 @@
 """Occupied-branch navigation through the packaged UI and owned linked checkouts."""
 import json
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
 from native_file_digest import sha256_stream
 from native_ui_conditions import wait_git_error_message
@@ -11,6 +12,60 @@ def _owned_path(fixtures, path):
     if not resolved.is_relative_to(fixtures.root.resolve()):
         raise ValueError('Worktree evidence must stay inside the owned fixture')
     return resolved
+
+
+@contextmanager
+def _trace_worktree_review_input(driver, report, review):
+    """Keep enough evidence to distinguish missed input from a missing review or focus."""
+    driver.script("""
+      const events = [];
+      const selector = '.worktree-list-actions, .worktree-card-menu, [role="dialog"]';
+      const describe = target => {
+        if (!(target instanceof Element)) return null;
+        const item = target.closest('[role="menuitem"]');
+        return {
+          tag: target.tagName, id: target.id, dialog: target.closest('[role="dialog"]')?.getAttribute('aria-label'),
+          opener: target.closest('.worktree-list-actions')?.getAttribute('aria-label'),
+          menuItem: item?.textContent.trim() ?? null, disabled: !!(item ?? target).disabled,
+        };
+      };
+      const state = () => ({
+        documentFocused: document.hasFocus(),
+        active: describe(document.activeElement),
+        menuOpen: !!document.querySelector('.worktree-card-menu'),
+        lockDialogOpen: !!document.querySelector('gk-worktree-lock-dialog [role="dialog"]'),
+        registrationDialogOpen: !!document.querySelector('gk-worktree-registration-dialog [role="dialog"]'),
+        reasonPresent: !!document.getElementById('worktree-lock-reason'),
+      });
+      const before = state();
+      const types = ['keydown', 'keyup', 'pointerdown', 'pointerup', 'click', 'focusin'];
+      const track = event => {
+        if (events.length >= 24 || !event.isTrusted) return;
+        if (!(event.target instanceof Element)
+          || (!event.target.closest(selector) && event.key !== 'Enter')) return;
+        events.push({
+          type: event.type, key: event.key, target: describe(event.target),
+          documentFocused: document.hasFocus(),
+        });
+      };
+      for (const type of types) document.addEventListener(type, track, true);
+      window.__gkFinishWorktreeReviewTrace = () => {
+        for (const type of types) document.removeEventListener(type, track, true);
+        delete window.__gkFinishWorktreeReviewTrace;
+        return { before, events, after: state() };
+      };
+    """)
+    try:
+        yield
+    finally:
+        details = report.setdefault('worktreeReviewInput', {})
+        try:
+            details[review] = driver.script(
+                'return window.__gkFinishWorktreeReviewTrace?.()', timeout=3,
+            )
+        except Exception as error:
+            # A stopped renderer must not hide the original acceptance error.
+            details[review] = {'unavailable': type(error).__name__}
 
 
 def _git_path(fixtures, repository, name):
@@ -84,11 +139,12 @@ def worktree_lock_menu(driver, fixtures, report):
     if driver.script("return document.querySelector(arguments[0]).getAttribute('aria-expanded') === 'false'", toggle):
         driver.click_visible(toggle)
     opener = '[aria-label="Worktree actions for owned-lock-branch"]'
-    driver.click_visible(opener)
     # Exercise the menu's keyboard path without replaying a review click
     # after WebKitGTK has acknowledged it with no dialog transition.
-    driver.activate_visible_by_key('.worktree-card-menu button[role="menuitem"]', 'Lock this worktree…')
-    driver.wait("return document.activeElement?.id === 'worktree-lock-reason'")
+    with _trace_worktree_review_input(driver, report, 'lock'):
+        driver.click_visible(opener)
+        driver.activate_visible_by_key('.worktree-card-menu button[role="menuitem"]', 'Lock this worktree…')
+        driver.wait("return document.activeElement?.id === 'worktree-lock-reason'")
     driver.key('p', modifiers=("\ue009",))
     assert driver.script("return !document.querySelector('gk-command-palette')")
     reason = 'Keep this portable checkout'
@@ -124,11 +180,12 @@ def worktree_prune_defaults_to_cancel(driver, fixtures, report):
     if driver.script("return document.querySelector(arguments[0])?.getAttribute('aria-expanded') === 'false'", toggle):
         driver.click_visible(toggle)
     opener = '[aria-label="Worktree actions for owned-active-branch"]'
-    driver.click_visible(opener)
-    driver.click_navigation('button[role="menuitem"]', 'Review registrations and prune report…', wait_for_ready=True)
     modal = 'gk-worktree-registration-dialog [role="dialog"]'
     button = f'{modal} [data-prune-open]'
-    driver.wait(f"return !!document.querySelector({json.dumps(button)})")
+    with _trace_worktree_review_input(driver, report, 'registration'):
+        driver.click_visible(opener)
+        driver.click_navigation('button[role="menuitem"]', 'Review registrations and prune report…', wait_for_ready=True)
+        driver.wait(f"return !!document.querySelector({json.dumps(button)})")
     before = checkout_footprint(fixtures, repository)
     registration = fixtures.git(repository, 'worktree', 'list', '--porcelain')
     driver.click_visible(button, 'Remove with recovery…')

@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openPreviewRepository } from './preview-repository-ready';
 
 const independentBackgroundReads = ['working_tree_change_summary', 'refresh_repository_status'];
@@ -54,6 +54,67 @@ async function open(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Worktree actions for feature/partial-staging', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Review registrations and prune report…', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Review worktree registrations', exact: true })).toBeVisible();
+}
+
+async function refreshBeforeMenuAction(action: Locator, change: 'none' | 'lock' | 'reopen' = 'none'): Promise<void> {
+  await action.evaluate((element, change) => element.addEventListener('click', () => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const before = app.sidebarItemActionsView();
+    if (change === 'reopen') app.setSidebarActionMenu('worktree', before.item.path);
+    else app.git.repositories.update((items: any[]) => items.map(repo =>
+      repo.id !== app.git.activeRepositoryId() ? repo : {
+        ...repo, worktrees: repo.worktrees.map((worktree: any) => ({
+          ...worktree, locked: change === 'lock' && worktree.path === before.item.path ? true : worktree.locked,
+        })),
+      }));
+    (window as any).__didRefreshWorktreeMenu = before !== app.sidebarItemActionsView();
+  }, { capture: true, once: true }), change);
+}
+
+test('a background snapshot refresh does not swallow a click to open the registration review', async ({ page }) => {
+  await setup(page);
+  const opener = page.getByRole('button', { name: 'Worktree actions for feature/partial-staging', exact: true });
+  await opener.click();
+  const action = page.getByRole('menuitem', { name: 'Review registrations and prune report…', exact: true });
+  await refreshBeforeMenuAction(action);
+  await action.click();
+  expect(await page.evaluate(() => (window as any).__didRefreshWorktreeMenu)).toBe(true);
+  const dialog = page.getByRole('dialog', { name: 'Review worktree registrations', exact: true });
+  await expect(dialog.getByRole('status')).toContainText('3 registrations reported');
+  await expect(dialog.getByRole('status')).toBeFocused();
+  expect(await page.evaluate(reads => (window as any).__worktreeRegistration.calls.filter(
+    (call: { command: string }) => !reads.includes(call.command)), independentBackgroundReads)).toEqual([
+    { command: 'worktree_registration_review', args: { repoId: expect.any(String) } },
+  ]);
+});
+
+test('Enter opens the lock review after an equivalent snapshot refresh without locking the worktree', async ({ page }) => {
+  await setup(page);
+  await page.getByRole('button', { name: 'Worktree actions for feature/partial-staging', exact: true }).click();
+  const action = page.getByRole('menuitem', { name: 'Lock this worktree…', exact: true });
+  await refreshBeforeMenuAction(action);
+  await action.press('Enter');
+  expect(await page.evaluate(() => (window as any).__didRefreshWorktreeMenu)).toBe(true);
+  await expect(page.getByRole('dialog', { name: 'Lock linked worktree', exact: true })
+    .getByRole('textbox', { name: 'Reason (optional)' })).toBeFocused();
+  expect(await page.evaluate(reads => (window as any).__worktreeRegistration.calls.filter(
+    (call: { command: string }) => !reads.includes(call.command)), independentBackgroundReads)).toEqual([]);
+});
+
+for (const change of ['lock', 'reopen'] as const) {
+  test(`stale lock choice is ignored when the worktree menu changes: ${change}`, async ({ page }) => {
+    await setup(page);
+    await page.getByRole('button', { name: 'Worktree actions for feature/partial-staging', exact: true }).click();
+    const action = page.getByRole('menuitem', { name: 'Lock this worktree…', exact: true });
+    await refreshBeforeMenuAction(action, change);
+    await action.press('Enter');
+    expect(await page.evaluate(() => (window as any).__didRefreshWorktreeMenu)).toBe(true);
+    await expect(page.getByRole('menuitem', {
+      name: change === 'lock' ? 'Unlock this worktree' : 'Lock this worktree…', exact: true,
+    })).toBeVisible();
+    expect(await page.evaluate(reads => (window as any).__worktreeRegistration.calls.filter(
+      (call: { command: string }) => !reads.includes(call.command)), independentBackgroundReads)).toEqual([]);
+  });
 }
 
 test('registration review distinguishes prunable and locked entries and invokes only the read-only native command', async ({ page }) => {

@@ -2,7 +2,7 @@ import { afterNextRender, ChangeDetectionStrategy, Component, input, output } fr
 import type { Submodule, Worktree } from '@git-khronos/contracts';
 import { IconComponent } from './icon.component';
 
-export type SidebarItemActionsView = { busy: boolean } & (
+export type SidebarItemActionsView = { busy: boolean; readonly menuOwner: object } & (
   { kind: 'worktree'; item: Worktree; open: boolean } | { kind: 'submodule'; item: Submodule }
 );
 
