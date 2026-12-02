@@ -5,6 +5,7 @@
   "sourceRoot": "libs/contracts/src",
   "targets": {
     "generate": {
+      "dependsOn": [{ "projects": ["desktop"], "target": "generate-native-icons" }],
       "executor": "nx:run-commands",
       "cache": false,
       "options": { "command": "node tools/generate-ipc.mjs" }
@@ -21,7 +22,7 @@
       }
     },
     "check": {
-      "dependsOn": ["fast-check"],
+      "dependsOn": ["fast-check", { "projects": ["desktop"], "target": "generate-native-icons" }],
       "executor": "nx:run-commands",
       "cache": false,
       "options": { "command": "node tools/generate-ipc.mjs --check" }

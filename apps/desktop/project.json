@@ -507,6 +507,7 @@
       }
     },
     "test-ssh": {
+      "dependsOn": ["generate-native-icons"],
       "executor": "nx:run-commands",
       "cache": false,
       "options": {
@@ -514,6 +515,7 @@
       }
     },
     "test-lfs": {
+      "dependsOn": ["generate-native-icons"],
       "executor": "nx:run-commands",
       "cache": false,
       "options": {
@@ -549,6 +551,11 @@
       }
     },
     "serve": { "executor": "nx:run-commands", "options": { "command": "ng serve desktop" } },
+    "generate-native-icons": {
+      "cache": false,
+      "executor": "nx:run-commands",
+      "options": { "command": "pnpm icons:generate" }
+    },
     "tauri-dev": {
       "executor": "nx:run-commands",
       "options": { "command": "tauri dev --config apps/desktop/src-tauri/tauri.conf.json" }
@@ -558,6 +565,7 @@
       "options": { "command": "tauri build --config apps/desktop/src-tauri/tauri.conf.json" }
     },
     "check": {
+      "dependsOn": ["generate-native-icons"],
       "inputs": ["default", "^production", "rust", "{workspaceRoot}/angular.json", "{workspaceRoot}/tsconfig*.json", "{workspaceRoot}/pnpm-lock.yaml", "{workspaceRoot}/tools/report-renderer-css-tokens*.mjs", "{workspaceRoot}/tools/cli-entry.mjs"],
       "executor": "nx:run-commands",
       "options": {
@@ -571,6 +579,7 @@
       }
     },
     "test-authentication": {
+      "dependsOn": ["generate-native-icons"],
       "cache": false,
       "executor": "nx:run-commands",
       "options": { "command": "cargo test --locked -p git-khronos-desktop --test authentication_transport" }
@@ -581,16 +590,19 @@
       "options": { "command": "cargo test --locked -p git-khronos-git-core --lib --" }
     },
     "startup-window-unit-test": {
+      "dependsOn": ["generate-native-icons"],
       "cache": false,
       "executor": "nx:run-commands",
       "options": { "command": "cargo test --locked -p git-khronos-desktop --lib startup_window::" }
     },
     "update-unit-test": {
+      "dependsOn": ["generate-native-icons"],
       "cache": false,
       "executor": "nx:run-commands",
       "options": { "command": "cargo test --locked -p git-khronos-desktop --lib application_update" }
     },
     "release-staging-test": {
+      "dependsOn": ["generate-native-icons"],
       "cache": false,
       "executor": "nx:run-commands",
       "options": { "command": "cargo test --locked -p git-khronos-desktop --example stage-debian-update" }
@@ -605,7 +617,7 @@
       }
     },
     "test": {
-      "dependsOn": ["graph-test-typecheck", "owned-process-test", "editor-recovery-test", "renderer-unit-test"],
+      "dependsOn": ["generate-native-icons", "graph-test-typecheck", "owned-process-test", "editor-recovery-test", "renderer-unit-test"],
       "inputs": ["default", "^production", "rust", "{workspaceRoot}/angular.json", "{workspaceRoot}/vitest.config.mts", "{workspaceRoot}/tsconfig*.json", "{workspaceRoot}/pnpm-lock.yaml", "{workspaceRoot}/tools/check-production-renderer.mjs"],
       "executor": "nx:run-commands",
       "options": { "command": "cargo test --locked --workspace" }

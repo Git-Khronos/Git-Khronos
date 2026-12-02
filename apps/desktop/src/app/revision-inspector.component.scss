@@ -82,7 +82,9 @@
 .commit-quick-actions button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .commit-quick-actions button gk-icon { flex: 0 0 auto; color: var(--accent); }
 
-.commit-overview { margin: 10px 14px 14px; overflow: hidden; border: 1px solid var(--inspector-card-border); border-radius: 5px; background: var(--inspector-card); }
+/* Scroll the inspector instead of clipping the summary button or editor footer
+   to fit the files pane's minimum height. */
+.commit-overview { flex: none; margin: 10px 14px 14px; overflow: hidden; border: 1px solid var(--inspector-card-border); border-radius: 5px; background: var(--inspector-card); }
 .commit-overview > h2 { margin: 0; padding: 13px; font-size: 18px; font-weight: 600; line-height: 1.35; text-wrap: pretty; }
 .commit-body { margin: -8px 13px 14px; color: var(--inspector-card-body); font-size: var(--font-size-body); line-height: 1.5; white-space: pre-wrap; }
 .editable-commit-message { position: relative; display: block; width: 100%; margin: 0; padding: 0; overflow: hidden; border: 0; border-radius: 0; background: transparent; color: inherit; text-align: left; }

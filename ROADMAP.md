@@ -5,31 +5,29 @@ workflows run in the packaged desktop application—not merely in a browser mock
 
 ## Near-term priorities
 
-1. **Qualify the next signed Debian update.** Public 0.1.8 has a
-   publisher-signed installer and an independently verified update feed.
-   The in-app WSL authorization path passed a disposable rehearsal from an
-   owned development build; the next release must prove the upgrade from
-   the exact public 0.1.8 installer without relying on a terminal command.
-   Follow the [release checklist](docs/production-readiness.md#release-operator-checklist).
-   Move the hosted Jammy jobs to a supported runner before the
-   [March 2027 brownouts](https://github.com/actions/runner-images/issues/14254)
-   without raising the installer ABI baseline.
-2. **Verify desktop launch and authentication on real user setups.** A
-   Windows-pinned WSLg shortcut and assistive-technology review cover users
-   that Xvfb cannot. The exact local build drew a nonblank window via
-   command and desktop-entry launches on WSLg XWayland; the actual
-   Windows pin was inspected but not launched. In the checksum-pinned
-   recheck, both windows painted despite DRI3 warnings. Hosted HTTPS/SSH
-   and credential-helper checks should use
-   a dedicated test repository and credentials; do not infer them from the
-   local protocol fixtures.
-3. **Keep high-risk Git actions recoverable.** Prioritize stale-review and
-   restart evidence for destructive actions over adding more write commands.
-   The Linux package now has focused evidence for large mixed discard and
-   recovery after restart, and for merge Continue and Abort. Extend that
-   coverage across supported platforms rather than treating it as universal.
-   Broader AppImage, RPM, and other platform publication should wait until
-   their own packaging, runtime, and signing gates are met.
+1. **Restore green Desktop CI before adding features.** Require the clean
+   native build, all renderer shards, and installed Linux acceptance for the
+   exact new candidate. The published release and the failing development
+   snapshot are different archives, even though both report 0.1.11.
+2. **Prove the signed update from an existing public installation.**
+   [0.1.11](https://github.com/Git-Khronos/Git-Khronos/releases/tag/v0.1.11)
+   is the latest published Debian release as of 2026-12-02. Both installers'
+   publisher signatures verified, and 0.1.10 detected the exact 0.1.11 offer.
+   Complete the app-driven install from an installed 0.1.10 on a disposable
+   desktop: authorization, restart, and recovery remain unverified. Follow the
+   [release checklist](docs/production-readiness.md#release-operator-checklist).
+3. **Verify real desktop launch and hosted authentication.** Test an installed
+   Ubuntu desktop and the actual Windows-pinned WSLg shortcut. On a dedicated
+   hosted test repository, verify HTTPS, SSH and configured credential-helper
+   behavior without logging credentials. Headless launches and local protocol
+   fixtures are not substitutes.
+4. **Extend recovery and accessibility qualification.** Prioritize stale-review
+   refusal and restart recovery for existing risky actions before adding writes.
+   Complete assistive-technology review on real desktops and migrate the
+   remaining Jammy runner lanes before the [March 2027 brownouts](https://github.com/actions/runner-images/issues/14254).
+   Keep the Jammy userspace ABI baseline. Defer AppImage, RPM, and Windows
+   publication until each has its own packaging, runtime, signing and acceptance
+   evidence.
 
 ## Foundation and repository vertical slice — in progress
 
@@ -116,9 +114,9 @@ workflows run in the packaged desktop application—not merely in a browser mock
   The release workflow implements package and source CycloneDX inventories,
   SHA256SUMS, and publication gated on exact-package Linux runtime acceptance.
   Signed Debian update controls, local publisher-key builds, and manifest
-  staging are implemented. Installed test-key checks cover manual checks and
-  opt-in/opt-out across restart; the public signed feed and an installed
-  signed-upgrade journey remain. An uncached Ubuntu 22.04 AppImage build
+  staging are implemented. The public signed feed and an offer from the
+  previous release are verified; the installed, app-driven signed-upgrade
+  journey remains. An uncached Ubuntu 22.04 AppImage build
   task checks the ELF runtime and the embedded SquashFS payload bounds;
   the experimental archive opened a window offline and contains the audited
   library notices. Redistribution review, release checksums/SBOM/signatures

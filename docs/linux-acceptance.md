@@ -2907,10 +2907,13 @@ preflight does not change user or system resource limits.
 The Jammy userspace is the Debian package's build baseline; the hosted
 runner label is not part of the package ABI. GitHub
 [plans to retire `ubuntu-22.04` on April 17, 2027](https://github.com/actions/runner-images/issues/14254),
-with brownouts starting March 23. At present, **Desktop CI**, **Qualify
-Debian release candidate**, and the Jammy runtime/publisher lanes in the
-shared acceptance workflow still use that label. Migrate all three
-before the first brownout, rather than replacing only the build job.
+with brownouts starting March 23. **Desktop CI** and **Qualify Debian
+release candidate** already use Ubuntu 24.04 hosts with Jammy containers
+for builds. The remaining users of the retiring label are the Ubuntu
+22.04 runtime and publisher lanes in the shared exact-artifact workflow
+(`.github/workflows/linux-package-acceptance.yml`). Rehearse both on a
+supported host by February 2027 and cut over before March 23. Keep the
+existing lanes required until their replacements pass on the same archive.
 
 Use a supported hosted runner to run an Ubuntu 22.04 build environment,
 then preserve the existing checks for the exact archive: actual Jammy

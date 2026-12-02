@@ -9942,7 +9942,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   protected openReferenceStack(oid: string, event?: Event): void {
-    if (event?.type === 'pointerenter' && this.graphHoverResumeTimer !== null) return;
+    if (event?.type === 'pointerenter' && (this.graphHoverResumeTimer !== null || this.contextMenu())) return;
     const pinnedOid = this.pinnedReferenceStackOid();
     if (pinnedOid && pinnedOid !== oid) return;
     this.cancelReferenceStackClose();
@@ -10010,6 +10010,11 @@ export class AppComponent implements OnInit, OnDestroy {
     event.stopPropagation();
     const group = primaryReferenceGroup(this.referenceGroups(decorations));
     if (!group) return;
+    // The compact trigger's context action replaces the disclosure, even
+    // when the pointer entered the stack immediately before right-clicking.
+    const stack = (event.currentTarget as HTMLElement).closest('.commit-ref-stack');
+    this.dismissGraphReferenceStack();
+    this.collapsedReferenceStackOid.set(stack?.matches(':hover') ? oid : null);
     const branch = this.branchForReferenceGroup(group);
     if (branch) {
       this.openBranchMenu(event, branch.name, oid);

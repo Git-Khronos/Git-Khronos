@@ -24,7 +24,9 @@ pnpm test
 formatting before rerunning the checks.
 The desktop check runs formatting, renderer checks, and Rust linting in
 parallel. Clippy also type-checks all Rust targets, so there is no second
-Cargo type-check pass. The default workspace Rust suite includes the Debian
+Cargo type-check pass. Nx prepares Tauri’s native icons from the master SVG
+before Cargo targets that compile the desktop crate. If invoking Cargo
+directly from a fresh checkout, run `pnpm icons:generate` first. The default workspace Rust suite includes the Debian
 release-staging tests. Run `pnpm nx run desktop:release-staging-test` to
 exercise those local fixtures alone, without signing or publishing.
 

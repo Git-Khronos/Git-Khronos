@@ -120,13 +120,16 @@ for (const review of reviews) {
 
   for (const action of ['confirm', 'cancel']) {
     test(`${review} obsolete ${action} cannot consume a replacement`, async ({ page }) => {
-      await open(page, review);
-      await page.evaluate(({ review, action, control }) => {
-        const outgoing = action === 'confirm' ? document.querySelector<HTMLButtonElement>(control)!
-          : [...document.querySelectorAll<HTMLButtonElement>('[aria-modal=true] footer button')].find(button => button.textContent?.trim() === 'Cancel')!;
+      const modal = await open(page, review);
+      const outgoing = action === 'confirm' ? page.locator(selector(review))
+        : modal.locator('footer').getByRole('button', { name: 'Cancel', exact: true });
+      // Resolve the real control, not the deferred loading shell, before
+      // replacing the review and activating the older control in one turn.
+      await expect(outgoing).toBeEnabled();
+      await outgoing.evaluate((button: HTMLButtonElement, review) => {
         (window as any).__openRemoteReview(review);
-        outgoing.click();
-      }, { review, action, control: selector(review) });
+        button.click();
+      }, review);
       expect(await calls(page)).toEqual([]);
       await expect(page.locator('[aria-modal=true]')).toBeVisible();
     });

@@ -43,7 +43,7 @@ def reviewed_commit_rewrite(driver, fixtures, report):
     message = "Reviewed ancestor rewrite"
     driver.script('''const field = document.querySelector('.commit-message-editor [name="editedCommitSummary"]');
       field.value = arguments[0]; field.dispatchEvent(new Event('input', { bubbles: true }));''', message)
-    driver.click_visible('.commit-message-editor button[type="submit"]', 'Save Commit')
+    driver.click_scrolled_text('.commit-message-editor button[type="submit"]', 'Save Commit', wait_for_ready=True)
     driver.wait("return !document.querySelector('.commit-message-editor');")
     after = checkout_footprint(fixtures, repository)
     replacement = fixtures.git(repository, "rev-parse", "HEAD^")

@@ -85,7 +85,9 @@ def worktree_lock_menu(driver, fixtures, report):
         driver.click_visible(toggle)
     opener = '[aria-label="Worktree actions for owned-lock-branch"]'
     driver.click_visible(opener)
-    driver.click_navigation('button[role="menuitem"]', 'Lock this worktree…', wait_for_ready=True)
+    # Exercise the menu's keyboard path without replaying a review click
+    # after WebKitGTK has acknowledged it with no dialog transition.
+    driver.activate_visible_by_key('.worktree-card-menu button[role="menuitem"]', 'Lock this worktree…')
     driver.wait("return document.activeElement?.id === 'worktree-lock-reason'")
     driver.key('p', modifiers=("\ue009",))
     assert driver.script("return !document.querySelector('gk-command-palette')")

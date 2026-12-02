@@ -151,7 +151,7 @@ for (const kind of ['graph', 'detail'] as const) {
       const popup = stack.locator(kind === 'graph' ? '.reference-stack-popover' : '.detail-reference-popover');
 
       await trigger.focus();
-      await trigger.press('Shift+F10');
+      await trigger.press('ArrowDown');
       await expect(trigger).toHaveAttribute('aria-expanded', 'true');
       await expect(popup.locator('[role="menuitem"]:focus')).toBeVisible();
 
@@ -223,7 +223,7 @@ test('pressing a different graph reference closes the first and opens the second
   const second = secondStack.locator('.reference-stack-trigger');
 
   await first.focus();
-  await first.press('Shift+F10');
+  await first.press('ArrowDown');
   await expect(firstStack.locator('[role="menuitem"]:focus')).toBeVisible();
   await second.hover();
   await expect(first).toHaveAttribute('aria-expanded', 'true');

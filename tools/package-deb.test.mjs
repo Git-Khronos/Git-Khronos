@@ -2229,6 +2229,17 @@ test('native builds generate platform icons from the tracked master SVG', async 
     'tauri icon apps/desktop/src-tauri/icons/icon.svg --output apps/desktop/src-tauri/icons');
   assert.match(config.build.beforeDevCommand, /^pnpm icons:generate && /);
   assert.match(config.build.beforeBuildCommand, /^pnpm icons:generate && /);
+  const desktop = JSON.parse(await readFile(join(repositoryRoot, 'apps/desktop/project.json'), 'utf8')).targets;
+  const contracts = JSON.parse(await readFile(join(repositoryRoot, 'libs/contracts/project.json'), 'utf8')).targets;
+  assert.equal(desktop['generate-native-icons'].cache, false);
+  assert.equal(desktop['generate-native-icons'].options.command, 'pnpm icons:generate');
+  for (const target of ['check', 'test', 'release-staging-test']) {
+    assert.ok(desktop[target].dependsOn.includes('generate-native-icons'), target);
+  }
+  for (const target of ['check', 'generate']) {
+    assert.ok(contracts[target].dependsOn.some(dependency =>
+      dependency.target === 'generate-native-icons' && dependency.projects.includes('desktop')), target);
+  }
   for (const output of ['*.png', '*.ico', '*.icns', 'android/', 'ios/']) {
     assert.ok(gitignore.includes(`apps/desktop/src-tauri/icons/${output}`), `expected ${output} to be ignored`);
   }

@@ -1806,14 +1806,21 @@ test('navigates aligned references as one keyboard menu', async ({ page }) => {
   await expect(references.first()).toBeHidden();
   await expect(trigger).not.toBeFocused();
 
-  await trigger.focus();
-  await trigger.press('Shift+F10');
-  await expect(references.first()).toBeFocused();
-  await expect(page.locator('.context-menu')).toBeHidden();
-  await page.keyboard.press('Escape');
-  await trigger.click({ button: 'right' });
-  await expect(references.first()).toBeFocused();
-  await expect(page.locator('.context-menu')).toBeHidden();
+  const actions = page.locator('.context-menu[role="menu"]');
+  for (const method of ['Shift+F10', 'ContextMenu', 'pointer'] as const) {
+    // Start from an open list, including its hover-open path on right-click.
+    await trigger.press('ArrowDown');
+    await expect(references.first()).toBeFocused();
+    if (method === 'pointer') await trigger.click({ button: 'right' });
+    else await trigger.press(method);
+    await expect(actions).toContainText('origin/main');
+    await expect(actions.locator('[role="menuitem"]:focus')).toBeVisible();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(stack.locator('.reference-stack-popover')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(actions).toBeHidden();
+    await expect(trigger).toBeFocused();
+  }
 });
 
 test('keeps ordinary commit selection reachable beside the compact inspector', async ({ page }) => {
@@ -8596,9 +8603,8 @@ test('opens commit details, tree files, and the focused diff through normal clic
   await expect(signature).toContainText('A1B2C3D4E5F60718');
   await expect(commitPanel.getByText('Changed Files (3)')).toBeVisible();
   const changedFilesList = commitPanel.locator('.commit-file-list');
-  const changedFilesListMaxHeight = await changedFilesList.evaluate((element) => Number.parseFloat(getComputedStyle(element).maxHeight));
-  const viewportHeight = await page.evaluate(() => window.innerHeight);
-  expect(changedFilesListMaxHeight).toBeCloseTo(Math.min(320, Math.max(190, viewportHeight * .35)), 0);
+  await expect(changedFilesList).toHaveCSS('overflow-y', 'auto');
+  await expect(changedFilesList).toBeVisible();
   await expect(commitPanel.locator('.file-change-summary')).toHaveAttribute('aria-label', '52 additions and 13 deletions');
   await expect(commitPanel.locator('.file-line-stats').first()).toHaveText('+16−5');
   const quickActions = commitPanel.getByRole('navigation', { name: 'Selected commit actions' });
@@ -9337,6 +9343,32 @@ test('keeps secondary workspace text legible and respects reduced motion', async
   expect(motionDurations.animation.every((duration) => duration <= .01)).toBe(true);
   expect(motionDurations.transition.every((duration) => duration <= .01)).toBe(true);
   expect(motionDurations.iterations).toBe('1');
+});
+
+test('gives a busy commit file list more room as the inspector grows and scrolls inside it', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 600 });
+  await page.locator('[data-commit-oid="f19b263a8af31408d5f665caf7a5508e108c0fd1"]').click();
+  const panel = page.locator('.commit-panel');
+  await expect(panel.getByText('Changed Files (3)')).toBeVisible();
+  await page.evaluate(() => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    app.git.commitDetails.update((details: any) => ({
+      ...details,
+      files: Array.from({ length: 70 }, (_, index) => ({
+        ...details.files[0], path: `file-${String(index).padStart(2, '0')}.txt`, previousPath: null,
+      })),
+    }));
+  });
+  await expect(panel.getByText('Changed Files (70)')).toBeVisible();
+  const list = panel.locator('.commit-file-list');
+  const shortHeight = await list.evaluate(element => element.clientHeight);
+  await page.setViewportSize({ width: 1366, height: 1150 });
+  await expect.poll(() => list.evaluate(element => element.clientHeight)).toBeGreaterThan(shortHeight + 100);
+  await expect.poll(() => list.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
+  await list.hover();
+  await page.mouse.wheel(0, 520);
+  await expect.poll(() => list.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  await expect(panel.getByText('Changed Files (70)')).toBeInViewport();
 });
 
 test('reveals changed files without scrolling in a compact-height commit inspector', async ({ page }) => {

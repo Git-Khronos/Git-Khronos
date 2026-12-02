@@ -476,12 +476,14 @@ test('replaces an action menu when opening grouped reference triggers', async ({
           bubbles: true, cancelable: true, button: 2, clientX: 8, clientY: 8,
         })));
       await expect(page.locator('.context-menu')).toBeVisible();
-      if (method === 'pointer') await trigger.click({ button: 'right' });
+      if (method === 'pointer') await trigger.click();
       else {
         await trigger.focus();
-        await trigger.press('Shift+F10');
+        await trigger.press('ArrowDown');
       }
       await expect(page.locator('.context-menu')).toHaveCount(0);
+      await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      if (method === 'pointer') await trigger.press('ArrowDown');
       await expect(page.locator('[role="menuitem"]:focus')).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(trigger).toBeFocused();

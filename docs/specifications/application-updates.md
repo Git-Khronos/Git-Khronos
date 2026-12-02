@@ -1,13 +1,14 @@
 # Application updates
 
-Status: [0.1.8](https://github.com/Git-Khronos/Git-Khronos/releases/tag/v0.1.8)
-is a published, publisher-signed Debian release. The public feed and
-app-driven WSL installation were exercised end to end in a disposable
-Ubuntu 24.04 rehearsal using a development 0.1.7 build with the new
-authorization transport. This does not qualify an official 0.1.8-to-next
-upgrade or every Linux desktop configuration. See the
-[published 0.1.8 and app-driven WSL rehearsal](#published-018-and-app-driven-wsl-rehearsal)
-for the exact builds and scope.
+Status: [0.1.11](https://github.com/Git-Khronos/Git-Khronos/releases/tag/v0.1.11)
+is the published, publisher-signed Debian release as of 2026-12-02.
+The live feed, both publisher signatures, and the exact offer from public
+0.1.10 were verified. This is not an installed upgrade: authorization,
+restart, and recovery from that public baseline are still open. See
+[production readiness](../production-readiness.md#december-stabilization-gate--2026-12-02)
+for the archive identities and remaining gates. The earlier
+[app-driven WSL rehearsal](#published-018-and-app-driven-wsl-rehearsal)
+used a development baseline and remains historical evidence.
 
 ## User-facing requirements
 

@@ -1,9 +1,57 @@
 # Production-readiness review
 
-Snapshot: 2026-11-26. This is an evidence-bounded work-in-progress
-review, not a release approval or an overall completion percentage. Refresh the
-snapshot after the active gates finish; run directories below are local retained
-artifacts, not checked-in or published reports.
+Updated: 2026-12-02. This is an evidence-bounded work-in-progress review,
+not release approval or an overall completion percentage. The dated entries
+below are historical results. Local run directories are retained artifacts,
+not checked-in or published reports.
+
+## December stabilization gate — 2026-12-02
+
+The latest [published Debian release](https://github.com/Git-Khronos/Git-Khronos/releases/tag/v0.1.11)
+is 0.1.11, source `b0249ea360612efa769908f04512bc1754e6763e`. Its
+[qualification run](https://github.com/Git-Khronos/Git-Khronos/actions/runs/46646736604)
+passed all 52 installed checks for archive SHA-256
+`e5738b2298d31a68307048dfc209615597e1bdece94a71a5e8f307f1aeabddba`.
+The release ships the amd64 archive and signature, source and package
+CycloneDX SBOMs, SHA256SUMS, and the signed-update feed. The live feed matched
+the published manifest and archive signature; publisher signatures verified
+for both public releases. The exact public 0.1.10 archive (SHA-256
+`107d1cdb803585154c8a1a74f8ac6837931940a22d558e793d9c11004a724266`)
+offered 0.1.11 in an isolated extracted-app run. It did not download or install
+the update.
+
+[Desktop CI for `e665ceec`](https://github.com/Git-Khronos/Git-Khronos/actions/runs/46785205364)
+failed native checks, renderer shards, and installed Ubuntu 24.04 history
+and 26.04 runtime lanes. Its 0.1.11 archive has a different SHA-256:
+`b145bd9de40b5928a2165399228c587dfe8a9bbb276f14c6c113ce6b943e4565`.
+Do not use the published package's result to qualify the development branch.
+Require native build/check, all renderer shards, and the exact installed
+Linux matrix to pass on the same candidate before expanding features.
+
+The local stabilization build (same base with the uncommitted fixes) has
+SHA-256 `cdff525bc6f508539a5b4ce4d7c881db37a1996757a6f31477504b59f674fce2`.
+On that exact installed archive, Ubuntu 24.04 passed both commit-rewrite
+scenarios; Ubuntu 26.04 passed worktree, stale-discard and large-discard
+suites, including byte-for-byte recovery across restart. The 24.04 CI
+screenshot and local reproduction showed the editor footer clipped; the
+fixed inspector keeps it scrollable. The original 26.04 worktree lock
+failure did not reproduce locally; the updated harness uses one native
+keyboard activation and still requires focus on the reason input.
+A follow-up Chromium regression at 525 px confirms the inline edit button
+opens the editor and that Save Commit remains reachable by scrolling.
+The follow-up needs its own exact-artifact acceptance.
+These are focused disposable-container checks for a local build, not a
+rerun of the hosted matrix or proof of the Jammy release ABI. Archive,
+receipt, base commit, patch and reports are retained locally under
+`target/local-review/december-stabilization/`.
+
+| Remaining gate | Evidence needed |
+| --- | --- |
+| Public signed upgrade | On a disposable desktop with the exact public 0.1.10 installed, use the app to download and install 0.1.11, approve only the OS prompt, and restart. Record the publisher check, running/installed identity, retained profile, and recovery after a controlled interruption. Do not install the new package by hand. |
+| Hosted Git authentication | Use a dedicated test repository and account. Exercise private HTTPS with a credential helper, including a restart and helper reuse, and SSH with a trusted host key and agent. Verify fetch and a push confined to a disposable branch. Keep credential material out of reports. |
+| Real desktop launch | Launch from the installed Ubuntu desktop entry and the actual Windows-pinned WSLg shortcut. Record archive digest, desktop/session, first paint, keyboard and pointer input, menus, focus and reopen behavior. Xvfb does not qualify either user desktop. |
+| Risky Git actions | Re-run stale-review suites and verify recovery after a full app restart on each supported platform. Prioritize discard, commit rewrite and worktree removal; compare refs, index, working bytes and recovery records, not only dialog text. |
+| Accessibility and runner sunset | Review keyboard and screen-reader operation on Ubuntu and Windows/WSLg before the runner cutover. Rehearse the two remaining Jammy lanes on a supported host by February 2027; cut over before the March brownouts without changing the installer ABI floor. |
 
 ## Signed 0.1.7 publication — 2026-11-28
 

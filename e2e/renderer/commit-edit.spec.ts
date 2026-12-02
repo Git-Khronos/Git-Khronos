@@ -110,6 +110,26 @@ test('changes the HEAD author through the commit editor', async ({ page }) => {
   }) }]);
 });
 
+test('opens the inline editor and saves by scrolling a short inspector', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 525 });
+  await page.locator(`.commit-row[data-commit-oid="${older}"]`).click();
+  const entry = page.getByRole('region', { name: 'Commit summary' }).getByRole('button', { name: /Edit commit/ });
+  await entry.click();
+  const editor = page.getByRole('form', { name: 'Edit commit' });
+  await editor.getByLabel('Summary').fill('Review from a short inspector');
+  const save = editor.getByRole('button', { name: 'Save Commit' });
+  await expect.poll(() => save.evaluate(button => {
+    const card = button.closest('.commit-overview')!;
+    return button.getBoundingClientRect().bottom <= card.getBoundingClientRect().bottom;
+  })).toBe(true);
+  await save.scrollIntoViewIfNeeded();
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await save.click();
+  await expect.poll(() => calls(page)).toEqual([{ command: 'edit_commit', args: expect.objectContaining({
+    targetOid: older, message: expect.stringMatching(/^Review from a short inspector/),
+  }) }]);
+});
+
 test('offers commit editing from the context menu of an older commit', async ({ page }) => {
   await page.locator(`.commit-row[data-commit-oid="${older}"]`).click({ button: 'right' });
   await page.locator('.context-menu').getByRole('menuitem', { name: 'Edit author, message or co-authors…' }).click();

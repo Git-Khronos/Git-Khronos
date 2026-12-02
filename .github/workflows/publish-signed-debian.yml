@@ -359,7 +359,7 @@ jobs:
           }
           GIT_KHRONOS_STAGED_PUBLIC_KEY="$RUNNER_TEMP/publisher.pub" \
           GIT_KHRONOS_STAGED_BASELINE_VERSION="${baseline#v}" \
-            cargo test --locked -p git-khronos-desktop --example stage-debian-update \
+            pnpm nx run desktop:release-staging-test --output-style=static -- \
             qualified_release_can_be_consumed_offline -- --ignored
       - name: Retain the verified public assets for the publish job
         uses: actions/upload-artifact@v6
