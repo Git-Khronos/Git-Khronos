@@ -855,21 +855,30 @@ async fn open_with_linux_desktop(url: &str) -> Result<(), AppError> {
     }
     // Under WSL the user's browser lives on the Windows host; a Linux opener
     // is only a fallback.
-    if let Some(rundll) = windows_rundll32() {
-        let arguments = ["url.dll,FileProtocolHandler", url];
+    if let Some(powershell) = windows_powershell() {
+        // The link travels in an environment variable, never in command text.
+        let wsl_env = match std::env::var("WSLENV") {
+            Ok(existing) if !existing.is_empty() => format!("{existing}:GK_OPEN_URL"),
+            _ => "GK_OPEN_URL".to_owned(),
+        };
+        let script = "Start-Process -FilePath $env:GK_OPEN_URL";
         // Some WSL installs lose the binary-format handler for Windows
         // programs, but the interop launcher still runs them.
         for through_init in [true, false] {
             let mut command = if through_init {
                 let mut command = tokio::process::Command::new("/init");
-                command.arg(&rundll);
+                command.arg(&powershell);
                 command
             } else {
-                tokio::process::Command::new(&rundll)
+                tokio::process::Command::new(&powershell)
             };
             let opened = await_desktop_opener(
-                command.args(arguments).spawn(),
-                std::time::Duration::from_millis(1_500),
+                command
+                    .args(["-NoProfile", "-NonInteractive", "-Command", script])
+                    .env("GK_OPEN_URL", url)
+                    .env("WSLENV", &wsl_env)
+                    .spawn(),
+                std::time::Duration::from_millis(3_000),
                 browser_unavailable,
             )
             .await;
@@ -881,10 +890,10 @@ async fn open_with_linux_desktop(url: &str) -> Result<(), AppError> {
     linux_browser().await
 }
 
-/// Locates the Windows host's `rundll32.exe` from the inherited PATH, which
-/// WSL populates with the host's system directory.
+/// Locates the Windows host's PowerShell from the inherited PATH, which WSL
+/// populates with the host's system directories.
 #[cfg(target_os = "linux")]
-fn windows_rundll32() -> Option<std::path::PathBuf> {
+fn windows_powershell() -> Option<std::path::PathBuf> {
     let path = std::env::var_os("PATH")?;
     let found = std::env::split_paths(&path)
         .filter(|entry| {
@@ -892,12 +901,14 @@ fn windows_rundll32() -> Option<std::path::PathBuf> {
                 .to_string_lossy()
                 .to_ascii_lowercase()
                 .trim_end_matches('/')
-                .ends_with("/windows/system32")
+                .ends_with("/windows/system32/windowspowershell/v1.0")
         })
-        .map(|entry| entry.join("rundll32.exe"))
+        .map(|entry| entry.join("powershell.exe"))
         .find(|candidate| candidate.is_file());
     found.or_else(|| {
-        let fallback = std::path::PathBuf::from("/mnt/c/Windows/System32/rundll32.exe");
+        let fallback = std::path::PathBuf::from(
+            "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
+        );
         fallback.is_file().then_some(fallback)
     })
 }
