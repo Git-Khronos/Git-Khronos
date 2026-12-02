@@ -89,7 +89,11 @@ def response(endpoint, config, state=None):
         return [{"number": page, "title": f"Owned hosted page {page}", "state": state,
                  "head": {"sha": oid, "ref": "feature"}, "user": {"login": "owned-author"}}]
     if route == "/actions/runs":
-        return {"workflow_runs": [{"id": page, "display_title": "Owned workflow", "status": "completed", "conclusion": "failure", "head_sha": oid, "run_attempt": 2}]}
+        branch = query.get("branch", [None])[0]
+        if set(query) - {"per_page", "page", "branch"} or branch == "":
+            raise ValueError("Unowned workflow run filter")
+        title = "Owned workflow" if branch is None else f"Owned workflow on {branch}"
+        return {"workflow_runs": [{"id": page, "display_title": title, "status": "completed", "conclusion": "failure", "head_sha": oid, "run_attempt": 2}]}
     if route.startswith("/actions/runs/") and "/attempts/" in route:
         return workflow_attempt(config, route, query, page)
     if route == "/pulls/1":

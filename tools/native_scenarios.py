@@ -2444,6 +2444,19 @@ def hosted_workflow_jobs(driver, fixtures, original_repository, report):
             except RuntimeError as error:
                 assert "hosting" in str(error), str(error)
         report["scenarios"].append("native-hosted-workflow-jobs-pin-attempt-and-reject-mismatches")
+        branch = "feature/a b&x=1"
+        filtered = driver.invoke("load_hosting_page", repoId=repo_id, remote="origin", section="workflows",
+                                 query={"page": 1, "state": "all", "branch": branch}, operationId=str(uuid.uuid4()))
+        assert filtered["entries"][0]["title"] == f"Owned workflow on {branch}", filtered["entries"][0]["title"]
+        for bad_query, section in [({"page": 1, "state": "all", "branch": ""}, "workflows"),
+                                   ({"page": 1, "state": "all", "branch": "main"}, "pullRequests")]:
+            try:
+                driver.invoke("load_hosting_page", repoId=repo_id, remote="origin", section=section,
+                              query=bad_query, operationId=str(uuid.uuid4()))
+                raise AssertionError("Invalid branch filter unexpectedly succeeded")
+            except RuntimeError as error:
+                assert "hosting" in str(error), str(error)
+        report["scenarios"].append("native-hosted-workflow-runs-filter-by-encoded-branch")
         hold, started = fixtures.hosting_gate / "hold", fixtures.hosting_gate / "started"
         started.unlink(missing_ok=True)
         hold.touch()
