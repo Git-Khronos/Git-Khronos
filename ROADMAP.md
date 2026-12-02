@@ -5,22 +5,25 @@ workflows run in the packaged desktop application—not merely in a browser mock
 
 ## Near-term priorities
 
-1. **Restore green Desktop CI before adding features.** Require the clean
-   native build, all renderer shards, and installed Linux acceptance for the
-   exact new candidate. The published release and the failing development
-   snapshot are different archives, even though both report 0.1.11.
-2. **Prove the signed update from an existing public installation.**
+1. **Keep Desktop CI green before adding features.** The
+   [stabilization run on dev](https://github.com/Git-Khronos/Git-Khronos/actions/runs/46862158591/attempts/2)
+   passed the native build, all renderer shards, and exact-package Linux
+   acceptance. Keep requiring these checks on new candidates. Published and
+   development archives can share a version without sharing a checksum.
+2. **Extend signed-upgrade coverage.**
    [0.1.11](https://github.com/Git-Khronos/Git-Khronos/releases/tag/v0.1.11)
-   is the latest published Debian release as of 2026-12-02. Both installers'
-   publisher signatures verified, and 0.1.10 detected the exact 0.1.11 offer.
-   Complete the app-driven install from an installed 0.1.10 on a disposable
-   desktop: authorization, restart, and recovery remain unverified. Follow the
-   [release checklist](docs/production-readiness.md#release-operator-checklist).
-3. **Verify real desktop launch and hosted authentication.** Test an installed
-   Ubuntu desktop and the actual Windows-pinned WSLg shortcut. On a dedicated
-   hosted test repository, verify HTTPS, SSH and configured credential-helper
-   behavior without logging credentials. Headless launches and local protocol
-   fixtures are not substitutes.
+   is the latest published Debian release as of 2026-12-02. The installed
+   0.1.10-to-0.1.11 manual in-app upgrade passed on an Ubuntu 26.04 desktop,
+   including cancellation at the OS prompt, retry, and workspace restoration
+   after restart. Automatic installation and interruption after the package
+   manager starts remain separate gates.
+3. **Finish desktop and hosted authentication qualification.** The installed
+   Ubuntu 26.04 desktop launcher passed, and the user confirmed that the
+   actual Windows-pinned WSLg shortcut drew the app and accepted keyboard and
+   pointer input; the Windows-side archive digest was not recorded. Hosted
+   HTTPS fetch and authenticated push passed in the installed app against a
+   dedicated public test repository. SSH and private-remote authentication
+   remain open.
 4. **Extend recovery and accessibility qualification.** Prioritize stale-review
    refusal and restart recovery for existing risky actions before adding writes.
    Complete assistive-technology review on real desktops and migrate the
@@ -114,10 +117,9 @@ workflows run in the packaged desktop application—not merely in a browser mock
   The release workflow implements package and source CycloneDX inventories,
   SHA256SUMS, and publication gated on exact-package Linux runtime acceptance.
   Signed Debian update controls, local publisher-key builds, and manifest
-  staging are implemented. The public signed feed and an offer from the
-  previous release are verified; the installed, app-driven signed-upgrade
-  journey remains. An uncached Ubuntu 22.04 AppImage build
-  task checks the ELF runtime and the embedded SquashFS payload bounds;
+  staging are implemented. The public signed feed and manual installed
+  upgrade from public 0.1.10 to 0.1.11 passed on Ubuntu 26.04. An uncached
+  Ubuntu 22.04 AppImage build task checks the ELF runtime and the embedded SquashFS payload bounds;
   the experimental archive opened a window offline and contains the audited
   library notices. Redistribution review, release checksums/SBOM/signatures
   and full packaged runtime qualification remain)

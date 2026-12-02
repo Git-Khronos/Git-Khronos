@@ -2,9 +2,12 @@
 
 Status: [0.1.11](https://github.com/Git-Khronos/Git-Khronos/releases/tag/v0.1.11)
 is the published, publisher-signed Debian release as of 2026-12-02.
-The live feed, both publisher signatures, and the exact offer from public
-0.1.10 were verified. This is not an installed upgrade: authorization,
-restart, and recovery from that public baseline are still open. See
+The live feed and both publisher signatures verified. On a disposable Ubuntu
+26.04 XFCE desktop, exact installed public 0.1.10 verified and installed
+0.1.11 through the app and a real OS authorization prompt, then restored the
+workspace on relaunch. Dismissing an earlier authorization left 0.1.10 intact
+and allowed manual retry. This does not cover automatic installation or
+interruption after dpkg starts. See
 [production readiness](../production-readiness.md#december-stabilization-gate--2026-12-02)
 for the archive identities and remaining gates. The earlier
 [app-driven WSL rehearsal](#published-018-and-app-driven-wsl-rehearsal)

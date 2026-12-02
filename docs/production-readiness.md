@@ -45,11 +45,51 @@ rerun of the hosted matrix or proof of the Jammy release ABI. Archive,
 receipt, base commit, patch and reports are retained locally under
 `target/local-review/december-stabilization/`.
 
+### Installed public update and desktop launch — 2026-12-02
+
+In a disposable Ubuntu 26.04 XFCE VM, the installed desktop launcher opened
+exact public 0.1.10. Its Updates UI downloaded and verified public 0.1.11.
+The first real polkit prompt was dismissed: 0.1.10 and the worktree bytes
+were unchanged, and the app offered a manual retry. The second attempt was
+authorized through polkit; dpkg recorded 0.1.10 → 0.1.11, while the app
+reported restart required. Relaunching from the desktop application finder
+restored the open repository and the same uncommitted file. The on-disk
+and running executables and installed desktop entry matched the signed
+0.1.11 archive. The user separately confirmed the actual Windows taskbar
+pin worked for paint, keyboard, and pointer input; the Windows-side
+archive digest was not recorded. The Ubuntu test did not interrupt a
+running dpkg transaction or exercise automatic installation.
+
+The [dev CI run](https://github.com/Git-Khronos/Git-Khronos/actions/runs/46862158591)
+built and tested archive SHA-256
+`2370c9edd24844bad17b7cf508fe979c1915781d52c4d5ae713f716726fb8384`
+from `96103e4d`. Its first attempt passed the installed Linux matrix,
+but renderer shard 7 stopped at a pnpm install segmentation fault before
+any test ran. [Attempt 2](https://github.com/Git-Khronos/Git-Khronos/actions/runs/46862158591/attempts/2)
+passed that shard and completed successfully on the same commit.
+A local Jammy container on the newer host also passed all 21 installed smoke
+scenarios with the exact CI archive and the qualified WebDriver bridge;
+the declared glibc floor was still 2.35. This is a migration rehearsal,
+not a hosted runner or publisher-lane cutover. Evidence is retained under
+`target/local-review/dev-96103e4d-qualification/`.
+
+### Hosted authentication
+
+The exact public 0.1.11 package completed GitHub HTTPS fetch and push
+from its toolbar in two fresh app sessions against the dedicated public
+test repository. Both pushes invoked the configured Git credential helper
+without opening an app credential prompt. The remote branch tips matched
+the reviewed local tips and the temporary branches were removed. The
+public fetch could be anonymous, so this is not evidence for a private
+HTTPS fetch. GitHub rejected the disposable SSH deploy key because deploy
+keys are disabled for the repository; no key was added and SSH was not
+qualified.
+
 | Remaining gate | Evidence needed |
 | --- | --- |
-| Public signed upgrade | On a disposable desktop with the exact public 0.1.10 installed, use the app to download and install 0.1.11, approve only the OS prompt, and restart. Record the publisher check, running/installed identity, retained profile, and recovery after a controlled interruption. Do not install the new package by hand. |
-| Hosted Git authentication | Use a dedicated test repository and account. Exercise private HTTPS with a credential helper, including a restart and helper reuse, and SSH with a trusted host key and agent. Verify fetch and a push confined to a disposable branch. Keep credential material out of reports. |
-| Real desktop launch | Launch from the installed Ubuntu desktop entry and the actual Windows-pinned WSLg shortcut. Record archive digest, desktop/session, first paint, keyboard and pointer input, menus, focus and reopen behavior. Xvfb does not qualify either user desktop. |
+| Public signed upgrade | Extend the passing manual journey to automatic installation and recovery from an interruption after the package manager starts, in a disposable environment. |
+| Hosted Git authentication | Verify private HTTPS fetch and SSH fetch/push with an account key or an SSH-enabled test repository. Public hosted HTTPS fetch and authenticated push passed across fresh app sessions. |
+| Real desktop launch | Repeat the user-confirmed Windows-pinned WSLg launch with the exact archive digest recorded, including focus and reopen behavior. The Ubuntu 26.04 desktop-launch journey passed. |
 | Risky Git actions | Re-run stale-review suites and verify recovery after a full app restart on each supported platform. Prioritize discard, commit rewrite and worktree removal; compare refs, index, working bytes and recovery records, not only dialog text. |
 | Accessibility and runner sunset | Review keyboard and screen-reader operation on Ubuntu and Windows/WSLg before the runner cutover. Rehearse the two remaining Jammy lanes on a supported host by February 2027; cut over before the March brownouts without changing the installer ABI floor. |
 
