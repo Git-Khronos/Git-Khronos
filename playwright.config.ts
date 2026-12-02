@@ -25,7 +25,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env['CI'],
   retries: 0,
-  workers: process.env['CI'] ? 1 : 2,
+  workers: process.env['CI'] ? 1 : Number(process.env['PLAYWRIGHT_WORKERS'] ?? 2) || 2,
   reporter: reporters,
   use: {
     baseURL: `http://127.0.0.1:${port}`,
