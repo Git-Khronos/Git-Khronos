@@ -317,3 +317,25 @@ fn large_lfs_lengths_are_exact_decimal_strings_at_the_javascript_boundary() {
     let wire = serde_json::to_value(view).unwrap();
     assert_eq!(wire["lfs"]["size"], "18446744073709551615");
 }
+
+#[test]
+fn markdown_source_is_supplied_only_for_bounded_utf8_markdown_files() {
+    let view = present(selected(b"# Title\n", "docs/README.MD"));
+    assert_eq!(view.state, FileMediaState::Text);
+    assert_eq!(view.markdown_text.as_deref(), Some("# Title\n"));
+    assert!(
+        present(selected(b"# Title\n", "notes.txt"))
+            .markdown_text
+            .is_none()
+    );
+    assert!(present(selected(b"# T\0", "a.md")).markdown_text.is_none());
+    assert!(
+        present(selected(&[0xff, 0xfe], "a.md"))
+            .markdown_text
+            .is_none()
+    );
+    let large = vec![b'a'; MAX_MARKDOWN_PREVIEW_BYTES + 1];
+    let view = present(selected(&large, "big.md"));
+    assert_eq!(view.state, FileMediaState::Text);
+    assert!(view.markdown_text.is_none());
+}

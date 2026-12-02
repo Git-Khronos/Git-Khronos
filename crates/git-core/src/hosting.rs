@@ -5,6 +5,10 @@ use serde_json::Value;
 
 const LIMIT: usize = 50;
 const OUTPUT_LIMIT: usize = 2 * 1024 * 1024;
+const MAX_RUN_ATTEMPT: u64 = 10_000;
+const MAX_JOB_PAGE: u32 = 10_000;
+const MAX_STEPS_PER_JOB: usize = 100;
+const MAX_NAME_CHARS: usize = 200;
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum HostingSection {
@@ -79,6 +83,8 @@ pub struct HostedEntry {
     pub branch: String,
     pub commit_oid: String,
     pub body: String,
+    /// Workflow rows only: GitHub's positive attempt number, when reported.
+    pub run_attempt: Option<u32>,
 }
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -637,6 +643,14 @@ fn parse_page(
                     .unwrap_or_default()
             },
             body: text(item, "body"),
+            run_attempt: if workflow {
+                item.get("run_attempt")
+                    .and_then(Value::as_u64)
+                    .filter(|attempt| (1..=MAX_RUN_ATTEMPT).contains(attempt))
+                    .map(|attempt| attempt as u32)
+            } else {
+                None
+            },
         });
     }
     Ok(HostingPage {
@@ -720,6 +734,306 @@ pub fn load_hosting_page(
     Ok(result)
 }
 
+/// The workflow run attempt captured from an explicitly loaded run list.
+#[derive(Debug, Clone, Deserialize, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HostedWorkflowSelection {
+    pub repository: String,
+    /// Positive canonical decimal GitHub run ID (not the displayed run number).
+    pub run_id: String,
+    pub run_attempt: u32,
+    pub head_oid: String,
+}
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HostedWorkflowStep {
+    pub number: u32,
+    pub name: String,
+    /// Normalized: queued, in_progress, completed, pending, waiting or unknown.
+    pub status: String,
+    /// Absent until GitHub reports one; otherwise a known conclusion or unknown.
+    pub conclusion: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HostedWorkflowJob {
+    pub id: String,
+    pub name: String,
+    pub status: String,
+    pub conclusion: Option<String>,
+    /// GitHub supplied a step list for this job (it may be empty).
+    pub has_step_data: bool,
+    pub steps: Vec<HostedWorkflowStep>,
+    pub steps_truncated: bool,
+    /// Validated GitHub job-log page; not a failed-step permalink.
+    pub url: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HostedWorkflowJobs {
+    pub repository: String,
+    pub run_id: String,
+    pub run_attempt: u32,
+    pub head_oid: String,
+    pub workflow_name: String,
+    pub run_status: String,
+    pub run_conclusion: Option<String>,
+    pub run_url: String,
+    pub page: u32,
+    pub next_page: Option<u32>,
+    pub may_have_more: bool,
+    pub jobs: Vec<HostedWorkflowJob>,
+}
+
+fn canonical_id(value: &str) -> Option<u64> {
+    let id = value.parse::<u64>().ok()?;
+    (id > 0 && id.to_string() == value).then_some(id)
+}
+fn bounded_text(value: &Value, key: &str) -> String {
+    text(value, key)
+        .chars()
+        .filter(|character| !character.is_control())
+        .take(MAX_NAME_CHARS)
+        .collect()
+}
+fn normalized_status(value: &Value) -> String {
+    let status = value
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if [
+        "queued",
+        "in_progress",
+        "completed",
+        "pending",
+        "waiting",
+        "requested",
+    ]
+    .contains(&status)
+    {
+        status.to_owned()
+    } else {
+        "unknown".to_owned()
+    }
+}
+fn normalized_conclusion(value: &Value) -> Option<String> {
+    let conclusion = value.get("conclusion")?.as_str()?;
+    Some(
+        if [
+            "success",
+            "failure",
+            "cancelled",
+            "skipped",
+            "neutral",
+            "timed_out",
+            "action_required",
+            "stale",
+            "startup_failure",
+        ]
+        .contains(&conclusion)
+        {
+            conclusion
+        } else {
+            "unknown"
+        }
+        .to_owned(),
+    )
+}
+fn job_failed(job: &HostedWorkflowJob) -> bool {
+    matches!(
+        job.conclusion.as_deref(),
+        Some("failure" | "timed_out" | "startup_failure")
+    )
+}
+fn response_error(message: &str) -> AppError {
+    AppError::new("hostingResponse", message, None)
+}
+/// Accepts only a github.com job route for this repository, run and job.
+fn job_url(repository: &str, run_id: u64, job_id: u64, provided: &str) -> Option<String> {
+    let rest = provided.strip_prefix("https://github.com/")?;
+    let (owner_repo, route) = rest.split_once("/actions/runs/")?;
+    if !owner_repo.eq_ignore_ascii_case(repository) {
+        return None;
+    }
+    let mut parts = route.split('/');
+    let (run, kind, job) = (parts.next()?, parts.next()?, parts.next()?);
+    if parts.next().is_some()
+        || !["job", "jobs"].contains(&kind)
+        || canonical_id(run) != Some(run_id)
+        || canonical_id(job) != Some(job_id)
+    {
+        return None;
+    }
+    Some(format!(
+        "https://github.com/{repository}/actions/runs/{run_id}/job/{job_id}"
+    ))
+}
+fn parse_steps(job: &Value) -> Result<(bool, Vec<HostedWorkflowStep>, bool), AppError> {
+    let Some(raw) = job.get("steps").filter(|steps| !steps.is_null()) else {
+        return Ok((false, Vec::new(), false));
+    };
+    let raw = raw
+        .as_array()
+        .ok_or_else(|| response_error("GitHub returned invalid step data."))?;
+    let mut steps = Vec::new();
+    for step in raw.iter().take(MAX_STEPS_PER_JOB) {
+        let number = step
+            .get("number")
+            .and_then(Value::as_u64)
+            .filter(|number| (1..=u64::from(u32::MAX)).contains(number))
+            .ok_or_else(|| response_error("GitHub returned invalid step data."))?;
+        steps.push(HostedWorkflowStep {
+            number: number as u32,
+            name: bounded_text(step, "name"),
+            status: normalized_status(step),
+            conclusion: normalized_conclusion(step),
+        });
+    }
+    steps.sort_by_key(|step| step.number);
+    Ok((true, steps, raw.len() > MAX_STEPS_PER_JOB))
+}
+
+fn load_workflow_jobs_from(
+    repository: &str,
+    selection: &HostedWorkflowSelection,
+    page: u32,
+    mut fetch: impl FnMut(&str) -> Result<Value, AppError>,
+) -> Result<HostedWorkflowJobs, AppError> {
+    let run_id = canonical_id(&selection.run_id).ok_or_else(invalid_workflow_selection)?;
+    let attempt = selection.run_attempt;
+    let prefix = format!("repos/{repository}/actions/runs/{run_id}/attempts/{attempt}");
+    let run = fetch(&prefix)?;
+    if run.get("id").and_then(Value::as_u64) != Some(run_id)
+        || run.get("run_attempt").and_then(Value::as_u64) != Some(u64::from(attempt))
+        || !run
+            .get("head_sha")
+            .and_then(Value::as_str)
+            .is_some_and(|sha| sha.eq_ignore_ascii_case(&selection.head_oid))
+    {
+        return Err(AppError::new(
+            "hostingStale",
+            "GitHub reported a different workflow run attempt. Reload the run list.",
+            None,
+        ));
+    }
+    let response = fetch(&format!("{prefix}/jobs?per_page={LIMIT}&page={page}"))?;
+    let raw_jobs = response
+        .get("jobs")
+        .and_then(Value::as_array)
+        .ok_or_else(|| response_error("GitHub returned an unexpected job list."))?;
+    let mut jobs = Vec::new();
+    for raw in raw_jobs.iter().take(LIMIT) {
+        let id = raw
+            .get("id")
+            .and_then(Value::as_u64)
+            .filter(|id| *id > 0)
+            .ok_or_else(|| response_error("GitHub returned an invalid job identifier."))?;
+        let identity_matches = raw
+            .get("run_id")
+            .is_none_or(|value| value.as_u64() == Some(run_id))
+            && raw
+                .get("run_attempt")
+                .is_none_or(|value| value.as_u64() == Some(u64::from(attempt)))
+            && raw.get("head_sha").is_none_or(|value| {
+                value
+                    .as_str()
+                    .is_some_and(|sha| sha.eq_ignore_ascii_case(&selection.head_oid))
+            });
+        if !identity_matches {
+            return Err(AppError::new(
+                "hostingStale",
+                "GitHub returned a job from a different run attempt. Reload the run list.",
+                None,
+            ));
+        }
+        let (has_step_data, steps, steps_truncated) = parse_steps(raw)?;
+        jobs.push(HostedWorkflowJob {
+            id: id.to_string(),
+            name: bounded_text(raw, "name"),
+            status: normalized_status(raw),
+            conclusion: normalized_conclusion(raw),
+            has_step_data,
+            steps,
+            steps_truncated,
+            url: raw
+                .get("html_url")
+                .and_then(Value::as_str)
+                .and_then(|url| job_url(repository, run_id, id, url)),
+        });
+    }
+    // Stable: failed jobs lead this page without reordering the others.
+    jobs.sort_by_key(|job| !job_failed(job));
+    let consumed = u64::from(page - 1) * LIMIT as u64 + raw_jobs.len() as u64;
+    let may_have_more = response
+        .get("total_count")
+        .and_then(Value::as_u64)
+        .map_or(raw_jobs.len() >= LIMIT, |total| total > consumed);
+    Ok(HostedWorkflowJobs {
+        repository: repository.to_owned(),
+        run_id: run_id.to_string(),
+        run_attempt: attempt,
+        head_oid: run
+            .get("head_sha")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_ascii_lowercase(),
+        workflow_name: bounded_text(&run, "name"),
+        run_status: normalized_status(&run),
+        run_conclusion: normalized_conclusion(&run),
+        run_url: format!(
+            "https://github.com/{repository}/actions/runs/{run_id}/attempts/{attempt}"
+        ),
+        page,
+        next_page: if may_have_more && page < MAX_JOB_PAGE {
+            page.checked_add(1)
+        } else {
+            None
+        },
+        may_have_more,
+        jobs,
+    })
+}
+fn invalid_workflow_selection() -> AppError {
+    AppError::new(
+        "hostingRequest",
+        "Select a workflow run with a valid run ID, attempt and commit ID.",
+        None,
+    )
+}
+pub fn load_hosted_workflow_jobs(
+    path: &Path,
+    remote: &str,
+    selection: &HostedWorkflowSelection,
+    page: u32,
+    cancellation: &CancellationToken,
+) -> Result<HostedWorkflowJobs, AppError> {
+    if canonical_id(&selection.run_id).is_none()
+        || !(1..=MAX_RUN_ATTEMPT as u32).contains(&selection.run_attempt)
+        || !valid_oid(&selection.head_oid)
+        || !(1..=MAX_JOB_PAGE).contains(&page)
+    {
+        return Err(invalid_workflow_selection());
+    }
+    let repository = repository_for_remote(path, remote)?;
+    let stale = || {
+        AppError::new(
+            "hostingStale",
+            "The selected remote changed while loading. Refresh and reload.",
+            None,
+        )
+    };
+    if !repository.eq_ignore_ascii_case(&selection.repository) {
+        return Err(stale());
+    }
+    let result = load_workflow_jobs_from(&repository, selection, page, |endpoint| {
+        request(endpoint, cancellation)
+    })?;
+    if repository_for_remote(path, remote)? != repository {
+        return Err(stale());
+    }
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -774,6 +1088,160 @@ mod tests {
                 json!([{"number":"unsafe"}])
             )
             .is_err()
+        );
+    }
+    fn selection() -> HostedWorkflowSelection {
+        HostedWorkflowSelection {
+            repository: "team/repo".into(),
+            run_id: "77".into(),
+            run_attempt: 2,
+            head_oid: "c".repeat(40),
+        }
+    }
+    fn run_json() -> Value {
+        json!({"id":77,"run_attempt":2,"head_sha":"c".repeat(40),"name":"CI","status":"completed","conclusion":"cancelled"})
+    }
+    #[test]
+    fn workflow_jobs_pin_the_attempt_surface_failed_steps_and_validate_links() {
+        let jobs = json!({"total_count":120,"jobs":[
+            {"id":1,"name":"ok","status":"completed","conclusion":"success","run_id":77,"run_attempt":2,"html_url":"https://github.com/team/repo/actions/runs/77/job/1","steps":[]},
+            {"id":2,"name":"renderer","status":"completed","conclusion":"failure","head_sha":"c".repeat(40),"html_url":"https://github.com/Team/Repo/actions/runs/77/jobs/2","steps":[
+                {"number":2,"name":"test","status":"completed","conclusion":"failure"},
+                {"number":1,"name":"setup","status":"completed","conclusion":"success"}]},
+            {"id":3,"name":"no steps","status":"completed","conclusion":"timed_out","html_url":"https://evil.example/team/repo/actions/runs/77/job/3"},
+            {"id":4,"name":"later","status":"weird","conclusion":"odd","html_url":"https://github.com/team/repo/actions/runs/78/job/4?x=1"}]});
+        let mut endpoints = Vec::new();
+        let result = load_workflow_jobs_from("team/repo", &selection(), 2, |endpoint| {
+            endpoints.push(endpoint.to_owned());
+            Ok(if endpoints.len() == 1 {
+                run_json()
+            } else {
+                jobs.clone()
+            })
+        })
+        .unwrap();
+        assert_eq!(
+            endpoints,
+            [
+                "repos/team/repo/actions/runs/77/attempts/2",
+                "repos/team/repo/actions/runs/77/attempts/2/jobs?per_page=50&page=2",
+            ]
+        );
+        assert_eq!(result.run_conclusion.as_deref(), Some("cancelled"));
+        assert_eq!(
+            result
+                .jobs
+                .iter()
+                .map(|job| job.id.as_str())
+                .collect::<Vec<_>>(),
+            ["2", "3", "1", "4"]
+        );
+        assert_eq!(result.jobs[0].steps[0].name, "setup");
+        assert_eq!(
+            result.jobs[0].url.as_deref(),
+            Some("https://github.com/team/repo/actions/runs/77/job/2")
+        );
+        assert!(!result.jobs[1].has_step_data);
+        assert!(result.jobs[1].url.is_none() && result.jobs[3].url.is_none());
+        assert_eq!(result.jobs[3].status, "unknown");
+        assert_eq!(result.jobs[3].conclusion.as_deref(), Some("unknown"));
+        assert!(result.may_have_more && result.next_page == Some(3));
+    }
+    #[test]
+    fn workflow_jobs_reject_mismatched_identity_and_malformed_data() {
+        let fetch_with = |run: Value, jobs: Value| {
+            let mut calls = 0;
+            load_workflow_jobs_from("team/repo", &selection(), 1, move |_| {
+                calls += 1;
+                Ok(if calls == 1 {
+                    run.clone()
+                } else {
+                    jobs.clone()
+                })
+            })
+        };
+        let empty = json!({"jobs":[]});
+        let mut wrong = run_json();
+        wrong["run_attempt"] = json!(1);
+        assert_eq!(
+            fetch_with(wrong, empty.clone()).unwrap_err().kind,
+            "hostingStale"
+        );
+        let mut wrong = run_json();
+        wrong["head_sha"] = json!("d".repeat(40));
+        assert_eq!(
+            fetch_with(wrong, empty.clone()).unwrap_err().kind,
+            "hostingStale"
+        );
+        let page = fetch_with(run_json(), empty.clone()).unwrap();
+        assert!(page.jobs.is_empty() && !page.may_have_more);
+        for job in [
+            json!({"id":1,"run_attempt":1}),
+            json!({"id":1,"run_id":78}),
+            json!({"id":1,"head_sha":"d".repeat(40)}),
+        ] {
+            assert_eq!(
+                fetch_with(run_json(), json!({"jobs":[job]}))
+                    .unwrap_err()
+                    .kind,
+                "hostingStale"
+            );
+        }
+        for job in [
+            json!({"id":"1"}),
+            json!({"id":1,"steps":{}}),
+            json!({"id":1,"steps":[{"name":"x"}]}),
+        ] {
+            assert_eq!(
+                fetch_with(run_json(), json!({"jobs":[job]}))
+                    .unwrap_err()
+                    .kind,
+                "hostingResponse"
+            );
+        }
+        assert!(fetch_with(run_json(), json!({})).is_err());
+    }
+    #[test]
+    fn workflow_jobs_bound_steps_and_reject_non_canonical_ids() {
+        let steps = (1..=150)
+            .map(|n| json!({"number":n,"name":"s".repeat(500)}))
+            .collect::<Vec<_>>();
+        let mut calls = 0;
+        let result = load_workflow_jobs_from("team/repo", &selection(), 1, |_| {
+            calls += 1;
+            Ok(if calls == 1 {
+                run_json()
+            } else {
+                json!({"jobs":[{"id":1,"steps":steps}]})
+            })
+        })
+        .unwrap();
+        assert_eq!(result.jobs[0].steps.len(), MAX_STEPS_PER_JOB);
+        assert!(result.jobs[0].steps_truncated);
+        assert_eq!(result.jobs[0].steps[0].name.chars().count(), MAX_NAME_CHARS);
+        for id in ["0", "01", "+1", "1.0", "18446744073709551616", " 1", ""] {
+            let mut bad = selection();
+            bad.run_id = id.into();
+            assert!(
+                load_workflow_jobs_from("team/repo", &bad, 1, |_| panic!("no request")).is_err(),
+                "{id}"
+            );
+        }
+        assert_eq!(canonical_id("18446744073709551615"), Some(u64::MAX));
+    }
+    #[test]
+    fn workflow_rows_report_a_valid_attempt_only() {
+        let runs = json!({"workflow_runs":[
+            {"id":1,"status":"completed","run_attempt":3},
+            {"id":2,"status":"completed","run_attempt":0},
+            {"id":3,"status":"completed"}]});
+        let page = parse_page("team/repo", HostingSection::Workflows, runs).unwrap();
+        assert_eq!(
+            page.entries
+                .iter()
+                .map(|entry| entry.run_attempt)
+                .collect::<Vec<_>>(),
+            [Some(3), None, None]
         );
     }
     #[test]

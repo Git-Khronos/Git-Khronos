@@ -187,8 +187,9 @@ pub use hosted_repositories::{
 mod hosting_writes;
 pub use hosting::{
     HostedEntry, HostedReview, HostedReviewDecision, HostedReviewFile, HostedReviewQuery,
-    HostedReviewSections, HostedReviewStatus, HostingPage, HostingQuery, HostingSection,
-    HostingState, load_hosted_review, load_hosting_page,
+    HostedReviewSections, HostedReviewStatus, HostedWorkflowJob, HostedWorkflowJobs,
+    HostedWorkflowSelection, HostedWorkflowStep, HostingPage, HostingQuery, HostingSection,
+    HostingState, load_hosted_review, load_hosted_workflow_jobs, load_hosting_page,
 };
 pub use hosting_writes::{
     HostedMergeMethod, HostedReviewEvent, HostedWritePlan, HostedWriteReceipt, HostedWriteRequest,

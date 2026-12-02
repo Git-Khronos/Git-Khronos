@@ -351,3 +351,16 @@ for (const url of ['https://example.test/forbidden.png', 'data:text/html;base64,
     expect(requests).toEqual([]);
   });
 }
+
+test('Markdown files render inertly from the selected commit content', async ({ page }) => {
+  const text = '# Project title\n\nSome **bold** text with [a link](https://example.com) and <img src=x onerror="window.__mdRan=true">.\n';
+  const side = { label: 'Selected commit', path: 'README.md', state: 'text', oid: 'a'.repeat(40), size: String(text.length),
+    raster: null, dataUrl: null, lfs: null, markdownText: text, message: null };
+  await prepare(page, side as any);
+  const preview = page.getByRole('region', { name: 'After Markdown preview', exact: true });
+  await expect(preview.getByRole('heading', { name: 'Project title' })).toBeVisible();
+  await expect(preview.locator('strong')).toHaveText('bold');
+  await expect(preview.locator('a, img')).toHaveCount(0);
+  await expect(preview).toContainText('https://example.com');
+  expect(await page.evaluate(() => (window as any).__mdRan)).toBeUndefined();
+});

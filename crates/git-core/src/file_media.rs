@@ -5,6 +5,7 @@ use base64::Engine;
 pub const MAX_PREVIEW_DIMENSION: u32 = 16_384;
 pub const MAX_PREVIEW_PIXELS: u64 = 40_000_000;
 const MAX_SVG_PREVIEW_BYTES: usize = 4 * 1024 * 1024;
+const MAX_MARKDOWN_PREVIEW_BYTES: usize = 1024 * 1024;
 const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
@@ -53,6 +54,8 @@ pub struct FileMediaSide {
     /// Only bounded raster bytes or well-formed SVG documents produce an image URI.
     pub data_url: Option<String>,
     pub lfs: Option<FileLfsPointer>,
+    /// UTF-8 source of a bounded Markdown file, for inert rendering in the renderer.
+    pub markdown_text: Option<String>,
     pub message: Option<String>,
 }
 
@@ -248,6 +251,14 @@ fn is_svg_image(bytes: &[u8]) -> bool {
     }
 }
 
+fn is_markdown_path(path: &str) -> bool {
+    path.rsplit_once('.').is_some_and(|(_, extension)| {
+        ["md", "markdown", "mdown", "mkd"]
+            .iter()
+            .any(|known| extension.eq_ignore_ascii_case(known))
+    })
+}
+
 fn present(side: FileComparisonSide) -> FileMediaSide {
     let mut result = FileMediaSide {
         label: side.label,
@@ -258,6 +269,7 @@ fn present(side: FileComparisonSide) -> FileMediaSide {
         raster: None,
         data_url: None,
         lfs: None,
+        markdown_text: None,
         message: None,
     };
     let content = match side.content {
@@ -343,8 +355,13 @@ fn present(side: FileComparisonSide) -> FileMediaSide {
         ));
         return result;
     }
-    if !bytes.contains(&0) && std::str::from_utf8(&bytes).is_ok() {
+    if !bytes.contains(&0)
+        && let Ok(text) = std::str::from_utf8(&bytes)
+    {
         result.state = FileMediaState::Text;
+        if is_markdown_path(&result.path) && bytes.len() <= MAX_MARKDOWN_PREVIEW_BYTES {
+            result.markdown_text = Some(text.to_owned());
+        }
     }
     result
 }

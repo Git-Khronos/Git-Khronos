@@ -7,8 +7,8 @@ import type { MarkdownPreview } from './markdown-preview';
   imports: [NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section aria-label="Markdown draft preview">
-      <p class="preview-scope">Preview of the unsaved draft. HTML, links and images stay inactive.</p>
+    <section [attr.aria-label]="label()">
+      <p class="preview-scope">{{ scope() }} HTML, links and images stay inactive.</p>
       @if (busy()) { <p role="status">Preparing Markdown preview…</p> }
       @if (result().error; as error) { <p role="alert">{{ error }}</p> }
       <ng-container *ngTemplateOutlet="nodes; context: { $implicit: result().nodes }" />
@@ -55,6 +55,8 @@ import type { MarkdownPreview } from './markdown-preview';
 })
 export class MarkdownPreviewComponent {
   readonly text = input.required<string>();
+  readonly label = input('Markdown draft preview');
+  readonly scope = input('Preview of the unsaved draft.');
   readonly result = signal<MarkdownPreview>({ nodes: [], error: null });
   readonly busy = signal(false);
   constructor() {

@@ -12,14 +12,14 @@ test.beforeEach(async ({ page }) => {
     const git = app.git;
     git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer test' }));
     git.repositories.update((items: any[]) => items.map(repo => ({ ...repo, remotes: [{ name: 'origin', fetchUrl: 'git@github.com:team/repo.git', pushUrl: 'git@github.com:fork/repo.git' }] })));
-    const fixture = { calls: [] as any[], hold: false, fail: false, partial: false, emptyIssuesFirst: false, finish: null as (() => void) | null };
+    const fixture = { calls: [] as any[], hold: false, jobsHold: false, jobsFail: false, fail: false, partial: false, emptyIssuesFirst: false, finish: null as (() => void) | null };
     (window as any).__hosting = fixture;
     (window as any).__TAURI_INTERNALS__ = { invoke: async (command: string, args: any) => {
       fixture.calls.push({ command, args });
       if (command === 'load_hosting_page') {
         if (fixture.fail) throw { kind: 'hostingUnavailable', message: 'GitHub data could not be loaded.', hint: 'Check gh authentication.' };
         const index = args.query?.page ?? 1;
-        const page = { repository: 'team/repo', page: index, nextPage: index < 3 ? index + 1 : null, mayHaveMore: index < 3, entries: fixture.emptyIssuesFirst && args.section === 'issues' && index === 1 ? [] : [{ number: String(11 + index), title: '<script>literal title</script>', state: `${args.query?.state ?? 'open'} · draft`, author: 'reviewer', url: `https://github.com/team/repo/pull/${11 + index}`, branch: 'feature', commitOid: 'a'.repeat(40), body: 'Original pull description' }] };
+        const page = { repository: 'team/repo', page: index, nextPage: index < 3 ? index + 1 : null, mayHaveMore: index < 3, entries: fixture.emptyIssuesFirst && args.section === 'issues' && index === 1 ? [] : [{ number: String(11 + index), title: '<script>literal title</script>', state: `${args.query?.state ?? 'open'} · draft`, author: 'reviewer', url: `https://github.com/team/repo/pull/${11 + index}`, branch: 'feature', commitOid: 'a'.repeat(40), body: 'Original pull description', runAttempt: 2 }] };
         if (fixture.hold) return new Promise(resolve => fixture.finish = () => resolve(page));
         return page;
       }
@@ -34,6 +34,18 @@ test.beforeEach(async ({ page }) => {
           checks: fixture.partial ? [] : [{ name: 'unit', state: 'completed · failure', body: '' }],
           legacyStatuses: fixture.partial ? [] : [{ name: 'external-ci', state: 'failure', body: 'Owned failed status' }], legacyState: fixture.partial ? null : 'failure',
           filesMayHaveMore: query.filesPage < 2, reviewsMayHaveMore: query.reviewsPage < 2, checksMayHaveMore: query.checksPage < 2, statusesMayHaveMore: query.statusesPage < 2 };
+      }
+      if (command === 'load_hosted_workflow_jobs') {
+        if (fixture.jobsFail) throw { kind: 'hostingUnavailable', message: 'GitHub data could not be loaded.', hint: null };
+        const value = { repository: args.selection.repository, runId: args.selection.runId, runAttempt: args.selection.runAttempt, headOid: args.selection.headOid, workflowName: 'CI', runStatus: 'completed', runConclusion: 'cancelled',
+          runUrl: `https://github.com/team/repo/actions/runs/${args.selection.runId}/attempts/${args.selection.runAttempt}`, page: args.page, nextPage: args.page < 2 ? 2 : null, mayHaveMore: args.page < 2,
+          jobs: [
+            { id: '2', name: '<b>renderer</b>', status: 'completed', conclusion: 'failure', hasStepData: true, stepsTruncated: false, url: 'https://github.com/team/repo/actions/runs/12/job/2', steps: [{ number: 1, name: 'setup', status: 'completed', conclusion: 'success' }, { number: 2, name: 'unit tests', status: 'completed', conclusion: 'failure' }] },
+            { id: '3', name: 'lint', status: 'completed', conclusion: 'failure', hasStepData: true, stepsTruncated: false, url: null, steps: [] },
+            { id: '4', name: 'e2e', status: 'completed', conclusion: 'cancelled', hasStepData: false, stepsTruncated: false, url: null, steps: [] },
+            { id: '5', name: 'docs', status: 'in_progress', conclusion: null, hasStepData: false, stepsTruncated: false, url: null, steps: [] }] };
+        if (fixture.jobsHold) return new Promise(resolve => fixture.finish = () => resolve(value));
+        return value;
       }
       if (command === 'cancel_git_operation') return true;
       if (command === 'refresh_repository' || command === 'refresh_repository_metadata') return git.repository();
@@ -177,4 +189,52 @@ test('cancelling a subsequent list page discards its late reply and never restor
   await expect(dialog.getByRole('alert')).toContainText('cancelled');
   await expect(dialog).not.toContainText('records loaded');
   await expect(dialog.getByRole('button', { name: 'Inspect #13', exact: true })).toHaveCount(0);
+});
+
+test('workflow runs drill into the pinned attempt, show distinct states and keep the list on failure', async ({ page }) => {
+  const dialog = await open(page);
+  await dialog.getByLabel('Hosted section', { exact: true }).selectOption('workflows');
+  await dialog.getByRole('button', { name: 'Load from GitHub', exact: true }).click();
+  const opener = dialog.getByRole('button', { name: 'View jobs for #12', exact: true });
+  await page.evaluate(() => (window as any).__hosting.jobsFail = true);
+  await opener.click();
+  const detail = dialog.getByRole('region', { name: 'Workflow run jobs', exact: true });
+  await expect(detail.getByRole('alert')).toContainText('could not be loaded');
+  await page.evaluate(() => (window as any).__hosting.jobsFail = false);
+  await detail.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(detail.locator('[data-workflow-detail-heading]')).toBeFocused();
+  await expect(detail).toContainText('run 12 · attempt 2');
+  await expect(detail).toContainText('2 failed or timed out, 1 cancelled, 1 not completed, 0 succeeded');
+  await expect(detail).toContainText('<b>renderer</b> · failure');
+  await expect(detail).toContainText('Step 2: unit tests · failure');
+  await expect(detail).toContainText('GitHub did not report a failed step');
+  await expect(detail).toContainText('No step data was reported for this job');
+  await detail.getByRole('button', { name: 'Open job log on GitHub', exact: true }).click();
+  await detail.getByRole('button', { name: 'Next workflow jobs page', exact: true }).click();
+  await expect(detail.getByRole('navigation', { name: 'workflow jobs pages', exact: true })).toContainText('Page 2');
+  const calls = await page.evaluate(() => (window as any).__hosting.calls.filter((call: any) => call.command === 'load_hosted_workflow_jobs'));
+  expect(calls.at(-1).args).toMatchObject({ remote: 'origin', page: 2, selection: { repository: 'team/repo', runId: '12', runAttempt: 2, headOid: 'a'.repeat(40) } });
+  expect(await page.evaluate(() => (window as any).__hosting.calls.map((call: any) => call.command).filter((name: string) => /write|merge|rerun|cancel_run/.test(name)))).toEqual([]);
+  await detail.getByRole('button', { name: 'Back to runs', exact: true }).click();
+  await expect(opener).toBeFocused();
+  await expect(dialog).toContainText('1 records loaded');
+});
+
+test('workflow detail replies are discarded after cancellation or a changed selection', async ({ page }) => {
+  const dialog = await open(page);
+  await dialog.getByLabel('Hosted section', { exact: true }).selectOption('workflows');
+  await dialog.getByRole('button', { name: 'Load from GitHub', exact: true }).click();
+  await page.evaluate(() => (window as any).__hosting.jobsHold = true);
+  await dialog.getByRole('button', { name: 'View jobs for #12', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Cancel hosted request', exact: true }).click();
+  await page.evaluate(() => (window as any).__hosting.finish());
+  const detail = dialog.getByRole('region', { name: 'Workflow run jobs', exact: true });
+  await expect(detail.getByRole('alert')).toContainText('cancelled');
+  await expect(detail).not.toContainText('unit tests');
+  await detail.getByRole('button', { name: 'Retry', exact: true }).click();
+  await detail.getByRole('button', { name: 'Back to runs', exact: true }).click();
+  await page.evaluate(() => (window as any).__hosting.finish());
+  await expect(dialog.getByRole('region', { name: 'Workflow run jobs', exact: true })).toHaveCount(0);
+  await expect(dialog).not.toContainText('unit tests');
+  await expect(dialog).toContainText('1 records loaded');
 });

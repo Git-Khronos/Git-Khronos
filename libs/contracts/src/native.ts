@@ -135,7 +135,11 @@ size: string | null; raster: RasterMetadata | null;
 /**
  * Only bounded raster bytes or well-formed SVG documents produce an image URI.
  */
-dataUrl: string | null; lfs: FileLfsPointer | null; message: string | null }
+dataUrl: string | null; lfs: FileLfsPointer | null;
+/**
+ * UTF-8 source of a bounded Markdown file, for inert rendering in the renderer.
+ */
+markdownText: string | null; message: string | null }
 export type FileMediaState = "absent" | "text" | "binary" | "raster" | "svg" | "invalidRaster" | "overLimit" | "symbolicLink" | "submodule" | "unmerged" | "unavailable" | "lfsPointer"
 export type FileToolCleanupReview = { copyDirectory: string | null; sides: FileToolSideReview[]; outputBytes: number | null }
 export type FileToolLaunchReview = { profileId: string; profileName: string; role: ToolRole; executable: string; arguments: string[]; repositoryPath: string; sides: FileToolSideReview[] }
@@ -238,7 +242,11 @@ export type HostedAccount = { host: string; id: string; login: string }
 export type HostedClonePlan = { account: HostedAccount; repository: HostedRepositoryIdentity; transport: HostedCloneTransport; url: string; parentPath: string; folder: string; destination: string; branch: string | null; depth: number | null; recurseSubmodules: boolean }
 export type HostedCloneRequest = { fullName: string; repositoryId: string; accountId: string; transport: HostedCloneTransport; parentPath: string; folder: string; branch: string | null; depth: number | null; recurseSubmodules: boolean }
 export type HostedCloneTransport = "https" | "ssh"
-export type HostedEntry = { number: string; title: string; state: string; author: string; url: string; branch: string; commitOid: string; body: string }
+export type HostedEntry = { number: string; title: string; state: string; author: string; url: string; branch: string; commitOid: string; body: string;
+/**
+ * Workflow rows only: GitHub's positive attempt number, when reported.
+ */
+runAttempt: number | null }
 export type HostedForkInspection = { account: HostedAccount; source: HostedRepositoryIdentity; network: HostedRepositoryIdentity; repository: HostedRepository }
 export type HostedForkIntent = { account: HostedAccount; source: HostedRepositoryIdentity; network: HostedRepositoryIdentity; destination: HostedForkOwner; name: string; defaultBranchOnly: boolean; forkingAllowed: boolean | null }
 export type HostedForkOwner = { id: string; login: string; kind: HostedForkOwnerKind }
@@ -271,6 +279,33 @@ export type HostedReviewFile = { path: string; state: string; additions: number;
 export type HostedReviewQuery = { filesPage: number; reviewsPage: number; checksPage: number; statusesPage: number }
 export type HostedReviewSections = { files: boolean; reviews: boolean; checks: boolean; statuses: boolean }
 export type HostedReviewStatus = { name: string; state: string; body: string }
+export type HostedWorkflowJob = { id: string; name: string; status: string; conclusion: string | null;
+/**
+ * GitHub supplied a step list for this job (it may be empty).
+ */
+hasStepData: boolean; steps: HostedWorkflowStep[]; stepsTruncated: boolean;
+/**
+ * Validated GitHub job-log page; not a failed-step permalink.
+ */
+url: string | null }
+export type HostedWorkflowJobs = { repository: string; runId: string; runAttempt: number; headOid: string; workflowName: string; runStatus: string; runConclusion: string | null; runUrl: string; page: number; nextPage: number | null; mayHaveMore: boolean; jobs: HostedWorkflowJob[] }
+/**
+ * The workflow run attempt captured from an explicitly loaded run list.
+ */
+export type HostedWorkflowSelection = { repository: string;
+/**
+ * Positive canonical decimal GitHub run ID (not the displayed run number).
+ */
+runId: string; runAttempt: number; headOid: string }
+export type HostedWorkflowStep = { number: number; name: string;
+/**
+ * Normalized: queued, in_progress, completed, pending, waiting or unknown.
+ */
+status: string;
+/**
+ * Absent until GitHub reports one; otherwise a known conclusion or unknown.
+ */
+conclusion: string | null }
 export type HostedWritePlan = { repository: string; actor: string; actorId: string; sourceRepository: string | null; headOid: string; baseOid: string; baseBranch: string; request: HostedWriteRequest }
 export type HostedWriteReceipt = { repository: string; number: number; url: string; actor: string; commitOid: string; notice: string | null }
 export type HostedWriteRequest = { kind: "createPull"; headRemote: string; headBranch: string; baseBranch: string; title: string; body: string; draft: boolean } | { kind: "review"; number: number; expectedHeadOid: string; event: HostedReviewEvent; body: string } | { kind: "merge"; number: number; expectedHeadOid: string; method: HostedMergeMethod; title: string; body: string }
@@ -784,6 +819,7 @@ export const preview_merge: (args: { repoId: string; request: MergePreviewReques
 export const compare_branches: (args: { repoId: string; target: string; source: string }) => Promise<BranchComparison> = /* @__PURE__ */ __bindCommand__("compare_branches");
 export const load_hosting_page: (args: { repoId: string; remote: string; section: HostingSection; query?: HostingQuery | null; operationId: string }) => Promise<HostingPage> = /* @__PURE__ */ __bindCommand__("load_hosting_page");
 export const load_hosted_review: (args: { repoId: string; remote: string; pullNumber: number; expectedHeadOid: string; query?: HostedReviewQuery | null; operationId: string }) => Promise<HostedReview> = /* @__PURE__ */ __bindCommand__("load_hosted_review");
+export const load_hosted_workflow_jobs: (args: { repoId: string; remote: string; selection: HostedWorkflowSelection; page: number; operationId: string }) => Promise<HostedWorkflowJobs> = /* @__PURE__ */ __bindCommand__("load_hosted_workflow_jobs");
 export const load_branch_workflow: (args: { repoId: string; operationId: string }) => Promise<BranchWorkflowView> = /* @__PURE__ */ __bindCommand__("load_branch_workflow");
 export const prepare_branch_workflow: (args: { repoId: string; request: BranchWorkflowRequest; operationId: string }) => Promise<PreparedBranchWorkflow> = /* @__PURE__ */ __bindCommand__("prepare_branch_workflow");
 export const execute_branch_workflow: (args: { repoId: string; token: string; operationId: string }) => Promise<BranchWorkflowFinishStatus | null> = /* @__PURE__ */ __bindCommand__("execute_branch_workflow");
@@ -1083,6 +1119,7 @@ export type CommandMap = {
   compare_branches: typeof compare_branches;
   load_hosting_page: typeof load_hosting_page;
   load_hosted_review: typeof load_hosted_review;
+  load_hosted_workflow_jobs: typeof load_hosted_workflow_jobs;
   load_branch_workflow: typeof load_branch_workflow;
   prepare_branch_workflow: typeof prepare_branch_workflow;
   execute_branch_workflow: typeof execute_branch_workflow;

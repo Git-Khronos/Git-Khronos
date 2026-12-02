@@ -89,7 +89,9 @@ def response(endpoint, config, state=None):
         return [{"number": page, "title": f"Owned hosted page {page}", "state": state,
                  "head": {"sha": oid, "ref": "feature"}, "user": {"login": "owned-author"}}]
     if route == "/actions/runs":
-        return {"workflow_runs": [{"id": page, "display_title": "Owned workflow", "status": "completed", "conclusion": "failure", "head_sha": oid}]}
+        return {"workflow_runs": [{"id": page, "display_title": "Owned workflow", "status": "completed", "conclusion": "failure", "head_sha": oid, "run_attempt": 2}]}
+    if route.startswith("/actions/runs/") and "/attempts/" in route:
+        return workflow_attempt(config, route, query, page)
     if route == "/pulls/1":
         return pull_record(config, 1)
     if route == "/pulls/1/files":
@@ -103,6 +105,29 @@ def response(endpoint, config, state=None):
     if route == f"/commits/{oid}/status":
         return {"state": "failure", "statuses": [{"context": "owned-legacy-ci", "state": "failure", "description": "Owned status failure"}]}
     raise ValueError("Unsupported owned fixture endpoint")
+
+
+def workflow_attempt(config, route, query, page):
+    parts = route.split("/")
+    run_id, attempt = int(parts[3]), int(parts[5])
+    if parts[4] != "attempts" or attempt not in (1, 2) or len(parts) not in (6, 7) or (len(parts) == 7 and parts[6] != "jobs"):
+        raise ValueError("Unowned workflow attempt endpoint")
+    oid = config["oid"]
+    if len(parts) == 6:
+        return {"id": run_id, "run_attempt": attempt, "head_sha": oid, "name": "Owned workflow", "status": "completed",
+                "conclusion": "cancelled" if attempt == 2 else "failure"}
+    if query.get("per_page") != ["50"]:
+        raise ValueError("Unbounded owned job page")
+    base = f"https://github.com/{config['repository']}/actions/runs/{run_id}/job/"
+    if attempt == 2:
+        jobs = [{"id": 9001, "name": "owned-lint", "status": "completed", "conclusion": "success", "steps": []},
+                {"id": 9002, "name": "owned-renderer", "status": "completed", "conclusion": "failure", "html_url": base + "9002",
+                 "steps": [{"number": 1, "name": "owned-setup", "status": "completed", "conclusion": "success"},
+                           {"number": 2, "name": "owned-unit-tests", "status": "completed", "conclusion": "failure"}]},
+                {"id": 9003, "name": "owned-sibling", "status": "completed", "conclusion": "cancelled", "steps": []}]
+    else:
+        jobs = [{"id": 9101, "name": "owned-first-attempt-job", "status": "completed", "conclusion": "failure", "html_url": base + "9101", "steps": []}]
+    return {"total_count": len(jobs), "jobs": [job | {"run_id": run_id, "run_attempt": attempt, "head_sha": oid} for job in jobs]}
 
 
 def acting_account(config):

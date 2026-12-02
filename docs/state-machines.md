@@ -650,6 +650,16 @@ prefix. A new preview reads the annotation again: the tag object may have
 changed even when its target commit has not. Missing or moved tags and failed
 reads report unavailable details rather than assuming a lightweight tag.
 
+### Hosted workflow run jobs
+
+The jobs view is a read-only detail of one workflow run attempt. The run list
+stays loaded while detail loads, fails or is cancelled. Detail belongs to the
+active repository visit and the originating remote, run, attempt and head
+commit; a reply for another owner, or one arriving after Back to runs, a new
+visit or cancellation, is discarded. Native code resolves the repository from
+the selected remote and rejects mismatched identifiers; no write, rerun or log
+download is possible from this view.
+
 ### Working-tree rename index actions
 
 An unambiguous Git rename row retains both literal paths. Stage and Unstage

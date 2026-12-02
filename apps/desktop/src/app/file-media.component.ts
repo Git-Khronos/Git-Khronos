@@ -2,6 +2,7 @@ import { afterNextRender, ChangeDetectionStrategy, Component, computed, effect, 
 import { ipc, type FileComparisonRequest, type FileMediaComparison, type FileMediaSide } from '@git-khronos/contracts';
 import { CancellableOperation } from './cancellable-operation';
 import { GitKhronosService } from './git-khronos.service';
+import { MarkdownPreviewComponent } from './markdown-preview.component';
 
 export interface FileMediaSelection { repoId: string; request: FileComparisonRequest; }
 
@@ -12,6 +13,7 @@ interface MediaOperation {
 
 @Component({
   selector: 'gk-file-media',
+  imports: [MarkdownPreviewComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section aria-label="Selected file content" [attr.aria-busy]="busy()">
@@ -73,6 +75,9 @@ interface MediaOperation {
                   @if (imageSizes()[entry.position]; as size) { <p class="caption">Displayed orientation: {{ size.width }} × {{ size.height }} px</p> }
                 }
               } @else if (entry.side.state === 'text') {
+                @if (entry.side.markdownText !== null && entry.side.markdownText !== undefined) {
+                  <gk-markdown-preview [text]="entry.side.markdownText" [label]="entry.position + ' Markdown preview'" scope="Rendered from the selected file content." />
+                }
                 <p class="notice">{{ showWorkingText() && entry.position === 'After' ? 'Working text is shown above when available.' : 'Text content is available in the Diff view.' }}</p>
               } @else if (entry.side.state === 'binary') {
                 <p class="notice">Binary content. No image preview is available for this format.</p>

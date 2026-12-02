@@ -1942,6 +1942,29 @@ async fn load_hosted_review(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
+async fn load_hosted_workflow_jobs(
+    repo_id: String,
+    remote: String,
+    selection: git_khronos_git_core::HostedWorkflowSelection,
+    page: u32,
+    operation_id: String,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::HostedWorkflowJobs, AppError> {
+    let (cancellation, _operation) = register_active_operation(&app, operation_id)?;
+    with_repository_background_read(repo_id, app, move |path| {
+        git_khronos_git_core::load_hosted_workflow_jobs(
+            path,
+            &remote,
+            &selection,
+            page,
+            &cancellation,
+        )
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
 async fn load_hosting_page(
     repo_id: String,
     remote: String,
@@ -4988,6 +5011,7 @@ pub fn ipc_registry() -> tauri_specta::Builder<tauri::Wry> {
             compare_branches,
             load_hosting_page,
             load_hosted_review,
+            load_hosted_workflow_jobs,
             branch_workflow_commands::load_branch_workflow,
             branch_workflow_commands::prepare_branch_workflow,
             branch_workflow_commands::execute_branch_workflow,

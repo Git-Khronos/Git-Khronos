@@ -1,7 +1,7 @@
 import { HostedPagerComponent } from './hosted-pager.component';
 import { HostedWritePanelComponent, type HostedWriteIntent } from './hosted-write-panel.component';
 import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, effect, inject, signal } from '@angular/core';
-import { ipc, type HostedEntry, type HostedReview, type HostingPage, type HostingSection, type HostingState, type HostedReviewQuery } from '@git-khronos/contracts';
+import { ipc, type HostedEntry, type HostedReview, type HostedWorkflowJob, type HostedWorkflowJobs, type HostingPage, type HostingSection, type HostingState, type HostedReviewQuery } from '@git-khronos/contracts';
 import { GitKhronosService } from './git-khronos.service';
 
 @Component({
@@ -24,7 +24,37 @@ import { GitKhronosService } from './git-khronos.service';
     @if (!remotes().length) { <p>Select a repository with a github.com fetch remote. Other hosting providers remain accessible through repository browser links.</p> }
     @if (error()) { <p role="alert">{{ error() }}</p> }
     @if (busy()) { <p role="status">Loading hosted data…</p> }
-    @if (visiblePage(); as page) {
+    @if (activeView(); as view) {
+      <section aria-label="Workflow run jobs" data-workflow-detail>
+        <div class="tools"><button type="button" (click)="closeJobs()">Back to runs</button></div>
+        @if (visibleJobs(); as detail) {
+          <h4 data-workflow-detail-heading tabindex="-1">{{ detail.workflowName || 'Workflow run' }} · run {{ detail.runId }} · attempt {{ detail.runAttempt }}</h4>
+          <p>Run state: {{ label(detail.runStatus, detail.runConclusion) }}. Commit <code>{{ detail.headOid }}</code></p>
+          <p>Jobs and steps are the provider's current report for this attempt, not an atomic snapshot. This page shows {{ detail.jobs.length }} jobs: {{ summary(detail) }}.</p>
+          <div class="tools"><button type="button" [disabled]="git.busy()" (click)="openLink(detail.runUrl)">Open run attempt on GitHub</button><button type="button" [disabled]="busy() || git.busy()" (click)="loadJobs(detail.page)">Reload jobs</button></div>
+          <gk-hosted-pager label="workflow jobs" [page]="detail.page" [more]="detail.nextPage !== null" [disabled]="busy() || git.busy()" (pageChange)="loadJobs($event)" />
+          @if (!failedCount(detail)) { <p>No failed jobs on this page. This does not establish that the run passed.</p> }
+          @for (job of detail.jobs; track job.id) {
+            <article><h4>{{ job.name || 'Unnamed job' }} · {{ label(job.status, job.conclusion) }}</h4>
+              @if (isFailed(job)) {
+                @if (failedSteps(job).length) { <ul aria-label="Failed steps">@for (step of failedSteps(job); track step.number) { <li>Step {{ step.number }}: {{ step.name || 'Unnamed step' }} · {{ label(step.status, step.conclusion) }}</li> }</ul> }
+                @else if (job.hasStepData && !job.stepsTruncated) { <p>GitHub did not report a failed step.</p> }
+                @else { <p>GitHub did not report step details{{ job.stepsTruncated ? ' for the steps beyond the display limit' : '' }}.</p> }
+              }
+              @if (job.hasStepData) {
+                <details><summary>{{ job.steps.length }} steps</summary><ol>@for (step of job.steps; track step.number) { <li>{{ step.name || 'Unnamed step' }} · {{ label(step.status, step.conclusion) }}</li> }</ol>@if (job.stepsTruncated) { <p>Only the first steps are shown. Open the job on GitHub for all of them.</p> }</details>
+              } @else { <p>No step data was reported for this job.</p> }
+              @if (job.url) { <button type="button" [disabled]="git.busy()" (click)="openLink(job.url)">Open job log on GitHub</button> }
+            </article>
+          } @empty { <p>No jobs on this page of the attempt.</p> }
+          @if (detail.mayHaveMore) { <p>More jobs may exist. Use the page controls to continue reading.</p> }
+        } @else {
+          <h4 data-workflow-detail-heading tabindex="-1">Run {{ view.runId }} · attempt {{ view.attempt }}</h4>
+          @if (busy()) { <p role="status">Loading workflow jobs…</p> }
+          @if (detailError()) { <p role="alert">{{ detailError() }}</p><div class="tools"><button type="button" [disabled]="busy() || git.busy()" (click)="loadJobs(view.page)">Retry</button><button type="button" [disabled]="git.busy()" (click)="openLink(view.runUrl)">View run on GitHub</button></div> }
+        }
+      </section>
+    } @else if (visiblePage(); as page) {
       <p data-hosted-page-status tabindex="-1" role="status">{{ page.entries.length }} records loaded for {{ page.repository }}. Snapshot from the last explicit load.</p>
       <label>Filter this page<input type="search" [value]="query()" (input)="query.set($any($event.target).value)" /></label>
       @if (page.mayHaveMore) { <p>More records may exist. Use the page controls to continue reading.</p> }
@@ -34,6 +64,7 @@ import { GitKhronosService } from './git-khronos.service';
           @if (entry.commitOid) { <code>{{ entry.commitOid }}</code> }
           @if (entry.body) { <details><summary>Description</summary><pre>{{ entry.body }}</pre></details> }
           <div class="tools"><button type="button" [disabled]="git.busy()" (click)="open(entry)">Open #{{ entry.number }} on GitHub</button>
+          @if (section() === 'workflows') { @if (entry.runAttempt) { <button type="button" [attr.data-run-view]="entry.number" [disabled]="busy() || git.busy()" (click)="viewJobs(entry)">View jobs for #{{ entry.number }}</button> } @else { <span>GitHub did not report a run attempt. Reload the list or view it on GitHub.</span> } }
           @if (section() === 'pullRequests') { <button type="button" [disabled]="busy() || git.busy()" (click)="inspect(entry)">Inspect #{{ entry.number }}</button> }</div>
         </article>
       } @empty { <p>{{ page.entries.length ? 'No records match this filter.' : 'No records on this API page.' }}</p> }
@@ -97,12 +128,20 @@ export class HostingPanelComponent implements OnDestroy {
   readonly page = signal<{ key: string; value: HostingPage } | null>(null);
   readonly review = signal<{ key: string; value: HostedReview } | null>(null);
   readonly reviewNumber = signal('');
+  readonly detailError = signal('');
+  private readonly view = signal<{ token: string; runId: string; attempt: number; headOid: string; repository: string; runUrl: string; page: number } | null>(null);
+  private readonly detail = signal<{ token: string; value: HostedWorkflowJobs } | null>(null);
+  private ownerGeneration = 0;
+  private jobsOpener = '';
   readonly writeIntent = signal<HostedWriteIntent | null>(null);
   private writeOpener: HTMLElement | null = null;
-  private operation: { id: string; cancelled: boolean } | null = null;
+  private operation: { id: string; cancelled: boolean; detailRequest: boolean } | null = null;
   private destroyed = false;
   readonly remotes = computed(() => (this.git.repository()?.remotes ?? []).filter(remote => /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)/.test(remote.fetchUrl)));
   private readonly key = computed(() => JSON.stringify([this.git.activeRepositoryId(), this.remote(), this.remotes().find(remote => remote.name === this.remote())?.fetchUrl, this.section(), this.section() === 'workflows' ? 'all' : this.state()]));
+  private readonly ownerToken = computed(() => JSON.stringify([this.key(), this.git.activeRepositoryReadScope()]));
+  readonly activeView = computed(() => this.view()?.token === this.ownerToken() ? this.view() : null);
+  readonly visibleJobs = computed(() => this.detail()?.token === this.ownerToken() ? this.detail()!.value : null);
   readonly visiblePage = computed(() => this.page()?.key === this.key() ? this.page()!.value : null);
   readonly visibleReview = computed(() => this.review()?.key === this.key() ? this.review()!.value : null);
   readonly entries = computed(() => {
@@ -111,12 +150,13 @@ export class HostingPanelComponent implements OnDestroy {
   });
   constructor() {
     effect(() => { const remotes = this.remotes(); if (!remotes.some(remote => remote.name === this.remote())) this.remote.set(remotes.find(remote => remote.name === 'origin')?.name ?? remotes[0]?.name ?? ''); });
+    effect(() => { this.ownerToken(); this.ownerGeneration++; this.view.set(null); this.detail.set(null); this.detailError.set(''); });
     effect(() => { this.key(); this.error.set(''); this.writeIntent.set(null); if (this.operation) { this.operation.cancelled = true; void ipc.cancel_git_operation({ operationId: this.operation.id }).catch(() => undefined); } });
   }
-  private async run(action: (repoId: string, id: string) => Promise<void>): Promise<void> {
+  private async run(action: (repoId: string, id: string) => Promise<void>, detailRequest = false): Promise<void> {
     const repoId = this.git.activeRepositoryId();
     if (!repoId || this.busy() || this.git.busy() || !this.remote()) return;
-    const operation = { id: crypto.randomUUID(), cancelled: false }; const key = this.key();
+    const operation = { id: crypto.randomUUID(), cancelled: false, detailRequest }; const key = this.key();
     this.operation = operation; this.busy.set(true); this.cancelling.set(false); this.error.set('');
     try {
       const outcome = await this.git.run('Loading hosted repository data…', async report => {
@@ -124,7 +164,10 @@ export class HostingPanelComponent implements OnDestroy {
         if (this.destroyed || operation.cancelled || this.key() !== key) throw { kind: 'operationCancelled', message: 'Hosted request cancelled.', hint: null };
         report('Hosted repository snapshot loaded');
       }, repoId, operation.id);
-      if (!this.destroyed && this.key() === key && outcome !== 'success') { this.error.set(operation.cancelled ? 'Hosted request cancelled.' : this.git.error() ?? 'Hosted request failed.'); this.page.set(null); this.review.set(null); }
+      if (!this.destroyed && this.key() === key && outcome !== 'success') {
+        const message = operation.cancelled ? 'Hosted request cancelled.' : this.git.error() ?? 'Hosted request failed.';
+        if (detailRequest) { if (this.view()) this.detailError.set(message); } else { this.error.set(message); this.page.set(null); this.review.set(null); }
+      }
     } finally { this.operation = null; this.busy.set(false); this.cancelling.set(false); }
   }
   async load(page = 1): Promise<void> {
@@ -132,7 +175,7 @@ export class HostingPanelComponent implements OnDestroy {
     this.selectedReview = null;
     const state = this.state();
     const key = this.key(), remote = this.remote(), section = this.section();
-    this.page.set(null); this.review.set(null); this.query.set('');
+    this.page.set(null); this.review.set(null); this.query.set(''); this.view.set(null); this.detail.set(null); this.detailError.set('');
     await this.run(async (repoId, id) => {
       const value = await ipc.load_hosting_page({ repoId, remote, section, query: { page, state }, operationId: id });
       if (!this.destroyed && !this.operation?.cancelled && key === this.key()) { this.page.set({ key, value }); this.focusResult('[data-hosted-page-status]', key); }
@@ -146,6 +189,43 @@ export class HostingPanelComponent implements OnDestroy {
       const value = await ipc.load_hosted_review({ repoId, remote, pullNumber: Number(entry.number), expectedHeadOid: entry.commitOid, query, operationId: id });
       if (!this.destroyed && !this.operation?.cancelled && key === this.key()) { this.review.set({ key, value }); this.focusResult('[data-hosted-review-status]', key); }
     });
+  }
+  viewJobs(entry: HostedEntry): void {
+    const page = this.visiblePage();
+    if (this.busy() || this.git.busy() || !page || !page.entries.includes(entry) || this.section() !== 'workflows' || !entry.runAttempt) return;
+    this.jobsOpener = entry.number;
+    this.detail.set(null); this.detailError.set('');
+    this.view.set({ token: this.ownerToken(), runId: entry.number, attempt: entry.runAttempt, headOid: entry.commitOid, repository: page.repository, runUrl: `${entry.url}/attempts/${entry.runAttempt}`, page: 1 });
+    void this.loadJobs(1, true);
+  }
+  async loadJobs(pageNumber: number, focus = true): Promise<void> {
+    const view = this.activeView();
+    if (!view || this.busy() || this.git.busy()) return;
+    const token = view.token, generation = this.ownerGeneration, remote = this.remote();
+    const current = () => !this.destroyed && !this.operation?.cancelled && this.ownerGeneration === generation && this.ownerToken() === token && this.view() === this.activeView() && this.view()?.runId === view.runId && this.view()?.attempt === view.attempt && this.view()?.headOid === view.headOid;
+    this.detailError.set(''); this.view.set({ ...view, page: pageNumber });
+    await this.run(async (repoId, id) => {
+      const value = await ipc.load_hosted_workflow_jobs({ repoId, remote, selection: { repository: view.repository, runId: view.runId, runAttempt: view.attempt, headOid: view.headOid }, page: pageNumber, operationId: id });
+      if (current()) { this.detail.set({ token, value }); this.view.update(item => item && { ...item, page: value.page }); if (focus) this.focusResult('[data-workflow-detail-heading]', this.key()); }
+    }, true);
+  }
+  closeJobs(): void {
+    if (this.operation?.detailRequest) { this.operation.cancelled = true; void ipc.cancel_git_operation({ operationId: this.operation.id }).catch(() => undefined); }
+    const opener = this.jobsOpener; this.jobsOpener = '';
+    this.view.set(null); this.detail.set(null); this.detailError.set('');
+    setTimeout(() => { if (this.destroyed) return; const root = this.host.nativeElement; (root.querySelector<HTMLElement>(`[data-run-view="${CSS.escape(opener)}"]:not([disabled])`) ?? root.querySelector<HTMLElement>('[data-hosted-page-status]'))?.focus(); });
+  }
+  openLink(url: string): void {
+    const detail = this.visibleJobs(), view = this.activeView();
+    if ((detail && (detail.runUrl === url || detail.jobs.some(job => job.url === url))) || (view && view.runUrl === url)) void this.git.openExternalUrl(url);
+  }
+  label(status: string, conclusion: string | null): string { return (conclusion ?? status).replace(/_/g, ' '); }
+  isFailed(job: HostedWorkflowJob): boolean { return ['failure', 'timed_out', 'startup_failure'].includes(job.conclusion ?? ''); }
+  failedCount(detail: HostedWorkflowJobs): number { return detail.jobs.filter(job => this.isFailed(job)).length; }
+  failedSteps(job: HostedWorkflowJob) { return job.steps.filter(step => ['failure', 'timed_out', 'startup_failure'].includes(step.conclusion ?? '')); }
+  summary(detail: HostedWorkflowJobs): string {
+    const count = (test: (job: HostedWorkflowJob) => boolean) => detail.jobs.filter(test).length;
+    return `${this.failedCount(detail)} failed or timed out, ${count(job => job.conclusion === 'cancelled')} cancelled, ${count(job => job.status !== 'completed')} not completed, ${count(job => job.conclusion === 'success')} succeeded`;
   }
   reviewPage(field: keyof HostedReviewQuery, page: number): void {
     const review = this.visibleReview(), entry = this.selectedReview;
@@ -161,13 +241,14 @@ export class HostingPanelComponent implements OnDestroy {
     const opener = this.writeOpener;
     setTimeout(() => { if (!this.destroyed) { if (opener?.isConnected) opener.focus(); else this.host.nativeElement.querySelector<HTMLElement>('.tools button')?.focus(); } });
   }
-  invalidateHostedSnapshot(): void { this.page.set(null); this.review.set(null); this.selectedReview = null; }
+  invalidateHostedSnapshot(): void { this.view.set(null); this.detail.set(null); this.page.set(null); this.review.set(null); this.selectedReview = null; }
   private focusResult(selector: string, key: string): void {
     setTimeout(() => { if (!this.destroyed && this.key() === key) this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus(); });
   }
   async cancel(): Promise<void> {
     if (!this.operation || this.cancelling()) return;
-    this.operation.cancelled = true; this.cancelling.set(true); this.page.set(null); this.review.set(null);
+    this.operation.cancelled = true; this.cancelling.set(true);
+    if (!this.operation.detailRequest) { this.page.set(null); this.review.set(null); }
     try {
       const acknowledged = await ipc.cancel_git_operation({ operationId: this.operation.id });
       if (!acknowledged && !this.destroyed) this.error.set('Cancellation is not yet acknowledged; the result will be discarded.');

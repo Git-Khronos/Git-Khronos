@@ -1,7 +1,7 @@
 # Git Khronos
 
 <p align="center">
-  <img src="apps/desktop/src-tauri/icons/icon.png" alt="Git Khronos application icon" width="112" />
+  <img src="apps/desktop/src-tauri/icons/icon.svg" alt="Git Khronos application icon" width="112" />
 </p>
 
 <p align="center">

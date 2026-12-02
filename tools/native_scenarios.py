@@ -2410,6 +2410,86 @@ def hosted_paging_and_decisions(driver, fixtures, original_repository, report):
         open_ui(driver, original_repository)
 
 
+def hosted_workflow_jobs(driver, fixtures, original_repository, report):
+    repository = fixtures.repository("hosted-workflow-jobs", commits=1)
+    request_log = fixtures.hosting_gate / "requests.jsonl"
+    request_start = len(request_log.read_text().splitlines()) if request_log.exists() else 0
+    fixtures.git(repository, "remote", "add", "origin", "https://github.com/owned-fixture/native-repo.git")
+    oid = fixtures.git(repository, "rev-parse", "HEAD")
+    config = fixtures.hosting_gate / "config.json"
+    config.write_text(json.dumps({"repository": "owned-fixture/native-repo", "oid": oid}))
+    before_refs = fixtures.git(repository, "show-ref")
+    try:
+        repo_id = open_ui(driver, repository)
+        selection = {"repository": "owned-fixture/native-repo", "runId": "1", "runAttempt": 2, "headOid": oid}
+        detail = driver.invoke("load_hosted_workflow_jobs", repoId=repo_id, remote="origin", selection=selection,
+                               page=1, operationId=str(uuid.uuid4()))
+        assert detail["runAttempt"] == 2 and detail["runConclusion"] == "cancelled"
+        assert [job["name"] for job in detail["jobs"]][:1] == ["owned-renderer"]
+        failed = detail["jobs"][0]
+        assert [step["name"] for step in failed["steps"] if step["conclusion"] == "failure"] == ["owned-unit-tests"]
+        assert failed["url"] == "https://github.com/owned-fixture/native-repo/actions/runs/1/job/9002"
+        first = driver.invoke("load_hosted_workflow_jobs", repoId=repo_id, remote="origin",
+                              selection=selection | {"runAttempt": 1}, page=1, operationId=str(uuid.uuid4()))
+        assert [job["name"] for job in first["jobs"]] == ["owned-first-attempt-job"]
+        for bad in [selection | {"runId": "01"}, selection | {"headOid": "d" * 40}, selection | {"repository": "other/repo"}]:
+            try:
+                driver.invoke("load_hosted_workflow_jobs", repoId=repo_id, remote="origin", selection=bad,
+                              page=1, operationId=str(uuid.uuid4()))
+                raise AssertionError("Mismatched workflow selection unexpectedly succeeded")
+            except RuntimeError as error:
+                assert "hosting" in str(error), str(error)
+        report["scenarios"].append("native-hosted-workflow-jobs-pin-attempt-and-reject-mismatches")
+        hold, started = fixtures.hosting_gate / "hold", fixtures.hosting_gate / "started"
+        started.unlink(missing_ok=True)
+        hold.touch()
+        operation = str(uuid.uuid4())
+        try:
+            driver.script("""
+              window.__ownedJobsCancel = {done: false};
+              window.__TAURI_INTERNALS__.invoke('load_hosted_workflow_jobs', arguments[0]).then(
+                value => { window.__ownedJobsCancel = {done: true, value}; },
+                error => { window.__ownedJobsCancel = {done: true, error}; });
+            """, dict(repoId=repo_id, remote="origin", selection=selection, page=1, operationId=operation))
+            deadline = time.monotonic() + 3
+            while not started.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert started.exists(), "Owned workflow CLI did not reach its gate"
+            pid = int(started.read_text())
+            assert driver.invoke("cancel_git_operation", operationId=operation) is True
+            driver.wait("return window.__ownedJobsCancel?.done", 3)
+            assert driver.script("return window.__ownedJobsCancel.error.kind") == "operationCancelled"
+            assert not Path(f"/proc/{pid}").exists(), "Cancelled workflow CLI was not reaped"
+            report["scenarios"].append("native-hosted-workflow-jobs-cancellation-reaps-owned-cli")
+        finally:
+            hold.unlink(missing_ok=True)
+        driver.click('.workspace-toggle')
+        driver.click_scrolled_text('.workspace-menu-actions button', 'Reviews and checks', wait_for_ready=True)
+        driver.wait("return !!document.querySelector('gk-hosting-panel #hosting-section')")
+        driver.script("""
+          const select = document.querySelector('gk-hosting-panel #hosting-section');
+          select.value = 'workflows'; select.dispatchEvent(new Event('change', {bubbles: true}));
+        """)
+        driver.click_text('gk-hosting-panel button', 'Load from GitHub')
+        driver.wait("return document.querySelector('gk-hosting-panel')?.textContent.includes('Owned workflow')")
+        driver.click_text('gk-hosting-panel button', 'View jobs for #1')
+        driver.wait("return document.querySelector('gk-hosting-panel [data-workflow-detail]')?.textContent.includes('owned-unit-tests')")
+        text = driver.script("return document.querySelector('gk-hosting-panel [data-workflow-detail]').textContent")
+        assert "attempt 2" in text and "owned-renderer" in text and "Open job log on GitHub" in text
+        driver.click_text('gk-hosting-panel button', 'Back to runs')
+        driver.wait("return !document.querySelector('gk-hosting-panel [data-workflow-detail]')")
+        driver.click_text('gk-workspace-center header button', 'Close')
+        assert fixtures.git(repository, "show-ref") == before_refs
+        requests = [json.loads(line) for line in request_log.read_text().splitlines()[request_start:]]
+        assert requests and all(item["method"] == "GET" and item["cwd"] != str(repository) for item in requests)
+        assert not any("/logs" in item["endpoint"] or "rerun" in item["endpoint"] for item in requests)
+        report["scenarios"].append("native-hosted-workflow-jobs-visible-click-reads-selected-attempt")
+    finally:
+        driver.script("document.querySelector('gk-workspace-center header button')?.click()")
+        fixtures.git(repository, "remote", "remove", "origin")
+        open_ui(driver, original_repository)
+
+
 def hosted_reviewed_writes(driver, fixtures, original_repository, report):
     repository = fixtures.repository("hosted-reviewed-writes", commits=2)
     fixtures.git(repository, "branch", "feature")
@@ -3557,6 +3637,7 @@ def toolkit_workspace(driver, fixtures, repository, report, enter_phase):
     rebase_row_keyboard_preview(driver, fixtures, repository, report)
     enter_phase("toolkit-hosted-review-decisions")
     hosted_paging_and_decisions(driver, fixtures, repository, report)
+    hosted_workflow_jobs(driver, fixtures, repository, report)
     hosted_reviewed_writes(driver, fixtures, repository, report)
     enter_phase("toolkit-workspace-and-references")
     workspace_center_workflows(driver, fixtures, repository, report)

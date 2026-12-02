@@ -1761,6 +1761,16 @@ the user, and are not redistributed with Khronos.
 Requirements and original behavioral fixtures derive from public response
 semantics. No provider source code or proprietary implementation was used.
 
+## Workflow run jobs and steps
+
+- https://docs.github.com/en/rest/actions/workflow-runs (run attempts)
+- https://docs.github.com/en/rest/actions/workflow-jobs (jobs, steps, pagination)
+- https://docs.github.com/en/actions/how-tos/monitor-workflows/use-workflow-run-logs
+  (job log pages opened in the browser)
+
+Used for read-only job/step metadata and link validation. No source code, UI
+text or assets copied.
+
 ## Additional public capability discovery
 
 - https://help.gitkraken.com/gitkraken-desktop/linking/
