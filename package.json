@@ -18,6 +18,7 @@
     "lint": "nx run-many -t lint",
     "check": "nx run-many -t check",
     "tauri": "tauri",
+    "icons:generate": "tauri icon apps/desktop/src-tauri/icons/icon.svg --output apps/desktop/src-tauri/icons",
     "tauri:build": "nx run desktop:tauri-build"
   },
   "dependencies": {

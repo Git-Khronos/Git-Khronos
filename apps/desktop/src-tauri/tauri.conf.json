@@ -4,9 +4,9 @@
   "version": "0.1.11",
   "identifier": "org.gitkhronos.desktop",
   "build": {
-    "beforeDevCommand": "pnpm nx run desktop:serve -- --host 127.0.0.1",
+    "beforeDevCommand": "pnpm icons:generate && pnpm nx run desktop:serve -- --host 127.0.0.1",
     "devUrl": "http://127.0.0.1:4200",
-    "beforeBuildCommand": "pnpm nx run desktop:build --output-style=stream",
+    "beforeBuildCommand": "pnpm icons:generate && pnpm nx run desktop:build --output-style=stream",
     "beforeBundleCommand": "node tools/prepare-linux-package.mjs",
     "frontendDist": "../../../dist/apps/desktop/browser"
   },

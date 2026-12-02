@@ -2218,6 +2218,27 @@ test('both Linux bundle formats include the generated catalog from the preparati
   }
 });
 
+test('native builds generate platform icons from the tracked master SVG', async () => {
+  const packageJson = JSON.parse(await readFile(join(repositoryRoot, 'package.json'), 'utf8'));
+  const config = JSON.parse(await readFile(join(repositoryRoot, 'apps/desktop/src-tauri/tauri.conf.json'), 'utf8'));
+  const gitignore = await readFile(join(repositoryRoot, '.gitignore'), 'utf8');
+  const nx = JSON.parse(await readFile(join(repositoryRoot, 'nx.json'), 'utf8'));
+  const taskfile = await readFile(join(repositoryRoot, 'Taskfile.yml'), 'utf8');
+
+  assert.equal(packageJson.scripts['icons:generate'],
+    'tauri icon apps/desktop/src-tauri/icons/icon.svg --output apps/desktop/src-tauri/icons');
+  assert.match(config.build.beforeDevCommand, /^pnpm icons:generate && /);
+  assert.match(config.build.beforeBuildCommand, /^pnpm icons:generate && /);
+  for (const output of ['*.png', '*.ico', '*.icns', 'android/', 'ios/']) {
+    assert.ok(gitignore.includes(`apps/desktop/src-tauri/icons/${output}`), `expected ${output} to be ignored`);
+  }
+  for (const extension of ['png', 'ico', 'icns']) {
+    assert.ok(nx.namedInputs.production.includes(`!{projectRoot}/src-tauri/icons/**/*.${extension}`));
+    assert.ok(taskfile.includes(`exclude: apps/desktop/src-tauri/icons/**/*.${extension}`));
+  }
+  assert.ok(taskfile.includes('apps/desktop/src-tauri/icons/icon.svg'));
+});
+
 test('package verification rejects the development-only IPC exporter', async (t) => {
   const { put, build, verify } = await packagePayloadFixture(t);
   build();

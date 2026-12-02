@@ -5,6 +5,12 @@ dist/
 .task/
 target/
 apps/desktop/src-tauri/target/
+# Native icon formats are generated from the tracked master SVG by Tauri builds.
+/apps/desktop/src-tauri/icons/*.png
+/apps/desktop/src-tauri/icons/*.ico
+/apps/desktop/src-tauri/icons/*.icns
+/apps/desktop/src-tauri/icons/android/
+/apps/desktop/src-tauri/icons/ios/
 *.log
 playwright-report/
 .playwright-mcp/

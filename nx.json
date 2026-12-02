@@ -8,7 +8,10 @@
     ],
     "production": [
       "default",
-      "!{projectRoot}/**/*.spec.ts"
+      "!{projectRoot}/**/*.spec.ts",
+      "!{projectRoot}/src-tauri/icons/**/*.png",
+      "!{projectRoot}/src-tauri/icons/**/*.ico",
+      "!{projectRoot}/src-tauri/icons/**/*.icns"
     ],
     "rust": [
       "{workspaceRoot}/Cargo.toml",

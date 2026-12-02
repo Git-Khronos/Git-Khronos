@@ -8,11 +8,13 @@
   </defs>
   <rect width="512" height="512" rx="116" fill="#11111c"/>
   <circle cx="256" cy="256" r="158" fill="#1c1b2c" stroke="url(#khronos-ring)" stroke-width="28"/>
-  <path d="M256 256V151M256 256l82-62M256 256l-67 93" fill="none" stroke="#edf3f1" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M189 349v48h-54" fill="none" stroke="#55dfb5" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="256" cy="151" r="22" fill="#11111c" stroke="#a98cff" stroke-width="12"/>
-  <circle cx="338" cy="194" r="22" fill="#11111c" stroke="#55dfb5" stroke-width="12"/>
-  <circle cx="189" cy="349" r="22" fill="#11111c" stroke="#7fbeff" stroke-width="12"/>
-  <circle cx="135" cy="397" r="18" fill="#11111c" stroke="#55dfb5" stroke-width="10"/>
+  <!-- A commit graph shaped as a K: one trunk, two branches, and a shared fork. -->
+  <path d="M256 126v260" fill="none" stroke="#edf3f1" stroke-width="26" stroke-linecap="round"/>
+  <path d="M256 256l112-88" fill="none" stroke="#a98cff" stroke-width="26" stroke-linecap="round"/>
+  <path d="M256 256l112 88" fill="none" stroke="#55dfb5" stroke-width="26" stroke-linecap="round"/>
+  <circle cx="256" cy="126" r="20" fill="#11111c" stroke="#edf3f1" stroke-width="11"/>
+  <circle cx="368" cy="168" r="20" fill="#11111c" stroke="#a98cff" stroke-width="11"/>
+  <circle cx="368" cy="344" r="20" fill="#11111c" stroke="#55dfb5" stroke-width="11"/>
+  <circle cx="256" cy="386" r="20" fill="#11111c" stroke="#edf3f1" stroke-width="11"/>
   <circle cx="256" cy="256" r="25" fill="#edf3f1"/>
 </svg>

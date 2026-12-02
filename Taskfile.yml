@@ -175,6 +175,11 @@ tasks:
       - tsconfig*.json
       - .cargo/**/*
       - apps/desktop/**/*
+      # Tauri CLI outputs are derived; only the master SVG belongs in the build identity.
+      - exclude: apps/desktop/src-tauri/icons/**/*.png
+      - exclude: apps/desktop/src-tauri/icons/**/*.ico
+      - exclude: apps/desktop/src-tauri/icons/**/*.icns
+      - apps/desktop/src-tauri/icons/icon.svg
       - exclude: apps/desktop/src-tauri/gen/**/*
       - exclude: apps/desktop/src-tauri/target/**/*
       # Cargo packages binaries, not the separate integration test targets.
