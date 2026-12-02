@@ -35,7 +35,7 @@ interface MediaOperation {
               <button type="button" [attr.aria-pressed]="view() === option.value" (click)="view.set(option.value)">{{ option.label }}</button>
             }
           </div>
-          @if (hasRaster()) {
+          @if (hasImage()) {
             <div role="group" aria-label="Image scale">
               <button type="button" [attr.aria-pressed]="zoom() === null" (click)="zoom.set(null)">Fit images</button>
               <button type="button" [attr.aria-pressed]="zoom() === 1" (click)="zoom.set(1)">Actual size</button>
@@ -73,7 +73,7 @@ interface MediaOperation {
                   @if (imageSizes()[entry.position]; as size) { <p class="caption">Displayed orientation: {{ size.width }} × {{ size.height }} px</p> }
                 }
               } @else if (entry.side.state === 'text') {
-                <p class="notice">{{ showWorkingText() && entry.position === 'After' ? 'Working text is shown above when available.' : 'Text content is available in the Diff view. SVG remains text.' }}</p>
+                <p class="notice">{{ showWorkingText() && entry.position === 'After' ? 'Working text is shown above when available.' : 'Text content is available in the Diff view.' }}</p>
               } @else if (entry.side.state === 'binary') {
                 <p class="notice">Binary content. No image preview is available for this format.</p>
               } @else if (entry.side.state === 'absent') {
@@ -84,7 +84,7 @@ interface MediaOperation {
                 <p class="notice">Submodule reference. Use the submodule workflow to inspect it.</p>
               } @else if (entry.side.state === 'unmerged') {
                 <p class="notice">Unresolved index entries. Use conflict resolution to select a side.</p>
-              } @else if (entry.side.state === 'raster') {
+              } @else if (entry.side.state === 'raster' || entry.side.state === 'svg') {
                 <p class="notice error" role="alert">Image response is invalid. Reload content to try again.</p>
               }
             </article>
@@ -136,7 +136,7 @@ export class FileMediaComponent {
       ...(this.view() !== 'before' ? [{ position: 'After', side: data.after }] : []),
     ] : [];
   });
-  readonly hasRaster = computed(() => !!this.content() && [this.content()!.before, this.content()!.after].some(side => side.state === 'raster'));
+  readonly hasImage = computed(() => !!this.content() && [this.content()!.before, this.content()!.after].some(side => side.state === 'raster' || side.state === 'svg'));
   private generation = 0;
   private operation: MediaOperation | null = null;
 
@@ -213,16 +213,19 @@ export class FileMediaComponent {
     }
   }
   changeZoom(direction: number): void { this.zoom.set(Math.max(.25, Math.min(8, (this.zoom() ?? 1) * (direction > 0 ? 2 : .5)))); }
-  typeLabel(side: FileMediaSide): string { return side.raster?.mime ?? ({ absent: 'Absent', text: 'Text', binary: 'Binary', raster: 'Image', invalidRaster: 'Invalid image', overLimit: 'Preview limit', symbolicLink: 'Symbolic link', submodule: 'Submodule', unmerged: 'Unmerged', unavailable: 'Unavailable', lfsPointer: 'Git LFS pointer' }[side.state]); }
+  typeLabel(side: FileMediaSide): string { return side.raster?.mime ?? ({ absent: 'Absent', text: 'Text', binary: 'Binary', raster: 'Image', svg: 'SVG image', invalidRaster: 'Invalid image', overLimit: 'Preview limit', symbolicLink: 'Symbolic link', submodule: 'Submodule', unmerged: 'Unmerged', unavailable: 'Unavailable', lfsPointer: 'Git LFS pointer' }[side.state]); }
   private readonly imageUrls = new WeakMap<FileMediaSide, string | null>();
   safeImage(side: FileMediaSide): string | null {
     if (this.imageUrls.has(side)) return this.imageUrls.get(side)!;
     const url = side.dataUrl;
     const raster = side.raster;
-    const safe = side.state === 'raster' && raster && Number.isInteger(raster.width) && Number.isInteger(raster.height)
+    const safeRaster = side.state === 'raster' && raster && Number.isInteger(raster.width) && Number.isInteger(raster.height)
       && raster.width > 0 && raster.height > 0 && raster.width <= 16384 && raster.height <= 16384 && raster.width * raster.height <= 40_000_000
       && url && url.length <= 11_184_920 && /^data:image\/(?:png|jpeg|gif|webp|bmp|x-icon);base64,[A-Za-z0-9+/]*={0,2}$/.test(url)
       && url.startsWith('data:' + raster.mime + ';base64,') ? url : null;
+    const safeSvg = side.state === 'svg' && url && url.length <= 5_592_434
+      && /^data:image\/svg\+xml;base64,[A-Za-z0-9+/]*={0,2}$/.test(url) ? url : null;
+    const safe = safeRaster ?? safeSvg;
     this.imageUrls.set(side, safe);
     return safe;
   }

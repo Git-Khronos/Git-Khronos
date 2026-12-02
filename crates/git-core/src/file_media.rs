@@ -1,9 +1,11 @@
-//! Selected-side presentation metadata. Raster bytes are never transcoded here.
+//! Selected-side presentation metadata. Image bytes are never transcoded here.
 use super::*;
 use base64::Engine;
 
 pub const MAX_PREVIEW_DIMENSION: u32 = 16_384;
 pub const MAX_PREVIEW_PIXELS: u64 = 40_000_000;
+const MAX_SVG_PREVIEW_BYTES: usize = 4 * 1024 * 1024;
+const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -12,6 +14,7 @@ pub enum FileMediaState {
     Text,
     Binary,
     Raster,
+    Svg,
     InvalidRaster,
     OverLimit,
     SymbolicLink,
@@ -47,7 +50,7 @@ pub struct FileMediaSide {
     /// Decimal text preserves large declared lengths across the JavaScript boundary.
     pub size: Option<String>,
     pub raster: Option<RasterMetadata>,
-    /// A closed MIME allowlist and bounded bytes produce this URI. No SVG/HTML.
+    /// Only bounded raster bytes or well-formed SVG documents produce an image URI.
     pub data_url: Option<String>,
     pub lfs: Option<FileLfsPointer>,
     pub message: Option<String>,
@@ -156,6 +159,95 @@ fn raster_mime(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// Accept only well-formed UTF-8 SVG documents in the SVG namespace. SVG stays
+/// in an `<img>` image context in the renderer; it is never inserted as markup or
+/// opened as a document. In image context browsers disable scripting and external
+/// resource loads. Reject DTDs and processing instructions before creating a URI.
+fn svg_root(element: &quick_xml::events::BytesStart<'_>) -> bool {
+    let qualified_name = element.name();
+    if qualified_name.local_name().as_ref() != "svg" {
+        return false;
+    }
+    let qualified_name = qualified_name.as_ref();
+    let namespace_attribute = qualified_name.split_once(':').map_or_else(
+        || "xmlns".to_owned(),
+        |(prefix, _)| format!("xmlns:{prefix}"),
+    );
+    let mut matched_namespace = false;
+    for attribute in element.attributes() {
+        let Ok(attribute) = attribute else {
+            return false;
+        };
+        if attribute.key.as_ref() == namespace_attribute {
+            // Requiring the canonical literal URI keeps this check strict
+            // without expanding attacker-provided XML entities.
+            matched_namespace = attribute.value.as_ref() == SVG_NAMESPACE;
+        }
+    }
+    matched_namespace
+}
+
+fn is_svg_image(bytes: &[u8]) -> bool {
+    if bytes.is_empty() || bytes.len() > MAX_SVG_PREVIEW_BYTES {
+        return false;
+    }
+    let Ok(source) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    let mut reader = quick_xml::Reader::from_str(source);
+    reader.config_mut().trim_text(true);
+    let mut saw_root = false;
+    let mut root_closed = false;
+    let mut depth = 0usize;
+    loop {
+        match reader.read_event() {
+            Ok(quick_xml::events::Event::Start(element)) => {
+                if depth == 0 && (saw_root || root_closed) {
+                    return false;
+                }
+                if !saw_root {
+                    if !svg_root(&element) {
+                        return false;
+                    }
+                    saw_root = true;
+                }
+                depth += 1;
+            }
+            Ok(quick_xml::events::Event::Empty(element)) => {
+                if depth == 0 {
+                    if saw_root || root_closed || !svg_root(&element) {
+                        return false;
+                    }
+                    saw_root = true;
+                    root_closed = true;
+                }
+            }
+            Ok(quick_xml::events::Event::End(_)) => {
+                let Some(next_depth) = depth.checked_sub(1) else {
+                    return false;
+                };
+                depth = next_depth;
+                if depth == 0 {
+                    root_closed = true;
+                }
+            }
+            Ok(quick_xml::events::Event::DocType(_) | quick_xml::events::Event::PI(_)) => {
+                return false;
+            }
+            Ok(quick_xml::events::Event::Decl(_)) if saw_root => return false,
+            Ok(quick_xml::events::Event::Text(text))
+                if depth == 0 && !text.as_ref().trim().is_empty() =>
+            {
+                return false;
+            }
+            Ok(quick_xml::events::Event::CData(_)) if depth == 0 => return false,
+            Ok(quick_xml::events::Event::Eof) => return saw_root && root_closed && depth == 0,
+            Ok(_) => {}
+            Err(_) => return false,
+        }
+    }
+}
+
 fn present(side: FileComparisonSide) -> FileMediaSide {
     let mut result = FileMediaSide {
         label: side.label,
@@ -241,6 +333,14 @@ fn present(side: FileComparisonSide) -> FileMediaSide {
             }
             Err(_) => result.message = Some("Image metadata is incomplete or invalid.".into()),
         }
+        return result;
+    }
+    if is_svg_image(&bytes) {
+        result.state = FileMediaState::Svg;
+        result.data_url = Some(format!(
+            "data:image/svg+xml;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(bytes)
+        ));
         return result;
     }
     if !bytes.contains(&0) && std::str::from_utf8(&bytes).is_ok() {

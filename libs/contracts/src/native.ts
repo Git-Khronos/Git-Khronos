@@ -133,10 +133,10 @@ export type FileMediaSide = { label: string; path: string; state: FileMediaState
  */
 size: string | null; raster: RasterMetadata | null;
 /**
- * A closed MIME allowlist and bounded bytes produce this URI. No SVG/HTML.
+ * Only bounded raster bytes or well-formed SVG documents produce an image URI.
  */
 dataUrl: string | null; lfs: FileLfsPointer | null; message: string | null }
-export type FileMediaState = "absent" | "text" | "binary" | "raster" | "invalidRaster" | "overLimit" | "symbolicLink" | "submodule" | "unmerged" | "unavailable" | "lfsPointer"
+export type FileMediaState = "absent" | "text" | "binary" | "raster" | "svg" | "invalidRaster" | "overLimit" | "symbolicLink" | "submodule" | "unmerged" | "unavailable" | "lfsPointer"
 export type FileToolCleanupReview = { copyDirectory: string | null; sides: FileToolSideReview[]; outputBytes: number | null }
 export type FileToolLaunchReview = { profileId: string; profileName: string; role: ToolRole; executable: string; arguments: string[]; repositoryPath: string; sides: FileToolSideReview[] }
 export type FileToolMergeStageResult = { confirmed: boolean; error: AppError | null; warning: string | null }

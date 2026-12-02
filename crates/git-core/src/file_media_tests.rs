@@ -132,15 +132,60 @@ fn zero_excessive_edges_and_pixel_counts_are_refused_before_browser_payload_crea
 }
 
 #[test]
-fn text_svg_and_binary_are_metadata_only_and_never_gain_an_active_document_url() {
+fn valid_svg_is_renderable_as_an_image_but_xml_documents_are_not_accepted_as_svg() {
+    let svg = br#"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="red"/></svg>"#;
+    let view = present(selected(svg, "artwork.svg"));
+    assert_eq!(view.state, FileMediaState::Svg);
+    assert_eq!(
+        base64::engine::general_purpose::STANDARD
+            .decode(
+                view.data_url
+                    .unwrap()
+                    .strip_prefix("data:image/svg+xml;base64,")
+                    .unwrap()
+            )
+            .unwrap(),
+        svg
+    );
+    let prefixed = br#"<s:svg xmlns:s="http://www.w3.org/2000/svg"/>"#;
+    assert_eq!(
+        present(selected(prefixed, "prefixed.svg")).state,
+        FileMediaState::Svg
+    );
+}
+
+#[test]
+fn unsafe_or_invalid_xml_and_oversized_svg_never_gain_an_image_url() {
+    for bytes in [
+        br#"<!DOCTYPE svg [<!ENTITY x "x">]><svg xmlns="http://www.w3.org/2000/svg"/>"#.as_slice(),
+        br#"<?xml-stylesheet href="https://example.test/a.css"?><svg xmlns="http://www.w3.org/2000/svg"/>"#,
+        br#"<html xmlns="http://www.w3.org/2000/svg"/>"#,
+        br#"<svg xmlns="urn:not-svg"/>"#,
+        br#"<evil:svg xmlns:evil="urn:not-svg" xmlns:safe="http://www.w3.org/2000/svg"/>"#,
+        br#"<svg xmlns="http://www.w3.org/2000/svg"><path></svg>"#,
+        br#"<svg xmlns="http://www.w3.org/2000/svg"/><svg xmlns="http://www.w3.org/2000/svg"/>"#,
+        br#"<svg xmlns="http://www.w3.org/2000/svg"/>extra"#,
+    ] {
+        let view = present(selected(bytes, "image.svg"));
+        assert_eq!(view.state, FileMediaState::Text);
+        assert!(view.data_url.is_none());
+    }
+    let oversized = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\">{}</svg>",
+        " ".repeat(MAX_SVG_PREVIEW_BYTES)
+    );
+    assert_eq!(
+        present(selected(oversized.as_bytes(), "large.svg")).state,
+        FileMediaState::Text
+    );
+}
+
+#[test]
+fn plain_text_and_binary_are_metadata_only() {
     for (bytes, expected) in [
         (b"plain text".as_slice(), FileMediaState::Text),
         (b"BM ordinary notes", FileMediaState::Text),
         (b"", FileMediaState::Text),
-        (
-            b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script>throw 1</script></svg>",
-            FileMediaState::Text,
-        ),
         (b"binary\0content", FileMediaState::Binary),
         (b"invalid utf8\xff", FileMediaState::Binary),
     ] {

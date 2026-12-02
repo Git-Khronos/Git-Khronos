@@ -26,6 +26,8 @@ def file_media_comparisons(driver, fixtures, original_repository, report):
         before_bytes[path] = (source / ('tiles.jpg' if name == 'png' else 'tiles.png')).read_bytes()
         after_bytes[path] = (source / file).read_bytes()
         (repository / path).write_bytes(before_bytes[path])
+    base_svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="blue"/></svg>'
+    (repository / 'svg-image').write_bytes(base_svg)
     fixtures.git(repository, 'add', '--all')
     fixtures.git(repository, 'commit', '-qm', 'Owned before-image fixtures')
     base = fixtures.git(repository, 'rev-parse', 'HEAD')
@@ -34,7 +36,9 @@ def file_media_comparisons(driver, fixtures, original_repository, report):
     dirty = dict(after_bytes)
     dirty['pointer-image'] = ('version https://git-lfs.github.com/spec/v1\noid sha256:'
                               + 'ab' * 32 + '\nsize 18446744073709551615\n').encode()
-    dirty['svg-image'] = b'<svg xmlns="http://www.w3.org/2000/svg"><script>throw 1</script></svg>'
+    dirty['svg-image'] = (b'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10">'
+                          b'<script>window.__ownedSvgScriptRan = true</script>'
+                          b'<rect width="20" height="10" fill="red"/></svg>')
     dirty['binary-image'] = b'owned\0binary'
     dirty['malformed-image'] = (source / 'tiles.png').read_bytes()[:24]
     for path, data in dirty.items():
@@ -96,7 +100,12 @@ def file_media_comparisons(driver, fixtures, original_repository, report):
         pointer = call('pointer-image')['after']
         assert pointer['state'] == 'lfsPointer' and pointer['dataUrl'] is None
         assert pointer['lfs'] == dict(sha256='ab' * 32, size='18446744073709551615')
-        assert call('svg-image')['after']['state'] == 'text'
+        svg_after = call('svg-image')['after']
+        assert svg_after['state'] == 'svg'
+        assert base64.b64decode(svg_after['dataUrl'].split(',', 1)[1], validate=True) == dirty['svg-image']
+        assert base64.b64decode(call('svg-image', dict(kind='commit', oid=base))['after']['dataUrl'].split(',', 1)[1], validate=True) == base_svg
+        assert base64.b64decode(call('svg-image', dict(kind='revisionWorktree', baseOid=base))['after']['dataUrl'].split(',', 1)[1], validate=True) == dirty['svg-image']
+        assert base64.b64decode(call('svg-image', dict(kind='workingTree', staged=True))['after']['dataUrl'].split(',', 1)[1], validate=True) == base_svg
         assert call('binary-image')['after']['state'] == 'binary'
         for bad_id, bad_path in [('expired-owned-media-session', 'image-png'), (repo_id, '../outside')]:
             try:
@@ -130,6 +139,17 @@ def file_media_comparisons(driver, fixtures, original_repository, report):
             driver.click('[aria-label="Close diff"]')
             driver.wait("return !document.querySelector('[aria-label=\"Diff viewer\"]')")
             report['scenarios'].append('native-ui-media-' + name + '-decode-fit-actual-size-and-single-side')
+
+        selector = '[aria-label="View changes in svg-image"]'
+        click_file(selector)
+        open_content()
+        driver.wait("""return (() => {
+          const image = document.querySelector('gk-file-media article[aria-label="After content"] img');
+          return image?.complete && image.naturalWidth === 20 && image.naturalHeight === 10;
+        })()""")
+        assert driver.script("return window.__ownedSvgScriptRan === undefined")
+        driver.click('[aria-label="Close diff"]')
+        report['scenarios'].append('native-ui-svg-renders-as-non-interactive-image')
 
         selector = '[aria-label="View changes in malformed-image"]'
         click_file(selector)

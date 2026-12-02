@@ -1965,8 +1965,13 @@ state. No external implementation, assets or new dependency were introduced.
 
 Used for independent content-based presentation and canonical pointer recognition.
 The original pointer parser never invokes an LFS filter, fetches an object or
-materializes a working file. SVG remains text. Dependency review and fixture
-provenance are recorded in third-party-code.md and assets.md.
+materializes a working file. SVG previews are separately validated as bounded
+UTF-8 XML in the SVG namespace and rendered only through an image element.
+The [MDN SVG-as-image guide](https://developer.mozilla.org/en-US/docs/Web/SVG/Guides/SVG_as_an_image)
+documents that scripts are disabled and external resources cannot load in this
+context. The MIT-licensed `quick-xml` parser is used only for structural
+validation; no third-party implementation or image asset was copied. Fixture
+provenance is recorded in third-party-code.md and assets.md.
 
 
 ## Independent repository links specification

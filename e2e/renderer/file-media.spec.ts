@@ -8,6 +8,12 @@ function raster(file = 'tiles.png', mime = 'image/png', width = 3, height = 2) {
     raster: { mime, width, height }, dataUrl: `data:${mime};base64,${bytes.toString('base64')}`, lfs: null, message: null };
 }
 
+function svg() {
+  const bytes = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><script>window.__imageSvgScriptRan = true</script><rect width="20" height="10" fill="red"/></svg>');
+  return { label: 'Selected commit', path: 'vector.svg', state: 'svg', oid: 'a'.repeat(40), size: String(bytes.length),
+    raster: null, dataUrl: `data:image/svg+xml;base64,${bytes.toString('base64')}`, lfs: null, message: null };
+}
+
 async function prepare(page: Page, side = raster(), mode = 'ready') {
   await page.goto('/');
   await expect(page.locator('.commit-row').first()).toBeVisible();
@@ -89,6 +95,18 @@ test('retains JPEG orientation and offers keyboard-operated fit, zoom and side c
   await expect(page.getByLabel('Image zoom', { exact: true })).toHaveText('Fit');
 });
 
+test('renders SVG in a non-interactive image context with fit and zoom controls', async ({ page }) => {
+  await prepare(page, svg());
+  const image = page.getByRole('region', { name: 'After image preview', exact: true }).getByRole('img');
+  await expect(image).toBeVisible();
+  await expect(image).toHaveJSProperty('naturalWidth', 20);
+  await expect(image).toHaveJSProperty('naturalHeight', 10);
+  await expect(page.getByText('SVG image', { exact: true })).toHaveCount(2);
+  expect(await page.evaluate(() => (window as any).__imageSvgScriptRan)).toBeUndefined();
+  await page.getByRole('button', { name: 'Actual size', exact: true }).click();
+  await expect(page.getByLabel('Image zoom', { exact: true })).toHaveText('100%');
+});
+
 test('reports actual browser decoding errors for a raster with a truncated body', async ({ page }) => {
   const side = raster();
   const bytes = readFileSync(resolve('crates/git-core/tests/fixtures/media/tiles.png'));
@@ -108,7 +126,7 @@ test('keeps readable and absent sides distinct from an unavailable object', asyn
   });
   await page.getByRole('button', { name: 'Reload content', exact: true }).click();
   await expect(page.getByText('File is absent on this side.', { exact: true })).toBeVisible();
-  await expect(page.getByText('Text content is available in the Diff view. SVG remains text.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Text content is available in the Diff view.', { exact: true })).toBeVisible();
   await expect(page.locator('gk-file-media').getByRole('img')).toHaveCount(0);
 });
 
