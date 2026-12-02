@@ -12,6 +12,15 @@ pleasant to use.
    Git command construction.
 4. Add tests for Git parsing and state-changing behavior.
 
+## CI failure feedback
+
+Renderer and Linux acceptance matrices stop unfinished siblings after the
+first required job fails. Open the failed job directly for its log and
+artifacts; unrelated jobs may still be running. A manually dispatched
+Desktop CI, Debian qualification, or renderer benchmark run can select
+**full-diagnostics** to finish every matrix job after a failure. This does
+not relax acceptance or publication checks.
+
 ## Local checks
 
 ```bash

@@ -351,7 +351,7 @@ test('packaged CI gates the native lanes on one verified archive and not on each
   assert.match(native, /name: jammy-ci-webdriver\n\s+path: \$\{\{ runner\.temp \}\}\/jammy-ci-webdriver/);
   assert.match(native, /bash tools\/install-ci-webdriver\.sh "\$RUNNER_TEMP\/jammy-ci-webdriver"/);
   assert.doesNotMatch(native, /cargo install|dtolnay\/rust-toolchain/);
-  assert.match(native, /fail-fast: false\n\s+matrix:\n\s+lane: .*'\["primary","toolkit-editing","toolkit-workspace","toolkit-operations","file-tools","signing-and-reviews","gitlab"\]' \|\| '\["primary","file-tools","signing-and-reviews","gitlab"\]'/);
+  assert.match(native, /fail-fast: \$\{\{ !inputs\.full-diagnostics \}\}\n\s+matrix:\n\s+lane: .*'\["primary","toolkit-editing","toolkit-workspace","toolkit-operations","file-tools","signing-and-reviews","gitlab"\]' \|\| '\["primary","file-tools","signing-and-reviews","gitlab"\]'/);
   assert.match(native, /Run packaged WebKitGTK acceptance\n\s+if: matrix\.lane == 'primary'/);
   assert.match(native, /uses: \.\/\.github\/actions\/qualification-git-lfs\n\s+with:\n\s+archive-directory: \$\{\{ runner\.temp \}\}\/jammy-ci-lfs/);
   assert.match(native, /if \[\[ "\$LFS_RESULT" != success \]\]; then[\s\S]*?exit 1/);
@@ -407,6 +407,8 @@ test('packaged CI gates the native lanes on one verified archive and not on each
   assert.match(ci, /run: bash tools\/run-ci-renderer-shard\.sh/);
   assert.match(benchmark, /run: bash tools\/run-ci-renderer-shard\.sh/);
   assert.match(benchmark, /on:\n  workflow_dispatch:/);
+  assert.match(ci, /fail-fast: \$\{\{ !inputs\.full-diagnostics \}\}\n\s+matrix:\n\s+shard:/);
+  assert.match(benchmark, /fail-fast: \$\{\{ !inputs\.full-diagnostics \}\}\n\s+matrix:\n\s+shard:/);
   assert.doesNotMatch(benchmark, /Jammy package|packaged-build|Checks and renderer acceptance|pull_request:|\n  push:/);
   assert.match(rendererRunner, /TIMEFORMAT='Renderer process timing: wall=%3R s user=%3U s system=%3S s'\ntime pnpm nx run desktop:e2e --output-style=stream --skipNxCache/);
   assert.match(ci, /shard: \[1, 2, 3, 4, 5, 6, 7, 8\]/);
@@ -446,7 +448,7 @@ test('packaged CI gates the native lanes on one verified archive and not on each
   await assert.rejects(readFile(githubEnv), { code: 'ENOENT' });
 });
 
-test('installed review diagnostics continue after a sibling failure without publishing qualification evidence', async () => {
+test('installed review diagnostics continue within a failed job without publishing qualification evidence', async () => {
   const workflow = (await readFile(join(repositoryRoot, '.github/workflows/linux-package-acceptance.yml'), 'utf8')).replaceAll('\r\n', '\n');
   const [ubuntu, debian] = workflow.split('\n  debian-runtime:\n');
   assert.ok(debian);
@@ -460,9 +462,26 @@ test('installed review diagnostics continue after a sibling failure without publ
     ['workspace', 'workspace-review'], ['files', 'file-review'], ['history', 'history-review'],
   ]);
   assert.match(ubuntu, /if: \$\{\{ success\(\) && matrix\.lane == 'publisher' \}\}[\s\S]*?name: debian-candidate-evidence-/);
-  assert.match(debian, /fail-fast: false/);
+  assert.match(debian, /fail-fast: \$\{\{ !inputs\.full-diagnostics \}\}/);
   assert.match(debian, /Verify installed GitLab workflows independently of smoke\n\s+if: \$\{\{ !cancelled\(\) && steps\.package_install\.outcome == 'success' \}\}/);
   assert.doesNotMatch(workflow, /\bcontinue-on-error:/);
+});
+
+test('CI matrices stop at the first required failure unless full diagnostics is selected', async () => {
+  for (const [file, matrixCount, callsAcceptance] of [
+    ['ci.yml', 2, true],
+    ['release.yml', 0, true],
+    ['renderer-benchmark.yml', 1, false],
+    ['linux-package-acceptance.yml', 2, false],
+  ]) {
+    const workflow = await readFile(join(repositoryRoot, '.github/workflows', file), 'utf8');
+    assert.match(workflow, /full-diagnostics:\n(?:        description: [^\n]+\n)?        type: boolean\n        default: false/, file);
+    const policies = Array.from(workflow.matchAll(/^ +fail-fast: (.+)$/gm), ([, policy]) => policy);
+    assert.deepEqual(policies, Array(matrixCount).fill('${{ !inputs.full-diagnostics }}'), file);
+    if (callsAcceptance) {
+      assert.match(workflow, /uses: \.\/\.github\/workflows\/linux-package-acceptance\.yml\n    with:\n      full-diagnostics: \$\{\{ inputs\.full-diagnostics == true \}\}/, file);
+    }
+  }
 });
 
 test('publisher-enabled Jammy acceptance uses independent runtime and publisher lanes', async () => {
@@ -1154,7 +1173,7 @@ esac
   assert.match(ubuntuWorkflow, /id: package_install[\s\S]*?check-linux-abi\.mjs "\$package"[\s\S]*?apt-get "\$\{apt_sources\[@\]\}" -o Acquire::Retries=2 install --yes --no-remove --no-install-recommends "\$package"/);
   assert.ok(debianWorkflow, 'Missing Debian runtime job');
   assert.match(debianWorkflow, /apt-get install --yes --no-remove "\$package"/);
-  assert.match(debianWorkflow, /strategy:\n      fail-fast: false\n      matrix:\n        debian:/);
+  assert.match(debianWorkflow, /strategy:\n      fail-fast: \$\{\{ !inputs\.full-diagnostics \}\}\n      matrix:\n        debian:/);
   const bootstrap = debianWorkflow.match(/      - name: Bootstrap tools for Debian container actions\n([\s\S]*?)(?=      - (?:name:|uses:))/)?.[1];
   assert.ok(bootstrap, 'Missing Debian container action prerequisites');
   assert.match(bootstrap, /compiler_tools=\(gcc libc6-dev\)/);

@@ -3,6 +3,10 @@ name: Renderer benchmark
 on:
   workflow_dispatch:
     inputs:
+      full-diagnostics:
+        description: Finish every matrix job after a failure to collect all results
+        type: boolean
+        default: false
       renderer-shards:
         description: Independent hosted runners
         required: true
@@ -33,7 +37,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
-      fail-fast: false
+      fail-fast: ${{ !inputs.full-diagnostics }}
       matrix:
         shard: ${{ fromJSON(inputs.renderer-shards == '4' && '[1,2,3,4]' || inputs.renderer-shards == '8' && '[1,2,3,4,5,6,7,8]' || '[1,2,3,4,5,6]') }}
     steps:

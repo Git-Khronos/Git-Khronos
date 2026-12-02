@@ -3,6 +3,10 @@ name: Qualify Debian release candidate
 on:
   workflow_dispatch:
     inputs:
+      full-diagnostics:
+        description: Finish every matrix job after a failure to collect all results
+        type: boolean
+        default: false
       release_tag:
         description: Existing stable version tag on main to build and qualify
         required: true
@@ -186,6 +190,7 @@ jobs:
     needs: debian
     uses: ./.github/workflows/linux-package-acceptance.yml
     with:
+      full-diagnostics: ${{ inputs.full-diagnostics == true }}
       artifact-name: debian-candidate-${{ github.run_attempt }}
       ref: ${{ needs.debian.outputs.commit }}
       expect-update-trust: true

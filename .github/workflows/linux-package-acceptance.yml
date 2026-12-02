@@ -3,6 +3,9 @@ name: Exact-artifact Linux acceptance
 on:
   workflow_call:
     inputs:
+      full-diagnostics:
+        type: boolean
+        default: false
       artifact-name:
         type: string
         required: true
@@ -23,7 +26,7 @@ jobs:
   runtime:
     name: Installed package on Ubuntu ${{ matrix.ubuntu }} (${{ matrix.lane }})
     strategy:
-      fail-fast: false
+      fail-fast: ${{ !inputs.full-diagnostics }}
       matrix:
         ubuntu: ["22.04", "24.04", "26.04"]
         lane: [runtime]
@@ -254,7 +257,7 @@ jobs:
     container:
       image: debian:${{ matrix.debian }}-slim
     strategy:
-      fail-fast: false
+      fail-fast: ${{ !inputs.full-diagnostics }}
       matrix:
         debian: ["12", "13"]
     timeout-minutes: 45
