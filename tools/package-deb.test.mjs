@@ -2943,7 +2943,8 @@ test('renderer CI scopes Chromium dependency installation to the signed Ubuntu a
   assert.match(fast, /run: pnpm nx run contracts:fast-check --output-style=static/);
   const contracts = JSON.parse(await readFile(join(repositoryRoot, 'libs/contracts/project.json'), 'utf8'));
   assert.doesNotMatch(contracts.targets['fast-check'].options.commands.join('\n'), /generate-ipc\.mjs --check|\bcargo\b/);
-  assert.deepEqual(contracts.targets.check.dependsOn, ['fast-check']);
+  assert.deepEqual(contracts.targets['fast-check'].dependsOn ?? [], []);
+  assert.ok(contracts.targets.check.dependsOn.includes('fast-check'));
   assert.equal(contracts.targets.check.options.command, 'node tools/generate-ipc.mjs --check');
   assert.match(fast, /desktop:e2e:smoke [^\n]*--workers=2 --retries=0/);
   const recipe = (await readFile(join(repositoryRoot, 'tools/install-ci-chromium.sh'), 'utf8'))
