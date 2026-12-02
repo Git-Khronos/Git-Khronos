@@ -121,7 +121,11 @@ for (const review of reviews) {
   });
 
   test(`${review} keeps Tab in the review and Escape dismisses it`, async ({ page }) => {
-    const modal = await openReview(page, review);
+    const opened = await openReview(page, review);
+    // The loading placeholder has its own Cancel button. Test wrapping on
+    // the rendered history review, not across the swap between the two.
+    const modal = review === 'history' ? page.locator('gk-history-review-dialog [aria-modal=true]') : opened;
+    await expect(modal).toBeVisible();
     if (review === 'publish') await expect(modal.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
     const controls = modal.locator('button:visible:not(:disabled), input:visible:not(:disabled), select:visible:not(:disabled), summary:visible, [tabindex="0"]:visible');
     await controls.last().focus();
