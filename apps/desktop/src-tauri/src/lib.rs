@@ -855,18 +855,51 @@ async fn open_with_linux_desktop(url: &str) -> Result<(), AppError> {
     }
     // Under WSL the user's browser lives on the Windows host; a Linux opener
     // is only a fallback.
-    let windows_browser = await_desktop_opener(
-        tokio::process::Command::new("rundll32.exe")
-            .args(["url.dll,FileProtocolHandler", url])
-            .spawn(),
-        std::time::Duration::from_millis(1_500),
-        browser_unavailable,
-    )
-    .await;
-    match windows_browser {
-        Ok(()) => Ok(()),
-        Err(_) => linux_browser().await,
+    if let Some(rundll) = windows_rundll32() {
+        let arguments = ["url.dll,FileProtocolHandler", url];
+        // Some WSL installs lose the binary-format handler for Windows
+        // programs, but the interop launcher still runs them.
+        for through_init in [true, false] {
+            let mut command = if through_init {
+                let mut command = tokio::process::Command::new("/init");
+                command.arg(&rundll);
+                command
+            } else {
+                tokio::process::Command::new(&rundll)
+            };
+            let opened = await_desktop_opener(
+                command.args(arguments).spawn(),
+                std::time::Duration::from_millis(1_500),
+                browser_unavailable,
+            )
+            .await;
+            if opened.is_ok() {
+                return opened;
+            }
+        }
     }
+    linux_browser().await
+}
+
+/// Locates the Windows host's `rundll32.exe` from the inherited PATH, which
+/// WSL populates with the host's system directory.
+#[cfg(target_os = "linux")]
+fn windows_rundll32() -> Option<std::path::PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    let found = std::env::split_paths(&path)
+        .filter(|entry| {
+            entry
+                .to_string_lossy()
+                .to_ascii_lowercase()
+                .trim_end_matches('/')
+                .ends_with("/windows/system32")
+        })
+        .map(|entry| entry.join("rundll32.exe"))
+        .find(|candidate| candidate.is_file());
+    found.or_else(|| {
+        let fallback = std::path::PathBuf::from("/mnt/c/Windows/System32/rundll32.exe");
+        fallback.is_file().then_some(fallback)
+    })
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
