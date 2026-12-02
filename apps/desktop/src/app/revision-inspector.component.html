@@ -4,7 +4,7 @@
 <ng-template #revisionChangedFiles let-source let-revision="revision" let-total="total" let-truncated="truncated" let-partialTotals="partialTotals" let-stats="stats">
   @let isComparison = source === 'comparison';
   @let emptyMessage = isComparison ? 'These commits have identical file trees' : 'This commit has no file changes';
-  <section class="commit-file-section" [class.comparison-files]="isComparison">
+  <section class="commit-file-section" [class.comparison-files]="isComparison" [class.files-open]="view.changedFilesOpen()">
     <div class="file-section-title"><button class="file-section-toggle" type="button" [attr.aria-expanded]="view.changedFilesOpen()" (click)="view.toggleChangedFiles()"><gk-icon [name]="view.changedFilesOpen() ? 'chevron-down' : 'chevron-right'" [size]="10" />Changed Files ({{ total }}{{ truncated ? '+' : '' }})</button><ng-container [ngTemplateOutlet]="recap()" [ngTemplateOutletContext]="{ $implicit: stats }" /></div>
     @if (view.changedFilesOpen()) {
       @let files = isComparison ? view.displayedComparisonFiles() : view.displayedCommitFiles();

@@ -9463,9 +9463,12 @@ test('keeps the commit inspector usable in a compact desktop window', async ({ p
   expect(await compactQuickActionLabels.evaluateAll((labels) => labels.every((label) => label.scrollWidth <= label.clientWidth))).toBe(true);
   const compactChangedFiles = inspector.locator('.commit-file-list .commit-file');
   await expect(compactChangedFiles).toHaveCount(3);
-  const compactFileListMaxHeight = await inspector.locator('.commit-file-list').evaluate((element) => Number.parseFloat(getComputedStyle(element).maxHeight));
-  const compactViewportHeight = await page.evaluate(() => window.innerHeight);
-  expect(compactFileListMaxHeight).toBeCloseTo(Math.min(320, Math.max(190, compactViewportHeight * .35)), 0);
+  const [compactFileListMaxHeight, compactFileListFlexGrow] = await inspector.locator('.commit-file-list').evaluate((element) => [
+    getComputedStyle(element).maxHeight,
+    getComputedStyle(element).flexGrow,
+  ]);
+  expect(compactFileListMaxHeight).toBe('none');
+  expect(compactFileListFlexGrow).toBe('1');
   const [secondChangedFile, compactCommitStatusBar] = await Promise.all([
     compactChangedFiles.nth(1).boundingBox(),
     page.locator('.statusbar').boundingBox(),

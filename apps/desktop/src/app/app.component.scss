@@ -210,6 +210,8 @@
 
 /* Commit panel */
 .detail-panel { position: relative; min-width: 0; overflow: auto; border-left: 1px solid var(--pane-edge); container-type: inline-size; }
+.detail-panel:has(> .revision-inspector-content) { display: flex; flex-direction: column; overflow: hidden; }
+.revision-inspector-content { min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; }
 .commit-panel.working-tree-inspector { display: flex; flex-direction: column; overflow: hidden; }
 .working-tree-inspector > .panel-title { flex: 0 0 auto; }
 .working-tree-scroll { min-height: 80px; flex: 1 1 auto; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }

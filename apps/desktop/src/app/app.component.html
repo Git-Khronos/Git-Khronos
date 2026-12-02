@@ -1481,19 +1481,21 @@
               </div>
             </div>
           }
-          @defer (on immediate) {
-            <gk-revision-inspector #revisionInspector [model]="revisionInspectorView"
-              [workingChanges]="repo.status.entryCount" [recap]="fileChangeRecap" />
-          } @loading {
-            <section class="revision-inspector-state" aria-label="Loading revision details">
-              <p role="status">Loading revision details…</p>
-            </section>
-          } @error {
-            <section class="revision-inspector-state" aria-label="Revision details unavailable">
-              <p role="alert">Revision details could not load. You can return to your working directory or restart Git Khronos to retry.</p>
-              <button type="button" (click)="returnFromRevisionInspectorFailure()">Return to working directory</button>
-            </section>
-          }
+          <div class="revision-inspector-content">
+            @defer (on immediate) {
+              <gk-revision-inspector #revisionInspector [model]="revisionInspectorView"
+                [workingChanges]="repo.status.entryCount" [recap]="fileChangeRecap" />
+            } @loading {
+              <section class="revision-inspector-state" aria-label="Loading revision details">
+                <p role="status">Loading revision details…</p>
+              </section>
+            } @error {
+              <section class="revision-inspector-state" aria-label="Revision details unavailable">
+                <p role="alert">Revision details could not load. You can return to your working directory or restart Git Khronos to retry.</p>
+                <button type="button" (click)="returnFromRevisionInspectorFailure()">Return to working directory</button>
+              </section>
+            }
+          </div>
         }
       </aside>
     </main>
