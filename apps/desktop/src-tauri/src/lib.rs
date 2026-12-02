@@ -797,26 +797,76 @@ async fn open_external_url(url: String) -> Result<(), AppError> {
     validate_external_url(&url)?;
 
     #[cfg(target_os = "linux")]
-    let child = tokio::process::Command::new("xdg-open").arg(&url).spawn();
+    {
+        open_with_linux_desktop(&url).await
+    }
     #[cfg(target_os = "macos")]
-    let child = tokio::process::Command::new("open").arg(&url).spawn();
+    {
+        let child = tokio::process::Command::new("open").arg(&url).spawn();
+        await_desktop_opener(
+            child,
+            std::time::Duration::from_millis(500),
+            browser_unavailable,
+        )
+        .await
+    }
     #[cfg(target_os = "windows")]
-    let child = tokio::process::Command::new("rundll32.exe")
-        .args(["url.dll,FileProtocolHandler", &url])
-        .spawn();
+    {
+        let child = tokio::process::Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", &url])
+            .spawn();
+        await_desktop_opener(
+            child,
+            std::time::Duration::from_millis(500),
+            browser_unavailable,
+        )
+        .await
+    }
     #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-    return Err(AppError {
-        kind: "externalUrlUnsupported".into(),
-        message: "Opening external links is not supported on this platform.".into(),
-        hint: None,
-    });
+    {
+        Err(AppError {
+            kind: "externalUrlUnsupported".into(),
+            message: "Opening external links is not supported on this platform.".into(),
+            hint: None,
+        })
+    }
+}
 
-    await_desktop_opener(
-        child,
-        std::time::Duration::from_millis(500),
+/// Determined once during startup so link opening never re-probes the host.
+#[cfg(target_os = "linux")]
+static WSL_HOST: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "linux")]
+fn running_under_wsl() -> bool {
+    *WSL_HOST.get_or_init(display_environment::running_under_wsl)
+}
+
+#[cfg(target_os = "linux")]
+async fn open_with_linux_desktop(url: &str) -> Result<(), AppError> {
+    let linux_browser = || {
+        await_desktop_opener(
+            tokio::process::Command::new("xdg-open").arg(url).spawn(),
+            std::time::Duration::from_millis(500),
+            browser_unavailable,
+        )
+    };
+    if !running_under_wsl() {
+        return linux_browser().await;
+    }
+    // Under WSL the user's browser lives on the Windows host; a Linux opener
+    // is only a fallback.
+    let windows_browser = await_desktop_opener(
+        tokio::process::Command::new("rundll32.exe")
+            .args(["url.dll,FileProtocolHandler", url])
+            .spawn(),
+        std::time::Duration::from_millis(1_500),
         browser_unavailable,
     )
-    .await
+    .await;
+    match windows_browser {
+        Ok(()) => Ok(()),
+        Err(_) => linux_browser().await,
+    }
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
@@ -4816,6 +4866,7 @@ pub fn run() {
         .setup(move |app| {
             #[cfg(target_os = "linux")]
             {
+                let _ = running_under_wsl();
                 renderer_recovery::install(app.handle());
                 display_environment::show_wsl_window_buttons();
                 if let Ok(directory) = app.path().app_config_dir()
