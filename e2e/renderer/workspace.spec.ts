@@ -9375,9 +9375,15 @@ test('gives a busy commit file list more room as the inspector grows and scrolls
   await page.setViewportSize({ width: 1366, height: 1150 });
   await expect.poll(() => list.evaluate(element => element.clientHeight)).toBeGreaterThan(shortHeight + 100);
   await expect.poll(() => list.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0);
+  const fileAtBottomEdge = () => list.evaluate(element => {
+    const bounds = element.getBoundingClientRect();
+    return !!document.elementFromPoint(bounds.left + bounds.width / 2, bounds.bottom - 2)?.closest('.commit-file');
+  });
+  await expect.poll(fileAtBottomEdge).toBe(true);
   await list.hover();
   await page.mouse.wheel(0, 520);
   await expect.poll(() => list.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  await expect.poll(fileAtBottomEdge).toBe(true);
   await expect(panel.getByText('Changed Files (70)')).toBeInViewport();
 });
 

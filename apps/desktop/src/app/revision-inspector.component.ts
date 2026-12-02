@@ -6,12 +6,13 @@ import { CommitReferenceStripComponent } from './commit-reference-strip.componen
 import { CommitSignatureComponent } from './commit-signature.component';
 import { IconComponent } from './icon.component';
 import { TextValueDirective } from './text-value.directive';
+import { ViewportSizeDirective } from './viewport-size.directive';
 
 /** On-demand presentation; checkout and review state remain in the app shell. */
 @Component({
   selector: 'gk-revision-inspector',
   imports: [DatePipe, NgTemplateOutlet, CommitEditFormComponent, CommitReferenceStripComponent,
-    CommitSignatureComponent, IconComponent, TextValueDirective],
+    CommitSignatureComponent, IconComponent, TextValueDirective, ViewportSizeDirective],
   templateUrl: './revision-inspector.component.html',
   styleUrl: './revision-inspector.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -24,7 +24,7 @@
       }
       @if (partialTotals) { <p class="commit-files-limit">Some files could not be counted. The file list is not shortened by the line-count limit.</p> }
       @if (truncated) { <div class="commit-files-limit">Showing the first {{ total }} changed files to keep this commit responsive.</div> }
-      <div class="commit-file-list" (scroll)="view.updateCommitFilesViewport($event)">
+      <div class="commit-file-list" gkViewportSize (gkViewportSize)="view.updateCommitFilesHeight($event)" (scroll)="view.updateCommitFilesViewport($event)">
         @let tree = view.workingTreeViewMode() === 'tree';
         @let window = view.revisionFileWindows[isComparison ? 'comparison' : 'commit']();
         <div class="virtual-file-spacer" [style.height.px]="window.topPadding" aria-hidden="true"></div>

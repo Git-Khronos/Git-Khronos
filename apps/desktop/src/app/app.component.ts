@@ -736,7 +736,6 @@ const WORKING_TREE_FILE_OVERSCAN_ROWS = 6;
 const GHOST_BRANCH_VISIT_LIMIT = 4_096;
 const RELATED_COMMIT_VISIT_LIMIT = 8_192;
 const COMMIT_FILE_ROW_HEIGHT = 36;
-const COMMIT_FILE_VIEWPORT_HEIGHT = 190;
 const COMMIT_FILE_OVERSCAN_ROWS = 4;
 const EMPTY_COMMITS: CommitSummary[] = [];
 
@@ -1726,6 +1725,7 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly fileFilter = signal('');
   protected readonly commitOidCopyFeedback = signal<{ oid: string; scope: string; status: 'copied' | 'failed' } | null>(null);
   private readonly commitFilesScrollTop = signal(0);
+  private readonly commitFilesViewportHeight = signal(0);
   private readonly workingTreeFilesScrollTop = { unstaged: signal(0), staged: signal(0) };
   private readonly referenceListScrollTop = {
     local: signal(0),
@@ -4326,7 +4326,7 @@ export class AppComponent implements OnInit, OnDestroy {
     treeRows: () => CommitFileDisplayRow[],
   ): VirtualWindow<CommitFileDisplayRow> {
     const windowFor = <T>(rows: T[]) => calculateVirtualWindow(
-      rows, this.commitFilesScrollTop(), COMMIT_FILE_VIEWPORT_HEIGHT,
+      rows, this.commitFilesScrollTop(), this.commitFilesViewportHeight(),
       COMMIT_FILE_ROW_HEIGHT, 0, COMMIT_FILE_OVERSCAN_ROWS,
     );
     if (this.workingTreeViewMode() === 'tree') return windowFor(treeRows());
@@ -10864,6 +10864,7 @@ export class AppComponent implements OnInit, OnDestroy {
     toggleWorkingTreeSort: this.toggleWorkingTreeSort.bind(this),
     updateCommitEditField: this.updateCommitEditField.bind(this),
     updateCommitFilesViewport: this.updateCommitFilesViewport.bind(this),
+    updateCommitFilesHeight: (height: number) => this.commitFilesViewportHeight.set(height),
     workingTreeSortAscending: this.workingTreeSortAscending,
     workingTreeViewMode: this.workingTreeViewMode,
   };
