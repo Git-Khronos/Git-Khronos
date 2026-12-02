@@ -12809,6 +12809,15 @@ export class AppComponent implements OnInit, OnDestroy {
       }
       return;
     }
+    if (action === 'pruneLfs') {
+      // Refreshing LFS status can redraw the same menu before activation.
+      // Keep that visit's read-only preview reachable, not a stale menu or write.
+      if (view.kind === 'lfs' && currentView?.kind === 'lfs' && currentView.visit === view.visit
+        && !view.busy && view.lfs.available && currentView.lfs.available) {
+        this.requestLfsPrune(opener);
+      }
+      return;
+    }
     if (currentView !== view) return;
     if (typeof action !== 'string') {
       if (action.kind === 'checkout') void this.checkoutFromToolbar(action.branch);
@@ -12824,7 +12833,6 @@ export class AppComponent implements OnInit, OnDestroy {
       case 'integrate': this.openIntegrationFromToolbarMenu(); break;
       case 'stashAll': this.toolbarOverlays.close('stash'); void this.stashCurrentChanges(); break;
       case 'pullLfs': void this.pullLfsObjects(); break;
-      case 'pruneLfs': this.requestLfsPrune(opener); break;
       case 'editSparse': this.openSparseCheckoutPreferences(); break;
       case 'reapplySparse': void this.reapplySparseCheckout(); break;
       case 'disableSparse': this.requestSparseCheckoutDisable(opener); break;

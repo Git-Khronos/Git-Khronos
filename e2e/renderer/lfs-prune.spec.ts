@@ -35,6 +35,41 @@ async function openClean(page: Page) {
 
 const calls = (page: Page) => page.evaluate(() => (window as any).__lfsPrune.calls.map((call: any) => call.command));
 
+for (const change of ['status refresh', 'menu reopened', 'LFS unavailable'] as const) {
+  test(`LFS cleanup review respects the originating menu after ${change}`, async ({ page }) => {
+    await setup(page);
+    const opener = page.getByRole('button', { name: 'Git LFS options' });
+    await opener.click();
+    const item = page.getByRole('menuitem', { name: /Clean LFS storage/ });
+    await item.evaluate((element, change) => element.addEventListener('click', () => {
+      const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+      const before = app.toolbarOptionsView();
+      const repo = app.git.repository();
+      if (change === 'menu reopened') {
+        app.toolbarOverlays.open({ kind: 'lfs', scope: before.visit.scope }, before.visit.returnFocus);
+      } else {
+        app.git.repositories.update((items: any[]) => items.map(item => item.id === repo.id ? {
+          ...item, lfs: { ...item.lfs, available: change !== 'LFS unavailable', trackedFiles: 3 },
+        } : item));
+      }
+      (window as any).__lfsMenuRefreshed = before !== app.toolbarOptionsView();
+    }, { capture: true, once: true }), change);
+    await item.click();
+    expect(await page.evaluate(() => (window as any).__lfsMenuRefreshed)).toBe(true);
+    const dialog = page.getByRole('alertdialog', { name: 'Remove unreferenced LFS objects?' });
+    if (change === 'status refresh') {
+      await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(opener).toBeFocused();
+      expect(await calls(page)).toEqual(['lfs_prune_preview']);
+    } else {
+      await expect(item).toBeVisible();
+      await expect(dialog).toHaveCount(0);
+      expect(await calls(page)).toEqual([]);
+    }
+  });
+}
+
 test('reviews exact unreferenced LFS objects before removing only that batch', async ({ page }) => {
   await setup(page);
   const { lfsOptions, dialog } = await openClean(page);

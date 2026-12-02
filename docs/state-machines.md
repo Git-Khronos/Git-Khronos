@@ -391,7 +391,9 @@ cannot initiate a push after leaving and returning. Native ref and destination
 leases still authorize the actual Git operation.
 
 LFS cleanup uses the same visit boundary for both the reviewed object list
-and retention-based prune. A retired preview cannot update a new visit.
+and retention-based prune. An LFS status redraw may open a read-only preview
+from the same still-enabled toolbar menu, but not from a closed or replaced
+menu. A retired preview cannot update a new visit.
 Branch publishing and remote removal also require the original checkout
 visit. The remote removal review owns its target and focus opener together,
 so replacing the review cannot leave either value from the old one.
