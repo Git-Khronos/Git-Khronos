@@ -29,12 +29,15 @@ pub enum HostingState {
 pub struct HostingQuery {
     pub page: u32,
     pub state: HostingState,
+    /// Workflow runs only: restrict the list to one branch name.
+    pub branch: Option<String>,
 }
 impl Default for HostingQuery {
     fn default() -> Self {
         Self {
             page: 1,
             state: HostingState::Open,
+            branch: None,
         }
     }
 }
@@ -678,6 +681,16 @@ fn list_endpoint(
             None,
         ));
     }
+    let branch = match (&query.branch, section) {
+        (None, _) => String::new(),
+        (Some(name), HostingSection::Workflows) => {
+            format!(
+                "&branch={}",
+                encode_branch(name).ok_or_else(invalid_branch)?
+            )
+        }
+        (Some(_), _) => return Err(invalid_branch()),
+    };
     let state = match query.state {
         HostingState::Open => "open",
         HostingState::Closed => "closed",
@@ -693,10 +706,31 @@ fn list_endpoint(
             query.page
         ),
         HostingSection::Workflows => format!(
-            "repos/{repository}/actions/runs?per_page={LIMIT}&page={}",
+            "repos/{repository}/actions/runs?per_page={LIMIT}&page={}{branch}",
             query.page
         ),
     })
+}
+fn invalid_branch() -> AppError {
+    AppError::new(
+        "hostingRequest",
+        "Workflow runs can be filtered only by a valid branch name.",
+        None,
+    )
+}
+fn encode_branch(name: &str) -> Option<String> {
+    if name.is_empty() || name.len() > 255 || name.chars().any(char::is_control) {
+        return None;
+    }
+    let mut encoded = String::with_capacity(name.len());
+    for byte in name.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    Some(encoded)
 }
 pub fn load_hosting_page(
     path: &Path,
@@ -1379,12 +1413,14 @@ mod tests {
         let query = HostingQuery {
             page: 2,
             state: HostingState::Closed,
+            branch: None,
         };
         let endpoint = list_endpoint("team/repo", HostingSection::PullRequests, &query).unwrap();
         assert!(endpoint.contains("state=closed") && endpoint.ends_with("page=2"));
         let query = HostingQuery {
             page: 3,
             state: HostingState::All,
+            branch: None,
         };
         assert!(
             list_endpoint("team/repo", HostingSection::Issues, &query)
@@ -1405,7 +1441,8 @@ mod tests {
                 HostingSection::Issues,
                 &HostingQuery {
                     page: 0,
-                    state: HostingState::Open
+                    state: HostingState::Open,
+                    branch: None,
                 },
                 &token
             )
@@ -1559,6 +1596,36 @@ mod tests {
         git(&["init", "-q"]);
         git(&["remote", "add", "origin", url]);
         path
+    }
+    #[test]
+    fn workflow_branch_filter_is_encoded_and_refused_outside_workflows() {
+        let query = |branch: &str| HostingQuery {
+            branch: Some(branch.into()),
+            ..HostingQuery::default()
+        };
+        let endpoint = list_endpoint(
+            "team/repo",
+            HostingSection::Workflows,
+            &query("feat/a b&x=1#é"),
+        )
+        .unwrap();
+        assert!(
+            endpoint.ends_with("&branch=feat%2Fa%20b%26x%3D1%23%C3%A9"),
+            "{endpoint}"
+        );
+        assert!(
+            list_endpoint(
+                "team/repo",
+                HostingSection::Workflows,
+                &HostingQuery::default()
+            )
+            .unwrap()
+            .ends_with("page=1")
+        );
+        for bad in ["", "a\nb", &"x".repeat(256)] {
+            assert!(list_endpoint("team/repo", HostingSection::Workflows, &query(bad)).is_err());
+        }
+        assert!(list_endpoint("team/repo", HostingSection::Issues, &query("main")).is_err());
     }
     #[test]
     fn workflow_jobs_refuse_invalid_requests_before_repository_or_network_access() {

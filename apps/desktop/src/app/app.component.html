@@ -433,6 +433,7 @@
           <button class="split-toggle" type="button" (click)="toggleToolbarOptions($event, 'push')" [disabled]="git.busy() || !currentBranch() || !currentRemote()" title="Push options" aria-label="Push options" aria-haspopup="menu" [attr.aria-controls]="pushMenuOpen() ? 'push-options-menu' : null" [attr.aria-expanded]="pushMenuOpen()"><gk-icon name="chevron-down" [size]="10" /></button>
           @if (pushMenuOpen()) { <ng-container [ngTemplateOutlet]="toolbarOptionsMenu" /> }
         </div>
+        <button class="tool-button" type="button" data-workflow-runs aria-label="Workflow runs" title="Workflow runs for the current branch" (click)="openWorkspaceCenter('hosting', null, 'workflows')" [disabled]="git.busy() || !hasGithubRemote() || git.browserPreview()"><span><gk-icon name="activity" /></span><small>Runs</small></button>
         <div class="toolbar-divider action-group-divider" aria-hidden="true"></div>
         <div class="toolbar-split" (click)="$event.stopPropagation()">
           <button class="tool-button split-main" type="button" aria-label="Create branch" aria-keyshortcuts="Control+B Meta+B" title="Create branch ({{ primaryShortcutKey }}+B)" (click)="openBranchCreator()" [disabled]="git.busy()"><span><gk-icon name="branch" /></span><small>Branch</small></button>
@@ -931,6 +932,7 @@
             <div class="reference-section-resizer" role="separator" tabindex="0" aria-label="Resize Stashes section" aria-controls="reference-section-stashes" aria-orientation="horizontal" [attr.aria-valuemin]="70" [attr.aria-valuemax]="420" [attr.aria-valuenow]="referenceSectionAriaHeight('stashes')" [attr.aria-valuetext]="referenceSectionAriaHeight('stashes') + ' pixels'" title="Drag or use Up/Down to resize · Shift for larger steps · Double-click to restore automatic sizing" (focus)="prepareReferenceSectionResize('stashes', $event)" (keydown)="handleReferenceSectionResizeKeydown('stashes', $event)" (dblclick)="resetReferenceSectionHeight('stashes', $event)" (pointerdown)="beginReferenceSectionResize('stashes', $event)"></div>
           }
         </div>
+        <gk-sidebar-runs (selected)="openRunFromSidebar($event)" />
         <div id="reference-section-submodules" class="reference-section submodule-section" [class.pane-hidden]="!referencePaneVisible('submodules')" [class.collapsed]="!submodulesOpen()" [class.maximized]="maximizedReferenceSection() === 'submodules'" [class.resized]="referenceSectionHeight('submodules') !== null" [style.height.px]="referenceSectionHeight('submodules')">
           <div class="sidebar-heading" (dblclick)="maximizeReferenceSection('submodules')" (contextmenu)="openReferencePaneMenu($event)">
             <button class="heading-toggle" type="button" [attr.aria-expanded]="submodulesOpen()" (click)="toggleReferenceSectionOpen('submodules')"><span><i><gk-icon [name]="submodulesOpen() ? 'chevron-down' : 'chevron-right'" [size]="11" /></i> Submodules</span><b>{{ visibleSubmodules().length }}</b></button>

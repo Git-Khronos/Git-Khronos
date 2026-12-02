@@ -129,7 +129,7 @@ test('pages lists and scopes open, closed and all queries without loading on sel
   await dialog.getByRole('button', { name: 'Load from GitHub', exact: true }).click();
   await expect(dialog).toContainText('closed · draft');
   const calls = await page.evaluate(() => (window as any).__hosting.calls.filter((call: any) => call.command === 'load_hosting_page'));
-  expect(calls.map((call: any) => call.args.query)).toEqual([{ page: 1, state: 'open' }, { page: 2, state: 'open' }, { page: 1, state: 'open' }, { page: 1, state: 'closed' }]);
+  expect(calls.map((call: any) => call.args.query)).toEqual([{ page: 1, state: 'open', branch: null }, { page: 2, state: 'open', branch: null }, { page: 1, state: 'open', branch: null }, { page: 1, state: 'closed', branch: null }]);
   await dialog.getByLabel('Record state', { exact: true }).selectOption('all');
   await dialog.getByRole('button', { name: 'Load from GitHub', exact: true }).click();
   await expect(dialog).toContainText('all · draft');
@@ -260,4 +260,55 @@ test('workflow detail never survives a changed remote or a closed dialog', async
   dialog = await open(page);
   await expect(dialog).not.toContainText('unit tests');
   await expect(dialog.getByRole('region', { name: 'Workflow run jobs', exact: true })).toHaveCount(0);
+});
+
+test('the Runs toolbar button opens workflow runs for the current branch and loads them once', async ({ page }) => {
+  await page.locator('[data-workflow-runs]').click();
+  const dialog = page.getByRole('dialog', { name: 'Workspace center', exact: true });
+  await expect(dialog.getByLabel('Hosted section', { exact: true })).toHaveValue('workflows');
+  await expect(dialog.getByRole('button', { name: 'View jobs for #12', exact: true })).toBeVisible();
+  const branch = await page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).git.repository().status.branch);
+  const loads = () => page.evaluate(() => (window as any).__hosting.calls.filter((call: any) => call.command === 'load_hosting_page').map((call: any) => call.args));
+  const first = await loads();
+  expect(first).toHaveLength(1);
+  expect(first[0]).toMatchObject({ section: 'workflows', query: { page: 1, branch } });
+  await dialog.locator('[data-branch-filter]').uncheck();
+  await expect(dialog.getByRole('button', { name: 'View jobs for #12', exact: true })).toHaveCount(0);
+  expect(await loads()).toHaveLength(1);
+  await dialog.getByRole('button', { name: 'Load from GitHub', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'View jobs for #12', exact: true })).toBeVisible();
+  expect((await loads())[1].query.branch).toBeNull();
+});
+
+test('the Runs toolbar button is unavailable without a GitHub remote', async ({ page }) => {
+  await page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).git.repositories.update((items: any[]) => items.map(repo => ({ ...repo, remotes: [] }))));
+  await expect(page.locator('[data-workflow-runs]')).toBeDisabled();
+});
+
+test('the CI/CD sidebar group loads branch runs on expansion and opens the jobs of a chosen run', async ({ page }) => {
+  const toggle = page.locator('[data-runs-toggle]');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(await page.evaluate(() => (window as any).__hosting.calls.filter((call: any) => call.command === 'load_hosting_page').length)).toBe(0);
+  await toggle.click();
+  const run = page.locator('[data-run="12"]');
+  await expect(run).toBeVisible();
+  const branch = await page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).git.repository().status.branch);
+  const calls = await page.evaluate(() => (window as any).__hosting.calls.filter((call: any) => call.command === 'load_hosting_page').map((call: any) => call.args));
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject({ section: 'workflows', query: { page: 1, branch } });
+  await page.locator('[data-run-link="12"]').click();
+  const opened = await page.evaluate(() => (window as any).__hosting.calls.filter((call: any) => call.command === 'open_external_url').map((call: any) => call.args.url));
+  expect(opened).toHaveLength(1);
+  expect(opened[0]).toMatch(/^https:\/\/github\.com\//);
+  await run.click();
+  const dialog = page.getByRole('dialog', { name: 'Workspace center', exact: true });
+  await expect(dialog.getByRole('region', { name: 'Workflow run jobs', exact: true })).toBeVisible();
+});
+
+test('the CI/CD sidebar group reports failures and is absent without a GitHub remote', async ({ page }) => {
+  await page.evaluate(() => (window as any).__hosting.fail = true);
+  await page.locator('[data-runs-toggle]').click();
+  await expect(page.locator('#sidebar-runs-list').getByRole('alert')).toContainText('could not be loaded');
+  await page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).git.repositories.update((items: any[]) => items.map(repo => ({ ...repo, remotes: [] }))));
+  await expect(page.locator('[data-runs-toggle]')).toHaveCount(0);
 });

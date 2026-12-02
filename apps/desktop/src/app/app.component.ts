@@ -175,6 +175,7 @@ import {
   effectiveZoom,
   normalizeZoom,
 } from './ui-zoom';
+import { SidebarRunsComponent } from './sidebar-runs.component';
 import { hostedReviewRequestsForRemotes } from './remote-hosting';
 import {
   buildCompactReferenceSummary,
@@ -752,7 +753,7 @@ function stableAuthorColor(identity: string): string {
 
 @Component({
   selector: 'gk-app',
-  imports: [BisectStartDialogComponent, ToolbarOptionsComponent, GraphSettingsContentComponent, DialogFallbackFocusDirective, WorkspaceEditDialogsComponent, RepositorySetupDialogComponent, BranchDropMenuComponent, ConflictEditorComponent, ApplicationUpdatesDialogComponent, MainMenuContentComponent, CompactRepositoryActionsComponent, FileToolsDialogComponent, SavedDiscardListComponent, FileConfirmationDetailsComponent, EditorDraftRecoveryComponent, WindowsLauncherComponent, RepositoryLinkDialogComponent, FileContentDialogComponent, DiffWorkspaceComponent, RevisionInspectorComponent, BackgroundOperationWarningsComponent, BranchWorkflowDialogComponent, WorkspaceCenterComponent, MergePreviewDialogComponent, RecoveryHistoryDialogComponent, IntegrateBranchDialogComponent, StashDeleteDialogComponent, StashClearDialogComponent,
+  imports: [SidebarRunsComponent, BisectStartDialogComponent, ToolbarOptionsComponent, GraphSettingsContentComponent, DialogFallbackFocusDirective, WorkspaceEditDialogsComponent, RepositorySetupDialogComponent, BranchDropMenuComponent, ConflictEditorComponent, ApplicationUpdatesDialogComponent, MainMenuContentComponent, CompactRepositoryActionsComponent, FileToolsDialogComponent, SavedDiscardListComponent, FileConfirmationDetailsComponent, EditorDraftRecoveryComponent, WindowsLauncherComponent, RepositoryLinkDialogComponent, FileContentDialogComponent, DiffWorkspaceComponent, RevisionInspectorComponent, BackgroundOperationWarningsComponent, BranchWorkflowDialogComponent, WorkspaceCenterComponent, MergePreviewDialogComponent, RecoveryHistoryDialogComponent, IntegrateBranchDialogComponent, StashDeleteDialogComponent, StashClearDialogComponent,
     GraphActionMenuComponent, SidebarItemActionsComponent, StashActionMenuComponent, RepositoryTabMenuContentComponent, FileActionMenuComponent, TagCreationDialogComponent, BranchUpstreamDialogComponent, CheckoutWorktreeDialogComponent, DatePipe, TextValueDirective, NgTemplateOutlet, NgComponentOutlet, IconComponent, TerminalPanelComponent, ViewportSizeDirective, WorkingTreeViewportComponent, WorkingTreeSummaryComponent, WorkingTreeSummariesDirective, WorktreeGraphRowComponent, AuthenticationComponent, HistorySearchComponent, ReferenceActionDialogComponent, StashOptionsDialogComponent, FetchOptionsDialogComponent, WorktreeMoveDialogComponent, WorktreeLockDialogComponent, LfsTrackingDialogComponent, KeyboardShortcutsDialogComponent, RepositoryDialogComponent, WorktreeRegistrationDialogComponent, GitDocumentationDialogComponent, CommitPolicyFieldsComponent, CoauthorPickerComponent, CommitTemplateBannerComponent, InteractiveRebaseEditorComponent, HistoryReviewDialogComponent, MergeRebaseDialogComponent, PreferencesDialogComponent, CommandPaletteComponent, ActivityLogDrawerComponent, WelcomeLauncherComponent, LfsPruneDialogComponent, RepositoryConfirmationsComponent, ErrorToastComponent],
   templateUrl: './app.component.html',
   styleUrl: './app.component.scss',
@@ -11850,12 +11851,18 @@ export class AppComponent implements OnInit, OnDestroy {
     this.git.dismissBackgroundOperationWarning(operationId);
   }
 
-  protected openWorkspaceCenter(panel: 'overview' | 'identities' | 'hosting' | 'files', returnFocus: HTMLElement | null = null): void {
+  protected openWorkspaceCenter(panel: 'overview' | 'identities' | 'hosting' | 'files', returnFocus: HTMLElement | null = null, hostedLaunch?: 'workflows', hostedRun?: string): void {
     if (this.git.busy()) return;
     const opener = returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     this.workspaceMenuOpen.set(false);
     this.identityPopoverOpen.set(false);
-    this.workspaceCenterRequest.set({ workspaceId: this.git.activeWorkspaceId(), panel, returnFocus: opener?.getAttribute('role') === 'menuitem' ? this.workspaceToggle()?.nativeElement ?? null : opener });
+    this.workspaceCenterRequest.set({ workspaceId: this.git.activeWorkspaceId(), panel, returnFocus: opener?.getAttribute('role') === 'menuitem' ? this.workspaceToggle()?.nativeElement ?? null : opener, ...(hostedLaunch ? { hostedLaunch } : {}), ...(hostedRun ? { hostedRun } : {}) });
+  }
+
+  protected readonly hasGithubRemote = computed(() => (this.git.repository()?.remotes ?? []).some(remote => /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)/.test(remote.fetchUrl)));
+
+  protected openRunFromSidebar(run: string | null, returnFocus: HTMLElement | null = null): void {
+    this.openWorkspaceCenter('hosting', returnFocus, 'workflows', run ?? undefined);
   }
 
   protected openWorkspaceFile(file: RepositoryFile): void {
@@ -12544,6 +12551,7 @@ export class AppComponent implements OnInit, OnDestroy {
     }
     switch (action.id) {
       case 'branch-workflows': this.openBranchWorkflows(paletteReturnFocus); break;
+      case 'workflow-runs': this.openWorkspaceCenter('hosting', paletteReturnFocus, 'workflows'); break;
       case 'hosting-center': this.openWorkspaceCenter('hosting', paletteReturnFocus); break;
       case 'workspace-overview': this.openWorkspaceCenter('overview', paletteReturnFocus); break;
       case 'identity-profiles': this.openWorkspaceCenter('identities', paletteReturnFocus); break;

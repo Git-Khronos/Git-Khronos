@@ -15,7 +15,7 @@ import { WorkspaceCloneComponent } from './workspace-clone.component';
 const SAVED_STATUS_LIMIT = 32;
 type SavedStatusResult = { status: SavedCheckoutStatus; at: number } | { error: string };
 
-export interface WorkspaceCenterRequest { workspaceId: string; panel: 'overview' | 'identities' | 'hosting' | 'files'; returnFocus: HTMLElement | null }
+export interface WorkspaceCenterRequest { workspaceId: string; panel: 'overview' | 'identities' | 'hosting' | 'files'; returnFocus: HTMLElement | null; hostedLaunch?: 'workflows'; hostedRun?: string }
 export interface WorkspaceTabsCloseRequest { workspaceId: string; scope: string; tabs: readonly Pick<RepositorySnapshot, 'id' | 'path'>[] }
 interface SavedPathsRemoval { workspaceId: string; scope: string; paths: readonly string[] }
 interface FileDeletionReview { file: RepositoryFiles['files'][number]; repositoryId: string; path: string; scope: string }
@@ -156,7 +156,7 @@ interface WorkspaceActionResult { id: string; path: string; action: 'fetch' | 'p
           <div class="tools"><button type="button" [disabled]="filePage() === 0 || filesLoading()" (click)="previousFilePage()">Previous</button><span>Page {{ filePage() + 1 }}</span><button type="button" [disabled]="!files()?.nextCursor || filesLoading()" (click)="nextFilePage()">Next</button></div>
         }
       } @else if (panel() === 'hosting') {
-        <gk-hosting-panel />
+        <gk-hosting-panel [launch]="request().hostedLaunch ?? null" [launchRun]="request().hostedRun ?? null" />
       } @else {
         <p>Save reusable commit names and email addresses on this device. Profiles contain no authentication credentials. Applying a profile writes local Git identity settings only for the displayed repository.</p>
         @if (error()) { <p role="alert">{{ error() }}</p> }

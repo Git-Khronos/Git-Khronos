@@ -314,7 +314,11 @@ export type HostingPage = { repository: string; entries: HostedEntry[];
  * This API page was full; additional records may exist.
  */
 mayHaveMore: boolean; page: number; nextPage: number | null }
-export type HostingQuery = { page: number; state: HostingState }
+export type HostingQuery = { page: number; state: HostingState;
+/**
+ * Workflow runs only: restrict the list to one branch name.
+ */
+branch: string | null }
 export type HostingSection = "pullRequests" | "issues" | "workflows"
 export type HostingState = "open" | "closed" | "all"
 export type IncomingRepositoryLink = { id: string; payload: IncomingRepositoryLinkPayload }

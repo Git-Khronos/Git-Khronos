@@ -652,6 +652,16 @@ reads report unavailable details rather than assuming a lightweight tag.
 
 ### Hosted workflow run jobs
 
+The toolbar Runs button and the Workflow runs palette command open the
+workspace center on the workflow list and load it once for the current branch
+(a visible checkbox widens it to all branches). The branch filter is part of
+the list owner key, so changing it hides earlier results and cancels any
+in-flight request; later loads remain explicit. The sidebar CI/CD group is
+collapsed by default, loads the current branch's runs only after being
+expanded (or refreshed), and opens the workspace center, directly on a run's
+jobs when one is chosen. Native code validates the
+branch name and encodes it into the read-only runs request.
+
 The jobs view is a read-only detail of one workflow run attempt. The run list
 stays loaded while detail loads, fails or is cancelled. Detail belongs to the
 active repository visit and the originating remote, run, attempt and head

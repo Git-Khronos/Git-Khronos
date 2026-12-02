@@ -1,6 +1,6 @@
 import { HostedPagerComponent } from './hosted-pager.component';
 import { HostedWritePanelComponent, type HostedWriteIntent } from './hosted-write-panel.component';
-import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { ipc, type HostedEntry, type HostedReview, type HostedWorkflowJob, type HostedWorkflowJobs, type HostingPage, type HostingSection, type HostingState, type HostedReviewQuery } from '@git-khronos/contracts';
 import { GitKhronosService } from './git-khronos.service';
 
@@ -14,6 +14,7 @@ import { GitKhronosService } from './git-khronos.service';
     <div class="tools"><div class="field"><label for="hosting-remote">GitHub remote</label><select id="hosting-remote" [disabled]="busy()" (change)="remote.set($any($event.target).value)">
       <option value="" [selected]="!remote()">Choose a remote</option>@for (item of remotes(); track item.name) { <option [value]="item.name" [selected]="remote() === item.name">{{ item.name }} — {{ item.fetchUrl }}</option> }
     </select></div><div class="field"><label for="hosting-section">Hosted section</label><select id="hosting-section" [value]="section()" [disabled]="busy()" (change)="section.set($any($event.target).value)"><option value="pullRequests">Pull requests</option><option value="issues">Issues</option><option value="workflows">Recent workflow runs</option></select></div>
+      @if (section() === 'workflows' && currentBranch()) { <div class="field"><label><input type="checkbox" data-branch-filter [checked]="branchOnly()" [disabled]="busy()" (change)="branchOnly.set($any($event.target).checked)" /> Only branch {{ currentBranch() }}</label></div> }
       @if (section() !== 'workflows') { <div class="field"><label for="hosting-state">Record state</label><select id="hosting-state" [value]="state()" [disabled]="busy()" (change)="state.set($any($event.target).value)"><option value="open">Open</option><option value="closed">Closed</option><option value="all">All</option></select></div> }
       <button type="button" [disabled]="!remote() || busy() || git.busy() || git.browserPreview()" (click)="load()">Load from GitHub</button>
       <button type="button" [disabled]="!remote() || busy() || git.busy() || git.browserPreview()" (click)="openWrite('createPull')">Create pull request</button>
@@ -116,7 +117,13 @@ import { GitKhronosService } from './git-khronos.service';
 })
 export class HostingPanelComponent implements OnDestroy {
   readonly git = inject(GitKhronosService);
+  readonly launch = input<'workflows' | null>(null);
+  readonly launchRun = input<string | null>(null);
   readonly remote = signal('');
+  readonly branchOnly = signal(false);
+  readonly currentBranch = computed(() => this.git.repository()?.status.branch ?? null);
+  readonly branchFilter = computed(() => this.section() === 'workflows' && this.branchOnly() ? this.currentBranch() : null);
+  private launched = false;
   readonly section = signal<HostingSection>('pullRequests');
   readonly state = signal<HostingState>('open');
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -138,7 +145,7 @@ export class HostingPanelComponent implements OnDestroy {
   private operation: { id: string; cancelled: boolean; detailRequest: boolean } | null = null;
   private destroyed = false;
   readonly remotes = computed(() => (this.git.repository()?.remotes ?? []).filter(remote => /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)/.test(remote.fetchUrl)));
-  private readonly key = computed(() => JSON.stringify([this.git.activeRepositoryId(), this.remote(), this.remotes().find(remote => remote.name === this.remote())?.fetchUrl, this.section(), this.section() === 'workflows' ? 'all' : this.state()]));
+  private readonly key = computed(() => JSON.stringify([this.git.activeRepositoryId(), this.remote(), this.remotes().find(remote => remote.name === this.remote())?.fetchUrl, this.section(), this.section() === 'workflows' ? 'all' : this.state(), this.branchFilter()]));
   private readonly ownerToken = computed(() => JSON.stringify([this.key(), this.git.activeRepositoryReadScope()]));
   readonly activeView = computed(() => this.view()?.token === this.ownerToken() ? this.view() : null);
   readonly visibleJobs = computed(() => this.detail()?.token === this.ownerToken() ? this.detail()!.value : null);
@@ -150,6 +157,13 @@ export class HostingPanelComponent implements OnDestroy {
   });
   constructor() {
     effect(() => { const remotes = this.remotes(); if (!remotes.some(remote => remote.name === this.remote())) this.remote.set(remotes.find(remote => remote.name === 'origin')?.name ?? remotes[0]?.name ?? ''); });
+    effect(() => {
+      if (this.launch() !== 'workflows' || this.launched) return;
+      this.launched = true;
+      untracked(() => { this.section.set('workflows'); this.branchOnly.set(true); });
+      const start = () => { if (this.destroyed) return; if (this.remote() && !this.git.browserPreview() && !this.git.busy()) void this.load().then(() => { const run = this.launchRun(), entry = run ? this.visiblePage()?.entries.find(item => item.number === run) : null; if (entry && !this.destroyed) void this.viewJobs(entry); }); };
+      queueMicrotask(() => setTimeout(start));
+    });
     effect(() => { this.ownerToken(); this.ownerGeneration++; this.view.set(null); this.detail.set(null); this.detailError.set(''); });
     effect(() => { this.key(); this.error.set(''); this.writeIntent.set(null); if (this.operation) { this.operation.cancelled = true; void ipc.cancel_git_operation({ operationId: this.operation.id }).catch(() => undefined); } });
   }
@@ -174,10 +188,10 @@ export class HostingPanelComponent implements OnDestroy {
     if (this.busy() || this.git.busy()) return;
     this.selectedReview = null;
     const state = this.state();
-    const key = this.key(), remote = this.remote(), section = this.section();
+    const key = this.key(), remote = this.remote(), section = this.section(), branch = this.branchFilter();
     this.page.set(null); this.review.set(null); this.query.set(''); this.view.set(null); this.detail.set(null); this.detailError.set('');
     await this.run(async (repoId, id) => {
-      const value = await ipc.load_hosting_page({ repoId, remote, section, query: { page, state }, operationId: id });
+      const value = await ipc.load_hosting_page({ repoId, remote, section, query: { page, state, branch }, operationId: id });
       if (!this.destroyed && !this.operation?.cancelled && key === this.key()) { this.page.set({ key, value }); this.focusResult('[data-hosted-page-status]', key); }
     });
   }
