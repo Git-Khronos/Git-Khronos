@@ -115,6 +115,24 @@ test('keyboard focus never moves to another commit when its row is recycled', as
   await expect(page.locator(`[data-commit-oid="${(4).toString(16).padStart(40, '0')}"]`)).toBeFocused();
 });
 
+test('Back to HEAD reveals a loaded commit below the first viewport', async ({ page }) => {
+  await loadLongHistory(page, 180);
+  const oid = await page.evaluate(() => {
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    const repo = git.repository();
+    const headOid = repo.commits[100].oid;
+    git.repositories.update((items: any[]) => items.map(item => item.id === repo.id
+      ? { ...item, headOid, status: { ...item.status, branch: null } } : item));
+    return headOid as string;
+  });
+  const back = page.getByRole('button', { name: 'Back to HEAD' });
+  await back.click();
+  const head = page.locator(`.commit-row[data-commit-oid="${oid}"]`);
+  await expect(head).toHaveAttribute('aria-pressed', 'true');
+  await expect(head).toBeInViewport({ ratio: 0.5 });
+  await expect(back).toBeHidden();
+});
+
 test('scrolling reuses row elements instead of rebuilding them', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await loadLongHistory(page, 20_000);

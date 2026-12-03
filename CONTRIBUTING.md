@@ -29,7 +29,7 @@ pnpm check
 pnpm test
 ```
 
-`pnpm check` includes Rust formatting. Run `cargo fmt --all` to fix
+`pnpm lint` is an alias for `pnpm check`, which includes Rust formatting. Run `cargo fmt --all` to fix
 formatting before rerunning the checks.
 The desktop check runs formatting, renderer checks, and Rust linting in
 parallel. Clippy also type-checks all Rust targets, so there is no second
@@ -42,7 +42,9 @@ exercise those local fixtures alone, without signing or publishing.
 For a change-specific local plan, run `pnpm test:changed`. It shows which
 checks cover your staged, unstaged, and untracked edits; add `--run` to
 execute them. Use `--base origin/dev` to include commits ahead of that
-local ref, or `--staged` to select only staged paths. When separate changes
+local ref, or `--staged` to select only staged paths. `task prepush` uses the
+upstream merge base even with options such as `--workers 2` or `--allow-full`;
+pass `--base <ref>` to override it. When separate changes
 share a checkout, repeat `--path <repo-relative file>` to plan for just the
 files you want to validate. Paths match literally, not as globs. The plan
 does not cover excluded changes, and tests still execute the working files.

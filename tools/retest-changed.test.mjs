@@ -52,6 +52,28 @@ test('the broad fallback names only the files that trigger it', t => {
   assert.doesNotMatch(scoped, /Broad fallback required by|No changes against|pnpm nx/);
 });
 
+test('prepush options preserve unpushed changes unless the base is explicitly overridden', t => {
+  const f = fixture(t);
+  f.git('branch', 'upstream-fixture');
+  f.write('e2e/renderer/workspace.spec.ts');
+  f.commit();
+  assert.match(f.run('--upstream'), /No local upstream ref; checking working-tree changes only/);
+  f.git('branch', '--set-upstream-to=upstream-fixture');
+  assert.match(f.run('--upstream', '--workers', '2'), /desktop:e2e.*workspace.*--workers=2/);
+  assert.match(f.run('--base=HEAD', '--upstream', '--allow-full'), /No changes against "HEAD"/);
+});
+
+test('inspector edits select both browser specs once and shared changes still require broad checks', t => {
+  const f = fixture(t);
+  for (const ext of ['html', 'scss', 'ts']) f.write(`apps/desktop/src/app/revision-inspector.component.${ext}`);
+  const plan = f.run();
+  const commands = plan.split('\n').filter(line => line.startsWith('pnpm nx'));
+  assert.equal(commands.length, 1);
+  assert.match(commands[0], /"desktop:e2e".*revision-inspector-loading.*workspace/);
+  f.write('apps/desktop/src/app/app.component.ts');
+  assert.match(f.run(), /"desktop:check"/);
+});
+
 test('roadmap and contributor guide edits do not schedule product checks', t => {
   const f = fixture(t);
   f.write('ROADMAP.md', 'Plan');

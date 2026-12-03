@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openPreviewRepository } from './preview-repository-ready';
 
 const head = 'f19b263a8af31408d5f665caf7a5508e108c0fd1';
 const older = '160acd10ef9e0c202cd3985aa41ee45d971bbb11';
@@ -50,8 +51,7 @@ const calls = (page: Page) => page.evaluate(() => (window as any).__editCalls
   .filter((call: any) => call.command === 'edit_commit' || call.command === 'update_head_message'));
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/');
-  await expect(page.locator('.commit-row[data-commit-oid]').first()).toBeVisible();
+  await openPreviewRepository(page, page.locator('.commit-row[data-commit-oid]').first());
   await installBackend(page);
 });
 
@@ -136,19 +136,37 @@ test('offers commit editing from the context menu of an older commit', async ({ 
   await expect(page.getByRole('form', { name: 'Edit commit' }).getByLabel('Summary')).toHaveValue('Add hunk-level staging actions');
 });
 
-for (const change of ['tip', 'branch', 'visit'] as const) {
+test('a modifier selection retires the commit edit instead of reopening it under another commit', async ({ page }) => {
+  const first = page.locator(`.commit-row[data-commit-oid="${head}"]`);
+  const second = page.locator(`.commit-row[data-commit-oid="${older}"]`);
+  await first.click();
+  await page.getByRole('button', { name: /Edit commit/ }).click();
+  const editor = page.getByRole('form', { name: 'Edit commit' });
+  await editor.getByLabel('Summary').fill('Only for HEAD');
+  await second.click({ modifiers: ['ControlOrMeta'] });
+  await first.click({ modifiers: ['ControlOrMeta'] });
+  await expect(second).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: /Edit commit/ })).toBeVisible();
+  await expect(editor).toHaveCount(0);
+  expect(await calls(page)).toEqual([]);
+});
+
+for (const change of ['tip', 'branch', 'visit', 'selection'] as const) {
   test(`refuses a commit rewrite after the reviewed checkout ${change} changes`, async ({ page }) => {
     await page.locator(`.commit-row[data-commit-oid="${older}"]`).click();
     await page.getByRole('button', { name: /Edit commit/ }).click();
     const editor = page.getByRole('form', { name: 'Edit commit' });
     await editor.getByLabel('Summary').fill('Owned draft');
     await page.evaluate(({ change, older }) => {
-      const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
+      const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+      const { git } = app;
       const original = git.repository();
       if (change === 'visit') {
         git.repositories.update((items: any[]) => [...items, { ...original, id: 'edit-other', path: '/owned/edit-other' }]);
         git.activateRepository('edit-other');
         git.activateRepository(original.id);
+      } else if (change === 'selection') {
+        app.selectedCommits.set([older, original.headOid]);
       } else {
         git.repositories.update((items: any[]) => items.map(item => item.id !== original.id ? item
           : change === 'tip' ? { ...item, headOid: older }

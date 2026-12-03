@@ -15,7 +15,7 @@
     "test": "nx run-many -t test",
     "test:e2e": "playwright test",
     "test:changed": "node tools/retest-changed.mjs",
-    "lint": "nx run-many -t lint",
+    "lint": "pnpm check",
     "check": "nx run-many -t check",
     "tauri": "tauri",
     "icons:generate": "tauri icon apps/desktop/src-tauri/icons/icon.svg --output apps/desktop/src-tauri/icons",

@@ -1050,7 +1050,8 @@ Git's `rebase.updateRefs` is enabled.
 ### Commit rewrite review ownership
 
 The inline author/message editor reviews a target OID against the active
-checkout visit, branch and HEAD. Before dispatch, a changed checkout or tip
+checkout visit, branch and HEAD. The target must remain the sole selected
+commit, including at dispatch. Before dispatch, a changed checkout or tip
 invalidates the draft rather than authorizing a rewrite against the newer
 history. Native rewrite commands check both the reviewed branch (or detached
 HEAD) and its expected tip. Ancestor edits recheck after building replacement

@@ -41,7 +41,7 @@ const rendererSourceChecks = [
 const rendererFixtureSpecs = new Map([
   ['e2e/renderer/history-search-fixture.ts', ['file-action-menu', 'history-search']],
   ['e2e/renderer/preview-repository-ready.ts', [
-    'branch-rename-scope', 'branch-workflows', 'confirmation-keyboard', 'history-review-loading', 'lfs-tracking', 'mainline-replay', 'operation-recovery',
+    'branch-rename-scope', 'branch-workflows', 'commit-edit', 'confirmation-keyboard', 'history-review-loading', 'lfs-tracking', 'mainline-replay', 'operation-recovery',
     'ordered-revert', 'rebase-split', 'repository-confirmation-scope', 'stash-action-lifecycle', 'stash-delete-lifecycle', 'stash-review-scope',
     'deferred-action-scope', 'reference-action-scope', 'reference-actions', 'worktree-registration',
   ]],
@@ -146,7 +146,8 @@ const gitCoreTestModules = new Set([
 ]);
 const { values } = parseArgs({ allowNegative: true, options: {
   help: { type: 'boolean', short: 'h' },
-  base: { type: 'string', default: 'HEAD' },
+  base: { type: 'string' },
+  upstream: { type: 'boolean' },
   staged: { type: 'boolean' },
   path: { type: 'string', multiple: true },
   workers: { type: 'string' },
@@ -163,10 +164,11 @@ const { values } = parseArgs({ allowNegative: true, options: {
 } });
 
 if (values.help) {
-  console.log(`Usage: pnpm test:changed [--base <local Git ref>] [--staged] [--path <repo-relative file> ...] [--workers <count>] [--webkit] [--no-batch-renderer] [--renderer-grep <pattern>] [--native-package <archive.deb> [--native-package-sha256 <sha256>] [--native-output <directory>] [--native-only] [--native-parallel <2–4>]] [--run [--allow-full]]
+  console.log(`Usage: pnpm test:changed [--base <local Git ref>] [--upstream] [--staged] [--path <repo-relative file> ...] [--workers <count>] [--webkit] [--no-batch-renderer] [--renderer-grep <pattern>] [--native-package <archive.deb> [--native-package-sha256 <sha256>] [--native-output <directory>] [--native-only] [--native-parallel <2–4>]] [--run [--allow-full]]
 
 Preview checks for staged, unstaged and untracked changes against HEAD by default.
 Use --base to compare against another local commit, for example origin/dev.
+Use --upstream for the upstream merge base when available; an explicit --base takes precedence.
 Use --staged to select only changes in the index relative to the base.
 Repeat --path to plan for an exact subset of changed files; other changes are not covered.
 Tests still run against your working files, not an isolated staged snapshot.
@@ -232,12 +234,25 @@ if (values['native-package'] !== undefined) {
   }
 }
 
-const revision = spawnSync('git', ['rev-parse', '--verify', '--end-of-options', values.base + '^{commit}'], {
+let baseRef = values.base ?? 'HEAD';
+if (values.upstream && values.base === undefined) {
+  if (spawnSync('git', ['rev-parse', '--verify', '--quiet', '@{upstream}^{commit}'], { cwd }).status !== 0) {
+    console.log('No local upstream ref; checking working-tree changes only. Pass --base <local-ref> to include commits.');
+  } else {
+    const mergeBase = spawnSync('git', ['merge-base', 'HEAD', '@{upstream}'], { cwd, encoding: 'utf8' });
+    if (mergeBase.status !== 0) {
+      console.error('No local merge base with upstream. Pass --base <local-ref> explicitly.');
+      process.exit(2);
+    }
+    baseRef = mergeBase.stdout.trim();
+  }
+}
+const revision = spawnSync('git', ['rev-parse', '--verify', '--end-of-options', baseRef + '^{commit}'], {
   cwd, encoding: 'utf8',
 });
 if (revision.error) throw revision.error;
 if (revision.status !== 0) {
-  console.error('Could not resolve test base ' + JSON.stringify(values.base) + ' as a local Git commit.');
+  console.error('Could not resolve test base ' + JSON.stringify(baseRef) + ' as a local Git commit.');
   process.exit(2);
 }
 const base = revision.stdout.trim();
@@ -470,6 +485,11 @@ for (const path of changed) {
     selected.add('file-actions').add('history-search');
     nativeSuites.add('native-file-history');
     plan = 'committed file actions, history pagination and optional packaged file history';
+  } else if (path.startsWith(prefix) && /^revision-inspector\.component\.(?:ts|html|scss)$/.test(path.slice(prefix.length))
+    && existsSync(join(cwd, path))) {
+    specs.add('e2e/renderer/revision-inspector-loading.spec.ts');
+    specs.add('e2e/renderer/workspace.spec.ts');
+    plan = 'revision inspector loading, navigation and layout checks';
   } else if (path === prefix + 'file-blame.component.ts' && existsSync(join(cwd, path))) {
     specs.add('e2e/renderer/blame-pages.spec.ts');
     specs.add('e2e/renderer/history-search.spec.ts');
@@ -771,7 +791,7 @@ if (isolatedMailTargets.size) {
 if (!plannedCommands.length) {
   console.log('No test-relevant changes selected.');
   if (!changed.length) {
-    console.log('No changes against ' + JSON.stringify(values.base)
+    console.log('No changes against ' + JSON.stringify(baseRef)
       + '. Use --base <ref> to check already committed changes, or task test:all for the full suite.');
   }
 } else if (!values.run) console.log('Plan only. Add --run to execute.');

@@ -1933,9 +1933,15 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly graphCanScrollRight = signal(false);
   // Width of the commit list's vertical scrollbar, mirrored on the header so columns stay aligned.
   protected readonly graphScrollbarGutter = signal(0);
-  protected readonly showBackToHead = computed(() =>
-    this.graphScrollTop() > WORKTREE_ROW_HEIGHT + COMMIT_ROW_HEIGHT * 2,
-  );
+  protected readonly showBackToHead = computed(() => {
+    const oid = this.git.repository()?.headOid;
+    if (!oid) return false;
+    const index = this.visibleGraphRowIndexByOid().get(oid);
+    if (index === undefined) return this.graphCommitByOid().has(oid)
+      || (this.selectedCommit() !== oid && this.graphScrollTop() > WORKTREE_ROW_HEIGHT + COMMIT_ROW_HEIGHT * 2);
+    const top = this.worktreeWipRows().length * WORKTREE_ROW_HEIGHT + index * COMMIT_ROW_HEIGHT;
+    return top + COMMIT_ROW_HEIGHT <= this.graphScrollTop() || top >= this.graphScrollTop() + this.graphViewportHeight();
+  });
   private readonly graphViewportHeight = signal(640);
   private responsiveSidebarMode = typeof window !== 'undefined'
     && window.innerWidth <= RESPONSIVE_SIDEBAR_BREAKPOINT;
@@ -5339,8 +5345,11 @@ export class AppComponent implements OnInit, OnDestroy {
         if (['j', 'arrowdown', 'k', 'arrowup'].includes(navigationKey)) {
           event.preventDefault();
           const direction = ['j', 'arrowdown'].includes(navigationKey) ? 1 : -1;
+          const row = target?.matches('.commit-row[data-commit-oid]') ? target : null;
           if (event.shiftKey) this.selectRelativeCommitInBranch(direction);
-          else this.selectRelativeCommit(direction);
+          else this.selectRelativeCommit(direction, row?.dataset['commitOid']);
+          const oid = this.selectedCommit();
+          if (row && oid) this.focusGraphRowAfterNavigation(oid, row);
           return;
         }
         if (['h', 'arrowleft', 'l', 'arrowright'].includes(navigationKey)) {
@@ -8416,10 +8425,9 @@ export class AppComponent implements OnInit, OnDestroy {
     this.closeBranchCreator();
   }
 
-  private selectRelativeCommit(offset: number): void {
+  private selectRelativeCommit(offset: number, selected = this.selectedCommit()): void {
     const rows = this.visibleGraphRows();
     if (!rows.length) return;
-    const selected = this.selectedCommit();
     const current = selected ? this.visibleGraphRowIndexByOid().get(selected) ?? -1 : -1;
     const next = current < 0
       ? (offset > 0 ? 0 : rows.length - 1)
@@ -9230,17 +9238,14 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   protected returnToHead(): void {
-    const oid = this.currentBranch()?.oid ?? this.git.repository()?.headOid;
+    const oid = this.git.repository()?.headOid;
     if (!oid) return;
     this.updateCommitSearch('');
     this.authorFilter.set(null);
     this.authorFilterOpen.set(false);
     this.clearReferenceFilters();
     this.selectCommit(oid);
-    this.setPanelVisibility('commit-panel', true);
-    queueMicrotask(() => {
-      this.commitListElement?.scrollTo({ top: 0, behavior: 'smooth' });
-    });
+    this.scrollGraphCommitIntoView(oid, 'center', 'smooth');
   }
 
   protected activateGraphScrollMarker(marker: GraphScrollMarker): void {
@@ -10367,9 +10372,14 @@ export class AppComponent implements OnInit, OnDestroy {
     if (event.shiftKey) this.extendCommitSelection(oid, nextOid);
     else this.selectCommit(nextOid);
     this.scrollGraphCommitIntoView(nextOid, 'nearest');
+    this.focusGraphRowAfterNavigation(nextOid, event.currentTarget as HTMLElement);
+  }
+
+  private focusGraphRowAfterNavigation(oid: string, origin: HTMLElement): void {
     queueMicrotask(() => requestAnimationFrame(() => {
+      if (this.selectedCommit() !== oid || (document.activeElement !== origin && document.activeElement !== document.body)) return;
       this.commitListElement
-        ?.querySelector<HTMLElement>(`[data-commit-oid="${nextOid}"]`)
+        ?.querySelector<HTMLElement>(`[data-commit-oid="${oid}"]`)
         ?.focus({ preventScroll: true });
     }));
   }
@@ -10438,6 +10448,8 @@ export class AppComponent implements OnInit, OnDestroy {
 
   /** Both callers provide unique OIDs in visible graph order. */
   private applyCommitSelection(selection: string[], primaryOid: string): void {
+    const review = this.commitEditReview();
+    if (review && (selection.length !== 1 || selection[0] !== review.targetOid)) this.cancelCommitMessageEdit();
     this.selectedCommits.set(selection);
     this.selectedCommit.set(primaryOid);
     this.changesOpen.set(false);
@@ -11343,7 +11355,10 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private ownsCommitEdit(review: CommitEditReview, requireReviewedHead: boolean): boolean {
     const repository = this.git.repository();
+    const selection = this.selectedCommits();
     return this.commitEditReview() === review
+      && selection.length === 1 && selection[0] === review.targetOid
+      && this.selectedCommit() === review.targetOid
       && this.git.activeRepositoryReadScope() === review.checkoutScope
       && repository?.status.branch === review.branch
       && (!requireReviewedHead || repository.headOid === review.headOid);

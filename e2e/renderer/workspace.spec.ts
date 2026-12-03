@@ -2787,6 +2787,29 @@ test('opens and navigates commit actions with standard context-menu keys', async
   await expect(stashRow).toBeFocused();
 });
 
+test('J and K keep commit actions on the focused row without stealing inspector focus', async ({ page }) => {
+  const rows = page.locator('.commit-row[data-commit-oid]:not(.stash-row)');
+  const first = rows.first();
+  const second = rows.nth(1);
+  await first.focus();
+  await page.keyboard.press('j');
+  await expect(second).toBeFocused();
+  await expect(second).toHaveAttribute('aria-pressed', 'true');
+  const subject = await second.locator('.subject').innerText();
+  await page.keyboard.press('Shift+F10');
+  const menu = page.getByRole('menu', { name: `Actions for commit ${subject}` });
+  await expect(menu.getByRole('menuitem').first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(second).toBeFocused();
+  await page.keyboard.press('k');
+  await expect(first).toBeFocused();
+  const older = page.getByRole('button', { name: 'Select older commit' });
+  await older.focus();
+  await page.keyboard.press('j');
+  await expect(second).toHaveAttribute('aria-pressed', 'true');
+  await expect(older).toBeFocused();
+});
+
 test('persists an independent icon choice for each remote location', async ({ page }) => {
   await page.getByLabel('Edit remote origin').click();
   let dialog = page.getByRole('dialog', { name: 'Edit Remote' });
@@ -7908,8 +7931,9 @@ test('returns to HEAD after navigating deep into history', async ({ page }) => {
   await expect(backToHead).toBeVisible();
 
   await backToHead.click();
-  await expect.poll(() => commits.evaluate((element) => Math.round(element.scrollTop))).toBe(0);
-  await expect(page.locator('.commit-row.selected')).toContainText('Polish repository activity drawer');
+  const selected = page.locator('.commit-row.selected');
+  await expect(selected).toContainText('Polish repository activity drawer');
+  await expect(selected).toBeInViewport();
   await expect(backToHead).toBeHidden();
 });
 

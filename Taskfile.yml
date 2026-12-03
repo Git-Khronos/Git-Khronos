@@ -373,21 +373,7 @@ tasks:
     cmds:
       - task: fmt:check
       - task: doctor
-      - |
-        {{if .CLI_ARGS}}
-        pnpm test:changed --run {{.CLI_ARGS}}
-        {{else}}
-        if git rev-parse --verify --quiet '@{upstream}^{commit}' >/dev/null; then
-          base=$(git merge-base HEAD '@{upstream}') || {
-            echo 'No local merge base with upstream. Pass --base <local-ref> explicitly.' >&2
-            exit 1
-          }
-          pnpm test:changed --run --base "$base"
-        else
-          echo 'No local upstream ref; checking working-tree changes only. Pass --base <local-ref> to include commits.'
-          pnpm test:changed --run
-        fi
-        {{end}}
+      - pnpm test:changed --run --upstream {{.CLI_ARGS}}
 
   test:all:
     desc: Run the full workspace test suite
