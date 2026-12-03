@@ -189,11 +189,8 @@ for (const count of [0, 6]) {
     expect(result.current).toMatchObject({ changes: count, ahead: 3, behind: 2 });
     expect(result.linked).toMatchObject({ changes: 2, ahead: 0, behind: 0 });
     const row = page.locator('.wip-row:not(.linked-worktree)');
-    if (count) {
-      await expect(row).toHaveAttribute('aria-label', `Working directory, branch main, ${count} changed files`);
-    } else {
-      await expect(row).toHaveCount(0);
-    }
+    await expect(row).toHaveAttribute('aria-label', `Working directory, branch main, ${count} changed files`);
+    await expect(page.locator('.commit-list .commit-row').first()).toHaveAttribute('aria-label', `Working directory, branch main, ${count} changed files`);
   });
 }
 

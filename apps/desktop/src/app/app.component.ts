@@ -3330,17 +3330,18 @@ export class AppComponent implements OnInit, OnDestroy {
     return this.git.repository()?.branches.find((branch) => !branch.remote && branch.name === name) ?? null;
   });
 
-  protected readonly dirtyWorktrees = computed(() => {
+  private readonly graphWorktrees = computed(() => {
     const repository = this.git.repository();
     return (repository?.worktrees ?? [])
-      .filter((worktree) => worktree.changes > 0 && (!worktree.branch || this.isBranchGraphVisible(worktree.branch)))
+      .filter((worktree) => (worktree.current || worktree.changes > 0)
+        && (!worktree.branch || this.isBranchGraphVisible(worktree.branch)))
       .sort((left, right) => Number(right.current) - Number(left.current) || left.path.localeCompare(right.path));
   });
 
   // Commit topology depends on the ordered unique worktree tips, not changing
   // file counts or worktree labels. Keep WIP row rendering independently live.
   private readonly graphWorktreeTips = computed(
-    () => [...new Set(this.dirtyWorktrees().map((worktree) => worktree.oid))],
+    () => [...new Set(this.graphWorktrees().map((worktree) => worktree.oid))],
     { equal: (left, right) => left.length === right.length && left.every((oid, index) => oid === right[index]) },
   );
 
@@ -3367,7 +3368,7 @@ export class AppComponent implements OnInit, OnDestroy {
     const lanes = new Map<string, { offset: number; color: number }>();
     const compact = this.compactGraphColumn();
     const width = this.graphColumnWidth();
-    const rows = this.dirtyWorktrees().map((worktree) => {
+    const rows = this.graphWorktrees().map((worktree) => {
       let lane = lanes.get(worktree.oid);
       if (!lane) {
         const index = lanes.size;

@@ -9841,7 +9841,8 @@ fn read_worktrees(
 
     Ok(text
         .split_terminator("\0\0")
-        .filter_map(|record| {
+        .enumerate()
+        .filter_map(|(index, record)| {
             let mut worktree_path = None;
             let mut oid = String::new();
             let mut branch = None;
@@ -9874,7 +9875,24 @@ fn read_worktrees(
             let resolved = worktree_path
                 .canonicalize()
                 .unwrap_or_else(|_| worktree_path.clone());
-            let current = resolved == current_path;
+            // Git can list the main worktree of an absorbed submodule by its
+            // metadata directory. Match the private gitdir, not the common
+            // directory shared with linked checkouts.
+            let metadata_alias = index == 0
+                && resolved != current_path
+                && current_path.join(".git").is_file()
+                && resolved.join("HEAD").is_file()
+                && run_git(path, &["rev-parse", "--absolute-git-dir"])
+                    .ok()
+                    .filter(|output| output.status.success())
+                    .and_then(|output| git_absolute_path(&output.stdout).ok()?.canonicalize().ok())
+                    .is_some_and(|git_dir| git_dir == resolved);
+            let current = resolved == current_path || metadata_alias;
+            let worktree_path = if metadata_alias {
+                current_path.clone()
+            } else {
+                worktree_path
+            };
             let linked_status = (!current && include_linked_status)
                 .then(|| read_status(&worktree_path).ok())
                 .flatten();
@@ -23213,6 +23231,37 @@ exec "$GIT_KHRONOS_REWRITE_CHECKOUT_GIT" "$@"
         assert!(details.tagger_name.is_some());
         assert!(details.tagger_email.is_some());
         assert!(details.tagged_at.is_some());
+    }
+
+    #[test]
+    fn snapshots_current_worktree_of_an_absorbed_submodule() {
+        let dependency = TestRepository::new();
+        dependency.write("engine.txt", "version one\n");
+        stage_all(&dependency.path).unwrap();
+        commit(&dependency.path, "Dependency").unwrap();
+        let parent = TestRepository::new();
+        add_submodule(&parent.path, &dependency.path.to_string_lossy(), "engine").unwrap();
+        let checkout = parent.path.join("engine").canonicalize().unwrap();
+        assert!(checkout.join(".git").is_file());
+        fs::write(checkout.join("engine.txt"), "edited\n").unwrap();
+
+        let data = snapshot_with_limits_fast(&checkout, 200, 1_000).unwrap();
+        let current = data.worktrees.iter().find(|tree| tree.current).unwrap();
+        assert_eq!(Path::new(&current.path), checkout);
+        assert!(current.status_loaded);
+        assert_eq!(current.changes, 1);
+
+        let linked = parent.path.join("engine-linked");
+        run_mutation(
+            &checkout,
+            &["worktree", "add", "--detach", linked.to_str().unwrap()],
+            "create linked submodule checkout",
+        )
+        .unwrap();
+        let data = snapshot_with_limits_fast(&linked, 200, 1_000).unwrap();
+        let mut current = data.worktrees.iter().filter(|tree| tree.current);
+        assert_eq!(Path::new(&current.next().unwrap().path), linked);
+        assert!(current.next().is_none());
     }
 
     #[test]
