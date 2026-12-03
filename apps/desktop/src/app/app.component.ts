@@ -5268,7 +5268,7 @@ export class AppComponent implements OnInit, OnDestroy {
       }
       return;
     }
-    const editing = !!target?.closest('input, textarea') || !!target?.isContentEditable;
+    const editing = !!target?.closest('input, textarea, select') || !!target?.isContentEditable;
     const inFileWorkspace = !!target?.closest('.diff-workspace, .diff-workspace-loading');
     const terminalEditing = !!target?.closest('gk-terminal-panel');
     const terminalShortcut = (event.altKey && key === 't') || (command && event.key === '`');
@@ -11856,19 +11856,15 @@ export class AppComponent implements OnInit, OnDestroy {
     this.git.dismissBackgroundOperationWarning(operationId);
   }
 
-  protected openWorkspaceCenter(panel: 'overview' | 'identities' | 'hosting' | 'ci' | 'files', returnFocus: HTMLElement | null = null, ciLaunch?: true, ciRun?: string): void {
+  protected openWorkspaceCenter(panel: 'overview' | 'identities' | 'hosting' | 'ci' | 'files', returnFocus: HTMLElement | null = null, ciLaunch?: true, ciSelection?: WorkspaceCenterRequest['ciSelection']): void {
     if (this.git.busy()) return;
     const opener = returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     this.workspaceMenuOpen.set(false);
     this.identityPopoverOpen.set(false);
-    this.workspaceCenterRequest.set({ workspaceId: this.git.activeWorkspaceId(), panel, returnFocus: opener?.getAttribute('role') === 'menuitem' ? this.workspaceToggle()?.nativeElement ?? null : opener, ...(ciLaunch ? { ciLaunch } : {}), ...(ciRun ? { ciRun } : {}) });
+    this.workspaceCenterRequest.set({ workspaceId: this.git.activeWorkspaceId(), panel, returnFocus: opener?.getAttribute('role') === 'menuitem' ? this.workspaceToggle()?.nativeElement ?? null : opener, ...(ciLaunch ? { ciLaunch } : {}), ...(ciSelection ? { ciSelection } : {}) });
   }
 
   protected readonly hasGithubRemote = computed(() => (this.git.repository()?.remotes ?? []).some(remote => /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)/.test(remote.fetchUrl)));
-
-  protected openRunFromSidebar(run: string | null, returnFocus: HTMLElement | null = null): void {
-    this.openWorkspaceCenter('ci', returnFocus, true, run ?? undefined);
-  }
 
   protected openWorkspaceFile(file: RepositoryFile): void {
     const repository = this.git.repository();

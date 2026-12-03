@@ -158,6 +158,8 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 Copyright (c) 2013-present Cole Bemis
 
+GitHub provider icon (Feather v4.29.2): Copyright (c) 2013-2023 Cole Bemis
+
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights

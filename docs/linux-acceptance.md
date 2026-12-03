@@ -4599,6 +4599,24 @@ archive was 8,009,594 bytes (previously 8,091,638). The restored archive
 passed native smoke and build-ID/publisher-trust checks. These timings
 measure local packaging, not APT installation or a clean CI build.
 
+A follow-up profile of a one-component template edit on the same host
+measured 27.1 s inside Angular, including 14.6 s for diagnostics; these
+compiler counters overlap and must not be added together. The renderer
+build retains diagnostics and ignores native `.rs` sources in its Nx
+hash; the package and Cargo still track them. Outside compilation,
+notice preparation took 0.84 s, Tauri bundling 0.65 s, the Debian naming
+and desktop-entry repack step 13.5 s, and final verification 0.35 s.
+The repack is the largest measured noncompiler cost, not verification.
+
+With dependencies already installed, APT reinstalled the same-version
+candidate over the previous build in 2.8 s in a disposable Ubuntu 26.04
+container; the installed executable matched the new archive. This is not
+a first install or a timing of the entire Task invocation. One packaged
+WebKitGTK diagnostic run observed first graph / both line totals at
+687 / 886 ms for 20,000 commits and 527 / 688 ms for 100,000. The
+20,000-commit restore still missed both targets; a single run does not
+establish a regression or show which startup change would fix it.
+
 To run a fresh interleaved comparison of two reviewed packages, use a new
 output directory and avoid running package builds at the same time:
 

@@ -7,7 +7,7 @@ async function open(page: Page) {
 async function openCi(page: Page) {
   const dialog = await open(page);
   await dialog.getByRole('button', { name: 'CI/CD', exact: true }).click();
-  await expect(dialog.getByRole('tab', { name: 'GitHub Actions', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(dialog.getByText('GitHub Actions', { exact: true })).toBeVisible();
   return dialog;
 }
 test.beforeEach(async ({ page }) => {
@@ -29,11 +29,11 @@ test.beforeEach(async ({ page }) => {
         if (fixture.hold) return new Promise(resolve => fixture.finish = () => resolve(page));
         return page;
       }
-      if (command === 'list_ci_providers') return [{ id: 'githubActions', label: 'GitHub Actions', available: true }];
+      if (command === 'list_ci_providers') return (window as any).__ciProviders ?? [{ id: 'githubActions', label: 'GitHub Actions', available: true }];
       if (command === 'load_ci_runs') {
         if (fixture.fail) throw { kind: 'hostingUnavailable', message: 'GitHub data could not be loaded.', hint: 'Check gh authentication.' };
         const run = { id: '12', name: '<script>literal title</script>', status: 'failure', statusText: 'completed · failure', branch: 'feature', commitOid: 'a'.repeat(40), author: 'reviewer', url: 'https://github.com/team/repo/actions/runs/12', attempt: 2, hasDetails: true };
-        const page = { provider: 'githubActions', repository: 'team/repo', page: args.query?.page ?? 1, nextPage: null, mayHaveMore: false, runs: [run] };
+        const page = { provider: args.provider, repository: 'team/repo', page: args.query?.page ?? 1, nextPage: null, mayHaveMore: false, runs: [run] };
         if (fixture.hold) return new Promise(resolve => fixture.finish = () => resolve(page));
         return page;
       }
@@ -276,7 +276,7 @@ test('workflow detail never survives a changed remote or a closed dialog', async
 test('the Runs toolbar button opens workflow runs for the current branch and loads them once', async ({ page }) => {
   await page.locator('[data-workflow-runs]').click();
   const dialog = page.getByRole('dialog', { name: 'Workspace center', exact: true });
-  await expect(dialog.getByRole('tab', { name: 'GitHub Actions', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(dialog.getByText('GitHub Actions', { exact: true })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'View jobs for #12', exact: true })).toBeVisible();
   const branch = await page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).git.repository().status.branch);
   const loads = () => page.evaluate(() => (window as any).__hosting.calls.filter((call: any) => call.command === 'load_ci_runs').map((call: any) => call.args));
@@ -303,7 +303,10 @@ test('the CI/CD sidebar group loads branch runs on expansion and opens the jobs 
   await toggle.click();
   const run = page.locator('[data-run="12"]');
   await expect(run).toBeVisible();
-  await expect(page.getByRole('region', { name: 'CI/CD', exact: true }).getByRole('tab', { name: 'GitHub Actions' })).toHaveAttribute('aria-selected', 'true');
+  const sidebar = page.getByRole('region', { name: 'CI/CD', exact: true });
+  await expect(sidebar.locator('.body').getByRole('img', { name: 'GitHub Actions' })).toBeVisible();
+  await expect(sidebar.locator('.heading gk-ci-provider-picker')).toHaveCount(0);
+  await expect(sidebar.getByRole('combobox')).toHaveCount(0);
   const branch = await page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).git.repository().status.branch);
   const calls = await page.evaluate(() => (window as any).__hosting.calls.filter((call: any) => call.command === 'load_ci_runs').map((call: any) => call.args));
   expect(calls).toHaveLength(1);
@@ -323,4 +326,26 @@ test('the CI/CD sidebar group reports failures and is absent without a GitHub re
   await expect(page.locator('#sidebar-runs-list').getByRole('alert')).toContainText('could not be loaded');
   await page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).git.repositories.update((items: any[]) => items.map(repo => ({ ...repo, remotes: [] }))));
   await expect(page.locator('[data-runs-toggle]')).toHaveCount(0);
+});
+
+test('the CI/CD sidebar switches between available providers using the keyboard', async ({ page }) => {
+  await page.evaluate(() => (window as any).__ciProviders = [
+    { id: 'githubActions', label: 'GitHub Actions', available: true },
+    { id: 'fixtureUnavailable', label: 'Unavailable service', available: false },
+    { id: 'fixtureCi', label: 'Fixture CI', available: true },
+  ]);
+  await page.locator('[data-runs-toggle]').click();
+  const picker = page.getByRole('combobox', { name: 'CI/CD provider' });
+  await expect(picker).toBeEnabled();
+  await expect(picker.locator('option')).toHaveText(['GitHub Actions', 'Fixture CI']);
+  await picker.focus();
+  await picker.press('ArrowDown');
+  await expect(picker).toHaveValue('fixtureCi');
+  await expect.poll(() => page.evaluate(() => (window as any).__hosting.calls
+    .filter((call: any) => call.command === 'load_ci_runs').map((call: any) => call.args.provider)))
+    .toEqual(['githubActions', 'fixtureCi']);
+  await page.locator('[data-run="12"]').click();
+  const dialog = page.getByRole('dialog', { name: 'Workspace center' });
+  await expect(dialog.getByRole('combobox', { name: 'CI/CD provider' })).toHaveValue('fixtureCi');
+  await expect(dialog.getByRole('region', { name: 'Run jobs' })).toBeVisible();
 });

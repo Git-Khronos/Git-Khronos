@@ -2,7 +2,7 @@ import { CiPanelComponent } from './ci-panel.component';
 import { HostingPanelComponent } from './hosting-panel.component';
 import { ChangeDetectionStrategy, Component, ElementRef, HostListener, Injector, OnDestroy, afterNextRender, afterRenderEffect, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { ipc, type RepositoryFiles, type RepositorySnapshot, type SavedCheckoutStatus } from '@git-khronos/contracts';
+import { ipc, type CiProviderId, type RepositoryFiles, type RepositorySnapshot, type SavedCheckoutStatus } from '@git-khronos/contracts';
 import { open } from '@tauri-apps/plugin-dialog';
 import { GitKhronosService, type OpenRepositoryResult, type SavedRepositoryReplacement } from './git-khronos.service';
 import { IDENTITY_PROFILES_KEY, parseIdentityProfiles, validIdentityProfile, type IdentityProfile } from './identity-profiles';
@@ -16,7 +16,7 @@ import { WorkspaceCloneComponent } from './workspace-clone.component';
 const SAVED_STATUS_LIMIT = 32;
 type SavedStatusResult = { status: SavedCheckoutStatus; at: number } | { error: string };
 
-export interface WorkspaceCenterRequest { workspaceId: string; panel: 'overview' | 'identities' | 'hosting' | 'ci' | 'files'; returnFocus: HTMLElement | null; ciLaunch?: true; ciRun?: string }
+export interface WorkspaceCenterRequest { workspaceId: string; panel: 'overview' | 'identities' | 'hosting' | 'ci' | 'files'; returnFocus: HTMLElement | null; ciLaunch?: true; ciSelection?: { provider: CiProviderId; run: string | null } }
 export interface WorkspaceTabsCloseRequest { workspaceId: string; scope: string; tabs: readonly Pick<RepositorySnapshot, 'id' | 'path'>[] }
 interface SavedPathsRemoval { workspaceId: string; scope: string; paths: readonly string[] }
 interface FileDeletionReview { file: RepositoryFiles['files'][number]; repositoryId: string; path: string; scope: string }
@@ -159,7 +159,7 @@ interface WorkspaceActionResult { id: string; path: string; action: 'fetch' | 'p
       } @else if (panel() === 'hosting') {
         <gk-hosting-panel />
       } @else if (panel() === 'ci') {
-        <gk-ci-panel [launch]="!!request().ciLaunch" [launchRun]="request().ciRun ?? null" />
+        <gk-ci-panel [launch]="!!request().ciLaunch" [launchRun]="request().ciSelection?.run ?? null" [launchProvider]="request().ciSelection?.provider ?? null" />
       } @else {
         <p>Save reusable commit names and email addresses on this device. Profiles contain no authentication credentials. Applying a profile writes local Git identity settings only for the displayed repository.</p>
         @if (error()) { <p role="alert">{{ error() }}</p> }

@@ -11,6 +11,9 @@ Usage:
 - Several code-native SVG paths in `apps/desktop/src/app/icon.component.ts` are
   adapted from the permissively licensed Lucide collection.
 - Required license text is preserved in `THIRD_PARTY_NOTICES.md`.
+- The GitHub provider outline in `apps/desktop/src/app/icon-shapes.ts` uses
+  [Feather's GitHub icon (v4.29.2)](https://github.com/feathericons/feather/blob/v4.29.2/icons/github.svg),
+  under the Feather MIT license.
 
 ## Git Khronos application artwork
 

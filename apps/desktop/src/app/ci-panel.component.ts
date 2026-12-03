@@ -1,15 +1,15 @@
 import { HostedPagerComponent } from './hosted-pager.component';
-import { CiProviderTabsComponent, unavailableCiProviders } from './ci-provider-tabs.component';
+import { CiProviderPickerComponent, unavailableCiProviders } from './ci-provider-picker.component';
 import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { ipc, type CiProviderId, type CiProviderInfo, type CiRun, type CiRunsPage, type CiJob, type CiRunDetails } from '@git-khronos/contracts';
 import { GitKhronosService } from './git-khronos.service';
 
 const GITHUB_REMOTE = /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)/;
 
-/** Provider-neutral CI/CD view: provider tabs, run list and run drill-down. */
+/** Provider-neutral CI/CD view: provider selection, run list and run drill-down. */
 @Component({
   selector: 'gk-ci-panel',
-  imports: [HostedPagerComponent, CiProviderTabsComponent],
+  imports: [HostedPagerComponent, CiProviderPickerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h3>CI/CD</h3>
@@ -17,13 +17,13 @@ const GITHUB_REMOTE = /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@gi
     <div class="tools"><div class="field"><label for="ci-remote">Remote</label><select id="ci-remote" [disabled]="busy()" (change)="remote.set($any($event.target).value)">
       <option value="" [selected]="!remote()">Choose a remote</option>@for (item of remotes(); track item.name) { <option [value]="item.name" [selected]="remote() === item.name">{{ item.name }} — {{ item.fetchUrl }}</option> }
     </select></div>
+      <gk-ci-provider-picker [providers]="providerList()" [selected]="provider()" [disabled]="busy()" panelId="ci-provider-runs" (select)="select($event)" />
       @if (currentBranch()) { <div class="field"><label><input type="checkbox" data-branch-filter [checked]="branchOnly()" [disabled]="busy()" (change)="branchOnly.set($any($event.target).checked)" /> Only branch {{ currentBranch() }}</label></div> }
       <button type="button" [disabled]="!provider() || busy() || git.busy() || git.browserPreview()" (click)="load()">Load runs</button>
       @if (busy()) { <button type="button" [disabled]="cancelling()" (click)="cancel()">Cancel request</button> }
     </div>
     <p>Repository: {{ git.repository()?.path ?? 'No repository selected' }}</p>
-    <gk-ci-provider-tabs [providers]="providerList()" [selected]="provider()" [disabled]="busy()" panelId="ci-provider-runs" (select)="select($event)" />
-    <div role="tabpanel" id="ci-provider-runs" aria-label="CI/CD provider runs">
+    <div role="region" id="ci-provider-runs" aria-label="CI/CD provider runs">
     @if (!provider()) { <p>Select a repository with a remote on a supported CI/CD provider. Currently supported: GitHub Actions on github.com.</p> }
     @if (error()) { <p role="alert">{{ error() }}</p> }
     @if (busy()) { <p role="status">Loading CI/CD data…</p> }
@@ -86,6 +86,7 @@ export class CiPanelComponent implements OnDestroy {
   /** Load the current branch's runs as soon as the panel opens. */
   readonly launch = input(false);
   readonly launchRun = input<string | null>(null);
+  readonly launchProvider = input<CiProviderId | null>(null);
   readonly remote = signal('');
   readonly branchOnly = signal(false);
   readonly currentBranch = computed(() => this.git.repository()?.status.branch ?? null);
@@ -109,7 +110,7 @@ export class CiPanelComponent implements OnDestroy {
   readonly remotes = computed(() => this.git.repository()?.remotes ?? []);
   private readonly remoteKey = computed(() => JSON.stringify([this.git.activeRepositoryId(), this.remote(), this.remotes().find(remote => remote.name === this.remote())?.fetchUrl]));
   readonly providerList = computed(() => this.providers()?.token === this.remoteKey() ? this.providers()!.value : unavailableCiProviders);
-  readonly provider = computed(() => { const list = this.providerList().filter(item => item.available), chosen = this.chosenProvider(); return list.find(item => item.id === chosen)?.id ?? list[0]?.id ?? null; });
+  readonly provider = computed(() => { const list = this.providerList().filter(item => item.available), chosen = this.chosenProvider() ?? this.launchProvider(); return list.find(item => item.id === chosen)?.id ?? list[0]?.id ?? null; });
   private readonly key = computed(() => JSON.stringify([this.remoteKey(), this.provider(), this.branchFilter()]));
   private readonly ownerToken = computed(() => JSON.stringify([this.key(), this.git.activeRepositoryReadScope()]));
   readonly activeView = computed(() => this.view()?.token === this.ownerToken() ? this.view() : null);
@@ -132,7 +133,7 @@ export class CiPanelComponent implements OnDestroy {
       });
     });
     effect(() => {
-      if (!this.launch() || this.launched || !this.provider()) return;
+      if (!this.launch() || this.launched || !this.provider() || (this.launchProvider() && this.provider() !== this.launchProvider())) return;
       this.launched = true;
       untracked(() => this.branchOnly.set(true));
       const start = () => { if (this.destroyed) return; if (this.remote() && !this.git.browserPreview() && !this.git.busy()) void this.load().then(() => { const run = this.launchRun(), entry = run ? this.visiblePage()?.runs.find(item => item.id === run) : null; if (entry && !this.destroyed) this.viewJobs(entry); }); };

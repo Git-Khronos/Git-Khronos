@@ -2488,7 +2488,7 @@ def hosted_workflow_jobs(driver, fixtures, original_repository, report):
         driver.click_scrolled_text('.workspace-menu-actions button', 'Reviews and checks', wait_for_ready=True)
         driver.wait("return !!document.querySelector('gk-hosting-panel #hosting-section')")
         driver.click_text('gk-workspace-center nav button', 'CI/CD')
-        driver.wait("return !!document.querySelector('gk-ci-panel [data-ci-provider=githubActions][aria-selected=true]')")
+        driver.wait("return document.querySelector('gk-ci-panel gk-ci-provider-picker')?.textContent.trim() === 'GitHub Actions'")
         driver.click_text('gk-ci-panel button', 'Load runs')
         driver.wait("return document.querySelector('gk-ci-panel')?.textContent.includes('Owned workflow')")
         driver.click_text('gk-ci-panel button', 'View jobs for #1')

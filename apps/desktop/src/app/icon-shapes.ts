@@ -17,6 +17,7 @@ export type IconName =
   | 'filter'
   | 'folder-git'
   | 'git-commit'
+  | 'github'
   | 'globe'
   | 'history'
   | 'keyboard'
@@ -99,6 +100,7 @@ export const ICON_SHAPES: Readonly<Record<IconName, readonly IconPrimitive[]>> =
   "check": [{"kind": "path", "d": "m5 12 4 4L19 6"}],
   "warning": [{"kind": "path", "d": "M12 3 2.8 20h18.4Z"}, {"kind": "path", "d": "M12 9v5M12 17h.01"}],
   "git-commit": [{"kind": "path", "d": "M2 12h6m8 0h6"}, {"kind": "circle", "cx": "12", "cy": "12", "r": "4"}],
+  "github": [{"kind": "path", "d": "M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"}],
   "merge": [{"kind": "circle", "cx": "6", "cy": "5", "r": "2"}, {"kind": "circle", "cx": "18", "cy": "6", "r": "2"}, {"kind": "circle", "cx": "6", "cy": "19", "r": "2"}, {"kind": "path", "d": "M6 7v10M18 8v1a7 7 0 0 1-7 7H8"}],
   "maximize": [{"kind": "path", "d": "M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"}],
   "more": [{"kind": "circle", "cx": "5", "cy": "12", "r": "1", "fill": "currentColor"}, {"kind": "circle", "cx": "12", "cy": "12", "r": "1", "fill": "currentColor"}, {"kind": "circle", "cx": "19", "cy": "12", "r": "1", "fill": "currentColor"}],

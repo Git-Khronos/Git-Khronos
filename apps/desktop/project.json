@@ -531,7 +531,7 @@
       "executor": "nx:run-commands",
       "defaultConfiguration": "production",
       "cache": true,
-      "inputs": ["production", "^production", "{workspaceRoot}/angular.json", "{workspaceRoot}/tsconfig*.json", "{workspaceRoot}/pnpm-lock.yaml", "{workspaceRoot}/tools/check-production-renderer.mjs", "{workspaceRoot}/tools/report-initial-renderer.mjs"],
+      "inputs": ["production", "!{projectRoot}/src-tauri/**/*.rs", "^production", "{workspaceRoot}/angular.json", "{workspaceRoot}/tsconfig*.json", "{workspaceRoot}/pnpm-lock.yaml", "{workspaceRoot}/tools/check-production-renderer.mjs", "{workspaceRoot}/tools/report-initial-renderer.mjs"],
       "outputs": ["{options.output-path}"],
       "options": {
         "output-path": "dist/apps/desktop",

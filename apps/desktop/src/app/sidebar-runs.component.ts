@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, effect, inject, output, signal, untracked } from '@angular/core';
 import { ipc, type CiProviderId, type CiProviderInfo, type CiRun, type CiRunStatus, type CiRunsPage } from '@git-khronos/contracts';
-import { CiProviderTabsComponent, unavailableCiProviders } from './ci-provider-tabs.component';
+import { CiProviderPickerComponent, unavailableCiProviders } from './ci-provider-picker.component';
 import { GitKhronosService } from './git-khronos.service';
 import { IconComponent } from './icon.component';
 
@@ -9,7 +9,7 @@ const GITHUB_REMOTE = /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@gi
 /** Collapsible sidebar group listing recent workflow runs for the checked-out branch. */
 @Component({
   selector: 'gk-sidebar-runs',
-  imports: [IconComponent, CiProviderTabsComponent],
+  imports: [IconComponent, CiProviderPickerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (remote(); as remote) {
@@ -19,23 +19,27 @@ const GITHUB_REMOTE = /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@gi
             <gk-icon [name]="open() ? 'chevron-down' : 'chevron-right'" [size]="11" /> CI/CD
           </button>
           @if (open()) {
-            <gk-ci-provider-tabs [providers]="providers()" [selected]="provider()" [disabled]="loading()" panelId="sidebar-runs-list" (select)="load($event)" />
             <button class="icon" type="button" data-runs-refresh aria-label="Refresh workflow runs" title="Refresh workflow runs" [disabled]="loading() || git.busy()" (click)="load()"><gk-icon name="refresh" [size]="11" /></button>
           }
         </div>
         @if (open()) {
-          <div id="sidebar-runs-list" class="body" role="list" aria-label="Workflow runs" [attr.aria-busy]="loading()">
-            @if (branch(); as name) { <div class="scope" title="Runs for {{ name }}">Runs on {{ name }}</div> }
+          <div class="body">
+            <div class="scope">
+              <gk-ci-provider-picker [compact]="true" [providers]="providers()" [selected]="provider()" [disabled]="loading()" panelId="sidebar-runs-list" (select)="load($event)" />
+              @if (branch(); as name) { <span title="Runs for {{ name }}">Runs on {{ name }}</span> }
+            </div>
+            <div id="sidebar-runs-list" role="list" aria-label="Workflow runs" [attr.aria-busy]="loading()">
             @if (loading()) { <div class="note" role="status">Loading runs…</div> }
             @else if (error()) { <div class="note error" role="alert">{{ error() }}</div> }
             @else if (visible(); as page) {
               @for (run of page.runs; track run.id) {
-                <div role="listitem" class="row"><button class="run" type="button" [attr.data-run]="run.id" [attr.aria-label]="'Run ' + run.id + ', ' + run.name + ', ' + run.statusText" [title]="run.name + ' · ' + run.statusText" (click)="selected.emit(run.id)">
+                <div role="listitem" class="row"><button class="run" type="button" [attr.data-run]="run.id" [attr.aria-label]="'Run ' + run.id + ', ' + run.name + ', ' + run.statusText" [title]="run.name + ' · ' + run.statusText" (click)="selected.emit({ provider: page.provider, run: run.id })">
                   <span class="dot" [attr.data-tone]="tone(run)" aria-hidden="true"></span><span class="name">{{ run.name }}</span><code>#{{ run.id }}</code>
                 </button><button class="icon" type="button" [attr.data-run-link]="run.id" [attr.aria-label]="'Open run ' + run.id + ' on GitHub'" title="Open on GitHub in your browser" [disabled]="git.busy()" (click)="openRunLink(run)"><gk-icon name="globe" [size]="11" /></button></div>
               } @empty { <div class="note">No runs on this branch</div> }
-              <button class="all" type="button" data-runs-all (click)="selected.emit(null)">Open all runs…</button>
+              <button class="all" type="button" data-runs-all (click)="selected.emit({ provider: page.provider, run: null })">Open all runs…</button>
             } @else { <div class="note">Not loaded</div> }
+            </div>
           </div>
         }
       </section>
@@ -50,6 +54,8 @@ const GITHUB_REMOTE = /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@gi
     .icon:hover:not(:disabled) { background: var(--row-hover); color: var(--text); }
     .body { max-height: 220px; overflow: auto; padding: 0 4px 6px; }
     .scope, .note { padding: 4px 10px; color: var(--muted); font-size: var(--font-size-caption); }
+    .scope { display: flex; align-items: center; gap: 6px; }
+    .scope span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .error { color: var(--danger); }
     .row { display: flex; align-items: center; }
     .row .run { flex: 1; min-width: 0; width: auto; }
@@ -68,7 +74,7 @@ const GITHUB_REMOTE = /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@gi
 export class SidebarRunsComponent implements OnDestroy {
   readonly git = inject(GitKhronosService);
   /** Emits a run number to inspect, or null to open the full list. */
-  readonly selected = output<string | null>();
+  readonly selected = output<{ provider: CiProviderId; run: string | null }>();
   readonly open = signal(false);
   readonly loading = signal(false);
   readonly error = signal('');

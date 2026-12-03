@@ -933,7 +933,7 @@
             <div class="reference-section-resizer" role="separator" tabindex="0" aria-label="Resize Stashes section" aria-controls="reference-section-stashes" aria-orientation="horizontal" [attr.aria-valuemin]="70" [attr.aria-valuemax]="420" [attr.aria-valuenow]="referenceSectionAriaHeight('stashes')" [attr.aria-valuetext]="referenceSectionAriaHeight('stashes') + ' pixels'" title="Drag or use Up/Down to resize · Shift for larger steps · Double-click to restore automatic sizing" (focus)="prepareReferenceSectionResize('stashes', $event)" (keydown)="handleReferenceSectionResizeKeydown('stashes', $event)" (dblclick)="resetReferenceSectionHeight('stashes', $event)" (pointerdown)="beginReferenceSectionResize('stashes', $event)"></div>
           }
         </div>
-        <gk-sidebar-runs (selected)="openRunFromSidebar($event)" />
+        <gk-sidebar-runs (selected)="openWorkspaceCenter('ci', null, true, $event)" />
         <div id="reference-section-submodules" class="reference-section submodule-section" [class.pane-hidden]="!referencePaneVisible('submodules')" [class.collapsed]="!submodulesOpen()" [class.maximized]="maximizedReferenceSection() === 'submodules'" [class.resized]="referenceSectionHeight('submodules') !== null" [style.height.px]="referenceSectionHeight('submodules')">
           <div class="sidebar-heading" (dblclick)="maximizeReferenceSection('submodules')" (contextmenu)="openReferencePaneMenu($event)">
             <button class="heading-toggle" type="button" [attr.aria-expanded]="submodulesOpen()" (click)="toggleReferenceSectionOpen('submodules')"><span><i><gk-icon [name]="submodulesOpen() ? 'chevron-down' : 'chevron-right'" [size]="11" /></i> Submodules</span><b>{{ visibleSubmodules().length }}</b></button>
