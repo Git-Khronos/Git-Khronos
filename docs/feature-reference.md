@@ -700,9 +700,11 @@ Nested symbolic links and hunk or line discard are not supported. If an unsuppor
 discarded. Use **Choose eligible files** to select the files you want and
 review a fresh preview before confirming. If every path is blocked, the
 read-only review lists the blockers and offers **Recheck eligibility** instead.
-Changed files or index contents
-invalidate a prepared single-file or bulk preview. Discard is not yet available
-on other operating systems or in linked worktrees.
+Changed files or index contents invalidate a prepared single-file or bulk
+preview. Linux x86-64 also supports registered linked worktrees on the same
+mount as their Git directory. Each checkout has its own recovery history.
+A separate Git directory without a matching local `core.worktree` setting
+is refused; its `.git` pointer alone does not identify the owning checkout.
 
 Safe discard requires Linux Landlock ABI 3. Recovery is bounded: each
 working or indexed file can be at most 64 MiB, and a batch can exceed its

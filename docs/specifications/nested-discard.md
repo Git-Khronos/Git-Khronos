@@ -76,6 +76,17 @@ Keep existing root captures readable and apply the same native ownership model
 in preview, confirmation, and recovery. Do not fall back to an unguarded pathname-based
 Git invocation if that model cannot establish write authority.
 
+For a `.git` file, verify both ends before accepting external recovery storage.
+A linked checkout must point to a registration under the common Git directory's
+`worktrees/`, and its `gitdir` backlink must point to this checkout's `.git`.
+Absolute and relative links are supported. A separate Git directory must name
+this checkout in its own `core.worktree` setting. Refuse unverifiable or
+symlinked links, overlapping worktree and metadata roots, and external storage
+on another mount: preserving the original file requires a rename, not a copy.
+Recovery belongs in the individual checkout's Git directory, not its shared
+common directory. This layout support is covered by native tests, not by the
+historical package receipts below.
+
 The implementation must also distinguish a pre-write refusal from an
 uncertain result after an attempted write. In the latter case keep the
 capture, refresh status, and require a new user decision instead of
@@ -86,7 +97,11 @@ On Linux the mutation helper uses
 granted to the worktree root, not independently to the selected parent. The
 helper operates on directory descriptors and installs its restrictions
 before attempting the rename. If the required policy cannot be installed,
-it does not attempt the rename. Recovery capture preparation is separate.
+it does not attempt the rename. For external Git directories, two Landlock
+layers restrict renames outside the worktree to the held private recovery
+directory while it remains under the verified Git directory. No rename
+authority is granted to sibling metadata or to the selected file's parent
+independently of its location. Recovery capture preparation is separate.
 An opt-in Linux test exercises the actual rename helper with a parent moved
 outside the root, testing both move directions. Landlock alone does not verify
 the destination identity, stage, or capture; those checks still belong to

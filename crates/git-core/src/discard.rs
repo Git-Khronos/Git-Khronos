@@ -32,9 +32,14 @@ struct GuardedChange {
 }
 
 #[cfg(target_os = "linux")]
+#[path = "discard_layout.rs"]
+mod layout;
+
+#[cfg(target_os = "linux")]
 struct DiscardBoundary {
     root: fs::File,
     git_directory: fs::File,
+    external: bool,
 }
 
 #[derive(Clone, Serialize, specta::Type)]
@@ -195,21 +200,24 @@ impl DiscardBoundary {
         let root = fs::File::from(file_content::worktree::absolute(&canonical).map_err(|_| {
             unsafe_discard("The repository directory could not be opened without following links.")
         })?);
-        let git_directory = openat(
+        let (git_directory, external) = match openat(
             &root,
             ".git",
             OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
             Mode::empty(),
-        )
-        .map(fs::File::from)
-        .map_err(|_| {
-            unsafe_discard(
-                "Safe discard currently requires an ordinary .git directory in the worktree root; linked worktrees and redirected Git directories are not supported.",
-            )
-        })?;
+        ) {
+            Ok(directory) => (fs::File::from(directory), false),
+            Err(rustix::io::Errno::NOTDIR) => (layout::external_git_directory(&root)?, true),
+            Err(_) => {
+                return Err(unsafe_discard(
+                    "The worktree's .git entry could not be opened safely.",
+                ));
+            }
+        };
         Ok(Self {
             root,
             git_directory,
+            external,
         })
     }
 
@@ -251,6 +259,15 @@ impl DiscardBoundary {
                 }
             })?,
         );
+        if self.external {
+            use std::os::unix::fs::PermissionsExt;
+            layout::require_same_mount(&self.root, &directory)?;
+            if directory.metadata().map_err(io_error)?.permissions().mode() & 0o077 != 0 {
+                return Err(unsafe_discard(
+                    "The external recovery directory must be private to its owner.",
+                ));
+            }
+        }
         let path = descriptor_path(&directory);
         Ok((directory, path))
     }
@@ -533,6 +550,10 @@ fn restrict_git_to_read_only(_: &mut Command) -> Result<(), AppError> {
 }
 
 fn inspect_git(path: &Path, args: &[&str]) -> Result<Output, AppError> {
+    inspect_git_with_input(path, args, Stdio::null())
+}
+
+fn inspect_git_with_input(path: &Path, args: &[&str], input: Stdio) -> Result<Output, AppError> {
     let mut command = git_in(Path::new("."));
     command
         .current_dir(path)
@@ -540,7 +561,7 @@ fn inspect_git(path: &Path, args: &[&str]) -> Result<Output, AppError> {
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("LC_ALL", "C")
-        .stdin(Stdio::null())
+        .stdin(input)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     restrict_git_to_read_only(&mut command)?;
@@ -1417,9 +1438,16 @@ pub(super) fn recovery_directory(path: &Path) -> Result<PathBuf, AppError> {
     // canonicalizes the latter and hides a symlink at the recovery entry.
     let output = run_git(path, &["rev-parse", "--absolute-git-dir"])?;
     ensure_success("locate discarded-change recovery", &output)?;
-    let git_directory = String::from_utf8_lossy(&output.stdout);
-    let directory = PathBuf::from(git_directory.strip_suffix('\n').unwrap_or(&git_directory))
-        .join("git-khronos-recovery");
+    #[cfg(unix)]
+    let git_directory = {
+        use std::os::unix::ffi::OsStrExt;
+        Path::new(std::ffi::OsStr::from_bytes(
+            output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout),
+        ))
+    };
+    #[cfg(not(unix))]
+    let git_directory = git_absolute_path(&output.stdout)?;
+    let directory = git_directory.join("git-khronos-recovery");
     validate_recovery_directory(&directory)?;
     Ok(directory)
 }
@@ -1948,14 +1976,19 @@ fn guarded_capture(
     Ok(changes)
 }
 
+#[cfg(target_os = "linux")]
+enum DiscardMove {
+    Retain,
+    Publish,
+}
+
 // Only the dedicated rename thread receives the narrower filesystem policy.
 #[cfg(target_os = "linux")]
 fn confined_discard_rename(
-    worktree: &fs::File,
-    from: &fs::File,
-    source: &str,
-    to: &fs::File,
-    destination: &str,
+    boundary: &DiscardBoundary,
+    working: (&fs::File, &str),
+    saved: (&fs::File, &str),
+    direction: DiscardMove,
 ) -> std::io::Result<()> {
     use rustix::fs::{RenameFlags, renameat_with};
     #[cfg(target_arch = "x86_64")]
@@ -1976,30 +2009,49 @@ fn confined_discard_rename(
                     // Handle ABI 3 write rights; grant only regular/link moves.
                     const HANDLED: u64 = (1 << 1) | (((1 << 15) - 1) & !((1 << 4) - 1));
                     const RENAME: u64 = (1 << 5) | (1 << 8) | (1 << 12) | (1 << 13);
-                    let raw =
-                        unsafe { syscall(444, &HANDLED as *const u64, size_of::<u64>(), 0u32) };
-                    if raw < 0 {
+                    if unsafe { prctl(38, 1usize, 0usize, 0usize, 0usize) } != 0 {
                         return Err(std::io::Error::last_os_error());
                     }
-                    let ruleset = unsafe { OwnedFd::from_raw_fd(raw as i32) };
-                    let rule = PathBeneath {
-                        allowed_access: RENAME,
-                        parent_fd: worktree.as_raw_fd(),
+                    let restrict = |extra: Option<&fs::File>| -> std::io::Result<()> {
+                        let raw =
+                            unsafe { syscall(444, &HANDLED as *const u64, size_of::<u64>(), 0u32) };
+                        if raw < 0 {
+                            return Err(std::io::Error::last_os_error());
+                        }
+                        let ruleset = unsafe { OwnedFd::from_raw_fd(raw as i32) };
+                        for directory in std::iter::once(&boundary.root).chain(extra) {
+                            let rule = PathBeneath {
+                                allowed_access: RENAME,
+                                parent_fd: directory.as_raw_fd(),
+                            };
+                            if unsafe {
+                                syscall(
+                                    445,
+                                    ruleset.as_raw_fd(),
+                                    1u32,
+                                    &rule as *const PathBeneath,
+                                    0u32,
+                                )
+                            } != 0
+                            {
+                                return Err(std::io::Error::last_os_error());
+                            }
+                        }
+                        if unsafe { syscall(446, ruleset.as_raw_fd(), 0u32) } != 0 {
+                            return Err(std::io::Error::last_os_error());
+                        }
+                        Ok(())
                     };
-                    if unsafe {
-                        syscall(
-                            445,
-                            ruleset.as_raw_fd(),
-                            1u32,
-                            &rule as *const PathBeneath,
-                            0u32,
-                        )
-                    } != 0
-                        || unsafe { prctl(38, 1usize, 0usize, 0usize, 0usize) } != 0
-                        || unsafe { syscall(446, ruleset.as_raw_fd(), 0u32) } != 0
-                    {
-                        return Err(std::io::Error::last_os_error());
+                    // The intersection permits external renames only in the held
+                    // recovery directory while it remains under the owning Git dir.
+                    restrict(boundary.external.then_some(saved.0))?;
+                    if boundary.external {
+                        restrict(Some(&boundary.git_directory))?;
                     }
+                    let ((from, source), (to, destination)) = match direction {
+                        DiscardMove::Retain => (working, saved),
+                        DiscardMove::Publish => (saved, working),
+                    };
                     renameat_with(from, source, to, destination, RenameFlags::NOREPLACE)
                         .map_err(Into::into)
                 })?
@@ -2009,7 +2061,7 @@ fn confined_discard_rename(
     }
     #[cfg(not(target_arch = "x86_64"))]
     {
-        let _ = (worktree, from, source, to, destination);
+        let _ = (boundary, working, saved, direction);
         Err(std::io::Error::new(
             std::io::ErrorKind::Unsupported,
             "Confined discard is unavailable on this architecture.",
@@ -2019,7 +2071,7 @@ fn confined_discard_rename(
 
 #[cfg(target_os = "linux")]
 fn write_guarded_file(
-    root: &fs::File,
+    boundary: &DiscardBoundary,
     parent: &fs::File,
     recovery: &fs::File,
     capture_id: &str,
@@ -2075,7 +2127,13 @@ fn write_guarded_file(
         GuardedFile::Missing => unreachable!(),
     }
     recovery.sync_all().map_err(io_error)?;
-    confined_discard_rename(root, recovery, temporary.as_str(), parent, name).map_err(|error| {
+    confined_discard_rename(
+        boundary,
+        (parent, name),
+        (recovery, &temporary),
+        DiscardMove::Publish,
+    )
+    .map_err(|error| {
         unsafe_discard(&format!("The selected file could not be replaced: {error}"))
     })?;
     Ok(())
@@ -2083,7 +2141,7 @@ fn write_guarded_file(
 
 #[cfg(target_os = "linux")]
 fn apply_guarded_changes(
-    root: &fs::File,
+    boundary: &DiscardBoundary,
     recovery: &fs::File,
     capture_id: &str,
     changes: &[GuardedChange],
@@ -2091,6 +2149,7 @@ fn apply_guarded_changes(
     check: bool,
     mut before_mutation: impl FnMut(&str),
 ) -> Result<(), AppError> {
+    let root = &boundary.root;
     for change in changes {
         let (source, target) = if reverse {
             (&change.before, &change.after)
@@ -2133,17 +2192,26 @@ fn apply_guarded_changes(
                 .map_err(|_| unsafe_discard("A recovery object name could not be allocated."))?;
             let suffix: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
             let name = format!("{capture_id}.original-{suffix}");
-            confined_discard_rename(root, &parent, leaf, recovery, name.as_str()).map_err(
-                |error| {
-                    unsafe_discard(&format!(
-                        "The original file could not be retained safely: {error}"
-                    ))
-                },
-            )?;
+            confined_discard_rename(
+                boundary,
+                (&parent, leaf),
+                (recovery, &name),
+                DiscardMove::Retain,
+            )
+            .map_err(|error| {
+                unsafe_discard(&format!(
+                    "The original file could not be retained safely: {error}"
+                ))
+            })?;
             parent.sync_all().map_err(io_error)?;
             recovery.sync_all().map_err(io_error)?;
             if !read_guarded_file(recovery, &name).is_ok_and(|state| state == *source) {
-                let _ = confined_discard_rename(root, recovery, name.as_str(), &parent, leaf);
+                let _ = confined_discard_rename(
+                    boundary,
+                    (&parent, leaf),
+                    (recovery, &name),
+                    DiscardMove::Publish,
+                );
                 return Err(unsafe_discard(
                     "A working file changed while its original was being preserved.",
                 ));
@@ -2152,9 +2220,16 @@ fn apply_guarded_changes(
         } else {
             None
         };
-        if let Err(error) = write_guarded_file(root, &parent, recovery, capture_id, leaf, target) {
+        if let Err(error) =
+            write_guarded_file(boundary, &parent, recovery, capture_id, leaf, target)
+        {
             if let Some(displaced) = &displaced {
-                let _ = confined_discard_rename(root, recovery, displaced.as_str(), &parent, leaf);
+                let _ = confined_discard_rename(
+                    boundary,
+                    (&parent, leaf),
+                    (recovery, displaced),
+                    DiscardMove::Publish,
+                );
             }
             return Err(error);
         }
@@ -2202,19 +2277,12 @@ fn execute_discard_with_hook(
     }
     #[cfg(target_os = "linux")]
     {
-        use std::os::unix::fs::MetadataExt;
-        let _ = path;
         if !plan.preview.blocked_paths.is_empty() {
             return Err(nested_discard_error(&plan.preview.blocked_paths));
         }
+        let current = prepare_discard(path, plan.selected.clone())?;
         let rooted_path = plan.boundary.root_path();
         let path = rooted_path.as_path();
-        let current = prepare_discard(path, plan.selected.clone())?;
-        let same_directory = |left: &fs::File, right: &fs::File| -> Result<bool, AppError> {
-            let left = left.metadata().map_err(io_error)?;
-            let right = right.metadata().map_err(io_error)?;
-            Ok(left.dev() == right.dev() && left.ino() == right.ino())
-        };
         if current.patch != plan.patch
             || (plan.selection_preview.is_none() && current.mutation_patch != plan.mutation_patch)
             || current.index != plan.index
@@ -2222,8 +2290,9 @@ fn execute_discard_with_hook(
             || current.preview.skipped_paths != plan.preview.skipped_paths
             || current.preview.blocked_paths != plan.preview.blocked_paths
             || current.preview.oversized_paths != plan.preview.oversized_paths
-            || !same_directory(&current.boundary.root, &plan.boundary.root)?
-            || !same_directory(
+            || current.boundary.external != plan.boundary.external
+            || !layout::same_directory(&current.boundary.root, &plan.boundary.root)?
+            || !layout::same_directory(
                 &current.boundary.git_directory,
                 &plan.boundary.git_directory,
             )?
@@ -2251,7 +2320,7 @@ fn execute_discard_with_hook(
         verify_capture_fingerprint(&snapshot, Some(&fingerprint))?;
         let changes = guarded_capture(path, &mut snapshot)?;
         apply_guarded_changes(
-            &plan.boundary.root,
+            &plan.boundary,
             &directory_guard,
             &id,
             &changes,
@@ -2275,7 +2344,7 @@ fn execute_discard_with_hook(
         require_capture_fingerprint(&backup, &fingerprint)?;
         hook(DiscardStep::BeforeApply, &capture);
         apply_guarded_changes(
-        &plan.boundary.root,
+        &plan.boundary,
         &directory_guard,
         &id,
         &changes,
@@ -2490,15 +2559,7 @@ fn apply_recovery_snapshot(
         let boundary = DiscardBoundary::open(path)?;
         let (directory, _) = boundary.recovery_directory(false)?;
         let changes = guarded_capture(&boundary.root_path(), snapshot)?;
-        apply_guarded_changes(
-            &boundary.root,
-            &directory,
-            "0",
-            &changes,
-            reverse,
-            check,
-            |_| {},
-        )
+        apply_guarded_changes(&boundary, &directory, "0", &changes, reverse, check, |_| {})
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -2788,7 +2849,7 @@ fn recover_discarded_changes_with_hooks(
         let fingerprint = snapshot.content_sha256.clone();
         let changes = guarded_capture(path, &mut snapshot)?;
         apply_guarded_changes(
-            &boundary.root,
+            &boundary,
             &directory_guard,
             id,
             &changes,
@@ -2813,7 +2874,7 @@ fn recover_discarded_changes_with_hooks(
         require_capture_fingerprint(&backup, &fingerprint)?;
         require_bound_recovery_state(&backup_marker, reverse, &fingerprint)?;
         before_apply(&capture, &backup);
-        apply_guarded_changes(&boundary.root, &directory_guard, id, &changes, reverse, false, |_| {}).map_err(|error| {
+        apply_guarded_changes(&boundary, &directory_guard, id, &changes, reverse, false, |_| {}).map_err(|error| {
         AppError::new(
             "discardRecoveryFailedWithRecovery",
             error.message,
@@ -2967,20 +3028,47 @@ mod tests {
         let inside = fs::File::open(repository.0.join("root/inside")).unwrap();
         let moved = fs::File::open(repository.0.join("root/moved")).unwrap();
         let recovery = fs::File::open(repository.0.join("root/recovery")).unwrap();
+        let boundary = DiscardBoundary {
+            root,
+            git_directory: fs::File::open(repository.0.join(".git")).unwrap(),
+            external: false,
+        };
         let outside = repository.0.join("outside");
         fs::rename(repository.0.join("root/moved"), &outside).unwrap();
-        confined_discard_rename(&root, &inside, "target", &recovery, "original").unwrap();
-        confined_discard_rename(&root, &recovery, "replacement", &inside, "target").unwrap();
+        confined_discard_rename(
+            &boundary,
+            (&inside, "target"),
+            (&recovery, "original"),
+            DiscardMove::Retain,
+        )
+        .unwrap();
+        confined_discard_rename(
+            &boundary,
+            (&inside, "target"),
+            (&recovery, "replacement"),
+            DiscardMove::Publish,
+        )
+        .unwrap();
         assert_eq!(
-            confined_discard_rename(&root, &moved, "target", &recovery, "outside-original")
-                .unwrap_err()
-                .kind(),
+            confined_discard_rename(
+                &boundary,
+                (&moved, "target"),
+                (&recovery, "outside-original"),
+                DiscardMove::Retain
+            )
+            .unwrap_err()
+            .kind(),
             std::io::ErrorKind::PermissionDenied
         );
         assert_eq!(
-            confined_discard_rename(&root, &recovery, "original", &moved, "restore-target")
-                .unwrap_err()
-                .kind(),
+            confined_discard_rename(
+                &boundary,
+                (&moved, "restore-target"),
+                (&recovery, "original"),
+                DiscardMove::Publish
+            )
+            .unwrap_err()
+            .kind(),
             std::io::ErrorKind::PermissionDenied
         );
         assert_eq!(
@@ -3035,6 +3123,29 @@ mod tests {
             self.write("tracked.txt", b"base\n");
             stage_all(&self.0).unwrap();
             commit(&self.0, "Baseline").unwrap();
+        }
+
+        #[cfg(target_os = "linux")]
+        fn linked_worktree(&self, parent: &Self, name: &str, relative: bool) -> PathBuf {
+            let linked = parent.0.join(name);
+            let config = format!("worktree.useRelativePaths={relative}");
+            ensure_success(
+                "create linked worktree",
+                &run_git(
+                    &self.0,
+                    &[
+                        "-c",
+                        &config,
+                        "worktree",
+                        "add",
+                        "--detach",
+                        linked.to_str().unwrap(),
+                    ],
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            linked
         }
     }
 
@@ -3575,44 +3686,181 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn linked_worktree_discard_is_refused_before_creating_recovery_or_changing_index() {
+    fn linked_worktree_discard_preserves_both_indexes_and_owns_its_recovery() {
         let repository = Repository::new();
         repository.baseline();
         let outside = Repository::new();
-        let linked = outside.0.join("linked-worktree");
-        ensure_success(
-            "create linked worktree",
-            &run_git(
-                &repository.0,
-                &["worktree", "add", "-b", "linked", linked.to_str().unwrap()],
-            )
-            .unwrap(),
+        let main_index = fs::read(repository.0.join(".git/index")).unwrap();
+        for relative in [false, true] {
+            let linked =
+                repository.linked_worktree(&outside, &format!("linked {relative}"), relative);
+            fs::write(linked.join("tracked.txt"), b"staged\n").unwrap();
+            stage_all(&linked).unwrap();
+            fs::write(linked.join("tracked.txt"), b"unstaged\n").unwrap();
+            fs::create_dir(linked.join("nested")).unwrap();
+            let untracked = linked.join("nested/new.txt");
+            fs::write(&untracked, b"untracked\n").unwrap();
+            let storage = recovery_directory(&linked).unwrap();
+            let index_path = storage.with_file_name("index");
+            let index = fs::read(&index_path).unwrap();
+            let head = run_git(&linked, &["rev-parse", "HEAD"]).unwrap().stdout;
+            let plan = prepare_discard(&linked, None).unwrap();
+            assert!(!storage.exists());
+            let id = execute_discard(&linked, &plan).unwrap();
+            assert_eq!(fs::read(linked.join("tracked.txt")).unwrap(), b"staged\n");
+            assert!(!untracked.exists());
+            assert!(storage.join(format!("{id}.patch")).is_file());
+            assert_eq!(discarded_change_recoveries(&linked).unwrap()[0].id, id);
+            assert!(
+                discarded_change_recoveries(&repository.0)
+                    .unwrap()
+                    .is_empty()
+            );
+            recover_discarded_changes(&linked, &id, false).unwrap();
+            assert_eq!(fs::read(linked.join("tracked.txt")).unwrap(), b"unstaged\n");
+            assert_eq!(fs::read(&untracked).unwrap(), b"untracked\n");
+            recover_discarded_changes(&linked, &id, true).unwrap();
+            assert!(!untracked.exists());
+            assert_eq!(fs::read(linked.join("tracked.txt")).unwrap(), b"staged\n");
+            delete_discard_recovery(&linked, &id).unwrap();
+            assert_eq!(fs::read(index_path).unwrap(), index);
+            assert_eq!(
+                run_git(&linked, &["rev-parse", "HEAD"]).unwrap().stdout,
+                head
+            );
+        }
+        assert_eq!(
+            fs::read(repository.0.join("tracked.txt")).unwrap(),
+            b"base\n"
+        );
+        assert_eq!(
+            fs::read(repository.0.join(".git/index")).unwrap(),
+            main_index
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linked_worktree_discard_refuses_a_retargeted_registration_before_capture() {
+        let repository = Repository::new();
+        repository.baseline();
+        let outside = Repository::new();
+        let linked = repository.linked_worktree(&outside, "linked", false);
+        fs::write(linked.join("tracked.txt"), b"reviewed edit\n").unwrap();
+        let storage = recovery_directory(&linked).unwrap();
+        let index_path = storage.with_file_name("index");
+        let index = fs::read(&index_path).unwrap();
+        let plan = prepare_discard(&linked, None).unwrap();
+        fs::write(
+            storage.with_file_name("gitdir"),
+            repository.0.join(".git").as_os_str().as_encoded_bytes(),
         )
         .unwrap();
-        fs::write(linked.join("tracked.txt"), b"reviewed edit\n").unwrap();
-        let index = run_git(&linked, &["ls-files", "--stage", "-z"])
-            .unwrap()
-            .stdout;
-        let error = prepare_discard(&linked, None)
-            .err()
-            .expect("linked worktree must be refused");
-        assert_eq!(error.kind, "repositoryFileRefused");
+        assert!(execute_discard(&linked, &plan).is_err());
+        assert!(!storage.exists());
+        assert_eq!(fs::read(index_path).unwrap(), index);
         assert_eq!(
             fs::read(linked.join("tracked.txt")).unwrap(),
             b"reviewed edit\n"
         );
-        assert_eq!(
-            run_git(&linked, &["ls-files", "--stage", "-z"])
-                .unwrap()
-                .stdout,
-            index
-        );
-        assert!(
-            !repository
-                .0
-                .join(".git/worktrees/linked-worktree/git-khronos-recovery")
-                .exists()
-        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linked_worktree_discard_confines_moved_parents_and_external_recovery() {
+        let repository = Repository::new();
+        repository.baseline();
+        let outside = Repository::new();
+        let linked = repository.linked_worktree(&outside, "linked", false);
+        let boundary = DiscardBoundary::open(&linked).unwrap();
+        let (recovery, storage) = boundary.recovery_directory(true).unwrap();
+        let nested = linked.join("nested");
+        fs::create_dir(&nested).unwrap();
+        fs::write(nested.join("selected"), b"keep").unwrap();
+        fs::write(storage.join("saved"), b"saved").unwrap();
+        let parent = fs::File::open(&nested).unwrap();
+        let refuse = |parent: &fs::File| {
+            for (file, object, direction) in [
+                ("selected", "new", DiscardMove::Retain),
+                ("restored", "saved", DiscardMove::Publish),
+            ] {
+                assert_eq!(
+                    confined_discard_rename(
+                        &boundary,
+                        (parent, file),
+                        (&recovery, object),
+                        direction
+                    )
+                    .unwrap_err()
+                    .kind(),
+                    std::io::ErrorKind::PermissionDenied
+                );
+            }
+        };
+        // Even a sibling of the authorized recovery directory is out of bounds.
+        let moved = descriptor_path(&boundary.git_directory).join("moved");
+        fs::rename(&nested, &moved).unwrap();
+        refuse(&parent);
+        assert_eq!(fs::read(moved.join("selected")).unwrap(), b"keep");
+        assert!(!moved.join("restored").exists());
+        fs::rename(&moved, &nested).unwrap();
+        fs::rename(
+            fs::canonicalize(&storage).unwrap(),
+            outside.0.join("displaced"),
+        )
+        .unwrap();
+        refuse(&parent);
+        assert_eq!(fs::read(nested.join("selected")).unwrap(), b"keep");
+        assert_eq!(fs::read(storage.join("saved")).unwrap(), b"saved");
+        assert!(!storage.join("new").exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn separate_git_directory_discard_requires_an_independent_worktree_binding() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let repository = Repository::new();
+        repository.baseline();
+        let outside = Repository::new();
+        let admin = outside
+            .0
+            .join(std::ffi::OsStr::from_bytes(b"separate metadata \xff"));
+        ensure_success(
+            "relocate Git directory",
+            &git_in(&repository.0)
+                .args(["init", "--separate-git-dir"])
+                .arg(&admin)
+                .output()
+                .unwrap(),
+        )
+        .unwrap();
+        repository.write("new.txt", b"untracked\n");
+        let index = fs::read(admin.join("index")).unwrap();
+        let storage = admin.join("git-khronos-recovery");
+        let worktree = &repository.0;
+        let error = prepare_discard(worktree, None)
+            .err()
+            .expect("a one-way redirect is not a worktree registration");
+        assert!(error.message.contains("core.worktree"));
+        assert!(!storage.exists());
+        assert_eq!(fs::read(worktree.join("new.txt")).unwrap(), b"untracked\n");
+        ensure_success(
+            "bind separate Git directory",
+            &run_git(
+                worktree,
+                &["config", "core.worktree", worktree.to_str().unwrap()],
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let plan = prepare_discard(worktree, Some(vec!["new.txt".into()])).unwrap();
+        let id = execute_discard(worktree, &plan).unwrap();
+        assert!(!worktree.join("new.txt").exists());
+        assert_eq!(discarded_change_recoveries(worktree).unwrap()[0].id, id);
+        recover_discarded_changes(worktree, &id, false).unwrap();
+        assert_eq!(fs::read(worktree.join("new.txt")).unwrap(), b"untracked\n");
+        assert_eq!(fs::read(admin.join("index")).unwrap(), index);
     }
 
     #[test]
