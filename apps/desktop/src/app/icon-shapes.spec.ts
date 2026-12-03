@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { ICON_SHAPES, iconPrimitives, type IconName } from './icon-shapes';
 
-// Baselines captured from the previous project-created SVG templates, not the new renderer.
+// Legacy baselines come from the previous SVG templates; the GitHub outline is from Feather v4.29.2.
 const originalGeometry: Record<IconName, string> = {
   "undo": "29be15ab58a37487c52219365d2e1b386ee139f39425c05c6d6af670b791eebf",
   "redo": "4667c8882afcaba7774283a3dada386b6bdfc83e243a6247ea9e35a9cc6be2bb",
@@ -20,6 +20,7 @@ const originalGeometry: Record<IconName, string> = {
   "history": "32ef7bf960e8aa805321e6c7339691118079f0d6894ed427d8122430f0d9b36b",
   "user": "41d61b862ae4a99de8730891365d7f08857e9776f86c4c525523a8ae58ed7937",
   "globe": "a9f806f1c516f1dfcf2518c4f477e473f965555e19b6353bd29d9913a02f91f2",
+  "github": "f6f7b2f6abe1b086556d6c680dc7a1eaa1d83b7454dbab60f1e26d06d7bd44ed",
   "link": "eee688098f2a91bbecfb562c02edfcec1330ab4da149a4de02bbef841fcc73b2",
   "refresh": "bd63bfb961894f956af8cee8a219b7fb0240b39565aa5edc5dfa5c7ac1aff809",
   "remote": "c8bfe15a3c7b82caf2fe4a478e2e69dfa25f7b643362987aad869fee56536b61",
