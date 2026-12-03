@@ -6701,6 +6701,8 @@ test('opens local, remote, and tag reference actions from the keyboard', async (
   await page.keyboard.press('ArrowDown');
   await expect(menu.getByRole('menuitem', { name: 'Fast-forward main to feature/partial-staging', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: 'Reset main to feature/partial-staging…', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
   await expect(menu.getByRole('menuitem', { name: 'Copy branch name' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(localBranch).toBeFocused();

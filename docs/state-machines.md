@@ -1033,7 +1033,11 @@ A refusal preserves the replay and staged state. This does not predict
 later commits in the sequence after Skip.
 Merge, squash, fast-forward, and rebase from the branch context menu carry a
 separate review tied to that menu opening, the repository visit, and both
-branch tips. The commit menu exposes fast-forward only for one selected
+branch tips. Alongside fast-forward, the branch and single-commit tip menus
+offer a separate reset review. It targets the captured commit, not a moving
+branch name, and accepts a prepared reset token only for the reviewed
+receiving ref and HEAD. Divergence does not trigger an automatic reset.
+The commit menu exposes fast-forward only for one selected
 commit that is a different local branch’s tip. Its review is the same as
 the branch menu’s. Their labels retain the selected receiver instead of mutating
 with a refresh. The renderer refuses a changed checkout or tip before

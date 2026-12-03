@@ -52,7 +52,7 @@
         }
       }
       @if (review.kind === 'reset') {
-        <p>Choose what happens to changes after moving <strong>{{ git.repository()?.status?.branch || 'detached HEAD' }}</strong> to this commit. Remote branches are not changed.</p>
+        <p>Choose what happens to changes after moving <strong>{{ review.receiving?.branch || git.repository()?.status?.branch || 'detached HEAD' }}</strong> to this commit. Remote branches are not changed.</p>
         <div class="reset-options">
           <label [class.selected]="resetMode() === 'soft'"><input type="radio" name="resetMode" value="soft" [disabled]="git.busy()" [ngModel]="resetMode()" (ngModelChange)="previewRequested.emit($event)" /><span><strong>Soft</strong><small>Keep changes staged</small></span></label>
           <label [class.selected]="resetMode() === 'mixed'"><input type="radio" name="resetMode" value="mixed" [disabled]="git.busy()" [ngModel]="resetMode()" (ngModelChange)="previewRequested.emit($event)" /><span><strong>Mixed</strong><small>Keep changes unstaged</small></span></label>

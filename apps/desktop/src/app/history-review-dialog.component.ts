@@ -11,7 +11,8 @@ export type PendingHistoryAction = {
   label: string;
   targetBranch?: string;
 } & (
-  | { kind: 'cherry-pick' | 'revert' | 'reset' | 'split' }
+  | { kind: 'cherry-pick' | 'revert' | 'split' }
+  | { kind: 'reset'; receiving?: { branch: string; oid: string } }
   | { kind: 'checkout-commit'; checkout: { scope: string; path: string; headOid: string | null; branch: string | null } }
 );
 

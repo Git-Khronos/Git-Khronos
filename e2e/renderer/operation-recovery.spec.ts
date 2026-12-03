@@ -22,7 +22,7 @@ async function mockRecovery(page: Page, stale = false, loadFailure = false): Pro
       invoke: (command: string, args: any) => {
         fixture.calls.push({ command, args });
         if (command === 'preview_reset') return Promise.resolve({
-          token: `reset-${args.mode}`, headOid: repository.headOid,
+          token: `reset-${args.mode}`, headOid: repository.headOid, headReference: `refs/heads/${repository.status.branch}`,
           targetOid: args.oid, mode: args.mode,
           paths: args.mode === 'soft' ? [] : ['file.txt', 'unloaded/binary.bin'],
         });
@@ -89,6 +89,46 @@ test('previews reset modes and executes only the captured native token', async (
   });
   expect(calls.some((call: { command: string }) => call.command === 'reset_to_commit')).toBe(false);
 });
+
+for (const from of ['commit', 'branch'] as const) {
+  test(`reviews reset to the selected branch tip from its ${from} menu without integrating`, async ({ page }) => {
+    await mockRecovery(page);
+    const oid = await page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app'))
+      .git.repository().branches.find((branch: any) => !branch.remote && branch.name === 'release').oid);
+    const branch = page.getByRole('button', { name: 'Local branch release', exact: true });
+    await branch.click();
+    const target = from === 'branch' ? branch : page.locator(`.commit-row[data-commit-oid="${oid}"]`);
+    await target.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Reset main to release…', exact: true }).click();
+    const dialog = page.getByRole('alertdialog');
+    await expect(dialog).toContainText('release at');
+    await expect(dialog.getByRole('button', { name: 'Reset mixed' })).toBeEnabled();
+    if (from === 'branch') {
+      // Another checkout at the very same HEAD must not supply a usable token.
+      await page.evaluate(() => {
+        const backend = (window as any).__TAURI_INTERNALS__;
+        const invoke = backend.invoke;
+        backend.invoke = async (command: string, args: any) => {
+          const value = await invoke(command, args);
+          return command === 'preview_reset' ? { ...value, headReference: 'refs/heads/other' } : value;
+        };
+      });
+      await dialog.getByRole('radio', { name: /Hard/ }).check();
+      await expect(dialog.getByRole('alert')).toContainText('receiving checkout changed');
+      await expect(dialog.getByRole('button', { name: 'Reset hard' })).toBeDisabled();
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+    } else {
+      await dialog.getByRole('button', { name: 'Reset mixed' }).click();
+    }
+    await expect(dialog).toHaveCount(0);
+    const calls: { command: string; args: any }[] = await page.evaluate(() => (window as any).__operationTest.calls);
+    expect(calls.filter(call => call.command === 'preview_reset').map(call => call.args.oid))
+      .toEqual(from === 'branch' ? [oid, oid] : [oid]);
+    expect(calls.filter(call => call.command === 'execute_prepared_reset').map(call => call.args.token))
+      .toEqual(from === 'branch' ? [] : ['reset-mixed']);
+    expect(calls.some(call => ['integrate_branch', 'checkout_branch', 'reset_to_commit'].includes(call.command))).toBe(false);
+  });
+}
 
 test('keeps a failed stale reset open and requires a fresh preview', async ({ page }) => {
   await mockRecovery(page, true);

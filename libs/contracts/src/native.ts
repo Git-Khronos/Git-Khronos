@@ -420,7 +420,7 @@ export type PreparedHostedClone = { token: string; plan: HostedClonePlan }
 export type PreparedHostedFork = { token: string; plan: HostedForkPlan }
 export type PreparedHostedForkRemote = { token: string; plan: HostedForkRemotePlan }
 export type PreparedHostedWrite = { token: string; plan: HostedWritePlan }
-export type PreparedReset = ({ headOid: string; targetOid: string; mode: string; paths: string[] }) & { token: string }
+export type PreparedReset = ({ headOid: string; headReference: string | null; targetOid: string; mode: string; paths: string[] }) & { token: string }
 export type PullCheckout = { headOid: string | null; branch: string | null }
 /**
  * Read-only configuration evidence, not a persistent mutation capability.

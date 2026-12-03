@@ -11,6 +11,7 @@ const MAX_RECORD_BYTES: u64 = 64 * 1024;
 #[serde(rename_all = "camelCase")]
 pub struct ResetPreview {
     pub head_oid: String,
+    pub head_reference: Option<String>,
     pub target_oid: String,
     pub mode: String,
     pub paths: Vec<String>,
@@ -297,6 +298,11 @@ pub fn prepare_reset(path: &Path, target: &str, mode: &str) -> Result<ResetPlan,
     Ok(ResetPlan {
         preview: ResetPreview {
             head_oid: state.head.clone(),
+            head_reference: std::str::from_utf8(&state.reference)
+                .ok()
+                .map(|reference| reference.trim_end_matches(['\r', '\n']))
+                .filter(|reference| !reference.is_empty())
+                .map(str::to_owned),
             target_oid: target,
             mode: mode.into(),
             paths,

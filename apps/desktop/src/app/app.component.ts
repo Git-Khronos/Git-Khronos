@@ -15392,7 +15392,22 @@ export class AppComponent implements OnInit, OnDestroy {
     kind: Exclude<PendingHistoryAction['kind'], 'checkout-commit'>,
     menu: ContextMenuState,
   ): void {
-    if (this.contextMenu() !== menu || menu.kind !== 'commit') return;
+    if (this.contextMenu() !== menu) return;
+    if (kind === 'reset' && menu.integration) {
+      if (this.git.busy()) return;
+      const returnFocus = this.contextMenuReturnFocus;
+      this.dismissGraphActionMenu();
+      if (!this.contextIntegrationMatches(menu.integration)) {
+        this.git.error.set('The checkout or branch tip changed. Open the menu again to review a reset.');
+        return;
+      }
+      const { source, sourceOid, target, targetOid } = menu.integration.review;
+      this.resetMode.set('mixed');
+      this.openHistoryConfirmation({ kind, oid: sourceOid, oids: [sourceOid],
+        label: `${source} at ${shortLabel(sourceOid)}`, receiving: { branch: target, oid: targetOid } }, returnFocus);
+      return;
+    }
+    if (menu.kind !== 'commit') return;
     const oids = kind === 'cherry-pick' ? menu.oids : kind === 'revert' ? [...menu.oids].reverse() : [menu.oid];
     const returnFocus = this.contextMenuReturnFocus;
     this.dismissGraphActionMenu();
@@ -15565,7 +15580,12 @@ export class AppComponent implements OnInit, OnDestroy {
     try {
       const preview = await this.git.previewReset(action.oid, mode);
       if (request === this.resetPreviewRequest && this.ownsHistoryAction(action)) {
-        this.resetPreview.set(preview);
+        if (preview && action.receiving && (preview.headOid !== action.receiving.oid
+          || preview.headReference !== `refs/heads/${action.receiving.branch}`)) {
+          this.git.error.set('The receiving checkout changed. Cancel and open the menu again to review a reset.');
+        } else {
+          this.resetPreview.set(preview);
+        }
       }
     } finally {
       if (request === this.resetPreviewRequest && this.ownsHistoryAction(action)) this.resetPreviewBusy.set(false);

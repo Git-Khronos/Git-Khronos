@@ -127,6 +127,7 @@ mod tests {
             token: "preview-token".into(),
             preview: ResetPreview {
                 head_oid: "a".repeat(40),
+                head_reference: Some("refs/heads/main".into()),
                 target_oid: "b".repeat(40),
                 mode: "hard".into(),
                 paths: vec!["a binary [file]".into()],
@@ -136,6 +137,7 @@ mod tests {
             serde_json::to_value(preview).unwrap(),
             serde_json::json!({
                 "token": "preview-token", "headOid": "a".repeat(40),
+                "headReference": "refs/heads/main",
                 "targetOid": "b".repeat(40), "mode": "hard",
                 "paths": ["a binary [file]"],
             })
