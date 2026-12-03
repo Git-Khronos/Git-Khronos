@@ -17,10 +17,6 @@ use tauri_specta::Event;
 mod installer;
 mod transport;
 
-const KEY: &str = match option_env!("GIT_KHRONOS_UPDATER_PUBLIC_KEY") {
-    Some(value) => value,
-    None => "",
-};
 const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 
 #[derive(Clone, Serialize, specta::Type)]
@@ -131,9 +127,20 @@ impl UpdateLog {
     }
 }
 
-#[derive(Default)]
 pub struct ApplicationUpdates {
+    publisher_key: &'static str,
+    build_input_id: Option<&'static str>,
     inner: Mutex<Option<Runtime>>,
+}
+
+impl ApplicationUpdates {
+    pub fn new(publisher_key: &'static str, build_input_id: Option<&'static str>) -> Self {
+        Self {
+            publisher_key,
+            build_input_id,
+            inner: Mutex::default(),
+        }
+    }
 }
 
 fn error(message: impl Into<String>) -> AppError {
@@ -179,11 +186,11 @@ fn with_runtime<T>(
             Ok(value) => (value, None),
             Err(message) => (UpdatePreferences::default(), Some(message)),
         };
-        let configured = !KEY.trim().is_empty() && installer::format().is_some();
+        let configured = !state.publisher_key.trim().is_empty() && installer::format().is_some();
         // Pending receipts stay uncertain until off-thread native inspection.
         // Running a new binary alone cannot prove Debian/RPM configuration.
         let model = UpdateModel::new(preferences, configured);
-        let message = if KEY.trim().is_empty() {
+        let message = if state.publisher_key.trim().is_empty() {
             "The publisher has not configured a signing key in this build. Unsigned updates cannot be installed."
         } else if installer::format().is_none() {
             "Run an installed application bundle to use signed updates."
@@ -309,7 +316,9 @@ fn snapshot(app: &AppHandle) -> Result<ApplicationUpdateStatus, AppError> {
             revision: runtime.revision,
             phase: model.phase,
             running_version: env!("CARGO_PKG_VERSION").into(),
-            build_input_id: option_env!("GIT_KHRONOS_BUILD_INPUT_ID")
+            build_input_id: app
+                .state::<ApplicationUpdates>()
+                .build_input_id
                 .filter(|id| {
                     id.len() == 12
                         && id
@@ -448,7 +457,7 @@ fn begin_check(app: AppHandle, origin: Origin) -> Result<ApplicationUpdateStatus
                         .map_err(|_| "The release endpoint is invalid.")?,
                 ])
                 .map_err(|_| "The release endpoint is invalid.")?
-                .pubkey(KEY)
+                .pubkey(handle.state::<ApplicationUpdates>().publisher_key)
                 .build()
                 .map_err(|_| "The trusted updater could not be initialized.")?;
             let update = updater

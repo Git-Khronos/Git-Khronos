@@ -67,7 +67,7 @@ function __bindOptionalCommand__<Args extends Record<string, unknown>, R>(comman
 }
 
 if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file:').href) {
-  const result = spawnSync('cargo', ['run', '--locked', '--quiet', '-p', 'git-khronos-desktop', '--example', 'export-ipc'],
+  const result = spawnSync('cargo', ['run', '--locked', '--quiet', '-p', 'git-khronos-desktop', '--features', 'export-ipc', '--example', 'export-ipc'],
     { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
   if (result.status !== 0) throw new Error(result.stderr || result.error?.message || 'IPC generation failed');
   const output = adaptBindings(result.stdout);

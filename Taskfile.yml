@@ -199,6 +199,7 @@ tasks:
       - exclude: apps/desktop/src-tauri/target/**/*
       # Cargo packages binaries, not the separate integration test targets.
       - exclude: apps/desktop/src-tauri/tests/**/*
+      - exclude: apps/desktop/src-tauri/examples/**/*
       # The production renderer report rejects imports of these test modules.
       - exclude: apps/desktop/src/**/*.spec.ts
       - crates/**/*
@@ -216,6 +217,7 @@ tasks:
       - tools/collect-rust-notices.mjs
       - tools/manage-linux-package.sh
       - tools/build-linux-package.sh
+      - tools/cargo-local-deb.sh
       - tools/finish-linux-package-cache.mjs
       - tools/check-linux-package-watcher.mjs
       - tools/cli-entry.mjs
@@ -236,6 +238,19 @@ tasks:
       - node tools/package-build-receipt.mjs check-local "{{.CHECKSUM}}" >/dev/null 2>&1
     cmds:
       - bash tools/build-linux-package.sh local "{{.CHECKSUM}}" "{{.TAURI_CONFIG}}"
+
+  package:backend:source-checksum:
+    desc: Print the native desktop input checksum for local package builds
+    method: checksum
+    sources:
+      - apps/desktop/src-tauri/Cargo.toml
+      - apps/desktop/src-tauri/build.rs
+      - apps/desktop/src-tauri/src/**/*
+      - apps/desktop/src-tauri/tauri.conf.json
+      - apps/desktop/src-tauri/capabilities/**/*
+    status: ['exit 1']
+    cmds:
+      - printf '%s\n' '{{.CHECKSUM}}'
 
   package:ubuntu:
     desc: Build the Ubuntu 22.04 amd64 release package and record its checked outputs
@@ -313,7 +328,18 @@ tasks:
     desc: Preview APT installation of the local build or an explicitly selected Debian package
     platforms: [linux]
     cmds:
-      - "{{if .CLI_ARGS}}tools/manage-linux-package.sh simulate-install {{.CLI_ARGS}}{{else}}task package:deb && tools/manage-linux-package.sh simulate-install{{end}}"
+      - task: '{{if .CLI_ARGS}}install:system:simulate-selected{{else}}install:system:simulate-local{{end}}'
+
+  install:system:simulate-local:
+    internal: true
+    cmds:
+      - task: package:deb:build
+      - tools/manage-linux-package.sh simulate-install
+
+  install:system:simulate-selected:
+    internal: true
+    cmds:
+      - tools/manage-linux-package.sh simulate-install {{.CLI_ARGS}}
 
   install:system:preview:
     aliases: [install:linux:preview]

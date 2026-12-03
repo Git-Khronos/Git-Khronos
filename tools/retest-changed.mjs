@@ -112,7 +112,7 @@ const packagedScenarios = new Map([
   ]],
 ]);
 const debianWorkflowSources = new Set([
-  'tools/build-linux-package.sh', 'tools/manage-linux-package.sh',
+  'tools/build-linux-package.sh', 'tools/cargo-local-deb.sh', 'tools/manage-linux-package.sh',
   'tools/package-build-receipt.mjs',
   'tools/check-linux-package-watcher.mjs',
   '.github/workflows/linux-package-acceptance.yml',

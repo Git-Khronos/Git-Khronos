@@ -121,15 +121,27 @@ async function main() {
     return;
   }
   if (action === 'begin') {
+    const backendInput = process.env.GIT_KHRONOS_BACKEND_INPUT_ID;
+    let reuse = false;
     if (await exists(pendingPath)) {
       const previous = await readJson(pendingPath);
       if (!Number.isInteger(previous?.owner?.pid) || previous.owner.pid <= 0 || !/^[0-9]+$/.test(previous.owner.started ?? '')) fail('The unfinished package build has invalid owner metadata; preserve it for inspection.');
       if (sameOwner(previous.owner, await processIdentity(previous.owner.pid))) fail('Another package build still owns this Cargo output.');
+    } else if (backendInput && await exists(receiptPath)) {
+      try {
+        const old = await readJson(receiptPath);
+        reuse = old.version === 1 && old.workspace === root && old.cargoTarget === cargo
+          && old.backendInput === backendInput && validConfiguration(old)
+          && JSON.stringify(old.outputs.executable) === JSON.stringify(await outputDigest(join(cargo, 'release/git-khronos')));
+      } catch {
+        // Missing, damaged or restored outputs must take the conservative build path.
+      }
     }
     await mkdir(dirname(pendingPath), { recursive: true });
     const owner = await processIdentity(process.ppid);
     if (!owner) fail('The package build owner is no longer available.');
-    await atomicJson(pendingPath, { version: 1, checksum, workspace: root, cargoTarget: cargo, buildConfiguration, owner, attempt: randomUUID() });
+    await atomicJson(pendingPath, { version: 1, checksum, workspace: root, cargoTarget: cargo, buildConfiguration, backendInput, owner, attempt: randomUUID() });
+    if (reuse) console.log('reuse-backend');
     return;
   }
   if (action === 'complete') {
@@ -138,7 +150,7 @@ async function main() {
     const outputs = await outputDigests();
     const current = await readJson(pendingPath);
     if (current.attempt !== pending.attempt || !validBase(current)) fail('The pending package build changed before completion.');
-    await atomicJson(receiptPath, { version: 1, checksum, workspace: root, cargoTarget: cargo, buildConfiguration, outputs, recordedAt: new Date().toISOString() });
+    await atomicJson(receiptPath, { version: 1, checksum, workspace: root, cargoTarget: cargo, buildConfiguration, backendInput: pending.backendInput, outputs, recordedAt: new Date().toISOString() });
     await rm(pendingPath);
     console.log('Recorded completed Debian package build receipt.');
     return;

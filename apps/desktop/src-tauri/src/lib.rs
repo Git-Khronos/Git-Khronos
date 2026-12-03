@@ -4867,13 +4867,26 @@ fn default_shell() -> String {
     std::env::var("COMSPEC").unwrap_or_else(|_| "powershell.exe".into())
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
+#[cfg(mobile)]
+#[tauri::mobile_entry_point]
 pub fn run() {
+    run_with_context(
+        || tauri::generate_context!(),
+        option_env!("GIT_KHRONOS_UPDATER_PUBLIC_KEY").unwrap_or(""),
+        option_env!("GIT_KHRONOS_BUILD_INPUT_ID"),
+    )
+}
+
+pub fn run_with_context(
+    context: fn() -> tauri::Context<tauri::Wry>,
+    publisher_key: &'static str,
+    build_input_id: Option<&'static str>,
+) {
     #[cfg(target_os = "linux")]
     configure_wsl_startup_graphics();
     #[cfg(target_os = "linux")]
     wsl_accessibility::route_before_gtk(display_environment::running_under_wsl());
-    let bindings = ipc_registry();
+    let bindings = ipc_events();
     let state = AppState::default();
     // Capture before saved tabs can restore, so their reads remain guarded.
     for argument in std::env::args_os().skip(1) {
@@ -4900,7 +4913,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(
             tauri_plugin_updater::Builder::new()
-                .pubkey(option_env!("GIT_KHRONOS_UPDATER_PUBLIC_KEY").unwrap_or(""))
+                .pubkey(publisher_key)
                 .build(),
         );
     // The generic font stack is a measured startup optimization, but
@@ -4933,7 +4946,10 @@ pub fn run() {
         builder
     };
     builder
-        .manage(application_updates::ApplicationUpdates::default())
+        .manage(application_updates::ApplicationUpdates::new(
+            publisher_key,
+            build_input_id,
+        ))
         .manage(MailDeliveryReviewState::default())
         .manage(authentication::AuthenticationState::default())
         .manage(working_file_commands::EditorState::default())
@@ -4944,7 +4960,7 @@ pub fn run() {
         .manage(file_tool_commands::FileToolState::default())
         .plugin(tauri_plugin_dialog::init())
         .manage(state)
-        .invoke_handler(bindings.invoke_handler())
+        .invoke_handler(runtime_ipc_handler())
         .setup(move |app| {
             #[cfg(target_os = "linux")]
             {
@@ -4965,7 +4981,7 @@ pub fn run() {
             startup_window::show_main_window(app.handle())?;
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .run(context())
         .expect("Git Khronos could not start");
 }
 
@@ -4987,7 +5003,7 @@ fn configure_wsl_startup_graphics() {
     unsafe { std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1") };
 }
 
-pub fn ipc_registry() -> tauri_specta::Builder<tauri::Wry> {
+fn ipc_events() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::new()
         .error_handling(tauri_specta::ErrorHandlingMode::Throw)
         .events(tauri_specta::collect_events![
@@ -4999,7 +5015,13 @@ pub fn ipc_registry() -> tauri_specta::Builder<tauri::Wry> {
             authentication::GitAuthenticationPrompt,
             authentication::GitAuthenticationDismissed
         ])
-        .commands(tauri_specta::collect_commands![
+}
+
+// Keep dispatch and TypeScript export in lockstep without collecting command
+// type metadata in the shipped application.
+macro_rules! desktop_commands {
+    ($module:ident::$handler:ident) => {
+        $module::$handler![
             authentication::answer_authentication,
             authentication::pending_authentication,
             working_file_commands::open_working_file_editor,
@@ -5301,7 +5323,18 @@ pub fn ipc_registry() -> tauri_specta::Builder<tauri::Wry> {
             write_terminal,
             resize_terminal,
             close_terminal,
-        ])
+        ]
+    };
+}
+
+fn runtime_ipc_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static
+{
+    desktop_commands!(tauri::generate_handler)
+}
+
+#[cfg(feature = "export-ipc")]
+pub fn ipc_registry() -> tauri_specta::Builder<tauri::Wry> {
+    ipc_events().commands(desktop_commands!(tauri_specta::collect_commands))
 }
 
 #[cfg(all(test, unix))]

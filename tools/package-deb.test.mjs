@@ -1336,6 +1336,7 @@ if (process.env.FAIL_ABI) process.exit(1);
 `);
   await copyFile(join(repositoryRoot, 'tools/package-build-receipt.mjs'), join(root, 'tools/package-build-receipt.mjs'));
   await copyFile(join(repositoryRoot, 'tools/build-linux-package.sh'), join(root, 'tools/build-linux-package.sh'));
+  await copyFile(join(repositoryRoot, 'tools/cargo-local-deb.sh'), join(root, 'tools/cargo-local-deb.sh'));
   await copyFile(join(repositoryRoot, 'tools/finish-linux-package-cache.mjs'), join(root, 'tools/finish-linux-package-cache.mjs'));
   await copyFile(join(repositoryRoot, 'tools/check-linux-appimage.mjs'), join(root, 'tools/check-linux-appimage.mjs'));
   await copyFile(join(repositoryRoot, 'tools/check-linux-package-watcher.mjs'), join(root, 'tools/check-linux-package-watcher.mjs'));
@@ -1366,6 +1367,7 @@ if (process.argv[2] === '--version') {
   ];
   if (process.env.EXPECT_JAMMY) expected.push('--config', 'packaging/linux/ubuntu-jammy.conf.json');
   if (appimage) expected.push('--config', 'packaging/linux/appimage-notices.conf.json');
+  if (process.env.EXPECT_LOCAL_RUNNER) expected.push('--runner', process.cwd() + '/tools/cargo-local-deb.sh');
   if (JSON.stringify(process.argv.slice(2)) !== JSON.stringify(expected)) {
     throw new Error('Unexpected build command: ' + process.argv.slice(2));
   }
@@ -1422,7 +1424,7 @@ if (process.argv[2] === '--version') {
   }
 }
 `);
-  await put('bin/rustc', '#!/bin/sh\nprintf "rustc fixture\\n"\n');
+  await put('bin/rustc', '#!/bin/sh\nprintf "rustc fixture\\n"\nif [ -n "$PINNED_HOST_FIXTURE" ]; then printf "host: x86_64-unknown-linux-gnu\\nLLVM version: fixture\\n"; fi\n');
   await put('bin/cargo', `#!/bin/sh
 if [ -n "$PACKAGE_REAL_CARGO" ]; then
   unset RUSTC
@@ -1477,6 +1479,15 @@ test('installed status forwards a single selected archive without a build or ins
   assert.deepEqual(await f.calls(), ['installed-status latest', 'installed-status ' + archive]);
 });
 
+test('only the default local amd64 toolchain selects cached linker ThinLTO', async t => {
+  const f = await fixture(t);
+  const host = { PINNED_HOST_FIXTURE: '1' };
+  f.ok(undefined, { ...host, EXPECT_LOCAL_RUNNER: '1' });
+  f.ok(undefined, { ...host, RUSTFLAGS: '--cfg owned' });
+  f.ok(['package:ubuntu'], { ...host, EXPECT_JAMMY: '1' });
+  assert.equal(await f.builds(), 3);
+});
+
 test('package wrapper prunes isolated build caches on success and ordinary failure', async t => {
   const f = await fixture(t, { isolated: true });
   const cache = 'target/release/deps/generated.o';
@@ -1509,6 +1520,7 @@ test('unchanged packaging skips Tauri but still verifies, including the deb alia
   await f.put('apps/desktop/src-tauri/gen/schemas/capabilities.json', 'regenerated');
   await f.put('apps/desktop/src-tauri/target/debug/generated', 'regenerated');
   await f.put('crates/git-core/tests/fixtures/media/tiles.png', 'test-only bytes');
+  await f.put('apps/desktop/src-tauri/examples/export-ipc.rs', 'development-only exporter');
   f.ok();
   assert.equal(await f.builds(), 1);
 });
@@ -1771,7 +1783,9 @@ test('a changed Rust workspace member is compiled even when its file is older th
   await f.put('Cargo.toml', '[workspace]\nmembers = ["crates/git-core", "apps/desktop/src-tauri"]\nresolver = "2"\n');
   await f.put('crates/git-core/Cargo.toml', '[package]\nname = "probe-core"\nversion = "0.1.0"\nedition = "2021"\n');
   await f.put('apps/desktop/src-tauri/Cargo.toml', '[package]\nname = "git-khronos-desktop"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\nprobe-core = { path = "../../../crates/git-core" }\n');
-  await f.put('apps/desktop/src-tauri/src/main.rs', 'fn main() { println!("{}", probe_core::value()); }\n');
+  const backend = 'apps/desktop/src-tauri/src/lib.rs';
+  await f.put(backend, 'pub fn value() -> u8 { probe_core::value() }\n');
+  await f.put('apps/desktop/src-tauri/src/main.rs', 'fn main() { println!("{}:{}", git_khronos_desktop::value(), env!("GIT_KHRONOS_BUILD_INPUT_ID")); }\n');
   const core = 'crates/git-core/src/lib.rs';
   await f.put(core, 'pub fn value() -> u8 { 1 }\n');
   const lock = spawnSync(cargo.stdout.trim(), ['generate-lockfile', '--offline'], { cwd: f.root, encoding: 'utf8' });
@@ -1779,20 +1793,28 @@ test('a changed Rust workspace member is compiled even when its file is older th
   const env = { PACKAGE_REAL_CARGO: cargo.stdout.trim(), PACKAGE_REAL_PATH: process.env.PATH };
   const value = () => readFile(join(f.root, 'native-probe'), 'utf8');
   f.ok(undefined, env);
-  assert.equal(await value(), '1\n');
+  const first = await value();
+  assert.match(first, /^1:[a-f0-9]{12}\n$/);
   const deps = join(f.root, 'target/release/deps');
-  const rlib = join(deps, (await readdir(deps)).find(name => /^libprobe_core-.*\.rlib$/.test(name)));
-  const compiled = (await stat(rlib, { bigint: true })).mtimeNs;
+  const libraries = (await readdir(deps)).filter(name => /^lib(?:probe_core|git_khronos_desktop)-.*\.rlib$/.test(name));
+  assert.equal(libraries.length, 2);
+  const compileTimes = () => Promise.all(libraries.map(async name => (await stat(join(deps, name), { bigint: true })).mtimeNs));
+  const compiled = await compileTimes();
   await f.put('apps/desktop/src/main.ts', 'renderer-only change');
   f.ok(undefined, env);
-  assert.equal((await stat(rlib, { bigint: true })).mtimeNs, compiled, 'renderer edits reuse the core artifact');
+  assert.deepEqual(await compileTimes(), compiled, 'renderer edits reuse both native libraries');
+  assert.notEqual(await value(), first, 'the launcher embeds the new build identity');
   await f.put(core, 'pub fn value() -> u8 { 2 }\n');
   await utimes(join(f.root, core), new Date(0), new Date(0));
   f.ok(undefined, env);
   assert.equal(await f.builds(), 3, 'Task noticed the changed bytes and invoked the package build');
-  assert.equal(await value(), '2\n', 'the new package build must not reuse old native code');
+  assert.match(await value(), /^2:/, 'the new package build must not reuse old native code');
+  await f.put(backend, 'pub fn value() -> u8 { probe_core::value() + 1 }\n');
+  await utimes(join(f.root, backend), new Date(0), new Date(0));
   f.ok(undefined, env);
-  assert.equal(await f.builds(), 3, 'an unchanged receipt still skips the build entirely');
+  assert.match(await value(), /^3:/, 'backdated desktop changes also invalidate the backend');
+  f.ok(undefined, env);
+  assert.equal(await f.builds(), 4, 'an unchanged receipt still skips the build entirely');
 });
 
 test('failure to invalidate Cargo workspace outputs cannot qualify a package under a new source checksum', async (t) => {
@@ -1888,9 +1910,9 @@ test('the local install preview builds and verifies the package without invoking
   const f = await fixture(t);
   f.ok(['install:linux:dry-run']);
   f.ok(['install:system:dry-run']);
-  assert.deepEqual(await f.calls(), ['build', 'verify', 'simulate-install', 'verify', 'simulate-install']);
+  assert.deepEqual(await f.calls(), ['build', 'simulate-install', 'simulate-install']);
   assert.notEqual(f.run(['install:linux:dry-run'], { FAIL_VERIFY: '1' }).status, 0);
-  assert.equal((await f.calls()).at(-1), 'verify');
+  assert.equal((await f.calls()).at(-1), 'simulate-install');
 });
 
 test('previewing a selected archive does not start a build', async (t) => {

@@ -54,17 +54,21 @@ main() {
   trap 'status=$?; trap - EXIT; NODE_DISABLE_COMPILE_CACHE=1 node tools/finish-linux-package-cache.mjs || { ((status != 0)) || status=1; }; exit "$status"' EXIT
 
   node tools/check-linux-package-watcher.mjs apps/desktop/src-tauri/Cargo.toml
-  if [[ "$bundle" == deb ]]; then
-    node tools/package-build-receipt.mjs begin "$checksum"
-  fi
-  # Task saw changed inputs (or requested a rebuild). Cargo's timestamp check
-  # can still accept an older workspace executable after a checkout or archive
-  # restore. Invalidate just workspace release artifacts, not dependency caches.
+  unset GIT_KHRONOS_BACKEND_INPUT_ID
   if [[ "$flavor" == local ]]; then
     core_checksum="$(task --silent package:git-core:source-checksum)"
-    [[ "$core_checksum" =~ ^[0-9a-f]+$ ]] || { printf 'Missing Git-core source checksum.\n' >&2; exit 1; }
+    backend_checksum="$(task --silent package:backend:source-checksum)"
+    [[ "$core_checksum" =~ ^[0-9a-f]+$ && "$backend_checksum" =~ ^[0-9a-f]+$ ]] || { printf 'Missing native source checksum.\n' >&2; exit 1; }
     export GIT_KHRONOS_CORE_INPUT_ID="$core_checksum"
-    cargo clean --release -p git-khronos-desktop --locked
+    export GIT_KHRONOS_BACKEND_INPUT_ID="$core_checksum:$backend_checksum"
+  fi
+  if [[ "$bundle" == deb ]]; then
+    reuse="$(node tools/package-build-receipt.mjs begin "$checksum")"
+  fi
+  if [[ "$flavor" == local ]]; then
+    if [[ "$reuse" != reuse-backend ]]; then
+      cargo clean --release -p git-khronos-desktop --locked
+    fi
   else
     cargo clean --release --workspace --locked
   fi
@@ -78,7 +82,19 @@ main() {
     # constant ID or carry an inherited ID from a different build.
     unset GIT_KHRONOS_BUILD_INPUT_ID
   fi
-  pnpm exec tauri build --bundles "$bundle" --config "$tauri_config" "${extra_config[@]}"
+  # Packed relative relocations require glibc >= 2.36. Only the local amd64
+  # package (floor 2.39) uses this path; preserve custom compiler settings.
+  runner=()
+  if [[ "$flavor" == local && -z "${RUSTC+x}${RUSTFLAGS+x}${CARGO_ENCODED_RUSTFLAGS+x}" &&
+        -z "${CARGO_BUILD_TARGET+x}${CARGO_BUILD_RUSTFLAGS+x}" &&
+        -z "${CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER+x}${CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS+x}" ]] &&
+     ! compgen -e CARGO_PROFILE_RELEASE_ >/dev/null &&
+     [[ "$(rustc -vV)" == *$'\nhost: x86_64-unknown-linux-gnu\n'* ]]; then
+    export GIT_KHRONOS_LTO_CACHE
+    GIT_KHRONOS_LTO_CACHE="$(realpath -m -- "${CARGO_TARGET_DIR:-target}/release/incremental/launcher-thinlto")"
+    runner=(--runner "$root/tools/cargo-local-deb.sh")
+  fi
+  pnpm exec tauri build --bundles "$bundle" --config "$tauri_config" "${extra_config[@]}" "${runner[@]}"
   # The commands for this invocation were parsed before the build started.
   # Refuse to qualify outputs if this wrapper changed during the build.
   if ! printf '%s\n' "$script_digest" | sha256sum --check --status; then

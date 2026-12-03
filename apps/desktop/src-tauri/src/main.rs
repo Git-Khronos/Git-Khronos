@@ -6,5 +6,9 @@ fn main() {
     if let Some(code) = git_khronos_git_core::authentication::helper_entry() {
         std::process::exit(code);
     }
-    git_khronos_desktop::run();
+    git_khronos_desktop::run_with_context(
+        || tauri::generate_context!(),
+        option_env!("GIT_KHRONOS_UPDATER_PUBLIC_KEY").unwrap_or(""),
+        option_env!("GIT_KHRONOS_BUILD_INPUT_ID"),
+    );
 }

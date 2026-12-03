@@ -4558,12 +4558,46 @@ logic in that experiment.
 The candidate patch, timing receipts and verified warm archive are under
 `target/local-review/dev-local-core-cache.olF4sF`.
 
-The current local Debian build instead passes a core-only source checksum
-to Cargo's build-script fingerprint. Renderer edits can reuse the same
-core artifact without a second profile or target directory. The desktop
-crate is still cleaned on a package miss, and Jammy builds still clean
-both workspace crates. The historical timings above are not measurements
-of this implementation.
+For local Debian builds, the launcher embeds the renderer, build ID and
+publisher key. The desktop library owns the runtime IPC handler; the
+`export-ipc` feature collects command type metadata for contract generation.
+They share one command list. Renderer changes still require an optimized
+launcher link, but do not invalidate either native library. Local builds
+track native inputs by content, not just modification time. Reuse requires
+a completed receipt for the same backend inputs and configuration, and a
+matching release executable. Missing or interrupted evidence falls back to
+cleaning the desktop crate. Jammy builds still clean both workspace crates.
+No alternative release profile or shared writable cache is required.
+
+On one local WSL2 checkout, `task package:deb` took 318 s for a
+desktop rebuild and 201 s after removing only a renderer probe asset.
+The desktop `.rlib` retained its path and modification time. Cargo still
+spent 161 s on the optimized launcher build. The resulting 8,091,638-byte
+archive passed extracted-package smoke and updater checks, including its
+new build ID and publisher trust. With no further source changes,
+`task install:linux:dry-run` took 2.1 s without installing anything.
+These are individual observations, not cold-build benchmarks.
+
+Profiling the repeat launcher build attributed 99.7 of 102 s to LLVM
+ThinLTO, versus 0.27 s to macro expansion and 0.16 s to the system
+linker. Rust incremental compilation alone did not remove the repeated
+ThinLTO work. The default local x86_64 GNU/Linux Debian path now runs
+ThinLTO in LLD for the launcher only, with a 256 MiB cache pruning budget
+under Cargo's `release/incremental/launcher-thinlto`. It keeps one codegen
+unit and O3, uses safe identical-code folding, and packs relative
+relocations. Do not copy the latter flag to Jammy: its glibc floor is
+older. Custom Rust flag, target, linker or release-profile environment
+overrides retain the ordinary Cargo build.
+
+On the same checkout, the first build with an empty linker cache took
+129 s with existing dependency artifacts. A renderer-only edit then took
+48 s end to end (21 s for Angular, 8.7 s for Cargo), versus the earlier
+201 s. WebKitGTK displayed the edited text from the checksum-pinned
+archive. Restoring the original renderer with an Nx hit took 30 s;
+the executable was 25,746,344 bytes (previously 25,890,488) and the
+archive was 8,009,594 bytes (previously 8,091,638). The restored archive
+passed native smoke and build-ID/publisher-trust checks. These timings
+measure local packaging, not APT installation or a clean CI build.
 
 To run a fresh interleaved comparison of two reviewed packages, use a new
 output directory and avoid running package builds at the same time:
