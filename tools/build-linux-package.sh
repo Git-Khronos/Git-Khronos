@@ -102,7 +102,7 @@ main() {
     exit 1
   fi
   if [[ "$bundle" == deb ]]; then
-    tools/manage-linux-package.sh name
+    tools/manage-linux-package.sh name "$flavor"
     if [[ "$flavor" == ubuntu-jammy ]]; then
       package_file="$(tools/manage-linux-package.sh print-package)"
       node tools/check-linux-abi.mjs "$package_file"

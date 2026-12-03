@@ -79,7 +79,7 @@ package_field() {
 # but WSLg matches a window to its entry by the file stem, and the window's app id is
 # the binary name. Repack the package so the stem equals the app id.
 rename_desktop_entry() {
-  local package_file="$1" work legacy modern
+  local package_file="$1" flavor="$2" work legacy modern
   work="$(mktemp -d -t git-khronos-repack.XXXXXX)"
   legacy="usr/share/applications/Git Khronos.desktop"
   modern="usr/share/applications/git-khronos.desktop"
@@ -94,7 +94,14 @@ rename_desktop_entry() {
       printf '%s  %s\n' "$sum" "$modern" >> "$sums.new"
       mv -- "$sums.new" "$sums"
     fi
-    dpkg-deb --root-owner-group --build "$work/root" "$work/out.deb" >/dev/null
+    local -a compression=()
+    # On Ubuntu the local payload packs faster and smaller with XZ-4 than
+    # with the distro's high-effort Zstd default. Keep release and user settings.
+    if [[ "$flavor" == local && -z "${DPKG_DEB_COMPRESSOR_TYPE+x}${DPKG_DEB_COMPRESSOR_LEVEL+x}" ]] &&
+       command -v dpkg-vendor >/dev/null && dpkg-vendor --derives-from Ubuntu; then
+      compression=(-Zxz -z4)
+    fi
+    dpkg-deb --root-owner-group "${compression[@]}" --build "$work/root" "$work/out.deb" >/dev/null
     mv -- "$work/out.deb" "$package_file"
   fi
   rm -rf -- "$work"
@@ -103,7 +110,7 @@ rename_desktop_entry() {
 name_package() {
   local package_file destination
   package_file="$(latest_package)"
-  rename_desktop_entry "$package_file"
+  rename_desktop_entry "$package_file" "${1:-}"
   destination="${package_directory}/Git-Khronos_$(package_field "$package_file" Version)_$(package_field "$package_file" Architecture).deb"
   if [[ "$package_file" != "$destination" ]]; then
     mv -- "$package_file" "$destination"
@@ -318,7 +325,7 @@ uninstall_package() {
 
 require_package_tools
 case "${1:-}" in
-  name) name_package ;;
+  name) name_package "${2:-}" ;;
   verify) verify_package ;;
   install) [[ $# -eq 1 ]] || fail "usage: $0 install (no archive argument)"; install_package apply ;;
   simulate-install) [[ $# -le 2 ]] || fail "usage: $0 simulate-install [PACKAGE.deb]"; install_package simulate "${2:-}" ;;

@@ -4608,6 +4608,25 @@ notice preparation took 0.84 s, Tauri bundling 0.65 s, the Debian naming
 and desktop-entry repack step 13.5 s, and final verification 0.35 s.
 The repack is the largest measured noncompiler cost, not verification.
 
+A follow-up on Ubuntu compared the complete naming/repack pass twice per mode
+in baseline/candidate/candidate/baseline order, starting each time with the
+same Tauri archive. Keeping the original gzip archive would have missed the
+package-size goal (10.37 MB before the launcher rename). The default repack
+took 12.63–12.91 s and produced 8,008,534 bytes; XZ level 4 took 5.77–7.10 s
+and produced 7,695,676 bytes with the same executable. Only local Ubuntu
+builds opt into that preset, and explicit dpkg compression settings take
+precedence. Jammy release packaging is unchanged.
+
+The local candidate (`e288a6f1b653d9c5cb67797ed6a2162b2def953d25ff93069ca5afa5d13c0ca3`)
+passed extracted WebKitGTK smoke and a disposable Ubuntu 26.04 APT install
+with installed payload checksums verified. Two instrumented 20,000-commit
+restores observed first graph at 561–583 ms and both line totals at 796–807 ms.
+Repository-open dispatch to readiness accounted for 46–51 ms; from repository
+activation to graph DOM took 168–173 ms, then another 149–164 ms to the graph
+animation-frame callback (not measured paint). These timings point to renderer
+startup as the next profiling target, not a reason to change Git semantics.
+Evidence: `target/local-review/deb-compression.lrGRpXpy/`.
+
 With dependencies already installed, APT reinstalled the same-version
 candidate over the previous build in 2.8 s in a disposable Ubuntu 26.04
 container; the installed executable matched the new archive. This is not

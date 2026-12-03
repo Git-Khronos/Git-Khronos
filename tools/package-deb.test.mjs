@@ -1987,6 +1987,38 @@ test('real artifact naming honors absolute and relative CARGO_TARGET_DIR with sp
     const result = spawnSync('bash', [script, 'name'], {
       cwd: root, encoding: 'utf8', env: { ...process.env, CARGO_TARGET_DIR: target },
     });
+
+    test('local Ubuntu repacking preserves the launcher checksum and honors explicit compression', async (t) => {
+      const root = await mkdtemp(join(tmpdir(), 'git-khronos-deb-compression-'));
+      t.after(() => rm(root, { recursive: true, force: true }));
+      const directory = join(root, 'release/bundle/deb');
+      const apps = join(root, 'payload/usr/share/applications');
+      await mkdir(directory, { recursive: true });
+      await mkdir(apps, { recursive: true });
+      await mkdir(join(root, 'payload/DEBIAN'));
+      await writeFile(join(root, 'payload/DEBIAN/control'), 'Package: git-khronos\nVersion: 1\nArchitecture: all\nMaintainer: Test <test@example.org>\nDescription: fixture\n');
+      await writeFile(join(apps, 'Git Khronos.desktop'), 'launcher\n');
+      await writeFile(join(root, 'payload/DEBIAN/md5sums'), `${createHash('md5').update('launcher\n').digest('hex')}  usr/share/applications/Git Khronos.desktop\n`);
+      await writeFile(join(root, 'dpkg-vendor'), '#!/bin/sh\n[ "$1 $2" = "--derives-from Ubuntu" ]\n', { mode: 0o755 });
+      const env = { ...process.env, TMPDIR: root, CARGO_TARGET_DIR: root, PATH: `${root}:${process.env.PATH}` };
+      delete env.DPKG_DEB_COMPRESSOR_TYPE;
+      delete env.DPKG_DEB_COMPRESSOR_LEVEL;
+      for (const compression of ['xz', 'gzip']) {
+        if (compression === 'gzip') env.DPKG_DEB_COMPRESSOR_TYPE = 'gzip';
+        const raw = join(directory, 'raw.deb');
+        const built = spawnSync('dpkg-deb', ['-b', join(root, 'payload'), raw], { encoding: 'utf8' });
+        assert.equal(built.status, 0, built.stderr);
+        const named = spawnSync('bash', [join(repositoryRoot, 'tools/manage-linux-package.sh'), 'name', 'local'], { env, encoding: 'utf8' });
+        assert.equal(named.status, 0, named.stderr);
+        const archive = named.stdout.trim();
+        assert.ok(spawnSync('ar', ['t', archive], { encoding: 'utf8' }).stdout.split('\n').includes(`data.tar.${compression === 'xz' ? 'xz' : 'gz'}`));
+        const unpacked = join(root, compression);
+        assert.equal(spawnSync('dpkg-deb', ['-R', archive, unpacked]).status, 0);
+        assert.equal(spawnSync('md5sum', ['-c', 'DEBIAN/md5sums'], { cwd: unpacked }).status, 0);
+        assert.equal(await readFile(join(unpacked, 'usr/share/applications/git-khronos.desktop'), 'utf8'), 'launcher\n');
+        await unlink(archive);
+      }
+    });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout.trim(), join(directory, 'Git-Khronos_0.1.0_amd64.deb'));
     await assert.rejects(stat(original), { code: 'ENOENT' });
