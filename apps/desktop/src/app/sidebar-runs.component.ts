@@ -15,7 +15,7 @@ const GITHUB_REMOTE = /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@gi
     @if (remote(); as remote) {
       <section class="runs" aria-label="CI/CD">
         <div class="heading">
-          <button class="toggle" type="button" data-runs-toggle [attr.aria-expanded]="open()" aria-controls="sidebar-runs-list" (click)="toggle()">
+          <button class="toggle" type="button" data-runs-toggle [attr.aria-expanded]="open()" [attr.aria-controls]="open() ? 'sidebar-runs-body' : null" (click)="toggle()">
             <gk-icon [name]="open() ? 'chevron-down' : 'chevron-right'" [size]="11" /> CI/CD
           </button>
           @if (open()) {
@@ -23,7 +23,7 @@ const GITHUB_REMOTE = /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@gi
           }
         </div>
         @if (open()) {
-          <div class="body">
+          <div class="body" id="sidebar-runs-body">
             <div class="scope">
               <gk-ci-provider-picker [compact]="true" [providers]="providers()" [selected]="provider()" [disabled]="loading()" panelId="sidebar-runs-list" (select)="load($event)" />
               @if (branch(); as name) { <span title="Runs for {{ name }}">Runs on {{ name }}</span> }
@@ -43,10 +43,12 @@ const GITHUB_REMOTE = /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@gi
           </div>
         }
       </section>
+      <ng-content />
     }
   `,
   styles: `
-    :host { display: block; border-top: 1px solid var(--divider); }
+    :host(.resized) .runs { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+    :host(.resized) .body { flex: 1; min-height: 0; max-height: none; }
     .heading { display: flex; align-items: center; justify-content: space-between; padding: 0 6px 0 0; }
     .toggle { flex: 1; display: flex; align-items: center; gap: 6px; padding: 7px 10px; background: none; border: 0; color: var(--muted); font: inherit; font-size: var(--font-size-caption); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; cursor: pointer; text-align: left; }
     .toggle:hover { color: var(--text); }

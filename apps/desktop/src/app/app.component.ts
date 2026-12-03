@@ -624,6 +624,7 @@ export type GraphColumn = 'branch' | 'graph' | 'message' | 'author' | 'date' | '
 type PreferencesSection = 'general' | 'graph' | 'git' | 'editor' | 'terminal';
 type AuthorMarkerStyle = 'initials' | 'color';
 type ReferenceSection = 'worktrees' | 'local' | 'remote' | 'pullRequests' | 'tags' | 'stashes' | 'submodules';
+type ResizableReferenceSection = ReferenceSection | 'ci';
 type ReferencePane = Exclude<ReferenceSection, 'local'>;
 type ResizablePanel = 'sidebar' | 'details';
 type TerminalCursorStyle = 'block' | 'underline' | 'bar';
@@ -2027,7 +2028,9 @@ export class AppComponent implements OnInit, OnDestroy {
   };
 
   protected readonly maximizedReferenceSection = signal<ReferenceSection | null>(null);
-  protected readonly referenceSectionHeights = signal<Record<ReferenceSection, number | null>>({
+  private readonly sidebarRuns = viewChild(SidebarRunsComponent);
+  protected readonly referenceSectionHeights = signal<Record<ResizableReferenceSection, number | null>>({
+    ci: this.readReferenceSectionHeight('ci'),
     worktrees: this.readReferenceSectionHeight('worktrees'),
     local: this.readReferenceSectionHeight('local'),
     remote: this.readReferenceSectionHeight('remote'),
@@ -2036,7 +2039,8 @@ export class AppComponent implements OnInit, OnDestroy {
     stashes: this.readReferenceSectionHeight('stashes'),
     submodules: this.readReferenceSectionHeight('submodules'),
   });
-  private readonly referenceSectionMeasuredHeights = signal<Record<ReferenceSection, number>>({
+  private readonly referenceSectionMeasuredHeights = signal<Record<ResizableReferenceSection, number>>({
+    ci: REFERENCE_SECTION_FALLBACK_HEIGHT,
     worktrees: REFERENCE_SECTION_FALLBACK_HEIGHT,
     local: REFERENCE_SECTION_FALLBACK_HEIGHT,
     remote: REFERENCE_SECTION_FALLBACK_HEIGHT,
@@ -2373,7 +2377,7 @@ export class AppComponent implements OnInit, OnDestroy {
   // Column widths when a resize began; with horizontal scrolling off, widening a column takes space
   // from these snapshots so dragging back returns it to the columns it came from.
   private columnResizeStartWidths: Partial<Record<GraphColumn, number>> = {};
-  private referenceResizeTarget: ReferenceSection | null = null;
+  private referenceResizeTarget: ResizableReferenceSection | null = null;
   private referenceResizeChanged = false;
   private referenceResizeStartY = 0;
   private referenceResizeStartHeight = 0;
@@ -5969,7 +5973,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if (target !== 'message') this.storeColumnWidth('message', this.messageColumnWidth());
   }
 
-  protected beginReferenceSectionResize(section: ReferenceSection, event: PointerEvent): void {
+  protected beginReferenceSectionResize(section: ResizableReferenceSection, event: PointerEvent): void {
     if (this.maximizedReferenceSection() || !this.referenceSectionOpen(section)) return;
     if (!this.resizePointer.begin(event, 'row-resize')) return;
     const container = (event.currentTarget as HTMLElement | null)?.closest<HTMLElement>('.reference-section');
@@ -6042,14 +6046,14 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
-  protected prepareReferenceSectionResize(section: ReferenceSection, event: FocusEvent): void {
+  protected prepareReferenceSectionResize(section: ResizableReferenceSection, event: FocusEvent): void {
     if (this.maximizedReferenceSection() || !this.referenceSectionOpen(section)) return;
     const height = this.measureReferenceSectionHeight(event.currentTarget, section);
     this.referenceSectionMeasuredHeights.update((heights) => ({ ...heights, [section]: height }));
   }
 
   protected handleReferenceSectionResizeKeydown(
-    section: ReferenceSection,
+    section: ResizableReferenceSection,
     event: KeyboardEvent,
   ): void {
     if (this.maximizedReferenceSection() || !this.referenceSectionOpen(section)) return;
@@ -6074,7 +6078,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.storeReferenceSectionHeight(section, height);
   }
 
-  protected resetReferenceSectionHeight(section: ReferenceSection, event: MouseEvent): void {
+  protected resetReferenceSectionHeight(section: ResizableReferenceSection, event: MouseEvent): void {
     event.preventDefault();
     event.stopPropagation();
     if (section === 'local') this.branchCreatorPreviousLocalHeight = null;
@@ -6091,18 +6095,18 @@ export class AppComponent implements OnInit, OnDestroy {
     });
   }
 
-  protected referenceSectionAriaHeight(section: ReferenceSection): number {
+  protected referenceSectionAriaHeight(section: ResizableReferenceSection): number {
     return Math.round(this.referenceSectionHeights()[section]
       ?? this.referenceSectionMeasuredHeights()[section]);
   }
 
-  protected referenceSectionHeight(section: ReferenceSection): number | null {
+  protected referenceSectionHeight(section: ResizableReferenceSection): number | null {
     return this.maximizedReferenceSection() || !this.referenceSectionOpen(section)
       ? null
       : this.referenceSectionHeights()[section];
   }
 
-  private measureReferenceSectionHeight(target: EventTarget | null, section: ReferenceSection): number {
+  private measureReferenceSectionHeight(target: EventTarget | null, section: ResizableReferenceSection): number {
     const measured = (target as HTMLElement | null)
       ?.closest<HTMLElement>('.reference-section')
       ?.getBoundingClientRect().height;
@@ -6312,6 +6316,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.stagedFilesOpen.set(true);
     this.unstagedFilesOpen.set(true);
     this.referenceSectionHeights.set({
+      ci: null,
       worktrees: null,
       local: null,
       remote: null,
@@ -6390,7 +6395,7 @@ export class AppComponent implements OnInit, OnDestroy {
         'git-khronos.terminal.cursor-style',
       ];
       for (const key of exactKeys) localStorage.removeItem(key);
-      for (const section of ['worktrees', 'local', 'remote', 'pullRequests', 'tags', 'stashes', 'submodules']) {
+      for (const section of ['worktrees', 'local', 'remote', 'pullRequests', 'tags', 'stashes', 'ci', 'submodules']) {
         localStorage.removeItem(`git-khronos.sidebar.section.${section}.height`);
       }
       const graphPrefix = this.graphPreferenceKey('');
@@ -13249,7 +13254,8 @@ export class AppComponent implements OnInit, OnDestroy {
     this.maximizedReferenceSection.set(section);
   }
 
-  private referenceSectionOpen(section: ReferenceSection): boolean {
+  private referenceSectionOpen(section: ResizableReferenceSection): boolean {
+    if (section === 'ci') return this.sidebarRuns()?.open() ?? false;
     return this.referenceSectionOpenSignal(section)();
   }
 
@@ -16349,7 +16355,7 @@ export class AppComponent implements OnInit, OnDestroy {
       Math.min(PANEL_WIDTH_LIMITS[panel].maximum, this.viewportWidth() - 420 - this.panelWidth(other)));
   }
 
-  private readReferenceSectionHeight(section: ReferenceSection): number | null {
+  private readReferenceSectionHeight(section: ResizableReferenceSection): number | null {
     try {
       const value = Number(localStorage.getItem(`git-khronos.sidebar.section.${section}.height`));
       return Number.isFinite(value) && value >= REFERENCE_SECTION_MIN_HEIGHT
@@ -16360,7 +16366,7 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
-  private storeReferenceSectionHeight(section: ReferenceSection, height: number): void {
+  private storeReferenceSectionHeight(section: ResizableReferenceSection, height: number): void {
     try {
       localStorage.setItem(`git-khronos.sidebar.section.${section}.height`, String(Math.round(height)));
     } catch {

@@ -1378,7 +1378,13 @@ if (process.argv[2] === '--version') {
   writeFileSync('build-updater-key', process.env.GIT_KHRONOS_UPDATER_PUBLIC_KEY ?? '');
   appendFileSync('calls', 'build\\n');
   if (process.env.PACKAGE_REAL_CARGO) {
-    const probe = spawnSync('cargo', ['run', '--release', '--locked', '--offline', '--quiet'], { encoding: 'utf8' });
+    const build = spawnSync('cargo', ['build', '--release', '--locked', '--offline', '--message-format=json'], { encoding: 'utf8' });
+    if (build.status !== 0) throw new Error(build.error ?? build.stderr);
+    const artifacts = build.stdout.trim().split('\\n').map(line => JSON.parse(line)).filter(item => item.reason === 'compiler-artifact');
+    const libraries = artifacts.filter(item => ['probe_core', 'git_khronos_desktop'].includes(item.target.name))
+      .flatMap(item => item.filenames.filter(file => file.endsWith('.rlib')));
+    writeFileSync('native-libraries.json', JSON.stringify(libraries));
+    const probe = spawnSync(artifacts.find(item => item.target.kind.includes('bin')).executable, [], { encoding: 'utf8' });
     if (probe.status !== 0) throw new Error(probe.error ?? probe.stderr);
     writeFileSync('native-probe', probe.stdout);
   }
@@ -1795,10 +1801,11 @@ test('a changed Rust workspace member is compiled even when its file is older th
   f.ok(undefined, env);
   const first = await value();
   assert.match(first, /^1:[a-f0-9]{12}\n$/);
-  const deps = join(f.root, 'target/release/deps');
-  const libraries = (await readdir(deps)).filter(name => /^lib(?:probe_core|git_khronos_desktop)-.*\.rlib$/.test(name));
-  assert.equal(libraries.length, 2);
-  const compileTimes = () => Promise.all(libraries.map(async name => (await stat(join(deps, name), { bigint: true })).mtimeNs));
+  const compileTimes = async () => {
+    const libraries = JSON.parse(await readFile(join(f.root, 'native-libraries.json'), 'utf8')).sort();
+    assert.equal(libraries.length, 2);
+    return Promise.all(libraries.map(async path => [path, (await stat(path, { bigint: true })).mtimeNs]));
+  };
   const compiled = await compileTimes();
   await f.put('apps/desktop/src/main.ts', 'renderer-only change');
   f.ok(undefined, env);

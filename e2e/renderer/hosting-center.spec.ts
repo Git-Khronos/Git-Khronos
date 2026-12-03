@@ -304,7 +304,14 @@ test('the CI/CD sidebar group loads branch runs on expansion and opens the jobs 
   const run = page.locator('[data-run="12"]');
   await expect(run).toBeVisible();
   const sidebar = page.getByRole('region', { name: 'CI/CD', exact: true });
-  await expect(sidebar.locator('.body').getByRole('img', { name: 'GitHub Actions' })).toBeVisible();
+  const badge = sidebar.locator('.body').getByRole('img', { name: 'GitHub Actions' });
+  const hint = badge.getByText('GitHub Actions', { exact: true });
+  await badge.hover({ position: { x: 1, y: 1 } });
+  await expect(hint).toBeInViewport({ ratio: 1 });
+  await toggle.hover();
+  await expect(hint).toBeHidden();
+  await badge.focus();
+  await expect(hint).toBeInViewport({ ratio: 1 });
   await expect(sidebar.locator('.heading gk-ci-provider-picker')).toHaveCount(0);
   await expect(sidebar.getByRole('combobox')).toHaveCount(0);
   const branch = await page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).git.repository().status.branch);
@@ -318,6 +325,33 @@ test('the CI/CD sidebar group loads branch runs on expansion and opens the jobs 
   await run.click();
   const dialog = page.getByRole('dialog', { name: 'Workspace center', exact: true });
   await expect(dialog.getByRole('region', { name: 'Run jobs', exact: true })).toBeVisible();
+});
+
+test('resizes the CI/CD section at the boundary above Submodules', async ({ page }) => {
+  const toggle = page.locator('[data-runs-toggle]');
+  const handle = page.getByRole('separator', { name: 'Resize CI/CD section' });
+  const section = page.locator('#reference-section-ci');
+  await expect(handle).toHaveCount(0);
+  await toggle.click();
+  await expect(page.locator('[data-run="12"]')).toBeVisible();
+  await handle.scrollIntoViewIfNeeded();
+  const box = (await handle.boundingBox())!;
+  const height = (await section.boundingBox())!.height;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 32);
+  await page.mouse.up();
+  await expect.poll(async () => (await section.boundingBox())!.height).toBe(height + 32);
+  await handle.press('End');
+  await expect(section).toHaveCSS('height', '420px');
+  await toggle.click();
+  await expect(handle).toHaveCount(0);
+  await toggle.click();
+  await expect(section).toHaveCSS('height', '420px');
+  await handle.dblclick();
+  await expect.poll(async () => (await section.boundingBox())!.height).toBe(height);
 });
 
 test('the CI/CD sidebar group reports failures and is absent without a GitHub remote', async ({ page }) => {

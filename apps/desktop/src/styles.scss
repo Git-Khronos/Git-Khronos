@@ -677,7 +677,8 @@ code, kbd { font-family: var(--font-mono); }
 .branch-picker-footer small { color: var(--muted); font-size: var(--font-size-caption); }
 .branch-picker-footer kbd { padding: 3px 5px; border: 1px solid var(--overlay-control-border); border-radius: 3px; background: var(--overlay-search); color: var(--overlay-muted); font-size: 11px; white-space: nowrap; }
 .toolbar-actions { grid-column: 2; display: flex; align-items: center; gap: 2px; justify-self: center; }
-.toolbar-utilities { min-width: 0; display: flex; grid-column: 3; align-items: center; justify-self: end; gap: 6px; }
+.toolbar-utilities { min-width: 0; max-width: 100%; display: flex; grid-column: 3; align-items: center; justify-self: end; gap: 6px; }
+.toolbar-utilities .graph-search { min-width: 0; }
 .responsive-sidebar-launcher, .responsive-sidebar-heading { display: none; }
 .history-actions { display: flex; }
 .tool-button { width: 54px; height: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 4px; background: transparent; color: var(--toolbar-action-text); }
