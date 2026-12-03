@@ -531,7 +531,20 @@
       "executor": "nx:run-commands",
       "defaultConfiguration": "production",
       "cache": true,
-      "inputs": ["production", "!{projectRoot}/src-tauri/**/*.rs", "^production", "{workspaceRoot}/angular.json", "{workspaceRoot}/tsconfig*.json", "{workspaceRoot}/pnpm-lock.yaml", "{workspaceRoot}/tools/check-production-renderer.mjs", "{workspaceRoot}/tools/report-initial-renderer.mjs"],
+      "inputs": [
+        "production",
+        "!{projectRoot}/src-tauri/**/*.rs",
+        "!{projectRoot}/src-tauri/Cargo.toml",
+        "!{projectRoot}/src-tauri/tauri.conf.json",
+        "!{projectRoot}/src-tauri/capabilities/**/*",
+        "!{projectRoot}/src-tauri/gen/**/*",
+        "^production",
+        "{workspaceRoot}/angular.json",
+        "{workspaceRoot}/tsconfig*.json",
+        "{workspaceRoot}/pnpm-lock.yaml",
+        "{workspaceRoot}/tools/check-production-renderer.mjs",
+        "{workspaceRoot}/tools/report-initial-renderer.mjs"
+      ],
       "outputs": ["{options.output-path}"],
       "options": {
         "output-path": "dist/apps/desktop",
@@ -549,6 +562,12 @@
           "commands": [{ "command": "ng build desktop --configuration development", "forwardAllArgs": true }]
         }
       }
+    },
+    "watch-renderer": {
+      "executor": "nx:run-commands",
+      "continuous": true,
+      "cache": false,
+      "options": { "command": "ng build desktop --configuration production --watch --output-path dist/watch/desktop" }
     },
     "serve": { "executor": "nx:run-commands", "options": { "command": "ng serve desktop" } },
     "generate-native-icons": {

@@ -67,6 +67,12 @@ keyboard focus, clipboard, rename paths and committed-history navigation
 without running the full workspace suite.
 
 
+For repeated edits that need production optimizations and Angular template
+checking, run `pnpm nx run desktop:watch-renderer`. It keeps the compiler
+running and writes to `dist/watch/desktop`, separate from package inputs.
+This is an iteration target: run `pnpm nx run desktop:build` for the
+production mount check and initial-renderer budget report before packaging.
+
 For repeated browser-only checks during an edit, reuse a known local
 development server instead of starting Angular for every run. In one shell:
 

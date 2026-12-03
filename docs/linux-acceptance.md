@@ -4636,6 +4636,14 @@ WebKitGTK diagnostic run observed first graph / both line totals at
 20,000-commit restore still missed both targets; a single run does not
 establish a regression or show which startup change would fix it.
 
+A graph-row trial deferred reference-menu content and reused per-row
+lookups. In ten interleaved cold-process runs per archive, first graph for
+20,000 commits took a median 754 ms (705–928 ms) on the `e288a6f1` baseline
+and 823 ms (699–1331 ms) on trial archive
+`42ab32a99c203a3c0e2f89e37c81ab71bff8a877075e9898bece1ae374378667`.
+For 100,000 commits the medians were 794 and 793 ms. Neither fixture showed
+a repeatable gain, so the trial was reverted.
+
 To run a fresh interleaved comparison of two reviewed packages, use a new
 output directory and avoid running package builds at the same time:
 
