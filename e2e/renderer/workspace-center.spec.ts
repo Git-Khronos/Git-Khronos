@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openPreviewRepository } from './preview-repository-ready';
 
 async function open(page: Page, section: boolean | 'files' = false) {
   await page.getByRole('button', { name: /^Workspace: / }).click();
@@ -46,6 +47,13 @@ async function installFileBrowser(page: Page, repositoryFileCreationAvailable = 
         });
         return Promise.resolve({ snapshot: fixture.first, refreshError: null });
       }
+      if (command === 'preview_discard') {
+        const path = args.paths[0];
+        const preview = { paths: [path], deletableUntrackedFile: path, untracked: 1,
+          skippedPaths: [], blockedPaths: [], oversizedPaths: [], token: `review-${path}`, ...fixture.previewOverride };
+        if (fixture.holdPreview) return new Promise(resolve => { fixture.releasePreview = () => resolve(preview); });
+        return Promise.resolve(preview);
+      }
       if (command === 'delete_repository_file' || command === 'delete_untracked_repository_file') {
         if (fixture.deleteError) return Promise.reject(fixture.deleteError);
         return Promise.resolve({ snapshot: fixture.first, refreshError: null });
@@ -82,8 +90,7 @@ async function installFileBrowser(page: Page, repositoryFileCreationAvailable = 
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/');
-  await expect(page.locator('.branch-item').first()).toBeVisible();
+  await openPreviewRepository(page, page.locator('.branch-item').first());
   await page.evaluate(() => {
     localStorage.removeItem('git-khronos.identity-profiles.v1');
     const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
@@ -1587,11 +1594,11 @@ test('creates files and deletes files with explicit Git and recovery behavior', 
   await page.evaluate(() => {
     const fixture = (window as any).__center;
     const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
-    git.systemInfo.update((info: any) => ({ ...info, repositoryFileCreationAvailable: true }));
+    git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer test', repositoryFileCreationAvailable: true }));
     fixture.files = {
       files: [
         { path: 'src/tracked.ts', tracked: true, ignored: false, symbolicLink: false, deletable: true },
-        { path: 'notes.txt', tracked: false, ignored: false, symbolicLink: false, deletable: false, deletableWithRecovery: true },
+        { path: 'src/notes.txt', tracked: false, ignored: false, symbolicLink: false, deletable: false, deletableWithRecovery: true },
       ],
       nextCursor: null,
       incomplete: false,
@@ -1600,6 +1607,8 @@ test('creates files and deletes files with explicit Git and recovery behavior', 
     (window as any).__TAURI_INTERNALS__ = { invoke: async (command: string, args: any) => {
       fixture.calls.push({ command, args });
       if (command === 'list_repository_files') return { ...fixture.files, files: [...fixture.files.files] };
+      if (command === 'preview_discard') return { token: 'nested-review', deletableUntrackedFile: args.paths[0],
+        paths: args.paths, untracked: 1, skippedPaths: [], blockedPaths: [], oversizedPaths: [] };
       if (command === 'create_repository_file') {
         fixture.files = {
           ...fixture.files,
@@ -1631,8 +1640,12 @@ test('creates files and deletes files with explicit Git and recovery behavior', 
     .getByRole('button', { name: 'Delete with recovery', exact: true }).click();
   const confirmation = dialog.getByRole('alertdialog');
   await expect(confirmation).toContainText('saved to Recovery History');
+  expect(await page.evaluate(() => (window as any).__center.calls.filter((call: any) =>
+    call.command === 'preview_discard' || call.command.startsWith('delete_')))).toEqual([
+    { command: 'preview_discard', args: { repoId: expect.any(String), paths: ['src/notes.txt'] } },
+  ]);
   await confirmation.getByRole('button', { name: 'Delete file', exact: true }).click();
-  await expect(dialog).toContainText('Deleted notes.txt and saved it to Recovery History');
+  await expect(dialog).toContainText('Deleted src/notes.txt and saved it to Recovery History');
   await expect(dialog.getByLabel('Filter files')).toBeFocused();
 
   await dialog.getByRole('article').filter({ hasText: 'src/tracked.ts' })
@@ -1643,7 +1656,9 @@ test('creates files and deletes files with explicit Git and recovery behavior', 
   await expect(dialog.getByLabel('Filter files')).toBeFocused();
   const calls = await page.evaluate(() => (window as any).__center.calls);
   expect(calls.some((call: any) => call.command === 'create_repository_file' && call.args.path === 'new.ts')).toBe(true);
-  expect(calls.some((call: any) => call.command === 'delete_untracked_repository_file' && call.args.path === 'notes.txt')).toBe(true);
+  expect(calls.filter((call: any) => call.command === 'delete_untracked_repository_file')).toEqual([
+    { command: 'delete_untracked_repository_file', args: { repoId: expect.any(String), path: 'src/notes.txt', token: 'nested-review' } },
+  ]);
   expect(calls.some((call: any) => call.command === 'delete_repository_file' && call.args.path === 'src/tracked.ts')).toBe(true);
 });
 
@@ -1699,7 +1714,7 @@ test('recovers a file deleted from the repository browser through Recovery Histo
     calls: (window as any).__center.calls,
   }));
   expect(result.calls.find((call: any) => call.command === 'delete_untracked_repository_file').args)
-    .toMatchObject({ repoId: result.repoId, path: 'b.txt' });
+    .toEqual({ repoId: result.repoId, path: 'b.txt', token: 'review-b.txt' });
   expect(result.calls.find((call: any) => call.command === 'apply_saved_discard').args)
     .toEqual({ repoId: result.repoId, id: '1791408000000000000-12', reverse: false, expectedSha256: 'b'.repeat(64) });
 });
@@ -1847,22 +1862,59 @@ test('opens untracked files without offering deletion when native recovery is un
   })).toBe(false);
 });
 
-test('a file deletion review cannot survive a round trip to the same checkout', async ({ page }) => {
-  await installFileBrowser(page, false);
+test('a late file deletion preview cannot open a review on another branch at the same commit', async ({ page }) => {
+  await installFileBrowser(page);
+  await page.evaluate(() => { (window as any).__center.holdPreview = true; });
   const dialog = await open(page, 'files');
-  await dialog.getByRole('article').filter({ hasText: 'b.txt' }).getByRole('button', { name: 'Delete with recovery' }).click();
-  await expect(dialog.getByRole('alertdialog')).toBeVisible();
-  expect(await page.evaluate(async () => {
-    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
-    const component = (window as any).ng.getComponent(document.querySelector('gk-workspace-center'));
-    const first = app.git.activeRepositoryId();
-    app.git.activateRepository('clean-repo');
-    app.git.activateRepository(first);
-    await component.deleteFile(component.pendingFileDelete());
-    return (window as any).__center.calls.filter((call: any) => call.command === 'delete_untracked_repository_file');
-  })).toEqual([]);
+  await dialog.getByRole('button', { name: 'Delete with recovery' }).click();
+  await expect(dialog.getByRole('status').filter({ hasText: 'Preparing deletion review for b.txt' })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__center.releasePreview)).toBe('function');
+  await page.evaluate(() => {
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    git.repositories.update((repos: any[]) => repos.map(r => r.id === git.activeRepositoryId()
+      ? { ...r, status: { ...r.status, branch: 'another-branch' } } : r));
+    (window as any).__center.releasePreview();
+  });
+  await expect(dialog.getByRole('button', { name: 'Delete with recovery' })).toBeEnabled();
   await expect(dialog.getByRole('alertdialog')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__center.calls.filter((call: any) => call.command.startsWith('delete_')))).toEqual([]);
 });
+
+test('a preview that no longer describes the selected regular untracked file cannot be confirmed', async ({ page }) => {
+  await installFileBrowser(page);
+  await page.evaluate(() => { (window as any).__center.previewOverride = { deletableUntrackedFile: null }; });
+  const dialog = await open(page, 'files');
+  await dialog.getByRole('button', { name: 'Delete with recovery' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('no longer eligible');
+  await expect(dialog.getByRole('alertdialog')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__center.calls.filter((call: any) => call.command.startsWith('delete_')))).toEqual([]);
+});
+
+for (const timing of ['before confirmation', 'while waiting to dispatch'] as const) {
+  test(`a file deletion review cannot survive a round trip to the same checkout ${timing}`, async ({ page }) => {
+    await installFileBrowser(page, false);
+    const dialog = await open(page, 'files');
+    await dialog.getByRole('article').filter({ hasText: 'b.txt' }).getByRole('button', { name: 'Delete with recovery' }).click();
+    await expect(dialog.getByRole('alertdialog')).toBeVisible();
+    expect(await page.evaluate(async (timing) => {
+      const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+      const component = (window as any).ng.getComponent(document.querySelector('gk-workspace-center'));
+      const first = app.git.activeRepositoryId();
+      const review = component.pendingFileDelete();
+      let release!: () => void;
+      const loading = new Promise<void>(resolve => { release = resolve; });
+      app.git.historyLoadsInFlight.add(loading);
+      const started = timing === 'while waiting to dispatch' ? component.deleteFile(review) : null;
+      app.git.activateRepository('clean-repo');
+      app.git.activateRepository(first);
+      app.git.historyLoadsInFlight.delete(loading);
+      release();
+      await (started ?? component.deleteFile(review));
+      return (window as any).__center.calls.filter((call: any) => call.command === 'delete_untracked_repository_file');
+    }, timing)).toEqual([]);
+    await expect(dialog.getByRole('alertdialog')).toHaveCount(0);
+  });
+}
 
 test('dismissed file deletion controls cannot consume a replacement review', async ({ page }) => {
   await installFileBrowser(page, false);
@@ -2133,7 +2185,7 @@ for (const failure of ['backend', 'connection', 'background', 'unknown'] as cons
   });
 }
 
-test('keeps the confirmation and undo history after a safe untracked deletion refusal', async ({ page }) => {
+test('retires the consumed preview but preserves undo history after a safe untracked deletion refusal', async ({ page }) => {
   await installFileBrowser(page);
   await page.evaluate(() => {
     const fixture = (window as any).__center;
@@ -2145,8 +2197,9 @@ test('keeps the confirmation and undo history after a safe untracked deletion re
   await dialog.getByRole('article').filter({ hasText: 'b.txt' }).getByRole('button', { name: 'Delete with recovery' }).click();
   const confirmation = dialog.getByRole('alertdialog');
   await confirmation.getByRole('button', { name: 'Delete file' }).click();
-  await expect(confirmation.getByRole('alert')).toContainText('The file changed. Review it again.');
-  await expect(confirmation.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(confirmation).toHaveCount(0);
+  await expect(dialog.getByRole('alert')).toContainText('The file changed. Review it again.');
+  await expect(dialog.getByLabel('Filter files')).toBeFocused();
   const history = await page.evaluate(() => {
     const fixture = (window as any).__center;
     return (window as any).ng.getComponent(document.querySelector('gk-app')).git.operationHistory()[fixture.first.id];

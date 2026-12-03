@@ -1013,6 +1013,26 @@ test('working-tree summary source selects recap Rust tests and one optional pack
   assert.doesNotMatch(plan, /desktop:e2e|desktop:check|desktop:native-full/);
 });
 
+test('discard and file-browser edits batch focused checks without narrowing shared IPC edits', t => {
+  const f = fixture(t);
+  const layout = 'crates/git-core/src/discard/layout.rs';
+  const action = 'apps/desktop/src/app/repository-file-actions.ts';
+  for (const path of [layout, action, 'crates/git-core/src/discard.rs', 'crates/git-core/src/repository_files.rs',
+    'apps/desktop/src-tauri/src/discard_recovery_tests.rs']) f.write(path);
+  for (const plan of [f.run('--path', layout), f.run()]) {
+    assert.match(plan, /"desktop:git-core-unit-test".*"discard::tests::" "repository_files::tests::"/);
+    assert.equal(plan.match(/"desktop:discard-recovery-unit-test"/g)?.length, 1);
+    assert.equal(plan.match(/"desktop:e2e"/g)?.length, 1);
+    assert.match(plan, /"desktop:e2e".*discard-recovery\|working-tree-lifecycle.*workspace-center/);
+    assert.doesNotMatch(plan, /Broad fallback|desktop:check/);
+  }
+  const renderer = f.run('--path', action);
+  assert.match(renderer, /"desktop:e2e".*workspace-center/);
+  assert.doesNotMatch(renderer, /git-core-unit-test|discard-recovery-unit-test|desktop:check/);
+  f.write('apps/desktop/src-tauri/src/lib.rs');
+  assert.match(f.run(), /"contracts:check"[\s\S]*"desktop:check"/);
+});
+
 test('watcher scenario edits select only the watcher acceptance profiles for an explicit archive', t => {
   const f = fixture(t);
   f.write('.gitignore', 'candidate.deb\n');

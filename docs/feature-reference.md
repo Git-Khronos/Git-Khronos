@@ -696,6 +696,9 @@ their parent directories still exist. **Undo** restores the unstaged edit
 or reinstates the deletion without changing what is staged.
 
 Regular untracked files in subdirectories can also be discarded and recovered.
+In **Repository Files**, **Delete with recovery** reviews one such file before
+confirmation. If the checkout, index or file changes, start a new review.
+After deletion, restore its contents from **Recovery History**.
 Nested symbolic links and hunk or line discard are not supported. If an unsupported path blocks a bulk request, nothing is
 discarded. Use **Choose eligible files** to select the files you want and
 review a fresh preview before confirming. If every path is blocked, the

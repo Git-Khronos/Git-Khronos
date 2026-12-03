@@ -408,7 +408,11 @@ export type PatchTarget = "worktree" | "index" | "both"
 export type PrepareFileToolLaunchRequest = { repoId: string; contextId: string; request: FileToolRequest; profile: ToolProfile; operationId: string }
 export type PrepareForkRequest = { connectionId: string; context: string; selection: GitLabForkPrepareRequest; operationId: string }
 export type PreparedBranchWorkflow = { token: string; plan: BranchWorkflowPlan }
-export type PreparedDiscard = ({ paths: string[]; skippedPaths: string[]; blockedPaths: string[]; oversizedPaths: string[]; untracked: number }) & { token: string }
+export type PreparedDiscard = ({
+/**
+ * Set only for an explicitly selected, single regular untracked file.
+ */
+deletableUntrackedFile: string | null; paths: string[]; skippedPaths: string[]; blockedPaths: string[]; oversizedPaths: string[]; untracked: number }) & { token: string }
 export type PreparedFileToolCleanup = { token: string; sessionId: string; review: FileToolCleanupReview }
 export type PreparedFileToolLaunch = { token: string; review: FileToolLaunchReview }
 export type PreparedFileToolResult = { token: string; sessionId: string; output: FileToolOutputSummary }
@@ -755,7 +759,7 @@ export const search_tracked_files: (args: { repoId: string; query: string; limit
 export const list_repository_files: (args: { repoId: string; query: string; cursor?: string | null }) => Promise<RepositoryFiles> = /* @__PURE__ */ __bindCommand__("list_repository_files");
 export const create_repository_file: (args: { repoId: string; path: string }) => Promise<RepositoryFileMutation> = /* @__PURE__ */ __bindCommand__("create_repository_file");
 export const delete_repository_file: (args: { repoId: string; path: string }) => Promise<RepositoryFileMutation> = /* @__PURE__ */ __bindCommand__("delete_repository_file");
-export const delete_untracked_repository_file: (args: { repoId: string; path: string }) => Promise<RepositoryFileMutation> = /* @__PURE__ */ __bindCommand__("delete_untracked_repository_file");
+export const delete_untracked_repository_file: (args: { repoId: string; path: string; token: string }) => Promise<RepositoryFileMutation> = /* @__PURE__ */ __bindCommand__("delete_untracked_repository_file");
 export const read_repository_file_text: (args: { repoId: string; path: string; operationId: string }) => Promise<string | null> = /* @__PURE__ */ __bindCommand__("read_repository_file_text");
 export const load_reflog: (args: { repoId: string }) => Promise<ReflogPage> = /* @__PURE__ */ __bindCommand__("load_reflog");
 export const inspect_previous_local_branch: (args: { repoId: string }) => Promise<string | null> = /* @__PURE__ */ __bindCommand__("inspect_previous_local_branch");

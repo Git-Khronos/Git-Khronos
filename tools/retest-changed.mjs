@@ -43,7 +43,7 @@ const rendererFixtureSpecs = new Map([
   ['e2e/renderer/preview-repository-ready.ts', [
     'branch-rename-scope', 'branch-workflows', 'commit-edit', 'confirmation-keyboard', 'history-review-loading', 'lfs-tracking', 'mainline-replay', 'operation-recovery',
     'ordered-revert', 'rebase-split', 'repository-confirmation-scope', 'stash-action-lifecycle', 'stash-delete-lifecycle', 'stash-review-scope',
-    'deferred-action-scope', 'reference-action-scope', 'reference-actions', 'worktree-registration',
+    'deferred-action-scope', 'reference-action-scope', 'reference-actions', 'workspace-center', 'worktree-registration',
   ]],
   ['e2e/renderer/graph-layout-test-helpers.ts', ['graph-columns', 'graph-layout-readiness']],
   ['e2e/renderer/lazy-chunk-routing.ts', [
@@ -315,6 +315,7 @@ const nativeSuites = new Set();
 const mailFixtureChecks = new Set();
 const isolatedMailTargets = new Set();
 let retestTools = false;
+let discardRecoveryTests = false;
 const packageSpecs = new Set();
 let authenticationTests = false;
 let updateUnitTests = false;
@@ -391,6 +392,22 @@ for (const path of changed) {
     gitCoreModules.add('summary').add('recap');
     nativeSuites.add('native-working-tree-recaps');
     plan = 'working-tree line count and timeout checks';
+  } else if ((gitCoreModule === 'discard' || path === 'crates/git-core/src/discard/layout.rs')
+    && existsSync(join(cwd, path))) {
+    gitCoreModules.add('discard::tests::').add('repository_files::tests::');
+    discardRecoveryTests = true;
+    selected.add('discard');
+    specs.add('e2e/renderer/workspace-center.spec.ts');
+    for (const suite of packagedScenarios.get('tools/native_discard_subset_scenarios.py')) nativeSuites.add(suite);
+    plan = 'guarded discard, recovery, file browser deletion and optional packaged discard checks';
+  } else if (path === 'apps/desktop/src-tauri/src/discard_recovery_tests.rs' && existsSync(join(cwd, path))) {
+    discardRecoveryTests = true;
+    plan = 'native discard recovery tests';
+  } else if ((gitCoreModule === 'repository_files' || path === prefix + 'repository-file-actions.ts')
+    && existsSync(join(cwd, path))) {
+    if (gitCoreModule) gitCoreModules.add('repository_files::tests::');
+    specs.add('e2e/renderer/workspace-center.spec.ts');
+    plan = 'repository file browsing, creation and reviewed deletion';
   } else if (gitCoreModule === 'history_search' && existsSync(join(cwd, path))
     && targets()['git-core-unit-test']?.options?.command === 'cargo test --locked -p git-khronos-git-core --lib --') {
     gitCoreModules.add('history_search::');
@@ -718,6 +735,7 @@ const commands = nativeOnly ? packagedCommands : broad
   : [...(retestTools ? [['desktop:owned-process-test']] : []),
      ...(graphTypecheck ? [['desktop:graph-test-typecheck']] : []),
      ...(startupWindowUnitTests ? [['desktop:startup-window-unit-test']] : []),
+     ...(discardRecoveryTests ? [['desktop:discard-recovery-unit-test']] : []),
      ...extraChecks,
      ...(authenticationTests ? [['desktop:test-authentication']] : []),
      ...(updateUnitTests ? [['desktop:update-unit-test']] : []),

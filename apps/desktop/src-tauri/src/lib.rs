@@ -1098,6 +1098,25 @@ async fn preview_discard(
     .map_err(background_task_error)?
 }
 
+fn take_discard_plan(
+    state: &AppState,
+    repo_id: &str,
+    token: &str,
+) -> Result<DiscardPlan, AppError> {
+    let mut plans = state.discard_plans.lock().map_err(state_error)?;
+    if !plans
+        .get(token)
+        .is_some_and(|(repository, _)| repository == repo_id)
+    {
+        return Err(AppError {
+            kind: "staleDiscard".into(),
+            message: "That discard preview expired.".into(),
+            hint: Some("Review a new preview before discarding.".into()),
+        });
+    }
+    Ok(plans.remove(token).expect("validated discard plan").1)
+}
+
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 async fn discard_changes(
@@ -1109,19 +1128,7 @@ async fn discard_changes(
         let state = app.state::<AppState>();
         let session = repository_session(&repo_id, &state)?;
         let _operation = session.operation.lock().map_err(state_error)?;
-        let mut plans = state.discard_plans.lock().map_err(state_error)?;
-        let matches = plans
-            .get(&token)
-            .is_some_and(|(repository, _)| repository == &repo_id);
-        if !matches {
-            return Err(AppError {
-                kind: "staleDiscard".into(),
-                message: "That discard preview expired.".into(),
-                hint: Some("Review a new preview before discarding.".into()),
-            });
-        }
-        let (_, plan) = plans.remove(&token).expect("validated discard plan");
-        drop(plans);
+        let plan = take_discard_plan(&state, &repo_id, &token)?;
         let id = execute_prepared_discard_with_recovery(&repo_id, &state, &session, &plan)?;
         Ok(DiscardResult {
             id,

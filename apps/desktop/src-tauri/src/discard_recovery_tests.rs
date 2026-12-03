@@ -164,6 +164,58 @@ fn successful_discard_registers_a_recoverable_copy() {
     assert!(!state.discard_recoveries.lock().unwrap()["repo"].undone);
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn repository_file_delete_consumes_only_the_reviewed_regular_untracked_file() {
+    use super::repository_file_commands::delete_reviewed_untracked;
+    let fixture = Fixture::new();
+    let session = fixture.session();
+    let state = AppState::default();
+    let nested = "folder/notes.txt";
+    fs::create_dir(fixture.path.join("folder")).unwrap();
+    fs::write(fixture.path.join(nested), b"reviewed").unwrap();
+    let retain = |selection| {
+        let plan = prepare_discard(&fixture.path, selection).unwrap();
+        state
+            .discard_plans
+            .lock()
+            .unwrap()
+            .insert("token".into(), ("repo".into(), plan));
+    };
+    let review = || retain(Some(vec![nested.into()]));
+    let delete = |repo, path| delete_reviewed_untracked(&state, repo, &session, path, "token");
+    retain(None);
+    assert_eq!(
+        delete("repo", nested).unwrap_err().kind,
+        "staleWorkingTreeFile"
+    );
+    review();
+    assert_eq!(
+        delete("repo", "untracked.txt").unwrap_err().kind,
+        "staleWorkingTreeFile"
+    );
+    assert_eq!(delete("repo", nested).unwrap_err().kind, "staleDiscard");
+    review();
+    fs::write(fixture.path.join(nested), b"changed").unwrap();
+    assert_eq!(delete("repo", nested).unwrap_err().kind, "staleDiscard");
+    assert_eq!(fs::read(fixture.path.join(nested)).unwrap(), b"changed");
+    assert!(
+        discarded_change_recoveries(&fixture.path)
+            .unwrap()
+            .is_empty()
+    );
+    review();
+    assert_eq!(delete("other", nested).unwrap_err().kind, "staleDiscard");
+    delete("repo", nested).unwrap();
+    assert!(!fixture.path.join(nested).exists());
+    assert_eq!(
+        fs::read(fixture.path.join("untracked.txt")).unwrap(),
+        b"keep these bytes\n"
+    );
+    assert!(apply_discard_recovery_record("repo", &state, &session, None, false).unwrap());
+    assert_eq!(fs::read(fixture.path.join(nested)).unwrap(), b"changed");
+}
+
 #[test]
 fn prepared_discard_replaces_the_toolbar_recovery_and_supports_undo_redo() {
     let fixture = Fixture::new();

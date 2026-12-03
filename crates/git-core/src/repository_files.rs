@@ -619,11 +619,7 @@ pub fn repository_files(
                         && is_tracked
                         && index_permits_deletion
                         && !symbolic_link,
-                    deletable_with_recovery: cfg!(target_os = "linux")
-                        && !is_tracked
-                        && !is_ignored
-                        && !symbolic_link
-                        && discard::guarded_leaf(file),
+                    deletable_with_recovery: false,
                     path: file.to_owned(),
                     tracked: is_tracked,
                     ignored: is_ignored,
@@ -640,6 +636,16 @@ pub fn repository_files(
         entries.pop_last();
     }
     let mut files = entries.into_values().collect::<Vec<_>>();
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if let Ok(root) = fs::File::open(path) {
+        for file in files
+            .iter_mut()
+            .filter(|file| !file.tracked && !file.ignored && !file.symbolic_link)
+        {
+            file.deletable_with_recovery =
+                discard::check_regular_discard_candidate(&root, &file.path, false).unwrap_or(false);
+        }
+    }
     if files.iter().any(|file| file.deletable) {
         let selected = files
             .iter()
@@ -954,6 +960,8 @@ mod tests {
         }
         #[cfg(unix)]
         std::os::unix::fs::symlink("tracked.txt", fixture.0.join("link.txt")).unwrap();
+        fixture.git(&["init", "-q", "embedded"]);
+        fs::write(fixture.0.join("embedded/keep.txt"), b"keep").unwrap();
 
         let listed = repository_files(&fixture.0, "", None).unwrap();
         let paths: Vec<_> = listed
@@ -964,8 +972,8 @@ mod tests {
             .collect();
         assert_eq!(
             paths,
-            if cfg!(target_os = "linux") {
-                vec!["new.txt"]
+            if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+                vec!["folder/nested.txt", "new.txt"]
             } else {
                 vec![]
             }
@@ -977,6 +985,12 @@ mod tests {
                 .any(|file| file.path == "folder/nested.txt")
         );
         assert!(listed.files.iter().any(|file| file.path == "ignored.txt"));
+        assert!(
+            !listed
+                .files
+                .iter()
+                .any(|file| file.path.starts_with("embedded/"))
+        );
         #[cfg(unix)]
         assert!(
             listed

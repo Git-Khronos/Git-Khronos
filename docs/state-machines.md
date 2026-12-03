@@ -207,6 +207,12 @@ to rediscover on disk. If working bytes or the index changed, native code
 refuses the stale review instead of capturing and discarding the new edit.
 The renderer keeps the checkout-visit and review-generation checks.
 
+**Repository Files → Delete with recovery** uses the same native preview.
+The confirmation requires one explicitly selected regular untracked file;
+the delete command checks the repository, token and exact path. A changed
+checkout, index or file invalidates the plan. A refused confirmation cannot
+reuse its consumed token; the user must review the file again.
+
 ### Blocked discard subset review
 
 The root owns file-action identity, preview requests and confirmation; the

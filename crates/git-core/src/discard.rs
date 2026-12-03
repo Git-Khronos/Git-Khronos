@@ -45,6 +45,8 @@ struct DiscardBoundary {
 #[derive(Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscardPreview {
+    /// Set only for an explicitly selected, single regular untracked file.
+    pub deletable_untracked_file: Option<String>,
     pub paths: Vec<String>,
     pub skipped_paths: Vec<String>,
     pub blocked_paths: Vec<String>,
@@ -58,6 +60,8 @@ pub struct DiscardPlan {
     patch: Vec<u8>,
     mutation_patch: Vec<u8>,
     index: Vec<u8>,
+    #[cfg(target_os = "linux")]
+    checkout: (Vec<u8>, Vec<u8>),
     selection_preview: Option<(String, String)>,
     #[cfg(target_os = "linux")]
     boundary: DiscardBoundary,
@@ -627,6 +631,23 @@ fn inspect_discard_status(path: &Path) -> Result<Vec<WorkingTreeEntry>, AppError
 }
 
 #[cfg(target_os = "linux")]
+fn discard_checkout(path: &Path) -> Result<(Vec<u8>, Vec<u8>), AppError> {
+    let read = |args: &[&str]| {
+        let output = inspect_git(path, args)?;
+        // Detached HEAD has no branch; an unborn branch has no object ID.
+        if output.status.code() == Some(1) {
+            return Ok(Vec::new());
+        }
+        ensure_success("identify the reviewed checkout", &output)?;
+        Ok::<_, AppError>(output.stdout)
+    };
+    Ok((
+        read(&["symbolic-ref", "--quiet", "HEAD"])?,
+        read(&["rev-parse", "--verify", "--quiet", "HEAD"])?,
+    ))
+}
+
+#[cfg(target_os = "linux")]
 fn discard_parent<'a>(root: &fs::File, path: &'a str) -> Result<(fs::File, &'a str), AppError> {
     if path.split('/').any(|part| !guarded_leaf(part)) {
         return Err(unsafe_discard(
@@ -642,7 +663,7 @@ fn discard_parent<'a>(root: &fs::File, path: &'a str) -> Result<(fs::File, &'a s
 }
 
 #[cfg(target_os = "linux")]
-fn check_nested_discard_candidate(
+pub(super) fn check_regular_discard_candidate(
     root: &fs::File,
     path: &str,
     deleted: bool,
@@ -1024,6 +1045,7 @@ pub fn prepare_discard(
     let boundary = DiscardBoundary::open(path)?;
     let rooted_path = boundary.root_path();
     let path = rooted_path.as_path();
+    let checkout = discard_checkout(path)?;
     let status = inspect_discard_status(path)?;
     let index_output = inspect_git(path, &["ls-files", "--stage", "-z"])?;
     ensure_success("inspect the index before discarding", &index_output)?;
@@ -1061,7 +1083,7 @@ pub fn prepare_discard(
         if !guarded_leaf(&entry.path) {
             // Classification needs only the held parent's metadata. Capture
             // below still opens and checks identity and bytes before review.
-            match check_nested_discard_candidate(
+            match check_regular_discard_candidate(
                 &boundary.root,
                 &entry.path,
                 entry.worktree_status == "D",
@@ -1158,6 +1180,7 @@ pub fn prepare_discard(
             // execute_discard rejects any blocked preview before file writes.
             return Ok(DiscardPlan {
                 preview: DiscardPreview {
+                    deletable_untracked_file: None,
                     paths,
                     skipped_paths,
                     blocked_paths,
@@ -1168,6 +1191,7 @@ pub fn prepare_discard(
                 mutation_patch: Vec::new(),
                 patch,
                 index: index_output.stdout,
+                checkout,
                 selection_preview: None,
                 boundary,
             });
@@ -1231,8 +1255,25 @@ pub fn prepare_discard(
         })
         .collect::<Result<Vec<_>, AppError>>()?;
     let mutation_patch = encode_guarded_capture(&changes, &patch)?;
+    let deletable_untracked_file = match changes.as_slice() {
+        [
+            GuardedChange {
+                path,
+                before: GuardedFile::Regular { .. },
+                after: GuardedFile::Missing,
+            },
+        ] if selected.as_ref() == Some(&paths)
+            && untracked == 1
+            && skipped_paths.is_empty()
+            && blocked_paths.is_empty() =>
+        {
+            Some(path.clone())
+        }
+        _ => None,
+    };
     Ok(DiscardPlan {
         preview: DiscardPreview {
+            deletable_untracked_file,
             paths,
             skipped_paths,
             blocked_paths,
@@ -1243,6 +1284,7 @@ pub fn prepare_discard(
         mutation_patch,
         patch,
         index: index_output.stdout,
+        checkout,
         selection_preview: None,
         boundary,
     })
@@ -2283,6 +2325,13 @@ fn execute_discard_with_hook(
         let current = prepare_discard(path, plan.selected.clone())?;
         let rooted_path = plan.boundary.root_path();
         let path = rooted_path.as_path();
+        if current.checkout != plan.checkout {
+            return Err(AppError::new(
+                "staleDiscard",
+                "The checkout changed after the discard preview.",
+                Some("Nothing was discarded. Review the file in the current checkout."),
+            ));
+        }
         if current.patch != plan.patch
             || (plan.selection_preview.is_none() && current.mutation_patch != plan.mutation_patch)
             || current.index != plan.index
@@ -4812,6 +4861,27 @@ mod tests {
             nested
         );
         assert_eq!(fs::read(repository.0.join(".git/index")).unwrap(), index);
+    }
+
+    #[test]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    fn prepared_discard_refuses_another_branch_at_the_same_commit() {
+        let repository = Repository::new();
+        repository.baseline();
+        repository.write("notes", b"reviewed");
+        let plan = prepare_discard(&repository.0, Some(vec!["notes".into()])).unwrap();
+        let switch = run_git(&repository.0, &["checkout", "-b", "other-review"]).unwrap();
+        assert!(switch.status.success());
+        assert_eq!(
+            execute_discard(&repository.0, &plan).unwrap_err().kind,
+            "staleDiscard"
+        );
+        assert_eq!(fs::read(repository.0.join("notes")).unwrap(), b"reviewed");
+        assert!(
+            discarded_change_recoveries(&repository.0)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

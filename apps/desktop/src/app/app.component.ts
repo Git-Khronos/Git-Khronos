@@ -2877,10 +2877,7 @@ export class AppComponent implements OnInit, OnDestroy {
     ? this.git.workingTreeFileDiff()
     : this.git.comparisonFileDiff() ?? this.git.commitFileDiff());
 
-  private readonly fileActionCheckout = computed(() => {
-    const repository = this.git.repository();
-    return JSON.stringify([this.git.activeRepositoryReadScope(), repository?.status.branch ?? null, repository?.headOid ?? null]);
-  });
+  private readonly fileActionCheckout = this.git.activeCheckoutScope;
 
   private readonly fileActionView = computed(() => [
     this.fileActionCheckout(), this.git.commitDetails(), this.git.commitComparison(),

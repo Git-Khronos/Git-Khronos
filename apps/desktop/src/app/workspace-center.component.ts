@@ -8,7 +8,7 @@ import { GitKhronosService, type OpenRepositoryResult, type SavedRepositoryRepla
 import { IDENTITY_PROFILES_KEY, parseIdentityProfiles, validIdentityProfile, type IdentityProfile } from './identity-profiles';
 import { runWorkspaceRemote, type WorkspaceRemoteOperation } from './workspace-actions';
 import { PULL_STRATEGY_LABEL, type PullStrategy } from './pull-strategy';
-import { runRepositoryFileAction } from './repository-file-actions';
+import { runRepositoryFileAction, type RepositoryFileDeletion } from './repository-file-actions';
 import { BackgroundOperationWarningsComponent } from './background-operation-warnings.component';
 import { CancellableOperation } from './cancellable-operation';
 import { WorkspaceCloneComponent } from './workspace-clone.component';
@@ -19,7 +19,7 @@ type SavedStatusResult = { status: SavedCheckoutStatus; at: number } | { error: 
 export interface WorkspaceCenterRequest { workspaceId: string; panel: 'overview' | 'identities' | 'hosting' | 'ci' | 'files'; returnFocus: HTMLElement | null; ciLaunch?: true; ciSelection?: { provider: CiProviderId; run: string | null } }
 export interface WorkspaceTabsCloseRequest { workspaceId: string; scope: string; tabs: readonly Pick<RepositorySnapshot, 'id' | 'path'>[] }
 interface SavedPathsRemoval { workspaceId: string; scope: string; paths: readonly string[] }
-interface FileDeletionReview { file: RepositoryFiles['files'][number]; repositoryId: string; path: string; scope: string }
+interface FileDeletionReview { file: RepositoryFiles['files'][number]; action: RepositoryFileDeletion; repositoryId: string; path: string; scope: string }
 interface WorkspaceActionResult { id: string; path: string; action: 'fetch' | 'pull' | 'open' | 'close' | 'remove' | 'locate'; status: 'pending' | 'running' | 'success' | 'review needed' | 'error' | 'cancelled'; detail: string | null }
 
 @Component({
@@ -120,9 +120,10 @@ interface WorkspaceActionResult { id: string; path: string; action: 'fetch' | 'p
           </section>
         }
       } @else if (panel() === 'files') {
-        <p>Browse repository files, including ignored files. Git metadata, nested repositories and symbolic-link targets are excluded. Deleting ignored files is disabled because they are not covered by Git recovery. Tracked deletion requires a clean committed file without index flags that hide changes. Untracked deletion with recovery is limited to supported files in the top-level folder of a Linux working tree.</p>
+        <p>Browse repository files, including ignored files. Git metadata, nested repositories and symbolic-link targets are excluded. Deleting ignored files is disabled because they are not covered by Git recovery. Tracked deletion requires a clean committed file without index flags that hide changes. On Linux x86-64, eligible regular untracked files can be deleted with recovery, including files in subdirectories.</p>
         @if (fileError()) { <p role="alert">{{ fileError() }}</p> }
         @if (fileNotice()) { <p role="status">{{ fileNotice() }}</p> }
+        @if (preparingDelete(); as path) { <p role="status">Preparing deletion review for {{ path }}…</p> }
         @if (git.systemInfo()?.repositoryFileCreationAvailable === false && hasFileCheckout()) {
           <p>Create files in your file manager or editor, then refresh this list.</p>
         }
@@ -299,6 +300,7 @@ export class WorkspaceCenterComponent implements OnDestroy {
   readonly files = signal<RepositoryFiles | null>(null);
   readonly filesLoading = signal(false);
   readonly fileMutating = signal(false);
+  readonly preparingDelete = signal<string | null>(null);
   readonly fileError = signal('');
   readonly fileNotice = signal('');
   readonly fileQuery = signal('');
@@ -355,7 +357,7 @@ export class WorkspaceCenterComponent implements OnDestroy {
     });
     effect(() => {
       const panel = this.panel();
-      const scope = this.git.activeRepositoryReadScope();
+      const scope = this.git.activeCheckoutScope();
       untracked(() => {
         if (panel !== 'files') {
           this.filePanelActive = false;
@@ -433,7 +435,7 @@ export class WorkspaceCenterComponent implements OnDestroy {
   }
   async loadFiles(): Promise<boolean> {
     const request = ++this.fileRequest;
-    const scope = this.git.activeRepositoryReadScope();
+    const scope = this.git.activeCheckoutScope();
     const repository = this.git.repository();
     const repositoryId = this.git.activeRepositoryId();
     const workspaceId = this.request().workspaceId;
@@ -456,12 +458,12 @@ export class WorkspaceCenterComponent implements OnDestroy {
         query: this.fileQuery().trim(),
         cursor: this.fileCursors[this.filePage()] ?? null,
       });
-      if (!this.destroyed && request === this.fileRequest && this.panel() === 'files' && workspaceId === this.git.activeWorkspaceId() && scope === this.git.activeRepositoryReadScope()) {
+      if (!this.destroyed && request === this.fileRequest && this.panel() === 'files' && workspaceId === this.git.activeWorkspaceId() && scope === this.git.activeCheckoutScope()) {
         this.files.set(result);
         return true;
       }
     } catch (error: unknown) {
-      if (!this.destroyed && request === this.fileRequest && workspaceId === this.git.activeWorkspaceId() && scope === this.git.activeRepositoryReadScope()) this.fileError.set(this.git.formatError(error));
+      if (!this.destroyed && request === this.fileRequest && workspaceId === this.git.activeWorkspaceId() && scope === this.git.activeCheckoutScope()) this.fileError.set(this.git.formatError(error));
     } finally {
       if (!this.destroyed && request === this.fileRequest) this.filesLoading.set(false);
     }
@@ -470,14 +472,14 @@ export class WorkspaceCenterComponent implements OnDestroy {
   async createFile(): Promise<void> {
     const repository = this.git.repository();
     const repositoryId = this.git.activeRepositoryId();
-    const scope = this.git.activeRepositoryReadScope();
+    const scope = this.git.activeCheckoutScope();
     const path = this.newFilePath();
     if (!this.canCreateFile() || this.panel() !== 'files' || !repository || !repositoryId
       || this.fileBinding !== scope
       || !path || this.fileNameIncludesFolder() || this.git.busy() || this.fileMutating() || this.filesLoading()) return;
     const workspaceId = this.request().workspaceId;
     const current = () => !this.destroyed && this.panel() === 'files' && workspaceId === this.git.activeWorkspaceId()
-      && scope === this.git.activeRepositoryReadScope();
+      && scope === this.git.activeCheckoutScope();
     this.fileMutating.set(true);
     this.fileError.set('');
     this.fileNotice.set('');
@@ -503,24 +505,41 @@ export class WorkspaceCenterComponent implements OnDestroy {
       if (current()) this.fileError.set(this.git.formatError(error));
     } finally { if (!this.destroyed) this.fileMutating.set(false); }
   }
-  confirmDelete(file: RepositoryFiles['files'][number]): void {
+  async confirmDelete(file: RepositoryFiles['files'][number]): Promise<void> {
     const repository = this.git.repository();
     const repositoryId = this.git.activeRepositoryId();
-    const scope = this.git.activeRepositoryReadScope();
+    const scope = this.git.activeCheckoutScope();
     if (this.destroyed || this.panel() !== 'files' || this.suspended() || this.reviewPending()
       || this.fileBinding !== scope || !this.files()?.files.includes(file) || !repository || !repositoryId
       || this.git.busy() || this.fileMutating() || file.ignored || file.symbolicLink
       || !(file.tracked ? file.deletable : file.deletableWithRecovery)) return;
-    this.deleteOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     this.fileError.set('');
     this.fileNotice.set('');
-    this.pendingFileDelete.set({ file, repositoryId, path: repository.path, scope });
+    let action: RepositoryFileDeletion = 'delete-tracked';
+    if (!file.tracked) {
+      const request = this.fileRequest;
+      const owner = this.request();
+      this.preparingDelete.set(file.path);
+      const preview = await this.git.previewDiscard([file.path]).finally(() => this.preparingDelete.set(null));
+      if (this.destroyed || this.suspended() || this.reviewPending() || this.panel() !== 'files'
+        || this.request() !== owner || request !== this.fileRequest || scope !== this.git.activeCheckoutScope()
+        || !this.files()?.files.includes(file)) return;
+      if (!preview?.token || preview.deletableUntrackedFile !== file.path || preview.paths.length !== 1
+        || preview.paths[0] !== file.path || preview.untracked !== 1 || preview.skippedPaths.length || preview.blockedPaths.length) {
+        this.fileError.set((!preview && this.git.error()) || 'The selected file is no longer eligible for deletion. Refresh the list and review it again.');
+        return;
+      }
+      action = { discardToken: preview.token };
+    }
+    this.deleteOpener = opener;
+    this.pendingFileDelete.set({ file, action, repositoryId, path: repository.path, scope });
   }
   async deleteFile(pending: FileDeletionReview): Promise<void> {
     if (this.pendingFileDelete() !== pending || this.fileMutating() || this.git.busy()) return;
     const workspaceId = this.request().workspaceId;
     const current = () => !this.destroyed && this.panel() === 'files'
-      && workspaceId === this.git.activeWorkspaceId() && this.git.activeRepositoryReadScope() === pending.scope;
+      && workspaceId === this.git.activeWorkspaceId() && this.git.activeCheckoutScope() === pending.scope;
     if (this.suspended()) return;
     if (!current()) {
       this.pendingFileDelete.set(null);
@@ -539,12 +558,12 @@ export class WorkspaceCenterComponent implements OnDestroy {
     try {
       const result = await runRepositoryFileAction(
         this.git, this.git.repositoryFileActionLifecycle(pending.repositoryId),
-        pending.file.tracked ? 'delete-tracked' : 'delete-untracked', pending.repositoryId, pending.path, pending.file.path,
+        pending.action, pending.repositoryId, pending.path, pending.file.path,
       );
       if (!current()) return;
       if (result.status !== 'success') {
         let listError = '';
-        if (result.mayHaveChanged) {
+        if (result.mayHaveChanged || !pending.file.tracked) {
           this.pendingFileDelete.set(null);
           this.deleteOpener = null;
           restoreFileFocus();
@@ -582,7 +601,7 @@ export class WorkspaceCenterComponent implements OnDestroy {
     const opener = this.deleteOpener;
     this.deleteOpener = null;
     afterNextRender(() => {
-      if (this.destroyed || this.panel() !== 'files' || this.git.activeRepositoryReadScope() !== pending.scope
+      if (this.destroyed || this.panel() !== 'files' || this.git.activeCheckoutScope() !== pending.scope
         || this.pendingFileDelete() || this.suspended()) return;
       if (opener?.isConnected) opener.focus();
       else this.focusFirst();

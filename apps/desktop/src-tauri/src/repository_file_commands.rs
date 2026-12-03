@@ -1,11 +1,12 @@
 use crate::{
     AppState, RepositorySession, RepositorySnapshot, background_task_error, build_snapshot,
-    execute_discard_with_recovery, register_active_operation, repository_session, state_error,
+    execute_prepared_discard_with_recovery, register_active_operation, repository_session,
+    state_error, take_discard_plan,
 };
 use git_khronos_git_core::{
     AppError, FileContentKind, FileContentLocation, RepositoryFiles,
     create_repository_file as git_create_repository_file, decode_working_text,
-    delete_repository_file as git_delete_repository_file, prepare_discard, read_file_content,
+    delete_repository_file as git_delete_repository_file, read_file_content,
     repository_files as git_repository_files, with_repository_regular_file,
 };
 use serde::Serialize;
@@ -89,37 +90,38 @@ pub(crate) async fn delete_repository_file(
 pub(crate) async fn delete_untracked_repository_file(
     repo_id: String,
     path: String,
+    token: String,
     app: AppHandle,
 ) -> Result<RepositoryFileMutation, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let session = repository_session(&repo_id, &state)?;
         let _operation = session.operation.lock().map_err(state_error)?;
-        with_repository_regular_file(&session.path, &path, || {
-            execute_discard_with_recovery(
-                &repo_id,
-                &state,
-                &session,
-                |repository| {
-                    let plan = prepare_discard(repository, Some(vec![path.clone()]))?;
-                    if plan.preview.untracked != 1
-                        || plan.preview.paths.as_slice() != [path.as_str()]
-                        || !plan.preview.skipped_paths.is_empty()
-                    {
-                        return Err(AppError {
-                            kind: "staleWorkingTreeFile".into(),
-                            message: "That file is no longer an eligible untracked file.".into(),
-                            hint: Some("Refresh the file list and review it again.".into()),
-                        });
-                    }
-                    Ok(plan)
-                },
-                |id, session| Ok(file_mutation_result(id, session)),
-            )
-        })
+        delete_reviewed_untracked(&state, &repo_id, &session, &path, &token)?;
+        Ok(file_mutation_result(repo_id, &session))
     })
     .await
     .map_err(background_task_error)?
+}
+
+pub(super) fn delete_reviewed_untracked(
+    state: &AppState,
+    repo_id: &str,
+    session: &RepositorySession,
+    path: &str,
+    token: &str,
+) -> Result<(), AppError> {
+    let plan = take_discard_plan(state, repo_id, token)?;
+    if plan.preview.deletable_untracked_file.as_deref() != Some(path) {
+        return Err(AppError {
+            kind: "staleWorkingTreeFile".into(),
+            message: "That preview is not for the selected untracked file.".into(),
+            hint: Some("Refresh the file list and review it again.".into()),
+        });
+    }
+    with_repository_regular_file(&session.path, path, || {
+        execute_prepared_discard_with_recovery(repo_id, state, session, &plan).map(|_| ())
+    })
 }
 
 #[tauri::command(rename_all = "camelCase")]

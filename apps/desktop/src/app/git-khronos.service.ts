@@ -337,6 +337,9 @@ export class GitKhronosService implements OnDestroy {
   readonly activeRepositoryReadScope = computed(() => JSON.stringify([
     this.activeReadVisit(), this.activeWorkspaceId(), this.activeRepositoryId(), this.repository()?.path ?? null,
   ]));
+  readonly activeCheckoutScope = computed(() => JSON.stringify([
+    this.activeRepositoryReadScope(), this.repository()?.status.branch ?? null, this.repository()?.headOid ?? null,
+  ]));
   private readonly incomingLinksRead = new AsyncStateController<IncomingRepositoryLinkState>({ requests: [], overflowed: false });
   readonly incomingRepositoryLinks = this.incomingLinksRead.value;
   readonly incomingRepositoryLinksPending = signal(false);
@@ -1579,6 +1582,8 @@ export class GitKhronosService implements OnDestroy {
           const eligible = entries.filter(entry => !entry.conflicted && supported(entry));
           preview = {
             token: 'preview',
+            deletableUntrackedFile: paths?.length === 1 && eligible.length === 1 && eligible[0].indexStatus === '?'
+              ? eligible[0].path : null,
             paths: eligible.map(entry => entry.path),
             skippedPaths: entries.filter(entry => entry.conflicted).map(entry => entry.path),
             blockedPaths: entries.filter(entry => !entry.conflicted && !supported(entry)).map(entry => entry.path),

@@ -8,6 +8,8 @@ export interface RepositoryFileActionResult {
   mayHaveChanged: boolean;
 }
 
+export type RepositoryFileDeletion = 'delete-tracked' | { discardToken: string };
+
 export interface RepositoryFileActionLifecycle {
   begin(): () => void;
   bump(): void;
@@ -23,7 +25,7 @@ export interface RepositoryFileActionLifecycle {
 export async function runRepositoryFileAction(
   git: GitKhronosService,
   lifecycle: RepositoryFileActionLifecycle,
-  action: 'create' | 'delete-tracked' | 'delete-untracked',
+  action: 'create' | RepositoryFileDeletion,
   repositoryId: string,
   repositoryPath: string,
   path: string,
@@ -40,20 +42,24 @@ export async function runRepositoryFileAction(
   let refreshError: string | null = null;
   let mayHaveChanged = false;
   const workspaceId = git.activeWorkspaceId();
+  const checkout = git.activeCheckoutScope();
   const ownsRepository = () => git.activeWorkspaceId() === workspaceId
     && git.repositories().some(item => item.id === repositoryId && item.path === repositoryPath);
   try {
     const status = await git.run(`${description}…`, async report => {
       let result;
       try {
+        if (typeof action === 'object' && checkout !== git.activeCheckoutScope()) {
+          throw { kind: 'staleDiscard', message: 'The checkout changed. Review the file again before deleting it.' };
+        }
         result = action === 'create'
           ? await ipc.create_repository_file({ repoId: repositoryId, path })
           : action === 'delete-tracked'
             ? await ipc.delete_repository_file({ repoId: repositoryId, path })
-            : await ipc.delete_untracked_repository_file({ repoId: repositoryId, path });
+            : await ipc.delete_untracked_repository_file({ repoId: repositoryId, path, token: action.discardToken });
       } catch (error: unknown) {
         failure = git.formatError(error);
-        if (action === 'delete-untracked') {
+        if (typeof action === 'object') {
           mayHaveChanged = lifecycle.recordDiscardFailure(error);
           const reportedByBackend = typeof error === 'object' && error !== null && 'kind' in error
             && (error.kind === 'discardFailedWithRecovery' || error.kind === 'discardRefreshFailed');
@@ -89,7 +95,7 @@ export async function runRepositoryFileAction(
       }
       if (refreshError) lifecycle.bump();
       if (ownsRepository()) lifecycle.clearInspection();
-      if (action === 'delete-untracked') lifecycle.recordDiscard();
+      if (typeof action === 'object') lifecycle.recordDiscard();
       report(refreshError ? `${description} completed; refresh needs attention` : `${description} complete`);
     }, repositoryId, null, false);
     if (status !== 'success' && ownsRepository()) {

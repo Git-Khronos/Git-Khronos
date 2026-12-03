@@ -80,10 +80,11 @@ desktop's reported creation capability; unsupported builds keep browsing and
 refresh available and direct users to their editor or file manager. On Windows
 the form accepts a root filename, not a folder path. Supported files can be
 opened. The file list reports whether untracked deletion with recovery is
-available for each row. Linux top-level regular files can be reviewed; nested
-and ignored files and symbolic links are not offered that action. A deletion
-confirmation is valid only in the repository visit that opened it. Native
-still checks the current file and requires a successful recovery capture.
+available for each row. On Linux x86-64, eligible regular untracked files can
+be reviewed at the root or in subdirectories. Ignored files, symbolic links
+and paths inside nested repositories are excluded. Confirmation consumes the
+preview prepared for that file in that checkout. If the file changed during
+review, deletion is refused; a successful deletion saves a recovery capture.
 Tracked-file deletion is disabled on
 non-Windows platforms: a confirmed Linux race lets Git's pathname-based `git
 rm` remove a file outside the worktree after concurrent parent replacement.
