@@ -184,6 +184,7 @@ for (const outcome of ['expanded folder', 'unselected sibling', 'missing selecti
       browser.__selectionScopeCalls = [];
       browser.__TAURI_INTERNALS__ = { invoke: (command: string, args: any) => {
         browser.__selectionScopeCalls.push({ command, args });
+        if (command === 'release_discard_preview') return Promise.resolve();
         if (command !== 'preview_discard') return Promise.reject(new Error(`Unexpected command ${command}`));
         const preview = {
           token: 'owned-test-token',
@@ -222,8 +223,11 @@ for (const outcome of ['expanded folder', 'unselected sibling', 'missing selecti
     }
     if (outcome !== 'canceled selection') await expect(discard).toBeFocused();
     const calls = await page.evaluate(() => (window as any).__selectionScopeCalls
-      .filter(({ command }: { command: string }) => command === 'preview_discard' || command === 'discard_changes'));
-    expect(calls).toEqual([{ command: 'preview_discard', args: { repoId: expect.any(String), paths: [path, 'new-folder/'] } }]);
+      .filter(({ command }: { command: string }) => ['preview_discard', 'release_discard_preview', 'discard_changes'].includes(command)));
+    expect(calls).toEqual([
+      { command: 'preview_discard', args: { repoId: expect.any(String), paths: [path, 'new-folder/'] } },
+      { command: 'release_discard_preview', args: { repoId: calls[0].args.repoId, token: 'owned-test-token' } },
+    ]);
   });
 }
 

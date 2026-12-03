@@ -72,13 +72,20 @@ pub(crate) async fn create_repository_file(
 pub(crate) async fn delete_repository_file(
     repo_id: String,
     path: String,
+    expected_head_oid: String,
+    expected_branch: Option<String>,
     app: AppHandle,
 ) -> Result<RepositoryFileMutation, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let session = repository_session(&repo_id, &state)?;
         let _operation = session.operation.lock().map_err(state_error)?;
-        git_delete_repository_file(&session.path, &path)?;
+        git_delete_repository_file(
+            &session.path,
+            &path,
+            &expected_head_oid,
+            expected_branch.as_deref(),
+        )?;
         Ok(file_mutation_result(repo_id, &session))
     })
     .await

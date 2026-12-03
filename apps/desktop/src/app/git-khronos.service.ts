@@ -1597,9 +1597,19 @@ export class GitKhronosService implements OnDestroy {
       return preview;
     }
 
+    releaseDiscardPreview(repositoryId: string | undefined, token: string | undefined): void {
+      if (repositoryId && token && !this.browserPreview()) {
+        // Cleanup must not take the busy lock or surface errors over a newer review.
+        void ipc.release_discard_preview({ repoId: repositoryId, token }).catch(() => {});
+      }
+    }
+
     async discardPrepared(preview: DiscardPreview, repositoryId: string,
       historyLabel = 'Discard Unstaged Changes'): Promise<boolean> {
-      if (!this.requireRecoveryRepository(repositoryId)) return false;
+      if (!this.requireRecoveryRepository(repositoryId)) {
+        this.releaseDiscardPreview(repositoryId, preview.token);
+        return false;
+      }
       const previous = this.operationHistory()[repositoryId];
       const result = await this.changeWorkingTree('Discarding captured unstaged changes…',
         'Unstaged changes discarded; recovery saved', async repoId => {
@@ -1609,7 +1619,10 @@ export class GitKhronosService implements OnDestroy {
           this.recordDiscard(repoId, historyLabel, id);
           return status;
         }, undefined, 'discard');
-      if (!result.succeeded && this.discardMayHaveChanged(result.failureKind)) this.clearHistoryEntry(repositoryId, previous);
+      if (!result.succeeded) {
+        this.releaseDiscardPreview(repositoryId, preview.token);
+        if (this.discardMayHaveChanged(result.failureKind)) this.clearHistoryEntry(repositoryId, previous);
+      }
       return result.succeeded;
     }
 

@@ -751,17 +751,22 @@ pub fn with_repository_regular_file<T>(
     action()
 }
 
-pub fn delete_repository_file(path: &Path, file: &str) -> Result<(), AppError> {
+pub fn delete_repository_file(
+    path: &Path,
+    file: &str,
+    head_oid: &str,
+    branch: Option<&str>,
+) -> Result<(), AppError> {
     #[cfg(windows)]
     {
-        delete_repository_file_with(path, file, |path, git_file| {
+        delete_repository_file_with(path, file, head_oid, branch, |path, git_file| {
             let removed = run_git(path, &["--literal-pathspecs", "rm", "--", git_file])?;
             ensure_success("stage deletion of the file", &removed)
         })
     }
     #[cfg(not(windows))]
     {
-        let _ = (path, file);
+        let _ = (path, file, head_oid, branch);
         Err(refused(
             "Staged deletion of tracked files is unavailable on this platform because Git's pathname-based removal cannot safely prevent concurrent parent-directory replacement.",
         ))
@@ -772,6 +777,8 @@ pub fn delete_repository_file(path: &Path, file: &str) -> Result<(), AppError> {
 fn delete_repository_file_with(
     path: &Path,
     file: &str,
+    head_oid: &str,
+    branch: Option<&str>,
     delete: impl FnOnce(&Path, &str) -> Result<(), AppError>,
 ) -> Result<(), AppError> {
     let relative = validate_file_name(file)?;
@@ -846,6 +853,11 @@ fn delete_repository_file_with(
     }
 
     parent_directory(path, file)?;
+    if !checkout_matches(path, Some(head_oid), branch)? {
+        return Err(refused(
+            "The checked-out branch or commit changed. Nothing was deleted.",
+        ));
+    }
     delete(path, &git_file).map_err(|error| {
         let mut hint =
             "The file or index may already have changed. Refresh the repository and inspect both before retrying."
@@ -871,6 +883,21 @@ mod tests {
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
     struct Fixture(PathBuf);
+
+    fn head_oid(path: &Path) -> String {
+        String::from_utf8(
+            run_git(path, &["rev-parse", "--verify", "HEAD"])
+                .unwrap()
+                .stdout,
+        )
+        .unwrap()
+        .trim()
+        .into()
+    }
+
+    fn delete_repository_file(path: &Path, file: &str) -> Result<(), AppError> {
+        super::delete_repository_file(path, file, &head_oid(path), Some("main"))
+    }
 
     impl Fixture {
         fn new() -> Self {
@@ -1059,6 +1086,38 @@ mod tests {
     }
 
     #[test]
+    fn tracked_delete_refuses_a_moved_head_or_sibling_branch_at_the_same_commit() {
+        let fixture = Fixture::new();
+        fixture.commit("tracked.txt", b"reviewed bytes");
+        let reviewed = head_oid(&fixture.0);
+        fixture.git(&["switch", "-c", "sibling"]);
+        for advance in [false, true] {
+            if advance {
+                fixture.git(&["switch", "main"]);
+                fixture.git(&["commit", "--allow-empty", "-m", "advance HEAD"]);
+            }
+            let index = fs::read(fixture.0.join(".git/index")).unwrap();
+            let head = head_oid(&fixture.0);
+            assert_eq!(advance, head != reviewed);
+            let error = delete_repository_file_with(
+                &fixture.0,
+                "tracked.txt",
+                &reviewed,
+                Some("main"),
+                |_, _| panic!("stale review reached git rm"),
+            )
+            .unwrap_err();
+            assert_eq!(error.kind, "repositoryFileRefused");
+            assert_eq!(
+                fs::read(fixture.0.join("tracked.txt")).unwrap(),
+                b"reviewed bytes"
+            );
+            assert_eq!(fs::read(fixture.0.join(".git/index")).unwrap(), index);
+            assert_eq!(head_oid(&fixture.0), head);
+        }
+    }
+
+    #[test]
     fn file_operations_refuse_nested_repositories_and_unsafe_components() {
         let fixture = Fixture::new();
         fs::create_dir(fixture.0.join("nested")).unwrap();
@@ -1212,19 +1271,25 @@ mod tests {
             let index = fixture.0.join(".git/index");
             let before = fs::read(&index).unwrap();
 
-            let error = delete_repository_file_with(&fixture.0, "tracked.txt", |path, file| {
-                if publish_index {
-                    let output = run_git(path, &["--literal-pathspecs", "rm", "--", file])?;
-                    ensure_success("stage deletion of the file", &output)?;
-                } else {
-                    fs::remove_file(path.join(file)).unwrap();
-                }
-                Err(AppError::new(
-                    "gitWaitFailed",
-                    "The Git reply was lost.",
-                    Some("Original diagnostic."),
-                ))
-            })
+            let error = delete_repository_file_with(
+                &fixture.0,
+                "tracked.txt",
+                &head_oid(&fixture.0),
+                Some("main"),
+                |path, file| {
+                    if publish_index {
+                        let output = run_git(path, &["--literal-pathspecs", "rm", "--", file])?;
+                        ensure_success("stage deletion of the file", &output)?;
+                    } else {
+                        fs::remove_file(path.join(file)).unwrap();
+                    }
+                    Err(AppError::new(
+                        "gitWaitFailed",
+                        "The Git reply was lost.",
+                        Some("Original diagnostic."),
+                    ))
+                },
+            )
             .unwrap_err();
 
             assert_eq!(error.kind, "repositoryFileDeletionUncertain");

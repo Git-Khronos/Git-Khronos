@@ -216,6 +216,49 @@ fn repository_file_delete_consumes_only_the_reviewed_regular_untracked_file() {
     assert_eq!(fs::read(fixture.path.join(nested)).unwrap(), b"changed");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn releasing_a_preview_is_idempotent_and_never_takes_another_review() {
+    let fixture = Fixture::new();
+    let state = AppState::default();
+    let insert = |token: &str| {
+        let plan = prepare_discard(&fixture.path, Some(vec!["untracked.txt".into()])).unwrap();
+        state
+            .discard_plans
+            .lock()
+            .unwrap()
+            .insert(token.into(), ("repo".into(), plan));
+    };
+    insert("old");
+    assert!(
+        super::remove_discard_plan(&state, "other", "old")
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        super::remove_discard_plan(&state, "repo", "old")
+            .unwrap()
+            .is_some()
+    );
+    insert("new");
+    assert!(
+        super::remove_discard_plan(&state, "repo", "old")
+            .unwrap()
+            .is_none()
+    );
+    assert!(super::take_discard_plan(&state, "repo", "old").is_err());
+    assert!(super::take_discard_plan(&state, "repo", "new").is_ok());
+    assert_eq!(
+        fs::read(fixture.path.join("untracked.txt")).unwrap(),
+        b"keep these bytes\n"
+    );
+    assert!(
+        discarded_change_recoveries(&fixture.path)
+            .unwrap()
+            .is_empty()
+    );
+}
+
 #[test]
 fn prepared_discard_replaces_the_toolbar_recovery_and_supports_undo_redo() {
     let fixture = Fixture::new();

@@ -212,6 +212,11 @@ The confirmation requires one explicitly selected regular untracked file;
 the delete command checks the repository, token and exact path. A changed
 checkout, index or file invalidates the plan. A refused confirmation cannot
 reuse its consumed token; the user must review the file again.
+Closing a review or rejecting a late preview releases only its repository and
+token, not a newer review's captured bytes. Confirmation instead transfers
+the token to the native mutation. For **Delete and stage** on Windows, the
+native command also rechecks the reviewed branch (or detached state) and HEAD
+before `git rm`; two branches at the same commit are not interchangeable.
 
 ### Blocked discard subset review
 

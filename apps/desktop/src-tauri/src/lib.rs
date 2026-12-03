@@ -1098,23 +1098,50 @@ async fn preview_discard(
     .map_err(background_task_error)?
 }
 
-fn take_discard_plan(
+fn remove_discard_plan(
     state: &AppState,
     repo_id: &str,
     token: &str,
-) -> Result<DiscardPlan, AppError> {
+) -> Result<Option<DiscardPlan>, AppError> {
     let mut plans = state.discard_plans.lock().map_err(state_error)?;
     if !plans
         .get(token)
         .is_some_and(|(repository, _)| repository == repo_id)
     {
-        return Err(AppError {
-            kind: "staleDiscard".into(),
-            message: "That discard preview expired.".into(),
-            hint: Some("Review a new preview before discarding.".into()),
-        });
+        return Ok(None);
     }
-    Ok(plans.remove(token).expect("validated discard plan").1)
+    Ok(plans.remove(token).map(|(_, plan)| plan))
+}
+
+fn take_discard_plan(
+    state: &AppState,
+    repo_id: &str,
+    token: &str,
+) -> Result<DiscardPlan, AppError> {
+    remove_discard_plan(state, repo_id, token)?.ok_or_else(|| AppError {
+        kind: "staleDiscard".into(),
+        message: "That discard preview expired.".into(),
+        hint: Some("Review a new preview before discarding.".into()),
+    })
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn release_discard_preview(
+    repo_id: String,
+    token: String,
+    app: AppHandle,
+) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        drop(remove_discard_plan(
+            &app.state::<AppState>(),
+            &repo_id,
+            &token,
+        )?);
+        Ok(())
+    })
+    .await
+    .map_err(background_task_error)?
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -5122,6 +5149,7 @@ macro_rules! desktop_commands {
             stash_commands::branch_from_stash,
             stash_commands::stash_checkout,
             preview_discard,
+            release_discard_preview,
             discard_changes,
             load_discard_recoveries,
             apply_saved_discard,

@@ -5264,32 +5264,44 @@ pub fn pull_for_checkout_cancellable(
 }
 
 fn require_pull_checkout(path: &Path, checkout: &PullCheckout) -> Result<(), AppError> {
+    if checkout_matches(
+        path,
+        checkout.head_oid.as_deref(),
+        checkout.branch.as_deref(),
+    )? {
+        return Ok(());
+    }
+    Err(AppError::new(
+        "stalePullCheckout",
+        "The checked-out branch or commit changed before Pull could start. Nothing was fetched or integrated.",
+        Some("Refresh the repository and review the current branch before pulling again."),
+    ))
+}
+
+fn checkout_matches(
+    path: &Path,
+    head_oid: Option<&str>,
+    branch: Option<&str>,
+) -> Result<bool, AppError> {
     fn line(bytes: &[u8]) -> Option<&[u8]> {
         bytes
             .strip_suffix(b"\r\n")
             .or_else(|| bytes.strip_suffix(b"\n"))
     }
 
-    let stale = || {
-        AppError::new(
-            "stalePullCheckout",
-            "The checked-out branch or commit changed before Pull could start. Nothing was fetched or integrated.",
-            Some("Refresh the repository and review the current branch before pulling again."),
-        )
-    };
-    if let Some(oid) = &checkout.head_oid {
+    if let Some(oid) = head_oid {
         validate_commit_oid(oid)?;
     }
     let head = run_git(path, &["rev-parse", "--verify", "--quiet", "HEAD"])?;
-    let same_commit = match checkout.head_oid.as_deref() {
+    let same_commit = match head_oid {
         Some(oid) => head.status.success() && line(&head.stdout) == Some(oid.as_bytes()),
-        None => checkout.branch.is_some() && head.status.code() == Some(1),
+        None => branch.is_some() && head.status.code() == Some(1),
     };
     if !same_commit {
-        return Err(stale());
+        return Ok(false);
     }
     let reference = run_git(path, &["symbolic-ref", "--quiet", "--no-recurse", "HEAD"])?;
-    let same_branch = match checkout.branch.as_deref() {
+    let same_branch = match branch {
         Some(branch) => {
             reference.status.success()
                 && line(&reference.stdout).and_then(|name| name.strip_prefix(b"refs/heads/"))
@@ -5297,10 +5309,7 @@ fn require_pull_checkout(path: &Path, checkout: &PullCheckout) -> Result<(), App
         }
         None => reference.status.code() == Some(1),
     };
-    if !same_branch {
-        return Err(stale());
-    }
-    Ok(())
+    Ok(same_branch)
 }
 
 fn require_unambiguous_pull_upstream(

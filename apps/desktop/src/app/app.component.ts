@@ -4693,6 +4693,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.dismissFileConfirmation(false);
     this.stopDiffViewportTracking?.();
     document.removeEventListener('pointerdown', this.dismissWorkspace, true);
     document.removeEventListener('pointerdown', this.dismissOutsideActionMenus, true);
@@ -14344,9 +14345,14 @@ export class AppComponent implements OnInit, OnDestroy {
     const checkout = this.fileActionCheckout();
     const generation = ++this.fileActionGeneration;
     const preview = await this.git.previewDiscard([path]);
-    if (!preview || checkout !== this.fileActionCheckout() || generation !== this.fileActionGeneration) return;
+    if (!preview) return;
+    if (checkout !== this.fileActionCheckout() || generation !== this.fileActionGeneration) {
+      this.git.releaseDiscardPreview(repositoryId, preview.token);
+      return;
+    }
     if (preview.paths.length !== 1 || preview.paths[0] !== path || preview.blockedPaths.length
       || preview.skippedPaths.length || preview.untracked !== Number(untracked)) {
+      this.git.releaseDiscardPreview(repositoryId, preview.token);
       this.git.error.set('The selected file changed or is not eligible for discard. Refresh and review the file again.');
       return;
     }
@@ -14392,12 +14398,16 @@ export class AppComponent implements OnInit, OnDestroy {
     if (selected && !paths?.length) return;
     const preview = await this.git.previewDiscard(paths);
     if (checkout !== this.fileActionCheckout() || generation !== this.fileActionGeneration
-      || (selection && selection !== this.selectedDiscardPaths())) return;
+      || (selection && selection !== this.selectedDiscardPaths())) {
+      this.git.releaseDiscardPreview(repositoryId, preview?.token);
+      return;
+    }
     const selectionChanged = preview && paths && !this.discardPreviewMatchesSelection(
       paths, [...preview.paths, ...preview.blockedPaths, ...preview.skippedPaths],
     );
     if (!preview || selectionChanged) {
       if (selectionChanged) {
+        this.git.releaseDiscardPreview(repositoryId, preview.token);
         this.git.error.set('The discard preview no longer matches your selection. No files were discarded. Refresh and review your selection again.');
       }
       // Menus may unmount the opener, and buttons may lose focus while busy.
@@ -14459,8 +14469,12 @@ export class AppComponent implements OnInit, OnDestroy {
     this.blockedDiscardChoiceError.set(null);
     try {
       const preview = await this.git.previewDiscard(null);
-      if (request !== this.blockedDiscardChoiceRequest || this.pendingFileAction() !== action) return;
+      if (request !== this.blockedDiscardChoiceRequest || this.pendingFileAction() !== action) {
+        this.git.releaseDiscardPreview(repositoryId, preview?.token);
+        return;
+      }
       if (!this.ownsFileActionReview(action)) {
+        this.git.releaseDiscardPreview(repositoryId, preview?.token);
         this.blockedDiscardChoiceError.set('The active repository changed while refreshing the file list. No files were discarded.');
         return;
       }
@@ -14557,8 +14571,12 @@ export class AppComponent implements OnInit, OnDestroy {
     this.blockedDiscardChoiceError.set(null);
     try {
       const preview = await this.git.previewDiscard(selected);
-      if (request !== this.blockedDiscardChoiceRequest || this.pendingFileAction() !== action) return;
+      if (request !== this.blockedDiscardChoiceRequest || this.pendingFileAction() !== action) {
+        this.git.releaseDiscardPreview(repositoryId, preview?.token);
+        return;
+      }
       if (!this.ownsFileActionReview(action)) {
+        this.git.releaseDiscardPreview(repositoryId, preview?.token);
         this.blockedDiscardChoiceError.set('The active repository changed while preparing the selected-file preview. No files were discarded.');
         return;
       }
@@ -14571,6 +14589,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
       const unexpectedPaths = preview.paths.filter(path => !selectedSet.has(path));
       if (unexpectedPaths.length) {
+        this.git.releaseDiscardPreview(repositoryId, preview.token);
         this.blockedDiscardChoiceError.set(
           `The fresh preview included files you did not select: ${unexpectedPaths.join(', ')}. No files were discarded.`,
         );
@@ -14580,6 +14599,7 @@ export class AppComponent implements OnInit, OnDestroy {
       const accountedPaths = new Set([...preview.paths, ...preview.blockedPaths, ...preview.skippedPaths]);
       const missingPaths = selected.filter(path => !accountedPaths.has(path));
       if (missingPaths.length) {
+        this.git.releaseDiscardPreview(repositoryId, preview.token);
         this.blockedDiscardChoiceError.set(
           `The fresh preview no longer includes: ${missingPaths.join(', ')}. No files were discarded; go back and choose again.`,
         );
@@ -14815,7 +14835,7 @@ export class AppComponent implements OnInit, OnDestroy {
       if (this.recoveryHistoryOpen()) this.focusRecoveryError(returnFocus);
       return;
     }
-    this.dismissFileConfirmation(false);
+    this.closeFileConfirmation(false);
     const generation = this.fileActionGeneration;
     if (action.kind === 'discard-bulk' && action.preview) {
       const selection = this.selectedDiscardPaths();
@@ -15673,6 +15693,11 @@ export class AppComponent implements OnInit, OnDestroy {
 
   protected dismissFileConfirmation(restoreFocus = true, action = this.pendingFileAction()): void {
     if (action !== this.pendingFileAction()) return;
+    this.git.releaseDiscardPreview(action?.repositoryId, action?.preview?.token);
+    this.closeFileConfirmation(restoreFocus);
+  }
+
+  private closeFileConfirmation(restoreFocus: boolean): void {
     const target = restoreFocus ? this.fileActionReturnFocus : null;
     const generation = ++this.fileActionGeneration;
     const checkout = this.fileActionCheckout();
@@ -15699,6 +15724,10 @@ export class AppComponent implements OnInit, OnDestroy {
     input: PendingFileAction,
     returnFocus: HTMLElement | null = null,
   ): void {
+    const previous = this.pendingFileAction();
+    if (previous?.preview && previous.preview.token !== input.preview?.token) {
+      this.git.releaseDiscardPreview(previous.repositoryId, previous.preview.token);
+    }
     const action: FileActionReview = {
       ...input,
       repositoryId: input.repositoryId ?? this.git.activeRepositoryId() ?? undefined,

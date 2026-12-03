@@ -758,7 +758,7 @@ export const set_checkpoint_visibility: (args: { repoId: string; show: boolean }
 export const search_tracked_files: (args: { repoId: string; query: string; limit: number; operationId?: string | null }) => Promise<TrackedFileSearch> = /* @__PURE__ */ __bindCommand__("search_tracked_files");
 export const list_repository_files: (args: { repoId: string; query: string; cursor?: string | null }) => Promise<RepositoryFiles> = /* @__PURE__ */ __bindCommand__("list_repository_files");
 export const create_repository_file: (args: { repoId: string; path: string }) => Promise<RepositoryFileMutation> = /* @__PURE__ */ __bindCommand__("create_repository_file");
-export const delete_repository_file: (args: { repoId: string; path: string }) => Promise<RepositoryFileMutation> = /* @__PURE__ */ __bindCommand__("delete_repository_file");
+export const delete_repository_file: (args: { repoId: string; path: string; expectedHeadOid: string; expectedBranch?: string | null }) => Promise<RepositoryFileMutation> = /* @__PURE__ */ __bindCommand__("delete_repository_file");
 export const delete_untracked_repository_file: (args: { repoId: string; path: string; token: string }) => Promise<RepositoryFileMutation> = /* @__PURE__ */ __bindCommand__("delete_untracked_repository_file");
 export const read_repository_file_text: (args: { repoId: string; path: string; operationId: string }) => Promise<string | null> = /* @__PURE__ */ __bindCommand__("read_repository_file_text");
 export const load_reflog: (args: { repoId: string }) => Promise<ReflogPage> = /* @__PURE__ */ __bindCommand__("load_reflog");
@@ -786,6 +786,7 @@ export const apply_stashed_file: (args: { repoId: string; reference: string; exp
 export const branch_from_stash: (args: { repoId: string; reference: string; expectedOid: string; name: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("branch_from_stash");
 export const stash_checkout: (args: { repoId: string; name: string; expectedHead: string; expectedTarget: string; message: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("stash_checkout");
 export const preview_discard: (args: { repoId: string; paths?: string[] | null }) => Promise<PreparedDiscard> = /* @__PURE__ */ __bindCommand__("preview_discard");
+export const release_discard_preview: (args: { repoId: string; token: string }) => Promise<null> = /* @__PURE__ */ __bindCommand__("release_discard_preview");
 export const discard_changes: (args: { repoId: string; token: string }) => Promise<DiscardResult> = /* @__PURE__ */ __bindCommand__("discard_changes");
 export const load_discard_recoveries: (args: { repoId: string }) => Promise<DiscardRecoveryInfo[]> = /* @__PURE__ */ __bindCommand__("load_discard_recoveries");
 export const apply_saved_discard: (args: { repoId: string; id: string; reverse: boolean; expectedSha256?: string | null }) => Promise<AppliedDiscardRecovery> = /* @__PURE__ */ __bindCommand__("apply_saved_discard");
@@ -1088,6 +1089,7 @@ export type CommandMap = {
   branch_from_stash: typeof branch_from_stash;
   stash_checkout: typeof stash_checkout;
   preview_discard: typeof preview_discard;
+  release_discard_preview: typeof release_discard_preview;
   discard_changes: typeof discard_changes;
   load_discard_recoveries: typeof load_discard_recoveries;
   apply_saved_discard: typeof apply_saved_discard;

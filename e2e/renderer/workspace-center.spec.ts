@@ -54,6 +54,7 @@ async function installFileBrowser(page: Page, repositoryFileCreationAvailable = 
         if (fixture.holdPreview) return new Promise(resolve => { fixture.releasePreview = () => resolve(preview); });
         return Promise.resolve(preview);
       }
+      if (command === 'release_discard_preview') return Promise.resolve();
       if (command === 'delete_repository_file' || command === 'delete_untracked_repository_file') {
         if (fixture.deleteError) return Promise.reject(fixture.deleteError);
         return Promise.resolve({ snapshot: fixture.first, refreshError: null });
@@ -1659,7 +1660,11 @@ test('creates files and deletes files with explicit Git and recovery behavior', 
   expect(calls.filter((call: any) => call.command === 'delete_untracked_repository_file')).toEqual([
     { command: 'delete_untracked_repository_file', args: { repoId: expect.any(String), path: 'src/notes.txt', token: 'nested-review' } },
   ]);
-  expect(calls.some((call: any) => call.command === 'delete_repository_file' && call.args.path === 'src/tracked.ts')).toBe(true);
+  const reviewed = await page.evaluate(() => (window as any).__center.first);
+  expect(calls.filter((call: any) => call.command === 'delete_repository_file')).toEqual([
+    { command: 'delete_repository_file', args: { repoId: reviewed.id, path: 'src/tracked.ts', expectedBranch: 'main', expectedHeadOid: reviewed.headOid } },
+  ]);
+  expect(calls.some((call: any) => call.command === 'release_discard_preview')).toBe(false);
 });
 
 test('recovers a file deleted from the repository browser through Recovery History', async ({ page }) => {
@@ -1877,6 +1882,8 @@ test('a late file deletion preview cannot open a review on another branch at the
   });
   await expect(dialog.getByRole('button', { name: 'Delete with recovery' })).toBeEnabled();
   await expect(dialog.getByRole('alertdialog')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__center.calls.filter((call: any) => call.command === 'release_discard_preview')))
+    .toEqual([{ command: 'release_discard_preview', args: { repoId: expect.any(String), token: 'review-b.txt' } }]);
   expect(await page.evaluate(() => (window as any).__center.calls.filter((call: any) => call.command.startsWith('delete_')))).toEqual([]);
 });
 
@@ -1916,6 +1923,28 @@ for (const timing of ['before confirmation', 'while waiting to dispatch'] as con
   });
 }
 
+test('a queued tracked deletion cannot dispatch after a branch change at the reviewed commit', async ({ page }) => {
+  await installFileBrowser(page);
+  const dialog = await open(page, 'files');
+  await dialog.getByRole('button', { name: 'Delete and stage' }).click();
+  await expect(dialog.getByRole('alertdialog')).toBeVisible();
+  const deletions = await page.evaluate(async () => {
+    const component = (window as any).ng.getComponent(document.querySelector('gk-workspace-center'));
+    const git = component.git;
+    let resume!: () => void;
+    const loading = new Promise<void>(resolve => { resume = resolve; });
+    git.historyLoadsInFlight.add(loading);
+    const deletion = component.deleteFile(component.pendingFileDelete());
+    git.repositories.update((repos: any[]) => repos.map(r => r.id === git.activeRepositoryId()
+      ? { ...r, status: { ...r.status, branch: 'sibling' } } : r));
+    git.historyLoadsInFlight.delete(loading);
+    resume();
+    await deletion;
+    return (window as any).__center.calls.filter((call: any) => call.command === 'delete_repository_file');
+  });
+  expect(deletions).toEqual([]);
+});
+
 test('dismissed file deletion controls cannot consume a replacement review', async ({ page }) => {
   await installFileBrowser(page, false);
   const dialog = await open(page, 'files');
@@ -1931,6 +1960,8 @@ test('dismissed file deletion controls cannot consume a replacement review', asy
     return (window as any).__center.calls.filter((call: any) => call.command.startsWith('delete_'));
   })).toEqual([]);
   await expect(dialog.getByRole('alertdialog')).toHaveAccessibleName('Delete a.txt?');
+  expect(await page.evaluate(() => (window as any).__center.calls.filter((call: any) => call.command === 'release_discard_preview')))
+    .toEqual([{ command: 'release_discard_preview', args: { repoId: expect.any(String), token: 'review-b.txt' } }]);
 });
 
 test('traps the delete confirmation and restores focus on Escape', async ({ page }) => {

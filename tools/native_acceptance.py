@@ -1386,14 +1386,14 @@ def terminal_csp_rendering(driver, report):
 
 def repository_file_discard_recovery(driver, fixtures, repository, repo_id, report):
     """Use only the packaged UI to delete and recover an owned untracked file."""
-    file = repository / "native-recovery-file.bin"
-    nested = repository / "native-recovery-nested" / "notes.bin"
+    neighbor = repository / "native-recovery-file.bin"
+    file = repository / "native-recovery-nested" / "notes.bin"
     contents = b"owned native recovery\x00\xff\n"
     before_index = (repository / ".git/index").read_bytes()
     before_head = fixtures.git(repository, "rev-parse", "HEAD")
+    neighbor.write_bytes(b"untouched neighbor\n")
+    file.parent.mkdir()
     file.write_bytes(contents)
-    nested.parent.mkdir()
-    nested.write_bytes(contents)
     driver.wait('return !!document.querySelector(\'[aria-label="Stage native-recovery-file.bin"]\')')
 
     driver.click(".workspace-toggle")
@@ -1405,16 +1405,17 @@ def repository_file_discard_recovery(driver, fixtures, repository, repo_id, repo
     assert driver.script("""const workspace = document.querySelector('gk-workspace-center');
       return !workspace.querySelector('.file-tools form')
         && workspace.textContent.includes('Create files in your file manager or editor, then refresh this list.');""")
-    assert driver.script("""const row = [...document.querySelectorAll('gk-workspace-center .file-entry')]
-      .find(row => row.querySelector('code')?.textContent === 'native-recovery-nested/notes.bin');
-      return row?.textContent.includes('Untracked · deletion unavailable')
-        && row.querySelector('button')?.textContent.trim() === 'Open'
-        && row.querySelectorAll('button').length === 1;""")
-    driver.click_text("gk-workspace-center .file-entry button", "Delete with recovery")
+    search = driver.wait("return document.querySelector('gk-workspace-center .file-tools input[type=search]')")
+    search_id = search["element-6066-11e4-a52e-4f735466cecf"]
+    driver.request("POST", driver.path(f"element/{search_id}/value"), {"text": "native-recovery-nested"})
+    driver.wait("""const paths = document.querySelectorAll('gk-workspace-center .file-entry code');
+      return paths.length === 1 && paths[0].textContent === 'native-recovery-nested/notes.bin';""")
+    driver.click_scrolled_text("gk-workspace-center .file-entry button", "Delete with recovery")
     driver.wait("return !!document.querySelector('gk-workspace-center [role=alertdialog]')")
-    assert "Recovery History" in driver.script(
+    confirmation = driver.script(
         "return document.querySelector('gk-workspace-center [role=alertdialog]').textContent"
     )
+    assert "Recovery History" in confirmation and "native-recovery-nested/notes.bin" in confirmation
     driver.click_text("gk-workspace-center [role=alertdialog] button", "Delete file")
     # The deleted entry is removed by an asynchronous listing refresh. On
     # slower WebKit builds, success text can be present before the modal's
@@ -1423,12 +1424,15 @@ def repository_file_discard_recovery(driver, fixtures, repository, repo_id, repo
     driver.wait("""const workspace = document.querySelector('gk-workspace-center');
       return !!workspace && !workspace.querySelector('[role=alertdialog]')
         && [...workspace.querySelectorAll('[role=status]')].some(element =>
-          element.textContent.includes('Deleted native-recovery-file.bin and saved it to Recovery History'))
+          element.textContent.includes('Deleted native-recovery-nested/notes.bin and saved it to Recovery History'))
         && ![...workspace.querySelectorAll('.file-entry code')].some(element =>
-          element.textContent.trim() === 'native-recovery-file.bin')
+          element.textContent.trim() === 'native-recovery-nested/notes.bin')
         && [...workspace.querySelectorAll('.file-tools button')].some(button =>
           !button.disabled && button.textContent.trim() === 'Refresh files');""")
     assert not file.exists()
+    assert neighbor.read_bytes() == b"untouched neighbor\n"
+    assert (repository / ".git/index").read_bytes() == before_index
+    assert fixtures.git(repository, "rev-parse", "HEAD") == before_head
     driver.click_visible("gk-workspace-center header button", "Close")
     driver.wait("return !document.querySelector('gk-workspace-center')")
 
@@ -1439,7 +1443,7 @@ def repository_file_discard_recovery(driver, fixtures, repository, repo_id, repo
     driver.click_scrolled_text('.recovery-dialog .operation-captures[aria-label="Discarded changes"] button',
                                'Open discarded-change recovery…', wait_for_ready=True)
     driver.wait("""return document.querySelector('.saved-discards-dialog [aria-label="Files in this capture"]')
-      ?.textContent.includes('native-recovery-file.bin')""")
+      ?.textContent.includes('native-recovery-nested/notes.bin')""")
     driver.wait("return document.activeElement?.matches('[data-saved-discards-close]')")
     records = driver.invoke("load_discard_recoveries", repoId=repo_id)
     assert len(records) == 1 and records[0]["contentSha256"]
@@ -1447,7 +1451,7 @@ def repository_file_discard_recovery(driver, fixtures, repository, repo_id, repo
     original_capture = capture.read_bytes()
     driver.click_text(".saved-discards-dialog button", "Recover…")
     driver.wait("""return document.querySelector('[role=alertdialog]')?.textContent
-      .includes('native-recovery-file.bin')""")
+      .includes('native-recovery-nested/notes.bin')""")
     driver.wait("return document.activeElement?.matches('[data-file-dialog-cancel]')")
     driver.wait("return !!document.querySelector('[role=alertdialog] .confirm-action:not(:disabled)')")
     capture.write_bytes(b"externally changed recovery capture")
@@ -1460,7 +1464,7 @@ def repository_file_discard_recovery(driver, fixtures, repository, repo_id, repo
     capture.write_bytes(original_capture)
     driver.click_text(".recovery-dialog button", "Open discarded-change recovery…")
     driver.wait("""return document.querySelector('.saved-discards-dialog [aria-label="Files in this capture"]')
-      ?.textContent.includes('native-recovery-file.bin')""")
+      ?.textContent.includes('native-recovery-nested/notes.bin')""")
     driver.click_text(".saved-discards-dialog button", "Recover…")
     driver.wait("return !!document.querySelector('[role=alertdialog] .confirm-action:not(:disabled)')")
     driver.click_text('[role=alertdialog] button', "Recover changes")
@@ -1507,10 +1511,10 @@ def repository_file_discard_recovery(driver, fixtures, repository, repo_id, repo
     assert not capture.exists(), "The reviewed discard capture was not removed"
     assert not driver.invoke("load_discard_recoveries", repoId=repo_id)
     assert file.read_bytes() == contents
-    assert nested.read_bytes() == contents
-    nested.unlink()
-    nested.parent.rmdir()
+    assert neighbor.read_bytes() == b"untouched neighbor\n"
     file.unlink()
+    file.parent.rmdir()
+    neighbor.unlink()
     driver.click('[aria-label="Close recovery history"]')
     driver.wait('return !document.querySelector(\'[aria-label="Stage native-recovery-file.bin"]\')')
     assert not fixtures.git(repository, "status", "--porcelain")

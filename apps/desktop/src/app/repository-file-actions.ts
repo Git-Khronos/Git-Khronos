@@ -8,7 +8,7 @@ export interface RepositoryFileActionResult {
   mayHaveChanged: boolean;
 }
 
-export type RepositoryFileDeletion = 'delete-tracked' | { discardToken: string };
+export type RepositoryFileDeletion = { expectedHeadOid: string; expectedBranch: string | null } | { discardToken: string };
 
 export interface RepositoryFileActionLifecycle {
   begin(): () => void;
@@ -49,17 +49,17 @@ export async function runRepositoryFileAction(
     const status = await git.run(`${description}…`, async report => {
       let result;
       try {
-        if (typeof action === 'object' && checkout !== git.activeCheckoutScope()) {
-          throw { kind: 'staleDiscard', message: 'The checkout changed. Review the file again before deleting it.' };
+        if (action !== 'create' && checkout !== git.activeCheckoutScope()) {
+          throw { kind: 'discardToken' in action ? 'staleDiscard' : 'repositoryFileRefused', message: 'The checkout changed. Review the file again before deleting it.' };
         }
         result = action === 'create'
           ? await ipc.create_repository_file({ repoId: repositoryId, path })
-          : action === 'delete-tracked'
-            ? await ipc.delete_repository_file({ repoId: repositoryId, path })
+          : 'expectedHeadOid' in action
+            ? await ipc.delete_repository_file({ repoId: repositoryId, path, ...action })
             : await ipc.delete_untracked_repository_file({ repoId: repositoryId, path, token: action.discardToken });
       } catch (error: unknown) {
         failure = git.formatError(error);
-        if (typeof action === 'object') {
+        if (action !== 'create' && 'discardToken' in action) {
           mayHaveChanged = lifecycle.recordDiscardFailure(error);
           const reportedByBackend = typeof error === 'object' && error !== null && 'kind' in error
             && (error.kind === 'discardFailedWithRecovery' || error.kind === 'discardRefreshFailed');
@@ -67,7 +67,7 @@ export async function runRepositoryFileAction(
             failure += ' The file may have changed. Refresh the repository and review discarded-change recovery before retrying.';
           }
         }
-        if (action === 'delete-tracked') {
+        if (action !== 'create' && 'expectedHeadOid' in action) {
           mayHaveChanged = lifecycle.recordTrackedDeleteFailure(error);
           const reportedByBackend = typeof error === 'object' && error !== null
             && 'kind' in error && error.kind === 'repositoryFileDeletionUncertain';
@@ -95,7 +95,7 @@ export async function runRepositoryFileAction(
       }
       if (refreshError) lifecycle.bump();
       if (ownsRepository()) lifecycle.clearInspection();
-      if (typeof action === 'object') lifecycle.recordDiscard();
+      if (action !== 'create' && 'discardToken' in action) lifecycle.recordDiscard();
       report(refreshError ? `${description} completed; refresh needs attention` : `${description} complete`);
     }, repositoryId, null, false);
     if (status !== 'success' && ownsRepository()) {
