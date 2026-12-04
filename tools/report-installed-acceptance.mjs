@@ -67,6 +67,7 @@ const UBUNTU_NOBLE_REVIEWS = [
     'native-palette-previews-all-unstaged-and-cancels-without-checkout-changes',
     'native-text-undo-does-not-restore-discarded-repository-file',
     'native-ui-trash-discards-nested-untracked-file-and-undo-restores-it',
+    'linked-checkout-private-recovery-after-process-restart',
   ]],
   ['discard-stale-review', [
     'native-ui-single-discard-refuses-newer-working-edit-without-capture',

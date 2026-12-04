@@ -574,6 +574,13 @@ container without `pkexec`. Native status showed the verified offer and
 no installed update. The local run is retained in
 `target/local-review/public-auto-download-noble.Ga7gqm/`.
 
+The same check passed on 2026-12-04 for public **0.1.10 → 0.1.11**.
+After opt-in, the extracted 0.1.10 app on Ubuntu 24.04 automatically
+downloaded all 8,344,504 bytes. Its native status reported the 0.1.11
+signature verified, `canInstall: false`, and no installed version.
+The [installed cases below](#installed-upgrade-and-interruption-after-dpkg-starts)
+are separate. Local report: `test-results/public-autodownload-010-011-20261204/application-updates-1796342577645142948/report.json`.
+
 Use a disposable supported Debian or Ubuntu desktop with working polkit.
 Install the first official signed Debian release once from its GitHub release
 assets. Leave automatic updates off until a **strictly newer** signed Debian
@@ -597,6 +604,57 @@ Then, in the older installation:
 
 Downloading or installing the second release by hand does not pass this check.
 Neither does validating just the manifest or testing the offline updater.
+
+#### Installed upgrade and interruption after dpkg starts
+
+**2026-12-04 preflight; neither installed case ran.** Both retained public
+amd64 archives (0.1.10 and 0.1.11) matched the [published
+digests](../production-readiness.md#december-stabilization-gate--2026-12-02).
+Their signatures authenticated the expected filenames and versions with the
+checked-in publisher public key. An anonymous fetch of the live manifest
+matched the retained 0.1.11 manifest and its archive signature. QEMU and KVM
+were available. The missing prerequisite was an authorized operator at a new
+guest's normal polkit prompt: the 0.1.10 installer calls `pkexec` for `dpkg`,
+and the stock Ubuntu 26.04 `org.freedesktop.policykit.exec` action requires
+administrator authentication even for the active desktop. No credentials were
+used and no VM or package database was changed. A root-launched app, a polkit
+exception, or an extracted download test would not qualify either case.
+Local receipt: `target/local-review/public-upgrade-preflight-20261203T231020Z/preflight.json`.
+
+1. Prepare a **new, exclusively owned** supported desktop VM with its own
+   disk, display, and system bus; do not attach a host home or package database.
+   Verify both signed releases as above. Install **only the older** archive
+   and check it with `node tools/check-installed-deb.mjs "$old_archive"`.
+   Start it from its desktop entry as the ordinary guest user and open an
+   owned repository with a tracked, modified file. Record `git rev-parse HEAD`,
+   `git status --porcelain=v1`, `sha256sum` of that file, and the open tab.
+   With automatic updates off, quit the app and take a powered-off snapshot.
+   Start each case from an independent writable copy of that snapshot.
+2. **Automatic:** Follow the opt-in steps above. Record UI states and the
+   guest's `/var/log/dpkg.log` transition for `git-khronos`. After restart
+   from the desktop entry, `node tools/check-installed-deb.mjs "$new_archive"`
+   must match both installed files and package state; check the relaunched
+   app PID's `/proc/<pid>/exe` against `/usr/bin/git-khronos`. Confirm the
+   restored tab, HEAD, status, and dirty-file hash without reopening the repo
+   by hand.
+3. **Interrupted:** On the other copy, monitor the guest from a separate
+   console **before** opting in. Capture the live `/usr/bin/dpkg` invocation
+   and its `upgrade git-khronos:amd64 OLD NEW` log event to an observer log
+   outside that guest disk. Cut power to **only that copy**, using its private
+   VM controls, while the transaction is in progress. A prompt, download,
+   or closed app is not evidence that dpkg started. If the upgrade finished
+   first, record a missed interruption; start again from a fresh copy.
+4. Boot the **interrupted disk**, not the baseline snapshot. Before any repair,
+   save `dpkg --audit`, `dpkg-query -W -f='${Status}\t${Version}\n' git-khronos`,
+   the dpkg log, and the updater state. Relaunch from the desktop entry if
+   possible. Record whether the app reconciles a fully installed version or
+   reports an unconfirmed outcome. Watch through a scheduler tick and a fresh
+   launch: there must be no second authorization or installer invocation for
+   the uncertain attempt. If package repair is needed, record the failure
+   first; let the guest operator repair it with the distro tools and record
+   that separately. Recheck installed/running bytes, the restored tab, and
+   the original Git and file measurements. Retain the observations for both
+   cases with the archive digests and release commits before deleting the VMs.
 
 #### Local unsigned Debian build to official signed release
 

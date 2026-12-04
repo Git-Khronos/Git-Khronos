@@ -270,6 +270,7 @@ test('installed discard needs both actions, exact direct selection, recovery of 
     ['discard-deletion', 'native-ui-nested-deletion-discards-undoes-and-redoes-without-changing-index'],
     ['discard-deletion', 'native-text-undo-does-not-restore-discarded-repository-file'],
     ['discard-deletion', 'native-ui-trash-discards-nested-untracked-file-and-undo-restores-it'],
+    ['discard-deletion', 'linked-checkout-private-recovery-after-process-restart'],
     ['discard-deletion', 'native-palette-previews-all-unstaged-and-cancels-without-checkout-changes'],
     ['discard-stale-review', 'native-ui-single-discard-refuses-newer-working-edit-without-capture'],
     ['discard-stale-review', 'native-ui-fresh-single-discard-after-stale-review-can-undo-newer-edit'],

@@ -60,6 +60,19 @@ Its pending-request lookup recovers requests created before its listeners connec
 A failed interface download shows a dismissible warning to preserve drafts and
 restart before retrying operations that require authentication.
 
+## Hosted qualification
+
+For installed-package qualification, a public fetch or loopback fixture is
+not proof that hosted private reads or hosted SSH work. Use a designated
+private test repository and a test identity authorized for that repository;
+never use a production remote or put credentials in the URL or report.
+From the installed app, fetch a remote-only commit over HTTPS and compare its
+tracking ref with the expected OID. In a fresh session, fetch over SSH using
+an independently verified host key, then push a disposable branch and check
+the server-side tip. Repeat from a new process and remove only the test ref.
+Retain the archive checksum, transport, expected and actual OIDs and results,
+not the contents of the credential helper or agent.
+
 ## Background fetch
 
 Background fetch never opens the authentication modal. It uses available saved

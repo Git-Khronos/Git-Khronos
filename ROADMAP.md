@@ -26,9 +26,10 @@ workflows run in the packaged desktop application—not merely in a browser mock
    remain open.
 4. **Extend recovery and accessibility qualification.** Prioritize stale-review
    refusal and restart recovery for existing risky actions before adding writes.
-   Complete assistive-technology review on real desktops and migrate the
-   remaining Jammy runner lanes before the [March 2027 brownouts](https://github.com/actions/runner-images/issues/14254).
-   Keep the Jammy userspace ABI baseline. Defer AppImage, RPM, and Windows
+   Complete assistive-technology review on real desktops. The Jammy build,
+   installed runtime and publisher lanes now use Ubuntu 24.04 hosts with
+   pinned Jammy containers; retain the exact-archive and glibc 2.35 checks.
+   Defer AppImage, RPM, and Windows
    publication until each has its own packaging, runtime, signing and acceptance
    evidence.
 
@@ -86,17 +87,20 @@ workflows run in the packaged desktop application—not merely in a browser mock
 - [ ] System-installed Linux desktop acceptance
   (the portable test-key artifact passed the installed matrix in isolated
   Ubuntu 22.04, 24.04, 26.04 and Debian 12, 13 containers, including both X11 launch paths and APT removal. Upgrade from public 0.1.5 and renderer
-  recovery passed on all five baselines with the final local archive. The production
-  publisher build, actual Windows-pinned WSLg launch, hardware keys, and
-  real hosted-service validation remain)
+  recovery passed on all five baselines with the final local archive. The next
+  publisher build still needs its own exact-archive checks. The Windows-pinned
+  WSLg launch was observed without a Windows-side digest; hardware keys,
+  private HTTPS and hosted SSH remain separate gates)
 
 - [x] File, hunk, and line staging with safe discard recovery
   (qualified index/worktree fixtures and packaged UI journeys cover nested
   tracked modifications and deletions on Linux x86-64, prepared single-file
   and bulk confirmation, stale-review refusal and recovery without changing
   staged content. Regular nested untracked files also have recovery-backed
-  discard. Nested symbolic links, partial discard and linked worktrees
-  remain unsupported.)
+  discard. Registered same-mount linked worktrees have per-checkout recovery;
+  separately located Git directories require a matching local `core.worktree`.
+  Nested symbolic links and partial file discard remain unsupported by this
+  prepared-discard path. See [discard boundaries](docs/feature-reference.md).)
 - [x] Commit amendment, tags, remotes, and stash workflows
   (ordinary commit and message-only amendments preserve the previous HEAD and
   tracked snapshot in Recovery History; packaged UI verifies restoring the

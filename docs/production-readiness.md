@@ -87,11 +87,11 @@ qualified.
 
 | Remaining gate | Evidence needed |
 | --- | --- |
-| Public signed upgrade | Extend the passing manual journey to automatic installation and recovery from an interruption after the package manager starts, in a disposable environment. |
+| Public signed upgrade | Manual installation passed. Automatic download and verification passed for public 0.1.10 → 0.1.11. Still required: [automatic installation and recovery after interrupting dpkg](specifications/application-updates.md#installed-upgrade-and-interruption-after-dpkg-starts) in a disposable desktop VM. |
 | Hosted Git authentication | Verify private HTTPS fetch and SSH fetch/push with an account key or an SSH-enabled test repository. Public hosted HTTPS fetch and authenticated push passed across fresh app sessions. |
 | Real desktop launch | Repeat the user-confirmed Windows-pinned WSLg launch with the exact archive digest recorded, including focus and reopen behavior. The Ubuntu 26.04 desktop-launch journey passed. |
 | Risky Git actions | Re-run stale-review suites and verify recovery after a full app restart on each supported platform. Prioritize discard, commit rewrite and worktree removal; compare refs, index, working bytes and recovery records, not only dialog text. |
-| Accessibility and runner sunset | Review keyboard and screen-reader operation on Ubuntu and Windows/WSLg before the runner cutover. Rehearse the two remaining Jammy lanes on a supported host by February 2027; cut over before the March brownouts without changing the installer ABI floor. |
+| Accessibility and runner sunset | The [Linux Orca delete-and-recover journey](feature-reference.md) passed on the rebuilt package. Other screen-reader journeys and Windows/WSLg still need review. The Jammy runtime and publisher lanes already run in pinned containers on Ubuntu 24.04 hosts; keep verifying the installer ABI floor. |
 
 ## Signed 0.1.7 publication — 2026-11-28
 

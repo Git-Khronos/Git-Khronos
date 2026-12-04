@@ -1384,12 +1384,17 @@ def terminal_csp_rendering(driver, report):
     report["scenarios"].append("native-terminal-csp-font-and-colors")
 
 
-def repository_file_discard_recovery(driver, fixtures, repository, repo_id, report):
+def repository_file_discard_recovery(driver, fixtures, repository, repo_id, report, *, sibling=None):
     """Use only the packaged UI to delete and recover an owned untracked file."""
+    from native_worktree_scenarios import checkout_footprint
+    git_dir = Path(fixtures.git(repository, "rev-parse", "--absolute-git-dir"))
+    sibling_files = ("fixture.txt", "native-recovery-nested/notes.bin")
+    if sibling is not None:
+        sibling_before = checkout_footprint(fixtures, sibling, sibling_files)
     neighbor = repository / "native-recovery-file.bin"
     file = repository / "native-recovery-nested" / "notes.bin"
     contents = b"owned native recovery\x00\xff\n"
-    before_index = (repository / ".git/index").read_bytes()
+    before_index = (git_dir / "index").read_bytes()
     before_head = fixtures.git(repository, "rev-parse", "HEAD")
     neighbor.write_bytes(b"untouched neighbor\n")
     file.parent.mkdir()
@@ -1431,11 +1436,18 @@ def repository_file_discard_recovery(driver, fixtures, repository, repo_id, repo
           !button.disabled && button.textContent.trim() === 'Refresh files');""")
     assert not file.exists()
     assert neighbor.read_bytes() == b"untouched neighbor\n"
-    assert (repository / ".git/index").read_bytes() == before_index
+    assert (git_dir / "index").read_bytes() == before_index
     assert fixtures.git(repository, "rev-parse", "HEAD") == before_head
     driver.click_visible("gk-workspace-center header button", "Close")
     driver.wait("return !document.querySelector('gk-workspace-center')")
 
+    if sibling is not None:
+        assert checkout_footprint(fixtures, sibling, sibling_files) == sibling_before
+        restart = driver.restart_application()
+        driver.wait("return document.querySelector('.status-repository-path')?.textContent.trim() === "
+                    + json.dumps(str(repository)), 60)
+        repo_id = driver.invoke("open_repository", path=str(repository))["id"]
+        report["linkedDiscardRestart"] = restart
     driver.click_visible('[aria-label="Main menu"]')
     # On a short display this action starts below the menu's scroll fold.
     driver.click_scrolled_text(".app-menu-popover [role=menuitem] strong", "Recovery History",
@@ -1447,7 +1459,9 @@ def repository_file_discard_recovery(driver, fixtures, repository, repo_id, repo
     driver.wait("return document.activeElement?.matches('[data-saved-discards-close]')")
     records = driver.invoke("load_discard_recoveries", repoId=repo_id)
     assert len(records) == 1 and records[0]["contentSha256"]
-    capture = repository / ".git/git-khronos-recovery" / (records[0]["id"] + ".patch")
+    capture = git_dir / "git-khronos-recovery" / (records[0]["id"] + ".patch")
+    if sibling is not None:
+        assert not (sibling / ".git/git-khronos-recovery").exists()
     original_capture = capture.read_bytes()
     driver.click_text(".saved-discards-dialog button", "Recover…")
     driver.wait("""return document.querySelector('[role=alertdialog]')?.textContent
@@ -1460,7 +1474,7 @@ def repository_file_discard_recovery(driver, fixtures, repository, repo_id, repo
       ?.textContent.includes('changed after it was reviewed')""")
     assert not file.exists()
     assert capture.read_bytes() == b"externally changed recovery capture"
-    assert (repository / ".git/index").read_bytes() == before_index
+    assert (git_dir / "index").read_bytes() == before_index
     capture.write_bytes(original_capture)
     driver.click_text(".recovery-dialog button", "Open discarded-change recovery…")
     driver.wait("""return document.querySelector('.saved-discards-dialog [aria-label="Files in this capture"]')
@@ -1471,8 +1485,12 @@ def repository_file_discard_recovery(driver, fixtures, repository, repo_id, repo
     driver.wait("""return !document.querySelector('[role=alertdialog]')
       && document.activeElement?.textContent.trim() === 'Open discarded-change recovery…'""")
     assert file.read_bytes() == contents
-    assert (repository / ".git/index").read_bytes() == before_index
+    assert (git_dir / "index").read_bytes() == before_index
     assert fixtures.git(repository, "rev-parse", "HEAD") == before_head
+    if sibling is not None:
+        assert checkout_footprint(fixtures, sibling, sibling_files) == sibling_before
+        report["linkedDiscardRestart"].update(linkedHead=before_head, sibling=sibling_before)
+        report["scenarios"].append("linked-checkout-private-recovery-after-process-restart")
 
     capture.write_bytes(b"externally changed recovery capture")
     driver.click_text(".recovery-dialog button", "Open discarded-change recovery…")
@@ -1797,7 +1815,7 @@ def main():
         "watcher-checkout", "watcher-reftable", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "first-status", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
         "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-fork-ui", "hosted-fork-remote", "ci-runs", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history",
-        "commit-responsiveness", "history-control-responsiveness", "local-mutation-responsiveness", "ignore-responsiveness", "conflict-navigation", "conflict-draft-copy", "revision-comparison", "comparison-patch", "branch-picker-exact", "previous-branch", "tag-preview", "history-depth",
+        "commit-responsiveness", "history-control-responsiveness", "local-mutation-responsiveness", "ignore-responsiveness", "conflict-navigation", "conflict-draft-copy", "revision-comparison", "comparison-patch", "branch-picker-exact", "previous-branch", "tag-preview", "history-depth", "repository-file-filter",
     )
     forced_inherited = ("environment",)
     parser = argparse.ArgumentParser(description=__doc__)
@@ -2147,6 +2165,8 @@ def main():
                 owned_display = (fixtures.env["DISPLAY"], display)
             listen_port, native_port = webdriver_ports()
             application_env = fixtures.env.copy()
+            if args.suite == "repository-file-filter":
+                application_env["GIT_TRACE2_EVENT"] = str(fixtures.root / "file-filter-git.jsonl")
             if diagnose_startup:
                 trace_name = "startup-git-trace.jsonl"
                 application_env["GIT_TRACE2_EVENT"] = str((output / trace_name).resolve())
@@ -2343,12 +2363,25 @@ def main():
             elif args.suite == "discard-busy":
                 from native_discard_subset_scenarios import discard_row_during_stage
                 repository, repo_id = discard_row_during_stage(driver, fixtures, report)
+            elif args.suite == "repository-file-filter":
+                from native_repository_file_filter import measure_file_filter
+                repository, repo_id = measure_file_filter(driver, fixtures, report)
             elif args.suite == "discard-subset":
                 from native_discard_subset_scenarios import discard_root_subset
                 repository, repo_id = discard_root_subset(driver, fixtures, report)
             elif args.suite == "discard-deletion":
                 from native_discard_subset_scenarios import discard_nested_deletion
                 repository, repo_id = discard_nested_deletion(driver, fixtures, report)
+                primary = fixtures.repository("discard-primary", commits=1)
+                repository = fixtures.root / "discard-linked"
+                fixtures.git(primary, "worktree", "add", "-qb", "linked", str(repository))
+                (primary / "fixture.txt").write_bytes(b"staged sibling changes\n")
+                fixtures.git(primary, "add", "--", "fixture.txt")
+                (primary / "native-recovery-nested").mkdir()
+                (primary / "native-recovery-nested/notes.bin").write_bytes(b"same path, different checkout")
+                repo_id = open_ui(driver, repository)
+                driver.click_visible(".wip-nav")
+                repository_file_discard_recovery(driver, fixtures, repository, repo_id, report, sibling=primary)
             elif args.suite == "discard-stale-review":
                 from native_discard_subset_scenarios import discard_single_stale_review
                 repository, repo_id = discard_single_stale_review(driver, fixtures, report)

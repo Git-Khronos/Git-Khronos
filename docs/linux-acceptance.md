@@ -2934,21 +2934,15 @@ runner label is not part of the package ABI. GitHub
 [plans to retire `ubuntu-22.04` on April 17, 2027](https://github.com/actions/runner-images/issues/14254),
 with brownouts starting March 23. **Desktop CI** and **Qualify Debian
 release candidate** already use Ubuntu 24.04 hosts with Jammy containers
-for builds. The remaining users of the retiring label are the Ubuntu
-22.04 runtime and publisher lanes in the shared exact-artifact workflow
-(`.github/workflows/linux-package-acceptance.yml`). Rehearse both on a
-supported host by February 2027 and cut over before March 23. Keep the
-existing lanes required until their replacements pass on the same archive.
+for builds. Since `c96e28b9`, the Jammy installed runtime and publisher
+lanes in `.github/workflows/linux-package-acceptance.yml` also run inside
+pinned Jammy containers on Ubuntu 24.04 hosts.
 
-Use a supported hosted runner to run an Ubuntu 22.04 build environment,
-then preserve the existing checks for the exact archive: actual Jammy
-userspace, amd64, declared libc at most 2.35, imported GLIBC symbols at
-most 2.35, and the same installed package hash in every lane. The local
-candidate already built and passed the installed suite under Docker
-with Jammy userspace, including the publisher qualification. That is
-not proof of hosted orchestration. Rehearse the pinned build image,
-unprivileged Xvfb/DBus execution, Git and LFS tool versions, artifact
-transfer, and publisher checks on GitHub before removing the old jobs.
+The host migration does not qualify a new installer. Keep checking actual
+Jammy userspace, amd64, declared and imported glibc requirements at most
+2.35, and the same installed archive hash in every lane. Exercise the
+unprivileged Xvfb/D-Bus session, Git and LFS tool versions, artifact
+transfer, and publisher checks for each applicable candidate.
 Do not silently build on a newer userspace and lower its package
 dependency metadata in place of the ABI check.
 
@@ -3435,6 +3429,14 @@ driver uses a private Xvfb display and session bus. The installed Jammy
 `environment` release gate now requires all four branch-navigation
 receipts, including the graph double-click assertion, from the exact
 candidate package.
+
+For Repository Files deletion and restart recovery, run `--suite discard-deletion`
+with `--headless`, `--package` and `--expect-package-sha256`. In the linked
+checkout it deletes one nested binary, terminates the owned app process, and
+recovers the bytes through Recovery History after relaunch. The primary
+checkout has a staged change and a different file at the same relative path.
+The test compares both indexes and HEADs and verifies capture isolation.
+`linkedDiscardRestart` records both process IDs and the sibling footprint.
 
 For the lock and registration review openers, `report.json` includes bounded
 `worktreeReviewInput` traces. They show trusted input, focus, and whether the
@@ -4757,6 +4759,27 @@ localStorage but still include reload and WebDriver observation. In a
 same-package control the apparent 20,000-commit graph difference fell
 from 490 ms to 41 ms after separating that write; the remaining difference
 is a reminder to repeat the comparison, not evidence of a product change.
+
+### Repository Files filter latency
+
+`--suite repository-file-filter --headless` measures the real file browser,
+not the tracked-file command palette. Pass the exact archive and expected
+SHA-256. The fixture has 25,000 generated tracked files, 5,000 ignored files
+and an untracked file. Ten trials alternate ordinary typing with a pause just
+past the input debounce. The timer starts at the last trusted input and ends
+when the sole matching row appears in the DOM; this is not measured paint.
+Git Trace2 records the tracked, untracked and ignored listings separately.
+
+On local archive `4b776efd125d4e2465979ab3ff737fb13768ac0428d828c7e70e6600e1339609`,
+the five ordinary trials took 187–189 ms (median 188 ms). The five paced
+trials took 187–190 ms (median 189 ms), including the 150 ms debounce. A
+second five trials per mode on the shared host gave 208–384 ms (median 255 ms)
+and 201–269 ms (median 217 ms), respectively. Each pause started an extra
+three Git listings. The earlier scan was still active at the next keystroke
+in 7 of 10 paced trials, but in none did its Git window overlap the new scan.
+These are local observations, not a latency budget. They do not establish a
+responsiveness benefit from cancellation or a persistent path cache; revisit
+on slower filesystems or when traces show concurrent scans.
 
 ### Tracked-file search on a 150,000-path index
 
