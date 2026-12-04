@@ -1,5 +1,17 @@
 # Third-party code and development tools
 
+## Read-only JSON code viewer
+
+The renderer lazy-loads [CodeMirror](https://codemirror.net/docs/ref/) (`state`,
+`view`, `language`, `search`, and [`lang-json`](https://github.com/codemirror/lang-json))
+and [Lezer highlighting](https://code.haverbeke.berlin/lezer/highlight). Exact
+versions and registry integrities are in `pnpm-lock.yaml`. The published
+manifests for these and their new transitive dependencies declare MIT, compatible
+with GPL-3.0-only. Preserve their copyright notices and license terms in binary
+distributions through Angular's generated `3rdpartylicenses.txt` and the existing
+frontend notice packager. The formatter and interface are project-authored;
+no VS Code implementation, theme, or assets are used.
+
 ## GitLab HTTPS dependencies
 
 The secondary candidate manifest directly requests reqwest 0.13.5

@@ -5,7 +5,7 @@ use base64::Engine;
 pub const MAX_PREVIEW_DIMENSION: u32 = 16_384;
 pub const MAX_PREVIEW_PIXELS: u64 = 40_000_000;
 const MAX_SVG_PREVIEW_BYTES: usize = 4 * 1024 * 1024;
-const MAX_MARKDOWN_PREVIEW_BYTES: usize = 1024 * 1024;
+const MAX_TEXT_PREVIEW_BYTES: usize = 1024 * 1024;
 const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
@@ -56,6 +56,8 @@ pub struct FileMediaSide {
     pub lfs: Option<FileLfsPointer>,
     /// UTF-8 source of a bounded Markdown file, for inert rendering in the renderer.
     pub markdown_text: Option<String>,
+    /// Complete UTF-8 JSON source; keep ordering, duplicate keys and numeric spelling intact.
+    pub json_text: Option<String>,
     pub message: Option<String>,
 }
 
@@ -270,6 +272,7 @@ fn present(side: FileComparisonSide) -> FileMediaSide {
         data_url: None,
         lfs: None,
         markdown_text: None,
+        json_text: None,
         message: None,
     };
     let content = match side.content {
@@ -359,8 +362,17 @@ fn present(side: FileComparisonSide) -> FileMediaSide {
         && let Ok(text) = std::str::from_utf8(&bytes)
     {
         result.state = FileMediaState::Text;
-        if is_markdown_path(&result.path) && bytes.len() <= MAX_MARKDOWN_PREVIEW_BYTES {
+        if is_markdown_path(&result.path) && bytes.len() <= MAX_TEXT_PREVIEW_BYTES {
             result.markdown_text = Some(text.to_owned());
+        } else if Path::new(&result.path)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+        {
+            if bytes.len() <= MAX_TEXT_PREVIEW_BYTES {
+                result.json_text = Some(text.to_owned());
+            } else {
+                result.message = Some("JSON exceeds the 1 MiB structured preview limit.".into());
+            }
         }
     }
     result

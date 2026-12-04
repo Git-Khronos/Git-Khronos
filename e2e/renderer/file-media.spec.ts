@@ -14,15 +14,15 @@ function svg() {
     raster: null, dataUrl: `data:image/svg+xml;base64,${bytes.toString('base64')}`, lfs: null, message: null };
 }
 
-async function prepare(page: Page, side = raster(), mode = 'ready') {
+async function prepare(page: Page, side = raster(), mode = 'ready', before = side) {
   await page.goto('/');
   await expect(page.locator('.commit-row').first()).toBeVisible();
-  await page.evaluate(async ({ side, mode }) => {
+  await page.evaluate(async ({ side, mode, before }) => {
     const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
     const git = app.git;
     await git.inspectCommit(git.repository().headOid);
     const details = git.commitDetails();
-    const state: any = { app, git, calls: [], mode, cancelReplies: [], response: { before: { ...side, label: 'First parent' }, after: side } };
+    const state: any = { app, git, calls: [], mode, cancelReplies: [], response: { before: { ...before, label: 'First parent' }, after: side } };
     (window as any).__media = state;
     (window as any).__TAURI_INTERNALS__ = { invoke: (command: string, args: any) => {
       state.calls.push({ command, args });
@@ -50,9 +50,35 @@ async function prepare(page: Page, side = raster(), mode = 'ready') {
     git.commitDetails.set({ ...details, files: [{ path: 'extensionless', previousPath: 'previous.png', status: 'R100', additions: null, deletions: null }] });
     git.commitFileDiff.set({ oid: details.oid, path: 'extensionless', patch: 'Binary files differ', truncated: false });
     app.openDiffViewer();
-  }, { side, mode });
+  }, { side, mode, before });
   await page.getByRole('group', { name: 'File view', exact: true }).getByRole('button', { name: 'Content', exact: true }).click();
 }
+
+test('measures near-limit JSON opening to first visible code frame', async ({ page }) => {
+  test.skip(process.env['GK_JSON_TIMING'] !== '1', 'Opt-in local renderer timing, not a CI threshold');
+  const jsonText = JSON.stringify({ limit: 5, records: Array.from({ length: 4000 }, (_, id) => ({ id, text: 'a'.repeat(232) })) });
+  const before = jsonText.replace('"limit":5', '"limit":3');
+  const side = (text: string) => ({ ...raster(), state: 'text', path: 'near-limit.json', raster: null, dataUrl: null, jsonText: text } as any);
+  await page.addInitScript(() => document.addEventListener('click', event => {
+    if (!(event.target instanceof Element) || event.target.closest('button')?.textContent?.trim() !== 'Content') return;
+    const start = performance.now();
+    const sample = () => {
+      const line = document.querySelector('[aria-label="After JSON preview"] .cm-line');
+      const rect = line?.getBoundingClientRect();
+      if (line?.textContent?.trim() && rect?.height && rect.top < innerHeight && rect.bottom > 0) {
+        (window as any).__jsonMs = performance.now() - start;
+      } else requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  }, { capture: true }));
+  await prepare(page, side(jsonText), 'ready', side(before));
+  await page.waitForFunction(() => Number.isFinite((window as any).__jsonMs));
+  console.log(`JSON visible-code frame: ${jsonText.length} bytes, ${await page.evaluate(() => (window as any).__jsonMs.toFixed(1))} ms`);
+  const after = page.getByRole('region', { name: 'After JSON preview' });
+  await after.getByRole('button', { name: 'Compare JSON fields' }).click();
+  await after.getByRole('button', { name: 'Next JSON change' }).click();
+  await expect(after).toContainText('1 of 1 · Changed: limit · 3 → 5');
+});
 
 async function mediaOperationId(page: Page): Promise<string> {
   const readOperationId = () => page.evaluate(() => (window as any).__media.calls
@@ -363,4 +389,177 @@ test('Markdown files render inertly from the selected commit content', async ({ 
   await expect(preview.locator('a, img')).toHaveCount(0);
   await expect(preview).toContainText('https://example.com');
   expect(await page.evaluate(() => (window as any).__mdRan)).toBeUndefined();
+});
+
+test('commit JSON opens as formatted code with independent line gutters and folds', async ({ page }) => {
+  const jsonText = String.raw`{"config":{"items":[{"id":9007199254740993,"id":1.00e+3,"a\":b,}":"<b>literal</b>"}]},"empty":[]}`;
+  await prepare(page, { ...raster(), state: 'text', path: 'example.json', raster: null, dataUrl: null, jsonText } as any);
+  const after = page.getByRole('region', { name: 'After JSON preview' });
+  const before = page.getByRole('region', { name: 'Before JSON preview' });
+  const code = after.getByRole('textbox', { name: 'After JSON preview' });
+  await expect(page.getByRole('button', { name: 'After only' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(before).toHaveCount(0);
+  await expect(code).toContainText('9007199254740993');
+  await after.screenshot({ path: test.info().outputPath('json-commit-viewer.png') });
+  await page.getByRole('button', { name: 'Both sides' }).click();
+  const lines = code.locator('.cm-line');
+  await expect(lines).toHaveText(['{', '"config": {', '"items": [', '{', '"id": 9007199254740993,',
+    '"id": 1.00e+3,', String.raw`"a\":b,}": "<b>literal</b>"`, '}', ']', '},', '"empty": []', '}']);
+  expect(await lines.nth(4).textContent()).toBe('        "id": 9007199254740993,');
+  await expect(after.locator('.cm-lineNumbers')).toContainText('12');
+  await expect(code.locator('.json-indent').first()).toBeVisible();
+  await expect(code.locator('b')).toHaveCount(0);
+  const folds = after.locator('.cm-foldGutter [title="Fold line"]');
+  await folds.nth(2).click();
+  await expect(lines.filter({ hasText: '"items"' }).locator('.cm-foldPlaceholder')).toBeVisible();
+  await expect(code).not.toContainText('9007199254740993');
+  await expect(before.getByRole('textbox')).toContainText('9007199254740993');
+  await after.getByRole('button', { name: 'Unfold all' }).click();
+  await expect(code).toContainText('9007199254740993');
+  await folds.nth(1).click();
+  await expect(code).not.toContainText('"items"');
+  await after.getByRole('button', { name: 'Fold all', exact: true }).click();
+  await expect(lines).toHaveCount(1);
+  await after.getByRole('button', { name: 'Unfold all' }).click();
+  await expect(lines).toHaveCount(12);
+  await lines.nth(1).click();
+  await code.press('Control+Shift+[');
+  await expect(lines.filter({ hasText: '"config"' }).locator('.cm-foldPlaceholder')).toBeVisible();
+  await code.press('Control+Shift+]');
+  await expect(lines).toHaveCount(12);
+});
+
+test('large JSON scrolls continuously, finds offscreen values, and stays read-only', async ({ page }) => {
+  const jsonText = JSON.stringify(Array.from({ length: 5000 }, (_, i) => `value-${i}`));
+  await prepare(page, { ...raster(), state: 'text', path: 'list.json', raster: null, dataUrl: null, jsonText } as any);
+  const after = page.getByRole('region', { name: 'After JSON preview' });
+  const code = after.getByRole('textbox', { name: 'After JSON preview' });
+  await expect(after).toContainText('5002 lines');
+  await expect(code).toContainText('"value-0"');
+  expect(await code.locator('.cm-line').count()).toBeLessThan(150);
+  await after.getByRole('button', { name: 'Find in JSON' }).click();
+  const find = after.getByRole('textbox', { name: 'Find', exact: true });
+  await find.pressSequentially('value-4999');
+  await find.press('Enter');
+  await expect(code).toContainText('"value-4999"');
+  await find.press('Escape');
+  await expect(find).toHaveCount(0);
+  await expect(code).toBeFocused();
+  await page.keyboard.type('do not edit');
+  await expect(code).not.toContainText('do not edit');
+  await expect(code).toContainText('value-4999');
+
+  await page.evaluate(() => {
+    const state = (window as any).__media;
+    state.response = { ...state.response, before: { ...state.response.before, oid: 'b'.repeat(40), jsonText: '{"partial":' } };
+  });
+  await page.getByRole('button', { name: 'Reload content' }).click();
+  await page.getByRole('button', { name: 'Both sides' }).click();
+  const before = page.getByRole('region', { name: 'Before JSON preview' });
+  await expect(before).toContainText('not valid JSON');
+  await expect(before.getByRole('button', { name: 'Formatted' })).toBeDisabled();
+  await expect(before.getByRole('textbox')).toHaveText('{"partial":');
+  await expect(after.getByRole('button', { name: 'Formatted' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(after).toContainText('5002 lines');
+});
+
+test('formatted and original JSON preserve syntax colors and copy the exact blob text', async ({ page }) => {
+  const jsonText = '\uFEFF{\r\n  ' + String.raw`"k\"ey" : "<b>true</b>", "n": -1.00E+30, "ok": false, "missing": null, "list": [1]` + '\r\n}\n';
+  await prepare(page, { ...raster(), state: 'text', path: 'example.json', raster: null, dataUrl: null, jsonText } as any);
+  const preview = page.getByRole('region', { name: 'After JSON preview' });
+  const code = preview.getByRole('textbox', { name: 'After JSON preview' });
+  const tokens = [String.raw`"k\"ey"`, '"<b>true</b>"', '-1.00E+30', 'false', 'null'];
+  for (const theme of ['khronos', 'midnight']) {
+    await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+    for (const mode of ['Formatted', 'Original']) {
+      await preview.getByRole('button', { name: mode, exact: true }).click();
+      const colors = new Set<string>();
+      for (const text of tokens) {
+        const token = code.getByText(text, { exact: true });
+        await expect(token).toBeVisible();
+        colors.add(await token.evaluate(el => getComputedStyle(el).color));
+      }
+      expect(colors.size).toBe(tokens.length);
+    }
+  }
+  await expect(code.locator('.cm-line')).toHaveCount(4);
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true,
+    value: { writeText: async (value: string) => { (window as any).__jsonCopy = value; } } }));
+  await preview.getByRole('button', { name: 'Copy original JSON source' }).click();
+  await expect(preview.getByRole('status')).toHaveText('Original source copied.');
+  expect(await page.evaluate(() => (window as any).__jsonCopy)).toBe(jsonText);
+});
+
+test('JSON change navigation reveals folded fields and copies their escaped pointers', async ({ page }) => {
+  const side = (jsonText: string) => ({ ...raster(), state: 'text', path: 'cfg.json', raster: null, dataUrl: null, jsonText } as any);
+  await prepare(page, side('{"svc":{"a/b~c":{"limit":5,"added":false}}}'), 'ready',
+    side('{"svc":{"a/b~c":{"limit":3,"removed":true}}}'));
+  const after = page.getByRole('region', { name: 'After JSON preview' });
+  const code = after.getByRole('textbox');
+  await expect(code.locator('.json-changed')).toHaveText('"limit": 5');
+  await expect(code.locator('.json-added')).toHaveText('"added": false');
+  await after.getByRole('button', { name: 'Fold to level 2' }).click();
+  await expect(code.locator('.cm-foldPlaceholder')).toHaveText('… 2 properties');
+  await after.getByRole('button', { name: 'Next JSON change' }).click();
+  await expect(code.locator('.cm-foldPlaceholder')).toHaveCount(0);
+  await expect(after).toContainText('1 of 3 · Changed: svc › a/b~c › limit · 3 → 5');
+  await expect(after.getByLabel('JSON path')).toHaveText('svc › a/b~c › limit');
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true,
+    value: { writeText: async (value: string) => { (window as any).__pointer = value; } } }));
+  await after.getByRole('button', { name: 'Copy pointer' }).click();
+  expect(await page.evaluate(() => (window as any).__pointer)).toBe('/svc/a~1b~0c/limit');
+  await after.getByRole('button', { name: 'Previous JSON change' }).click();
+  await expect(after).toContainText('3 of 3 · Removed: svc › a/b~c › removed');
+  await page.getByRole('button', { name: 'Both sides' }).click();
+  const before = page.getByRole('region', { name: 'Before JSON preview' });
+  await expect(before.locator('.json-removed')).toHaveText('"removed": true');
+});
+
+test('JSON remembers folds, selection and scroll per side and presentation', async ({ page }) => {
+  const jsonText = JSON.stringify({ items: Array.from({ length: 350 }, (_, i) => ({ id: i, nested: { ok: true } })) });
+  await prepare(page, { ...raster(), state: 'text', path: 'items.json', raster: null, dataUrl: null, jsonText } as any);
+  const after = page.getByRole('region', { name: 'After JSON preview' });
+  const code = after.getByRole('textbox', { name: 'After JSON preview' });
+  await after.getByRole('button', { name: 'Find in JSON' }).click();
+  const search = after.getByRole('textbox', { name: 'Find', exact: true });
+  await search.fill('nested');
+  await search.press('Escape');
+  await after.getByRole('button', { name: 'Fold to level 2' }).click();
+  await expect(code.locator('.cm-foldPlaceholder').first()).toHaveText('… 2 properties');
+  await code.press('Control+End');
+  await code.press('ArrowUp');
+  await expect.poll(() => after.locator('.cm-scroller').evaluate(el => el.scrollTop)).toBeGreaterThan(500);
+  const place = () => after.locator('.cm-scroller').evaluate(el => {
+    const top = el.getBoundingClientRect().top;
+    const line = Array.from(el.querySelectorAll('.cm-lineNumbers .cm-gutterElement')).find(n =>
+      n.getBoundingClientRect().top >= top && n.getBoundingClientRect().height > 0 && getComputedStyle(n).visibility !== 'hidden');
+    return { top: el.scrollTop, line: line?.textContent };
+  });
+  const scroll = await place();
+  const breadcrumb = await after.getByLabel('JSON path').textContent();
+  await after.getByRole('button', { name: 'Original', exact: true }).click();
+  await expect(after).toContainText('1 line');
+  await page.getByRole('button', { name: 'Before only' }).click();
+  await expect(after).toHaveCount(0);
+  await page.getByRole('button', { name: 'After only' }).click();
+  await expect(after.getByRole('button', { name: 'Original', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await after.getByRole('button', { name: 'Formatted' }).click();
+  await expect(code.locator('.cm-foldPlaceholder').first()).toBeVisible();
+  await expect(after.getByLabel('JSON path')).toHaveText(breadcrumb!);
+  expect(scroll.line).toBeTruthy();
+  await expect.poll(place).toEqual(scroll);
+  await page.getByRole('button', { name: 'Before only' }).click();
+  await page.getByRole('button', { name: 'After only' }).click();
+  await expect.poll(place).toEqual(scroll);
+  await after.getByRole('button', { name: 'Find in JSON' }).click();
+  await expect(search).toHaveValue('nested');
+});
+
+test('invalid JSON points to its first syntax error in the original CRLF source', async ({ page }) => {
+  await prepare(page, { ...raster(), state: 'text', path: 'bad.json', raster: null, dataUrl: null, jsonText: '\uFEFF{\r\n  "broken":\r\n}' } as any);
+  const after = page.getByRole('region', { name: 'After JSON preview' });
+  await after.getByRole('button', { name: 'Go to line 3, column 1' }).click();
+  await expect(after.getByRole('textbox')).toBeFocused();
+  await expect(after.locator('.json-error')).toHaveText('}');
+  expect(await page.evaluate(() => getSelection()?.toString())).toBe('}');
 });

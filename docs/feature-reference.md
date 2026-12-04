@@ -663,6 +663,33 @@ status poll is required to place the remote reference at the pushed commit.
 Use **Copy file path** in a working-tree or commit file's context menu to
 copy its exact repository-relative path. This does not open or modify the file.
 
+To explore a `.json` file in a commit, open its file diff and choose **Content**.
+For a JSON change, the selected version opens full-width (the parent version for
+a deletion). Choose **Both sides** to compare. **Before** (first parent) and
+**After** (selected commit) each have a read-only
+code viewer with line numbers, syntax colors, indentation guides, and matching
+brackets. **Formatted** lays out minified JSON without rounding numbers or
+removing duplicate keys. **Original** shows the file's own layout and line
+numbers. **Copy original JSON source** copies the original text in either view.
+
+Click a gutter chevron to fold an object or array, or focus its line and use
+Ctrl+Shift+[ / Ctrl+Shift+] (Cmd+Option+[ / Cmd+Option+] on macOS).
+Folded values show their property or item count. **Fold to level 2** keeps the
+outer structure visible. The breadcrumb follows the cursor; **Copy pointer**
+copies its JSON Pointer unless duplicate keys make that path ambiguous.
+**Find in JSON** (Ctrl+F or Cmd+F) searches the entire side, including offscreen
+lines; Escape closes Find. Each side remembers its folds, selection, search
+and scroll position separately for the original and formatted views.
+
+Use **Previous** and **Next** to step through added, removed and changed fields.
+Large pairs wait for **Compare JSON fields** before computing changes. Arrays
+of different lengths and objects with duplicate keys are compared as a whole,
+not as guessed field matches. Use **Diff** for the complete text change.
+Large files scroll without paging. Invalid JSON opens in **Original** with a
+jump to the first syntax error. Files whose formatting would expand
+excessively also open in **Original**. JSON
+previews accept UTF-8 files up to 1 MiB per side; **Diff** still shows the patch.
+
 Collapse **Staged Files** to move its header to the bottom of the file pane
 and give **Unstaged Files** the available height. Reopen **Staged Files** to
 restore the previous split. Collapsing **Unstaged Files** expands the staged

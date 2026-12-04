@@ -334,8 +334,30 @@ fn markdown_source_is_supplied_only_for_bounded_utf8_markdown_files() {
             .markdown_text
             .is_none()
     );
-    let large = vec![b'a'; MAX_MARKDOWN_PREVIEW_BYTES + 1];
+    let large = vec![b'a'; MAX_TEXT_PREVIEW_BYTES + 1];
     let view = present(selected(&large, "big.md"));
     assert_eq!(view.state, FileMediaState::Text);
     assert!(view.markdown_text.is_none());
+}
+
+#[test]
+fn json_preview_requires_complete_bounded_text_on_the_selected_path() {
+    let source = br#"{"id":9007199254740993,"id":1e+42}"#;
+    let view = present(selected(source, "configs/fixture.JSON"));
+    assert_eq!(
+        view.json_text.as_deref().map(str::as_bytes),
+        Some(source.as_slice())
+    );
+    assert!(present(selected(source, "fixture.txt")).json_text.is_none());
+    assert!(
+        present(selected(b"binary\0", "fixture.json"))
+            .json_text
+            .is_none()
+    );
+    let large = present(selected(
+        &vec![b' '; MAX_TEXT_PREVIEW_BYTES + 1],
+        "large.json",
+    ));
+    assert!(large.json_text.is_none());
+    assert!(large.message.unwrap().contains("1 MiB"));
 }

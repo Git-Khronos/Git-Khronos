@@ -117,6 +117,20 @@ fn root_and_parent_commit_sides_use_actual_header_parents_not_message_text() {
 }
 
 #[test]
+fn commit_json_preview_uses_parent_and_selected_blobs_not_the_worktree() {
+    let repo = Repository::new("sha1");
+    repo.write("data.json", br#"{"version":1}"#);
+    repo.commit("First JSON");
+    repo.write("data.json", br#"{"version":2}"#);
+    let oid = repo.commit("Second JSON");
+    repo.write("data.json", br#"{"version":3}"#);
+    let request = repo.request(FileComparisonContext::Commit { oid }, "data.json", None);
+    let pair = read_file_media(&repo.0, &request, &CancellationToken::default()).unwrap();
+    assert_eq!(pair.before.json_text.as_deref(), Some(r#"{"version":1}"#));
+    assert_eq!(pair.after.json_text.as_deref(), Some(r#"{"version":2}"#));
+}
+
+#[test]
 fn deleted_added_and_renamed_file_sides_preserve_the_selected_paths_and_objects() {
     let repo = Repository::new("sha1");
     repo.write("old *.img", b"owned\0image");

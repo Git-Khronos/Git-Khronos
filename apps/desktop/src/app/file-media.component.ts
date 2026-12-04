@@ -1,8 +1,10 @@
 import { afterNextRender, ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, Injector, input, output, signal, untracked, viewChild } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { ipc, type FileComparisonRequest, type FileMediaComparison, type FileMediaSide } from '@git-khronos/contracts';
 import { CancellableOperation } from './cancellable-operation';
 import { GitKhronosService } from './git-khronos.service';
 import { MarkdownPreviewComponent } from './markdown-preview.component';
+import { JsonPreviewComponent } from './json-preview.component';
 
 export interface FileMediaSelection { repoId: string; request: FileComparisonRequest; }
 
@@ -13,7 +15,7 @@ interface MediaOperation {
 
 @Component({
   selector: 'gk-file-media',
-  imports: [MarkdownPreviewComponent],
+  imports: [MarkdownPreviewComponent, JsonPreviewComponent, NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section aria-label="Selected file content" [attr.aria-busy]="busy()">
@@ -34,7 +36,7 @@ interface MediaOperation {
         <div class="controls">
           <div role="group" aria-label="Content sides">
             @for (option of views; track option.value) {
-              <button type="button" [attr.aria-pressed]="view() === option.value" (click)="view.set(option.value)">{{ option.label }}</button>
+              <button type="button" [attr.aria-pressed]="view() === option.value" (click)="preferredView.set(option.value)">{{ option.label }}</button>
             }
           </div>
           @if (hasImage()) {
@@ -49,15 +51,24 @@ interface MediaOperation {
         </div>
         <div class="sides" [class.single]="view() !== 'both'">
           @for (entry of visibleSides(); track entry.side) {
-            <article [attr.aria-label]="entry.position + ' content'">
-              <h4>{{ entry.position }} · {{ entry.side.label }}</h4>
-              <p class="path">{{ entry.side.path }}</p>
+            <article [attr.aria-label]="entry.position + ' content'" [class.json-side]="entry.side.jsonText != null">
+              <ng-template #metadata>
               <dl>
                 <div><dt>Type</dt><dd>{{ typeLabel(entry.side) }}</dd></div>
                 <div><dt>Bytes</dt><dd>{{ entry.side.size === null ? 'Unknown' : entry.side.size }}</dd></div>
                 @if (entry.side.oid) { <div><dt>Git object</dt><dd><code>{{ entry.side.oid }}</code></dd></div> }
                 @if (entry.side.raster; as raster) { <div><dt>Encoded size</dt><dd>{{ raster.width }} × {{ raster.height }} px</dd></div> }
               </dl>
+              </ng-template>
+              @if (entry.side.jsonText != null) {
+                <details class="file-info"><summary><strong>{{ entry.position }} · {{ entry.side.label }}</strong> · {{ entry.side.path }}</summary>
+                  <ng-container [ngTemplateOutlet]="metadata" />
+                </details>
+              } @else {
+                <h4>{{ entry.position }} · {{ entry.side.label }}</h4>
+                <p class="path">{{ entry.side.path }}</p>
+                <ng-container [ngTemplateOutlet]="metadata" />
+              }
               @if (entry.side.message) { <p class="notice">{{ entry.side.message }}</p> }
               @if (entry.side.lfs; as pointer) {
                 <p>Referenced LFS object: {{ pointer.size }} bytes</p><code class="identity">{{ pointer.sha256 }}</code>
@@ -75,10 +86,17 @@ interface MediaOperation {
                   @if (imageSizes()[entry.position]; as size) { <p class="caption">Displayed orientation: {{ size.width }} × {{ size.height }} px</p> }
                 }
               } @else if (entry.side.state === 'text') {
-                @if (entry.side.markdownText !== null && entry.side.markdownText !== undefined) {
+                @if (entry.side.jsonText != null) {
+                  @defer (on immediate) {
+                    <gk-json-preview [comparison]="comparison" [selection]="selection()!" [side]="entry.position === 'Before' ? 'before' : 'after'" [label]="entry.position + ' JSON preview'" />
+                  } @placeholder { <p role="status">Opening JSON preview…</p> }
+                  @error { <p>JSON viewer unavailable. Original source:</p><pre class="source-fallback">{{ entry.side.jsonText }}</pre> }
+                } @else if (entry.side.markdownText !== null && entry.side.markdownText !== undefined) {
                   <gk-markdown-preview [text]="entry.side.markdownText" [label]="entry.position + ' Markdown preview'" scope="Rendered from the selected file content." />
                 }
-                <p class="notice">{{ showWorkingText() && entry.position === 'After' ? 'Working text is shown above when available.' : 'Text content is available in the Diff view.' }}</p>
+                @if (entry.side.jsonText == null) {
+                  <p class="notice">{{ showWorkingText() && entry.position === 'After' ? 'Working text is shown above when available.' : 'Text content is available in the Diff view.' }}</p>
+                }
               } @else if (entry.side.state === 'binary') {
                 <p class="notice">Binary content. No image preview is available for this format.</p>
               } @else if (entry.side.state === 'absent') {
@@ -111,6 +129,9 @@ interface MediaOperation {
     .notice{padding:10px;background:var(--inspector-row);font-size:13px;line-height:1.5;overflow-wrap:anywhere}.error{color:var(--danger)}
     .image-area{min-height:100px;max-height:60vh;overflow:auto;background:repeating-conic-gradient(var(--inspector-row) 0% 25%,var(--inspector-divider) 0% 50%) 0 0/16px 16px;padding:12px;box-sizing:border-box}
     img{display:block;max-width:none;height:auto}.fit{display:flex;align-items:center;justify-content:center}.fit img{max-width:100%;max-height:50vh;object-fit:contain}
+    .source-fallback{white-space:pre-wrap;overflow-wrap:anywhere}
+    article.json-side{border:0;padding:0}.file-info{margin-bottom:5px}.file-info summary{font-size:12px;line-height:24px;color:var(--inspector-text);overflow-wrap:anywhere;cursor:pointer}
+    .file-info summary:focus-visible{outline:2px solid var(--focus-ring)}
     .caption{font-size:12px;color:var(--muted)}@container (max-width:620px){.sides{grid-template-columns:minmax(0,1fr)}}
     :host{container-type:inline-size}@media(max-width:620px){.sides{grid-template-columns:minmax(0,1fr)}}
   `,
@@ -129,7 +150,14 @@ export class FileMediaComponent {
   readonly cancellationRequested = signal(false);
   readonly cancellationAccepted = signal(false);
   readonly error = signal('');
-  readonly view = signal<'both' | 'before' | 'after'>('both');
+  readonly preferredView = signal<'both' | 'before' | 'after' | null>(null);
+  readonly view = computed(() => {
+    const preference = this.preferredView(), data = this.content();
+    if (preference || this.selection()?.request.context.kind !== 'commit' || !data) return preference ?? 'both';
+    if (data.after.jsonText != null && (data.before.jsonText != null || data.before.state === 'absent')) return 'after';
+    if (data.before.jsonText != null && data.after.state === 'absent') return 'before';
+    return 'both';
+  });
   readonly zoom = signal<number | null>(null);
   readonly imageErrors = signal<Record<string, string>>({});
   readonly imageSizes = signal<Record<string, { width: number; height: number }>>({});
@@ -148,7 +176,7 @@ export class FileMediaComponent {
   constructor() {
     effect(cleanup => {
       const selected = this.selection();
-      untracked(() => { this.view.set('both'); this.zoom.set(null); void this.load(selected); });
+      untracked(() => { this.preferredView.set(null); this.zoom.set(null); void this.load(selected); });
       cleanup(() => this.stop());
     });
   }

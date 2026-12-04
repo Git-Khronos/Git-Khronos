@@ -279,7 +279,7 @@ export class FileContentDialogComponent implements OnDestroy {
     if (event.key === 'Escape') { event.preventDefault(); if (!editing) this.requestClose(); return; }
     if (event.key !== 'Tab') return;
     const controls = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(
-      'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])',
+      'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), summary, a[href], [tabindex]:not([tabindex="-1"])',
     )].filter(element => element.getClientRects().length > 0);
     if (!controls.length) { event.preventDefault(); return; }
     const index = controls.indexOf(document.activeElement as HTMLElement);

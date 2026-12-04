@@ -176,7 +176,11 @@ dataUrl: string | null; lfs: FileLfsPointer | null;
 /**
  * UTF-8 source of a bounded Markdown file, for inert rendering in the renderer.
  */
-markdownText: string | null; message: string | null }
+markdownText: string | null;
+/**
+ * Complete UTF-8 JSON source; keep ordering, duplicate keys and numeric spelling intact.
+ */
+jsonText: string | null; message: string | null }
 export type FileMediaState = "absent" | "text" | "binary" | "raster" | "svg" | "invalidRaster" | "overLimit" | "symbolicLink" | "submodule" | "unmerged" | "unavailable" | "lfsPointer"
 export type FileToolCleanupReview = { copyDirectory: string | null; sides: FileToolSideReview[]; outputBytes: number | null }
 export type FileToolLaunchReview = { profileId: string; profileName: string; role: ToolRole; executable: string; arguments: string[]; repositoryPath: string; sides: FileToolSideReview[] }
