@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
 async function holdActions(page: Page, fail = false): Promise<() => void> {
+  await page.goto('/');
+  await expect(page.locator('.commit-row[data-commit-oid]').first()).toBeVisible();
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/chunk-*.js', async route => {
@@ -12,8 +14,6 @@ async function holdActions(page: Page, fail = false): Promise<() => void> {
       else await route.fulfill({ response, body: source });
     } else await route.fulfill({ response, body: source });
   });
-  await page.goto('/');
-  await expect(page.locator('.commit-row').first()).toBeVisible();
   return release;
 }
 
@@ -68,6 +68,35 @@ test('late graph actions refit the viewport, preserve styling and transfer keybo
   await page.keyboard.press('Escape');
   await expect(opener).toBeFocused();
 });
+
+for (const moveFocus of [false, true]) {
+  test(`Escape during the deferred commit menu refit ${moveFocus ? 'preserves moved inspector focus' : 'returns to the replacement row'}`, async ({ page }) => {
+    const release = await holdActions(page);
+    const oid = '83e6d15fb82672899688b93f59251dfc669888a3';
+    const row = page.locator(`[data-commit-oid="${oid}"]`);
+    await row.press('Shift+F10');
+    const menu = page.getByRole('menu', { name: 'Actions for commit Merge feature/partial-staging' });
+    await expect(menu.getByRole('menuitem', { name: 'Cancel' })).toBeFocused();
+
+    // Filtering moves this commit into a different virtual row while the menu owns focus.
+    await page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).authorFilter.set('leo@example.test'));
+    await expect(page.locator('.commit-row[data-commit-oid]').first()).toHaveAttribute('data-commit-oid', oid);
+    const inspectorButton = page.getByRole('button', { name: 'Close commit panel' });
+    await expect(inspectorButton).toBeEnabled();
+    await menu.evaluate((element, moveFocus) => {
+      element.addEventListener('focusin', event => {
+        const action = event.target as HTMLElement;
+        if (!action.closest('gk-graph-action-menu')) return;
+        // Deliver Escape as soon as the real action receives focus, before the next render.
+        action.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        if (moveFocus) document.querySelector<HTMLElement>('[aria-label="Close commit panel"]')!.focus();
+      });
+    }, moveFocus);
+    release();
+    await expect(menu).toHaveCount(0);
+    await expect(moveFocus ? inspectorButton : row).toBeFocused();
+  });
+}
 
 test('late graph action code renders only the replacement target', async ({ page }) => {
   const release = await holdActions(page);

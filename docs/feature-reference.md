@@ -734,6 +734,26 @@ Regular untracked files in subdirectories can also be discarded and recovered.
 In **Repository Files**, **Delete with recovery** reviews one such file before
 confirmation. If the checkout, index or file changes, start a new review.
 After deletion, restore its contents from **Recovery History**.
+
+With Orca, filter to the file and read its row in browse mode. Tabbing to
+**Delete with recovery** announces the action; opening it announces the
+repository-relative path. **Escape** cancels and returns focus to the row
+action. Reopen it and read the recovery warning before choosing **Delete
+file**. To restore, open **Recovery History → Open discarded-change recovery…**
+and read **Files in this capture** before choosing **Recover…**. The final
+confirmation identifies the action, the file (or file count), and the capture
+time. If the file list is incomplete or unavailable, the title says so
+rather than implying the action affects only the files shown.
+
+Orca 50.3 originally announced only the timestamp on package `4b776efd`.
+On the rebuilt local Debian archive (SHA-256
+`6b328bec4c888d0247b3c9b1fca78666ba6b286dad69718c0e04c106e5a9eddc`),
+Orca announced “Recover discarded changes garden/bluebird.txt” and the capture
+time when the final dialog opened, with **Cancel** focused. Escape from the
+delete review left no capture; explicit deletion and recovery restored the
+exact bytes without changing the neighboring file, index or HEAD. The isolated
+keyboard run recorded synthesized speech, not a human listening evaluation.
+
 Nested symbolic links and hunk or line discard are not supported. If an unsupported path blocks a bulk request, nothing is
 discarded. Use **Choose eligible files** to select the files you want and
 review a fresh preview before confirming. If every path is blocked, the

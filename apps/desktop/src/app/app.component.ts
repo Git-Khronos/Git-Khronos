@@ -17,7 +17,7 @@ import { FileActionMenuComponent, type FileMenuAction } from './file-action-menu
 import { FileToolsDialogComponent } from './file-tools-dialog.component';
 import { SavedDiscardListComponent } from './saved-discard-list.component';
 import { FileConfirmationDetailsComponent, type PendingFileAction } from './file-confirmation-details.component';
-import { savedDiscardLabel } from './discard-recovery-display';
+import { savedDiscardReviewTitle } from './discard-recovery-display';
 import type { FileToolsDialogRequest } from './file-tools-dialog-request';
 import { RepositoryLinkDialogComponent, type RepositoryLinkDialogRequest } from './repository-link-dialog.component';
 import { FileContentDialogComponent, type FileContentDialogRequest } from './file-content-dialog.component';
@@ -47,6 +47,7 @@ import {
   effect,
   inject,
   Injector,
+  linkedSignal,
   signal,
   untracked,
   viewChild,
@@ -1173,6 +1174,11 @@ export class AppComponent implements OnInit, OnDestroy {
     const active = this.actionOverlays.activeOverlay();
     return active?.kind === 'stash' && active.value.checkoutVisit === this.git.activeRepositoryReadScope()
       ? active.value : null;
+  });
+  // Refitting the loading or loaded menu must not retire its rendered keyboard/action request.
+  protected readonly graphActionMenuPosition = linkedSignal(() => {
+    const menu = this.contextMenu() ?? this.stashContextMenu();
+    return { x: menu?.x ?? 0, y: menu?.y ?? 0 };
   });
   protected readonly selectedPanelFiles = signal<string[]>([]);
   protected readonly panelFileSelectionSource = signal<'commit' | 'comparison' | null>(null);
@@ -13813,7 +13819,7 @@ export class AppComponent implements OnInit, OnDestroy {
       )),
       y: Math.max(VIEWPORT_MENU_GUTTER, Math.min(preferredPosition.y, window.innerHeight - 320)),
     } }, this.contextMenuReturnFocus);
-    this.settleGraphActionMenuPosition('stash', stash.reference, preferredPosition, focusMenu);
+    this.settleGraphActionMenuPosition(preferredPosition, focusMenu);
   }
 
   private canOpenPaletteStashReview(review: NonNullable<CommandAction['stashReview']>): boolean {
@@ -14676,8 +14682,6 @@ export class AppComponent implements OnInit, OnDestroy {
     }));
   }
 
-  protected readonly savedDiscardLabel = savedDiscardLabel;
-
   protected markFileConfirmationDetailsReady(action: PendingFileAction): void {
     if (this.pendingFileAction() !== action) return;
     this.fileConfirmationDetailsReady.set(action);
@@ -14701,7 +14705,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.savedDiscards.set(null);
     this.openFileConfirmation({
       kind: remove ? 'forget-discard' : 'recover-discard',
-      path: this.savedDiscardLabel(recovery.id), untracked: false, repositoryId: repositoryId ?? undefined, recovery,
+      path: savedDiscardReviewTitle(recovery), untracked: false, repositoryId: repositoryId ?? undefined, recovery,
     }, returnFocus);
   }
 
@@ -15002,7 +15006,7 @@ export class AppComponent implements OnInit, OnDestroy {
       const active = this.contextMenu();
       const element = this.actionMenuElement()?.nativeElement;
       if (!this.ownsContextBranchCreator(request) || !active || !element) return;
-      this.actionOverlays.open({ kind: 'context', value: { ...active, ...this.fittedMenuPosition(element, active) } }, this.contextMenuReturnFocus);
+      this.graphActionMenuPosition.set(this.fittedMenuPosition(element, this.graphActionMenuPosition()));
       if (this.canRestoreFocusFrom(element)) {
         element.querySelector<HTMLInputElement>('#context-branch-name')?.focus({ preventScroll: true });
         element.querySelector<HTMLElement>('#context-branch-error')?.scrollIntoView({ block: 'nearest' });
@@ -15022,7 +15026,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.contextBranchName.set('');
     this.contextBranchError.set(null);
     this.contextBranchCreator.set(request);
-    this.settleGraphActionMenuPosition('context', `${menu.kind}:${menu.oid}`, { x: menu.x, y: menu.y }, false);
+    this.settleGraphActionMenuPosition(this.graphActionMenuPosition(), false);
     queueMicrotask(() => requestAnimationFrame(() => requestAnimationFrame(() => {
       if (!this.ownsContextBranchCreator(request)) return;
       this.actionMenuElement()?.nativeElement.querySelector<HTMLInputElement>('#context-branch-name')?.focus();
@@ -15055,12 +15059,11 @@ export class AppComponent implements OnInit, OnDestroy {
     event?.preventDefault();
     event?.stopPropagation();
     if (!this.ownsContextBranchCreator(request)) return;
-    const menu = this.contextMenu()!;
     this.actionMenuElement()?.nativeElement.classList.remove('positioned');
     this.contextBranchName.set('');
     this.contextBranchCreator.set(null);
     this.contextBranchError.set(null);
-    this.settleGraphActionMenuPosition('context', `${menu.kind}:${menu.oid}`, { x: menu.x, y: menu.y }, false);
+    this.settleGraphActionMenuPosition(this.graphActionMenuPosition(), false);
     queueMicrotask(() => requestAnimationFrame(() => requestAnimationFrame(() => {
       if (this.contextBranchCreator() || this.contextBranchCreatorRevision !== request.revision
         || this.contextMenuGeneration !== request.menuGeneration || !this.ownsRepositoryScope(request)) return;
@@ -15922,7 +15925,7 @@ export class AppComponent implements OnInit, OnDestroy {
       )),
       y: Math.max(VIEWPORT_MENU_GUTTER, Math.min(preferredPosition.y, window.innerHeight - 440)),
     } }, this.contextMenuReturnFocus);
-    this.settleGraphActionMenuPosition('context', `${kind}:${oid}`, preferredPosition, focusMenu);
+    this.settleGraphActionMenuPosition(preferredPosition, focusMenu);
   }
 
   private actionMenuAnchor(event: MouseEvent): { x: number; y: number } | null {
@@ -16222,12 +16225,10 @@ export class AppComponent implements OnInit, OnDestroy {
     const menu = this.contextMenu();
     const element = this.actionMenuElement()?.nativeElement;
     if (menu !== expected || !element?.querySelector('gk-graph-action-menu')) return;
-    // The first measurement may have sized the loading escape. Refit the actual
-    // content and transfer focus only if the user is still inside this menu.
-    const focusMenu = element.contains(document.activeElement)
-      || (document.activeElement === document.body && this.contextMenuReturnFocus !== null);
-    element.classList.remove('positioned');
-    this.settleGraphActionMenuPosition('context', `${menu.kind}:${menu.oid}`, menu, focusMenu);
+    // The loaded controls can render before the loading action has taken focus.
+    const active = document.activeElement;
+    this.fitGraphActionMenu(element, this.graphActionMenuPosition(), element.contains(active)
+      || (!!this.contextMenuReturnFocus && (active === this.contextMenuReturnFocus || this.canRestoreFocusFrom(element))));
   }
 
   protected closeGraphMenuLoader(expected: ContextMenuState): void {
@@ -16237,8 +16238,8 @@ export class AppComponent implements OnInit, OnDestroy {
   protected stashActionMenuReady(request: StashContextMenuState): void {
     const element = this.actionMenuElement()?.nativeElement;
     if (this.stashContextMenu() !== request || !element?.classList.contains('stash-context-menu')) return;
-    this.settleGraphActionMenuPosition('stash', request.stash.reference, request.preferredPosition,
-      this.contextMenuReturnFocus !== null);
+    this.fitGraphActionMenu(element, request.preferredPosition, this.contextMenuReturnFocus !== null
+      && (document.activeElement === this.contextMenuReturnFocus || this.canRestoreFocusFrom(element)));
   }
 
   protected closeStashMenuLoader(request: StashContextMenuState): void {
@@ -16262,65 +16263,54 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   private settleGraphActionMenuPosition(
-    target: 'context' | 'stash',
-    key: string,
     preferred: { x: number; y: number },
     focusMenu: boolean,
   ): void {
-    const generation = this.contextMenuGeneration;
-    queueMicrotask(() => requestAnimationFrame(() => {
+    const request = this.contextMenu() ?? this.stashContextMenu();
+    const initialFocus = this.stashContextMenu() ? this.contextMenuReturnFocus : document.activeElement;
+    afterNextRender(() => {
       const element = this.actionMenuElement()?.nativeElement;
-      const context = this.contextMenu();
-      const stash = this.stashContextMenu();
-      const activeKey = target === 'context'
-        ? context && `${context.kind}:${context.oid}`
-        : stash && stash.stash.reference;
-      if (!element || activeKey !== key || generation !== this.contextMenuGeneration) return;
+      if (!element || !request || request !== (this.contextMenu() ?? this.stashContextMenu())) return;
+      this.fitGraphActionMenu(element, preferred, focusMenu
+        && (document.activeElement === initialFocus || this.canRestoreFocusFrom(element)));
+    }, { injector: this.injector });
+  }
 
-      const menuWidth = element.offsetWidth;
-      const borderHeight = element.offsetHeight - element.clientHeight;
-      const naturalMenuHeight = element.scrollHeight + borderHeight;
-      const statusbarHeight = Number.parseFloat(
-        getComputedStyle(document.documentElement).getPropertyValue('--statusbar-height'),
-      ) || 0;
-      const bottomBoundary = window.innerHeight - statusbarHeight - VIEWPORT_MENU_GUTTER;
-      const menuHeight = Math.min(
-        naturalMenuHeight,
-        bottomBoundary - VIEWPORT_MENU_GUTTER,
-      );
-      const x = Math.max(
-        VIEWPORT_MENU_GUTTER,
-        Math.min(preferred.x, window.innerWidth - menuWidth - VIEWPORT_MENU_GUTTER),
-      );
-      const y = Math.max(
-        VIEWPORT_MENU_GUTTER,
-        Math.min(preferred.y, bottomBoundary - menuHeight),
-      );
-      if (target === 'context' && context && (context.x !== x || context.y !== y)) {
-        this.actionOverlays.open({ kind: 'context', value: { ...context, x, y } }, this.contextMenuReturnFocus);
-      } else if (target === 'stash' && stash && (stash.x !== x || stash.y !== y)) {
-        this.actionOverlays.open({ kind: 'stash', value: { ...stash, x, y } }, this.contextMenuReturnFocus);
-      }
-      element.classList.add('positioned');
-      if (focusMenu && (target !== 'stash' || element.contains(document.activeElement)
-        || document.activeElement === document.body || document.activeElement === this.contextMenuReturnFocus)) {
-        element.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus();
-      }
-    }));
+  private fitGraphActionMenu(element: HTMLElement, preferred: { x: number; y: number }, focusMenu: boolean): void {
+    const menuWidth = element.offsetWidth;
+    const borderHeight = element.offsetHeight - element.clientHeight;
+    const naturalMenuHeight = element.scrollHeight + borderHeight;
+    const statusbarHeight = Number.parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue('--statusbar-height'),
+    ) || 0;
+    const bottomBoundary = window.innerHeight - statusbarHeight - VIEWPORT_MENU_GUTTER;
+    const menuHeight = Math.min(naturalMenuHeight, bottomBoundary - VIEWPORT_MENU_GUTTER);
+    const x = Math.max(VIEWPORT_MENU_GUTTER, Math.min(preferred.x, window.innerWidth - menuWidth - VIEWPORT_MENU_GUTTER));
+    const y = Math.max(VIEWPORT_MENU_GUTTER, Math.min(preferred.y, bottomBoundary - menuHeight));
+    const position = this.graphActionMenuPosition();
+    if (position.x !== x || position.y !== y) this.graphActionMenuPosition.set({ x, y });
+    element.classList.add('positioned');
+    if (focusMenu) element.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus();
   }
 
   protected dismissGraphActionMenu(restoreFocus = false): void {
     const target = restoreFocus ? this.contextMenuReturnFocus : null;
     const menu = this.actionMenuElement()?.nativeElement ?? null;
-    this.contextMenuGeneration += 1;
+    const rowOid = target?.matches('.commit-row[data-commit-oid]')
+      ? this.contextMenu()?.oid ?? this.stashContextMenu()?.stash.oid : null;
+    const visit = target && this.git.activeRepositoryReadScope();
+    const generation = ++this.contextMenuGeneration;
     this.actionOverlays.close('context');
     this.contextBranchCreator.set(null);
     this.actionOverlays.close('stash');
     this.contextBranchError.set(null);
     this.contextMenuReturnFocus = null;
-    if (target) queueMicrotask(() => {
-      if (target.isConnected && this.canRestoreFocusFrom(menu)) target.focus({ preventScroll: true });
-    });
+    if (target && this.canRestoreFocusFrom(menu)) afterNextRender(() => {
+      if (generation !== this.contextMenuGeneration || visit !== this.git.activeRepositoryReadScope()
+        || !this.canRestoreFocusFrom(menu)) return;
+      const opener = rowOid ? this.commitListElement?.querySelector<HTMLElement>(`[data-commit-oid="${CSS.escape(rowOid)}"]`) : target;
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    }, { injector: this.injector });
   }
 
   private dismissFileActionMenu(restoreFocus = false): void {

@@ -1918,7 +1918,8 @@
     </div>
   }
   @if (stashContextMenu(); as menu) {
-    <div #actionMenuElement class="context-menu graph-action-menu stash-context-menu" role="menu" aria-label="Stash actions" [style.left.px]="menu.x" [style.top.px]="menu.y" [style.--context-menu-top.px]="menu.y" (click)="$event.stopPropagation()" (keydown)="handleContextMenuKeydown($event, menu)">
+    @let position = graphActionMenuPosition();
+    <div #actionMenuElement class="context-menu graph-action-menu stash-context-menu" role="menu" aria-label="Stash actions" [style.left.px]="position.x" [style.top.px]="position.y" [style.--context-menu-top.px]="position.y" (click)="$event.stopPropagation()" (keydown)="handleContextMenuKeydown($event, menu)">
       @defer (on immediate) {
         <gk-stash-action-menu [request]="menu" [busy]="git.busy()" [hidden]="isStashHidden(menu.stash.oid)"
           [canHideAll]="hiddenStashOids().length < (git.repository()?.stashes?.length ?? 0)" [canShowAll]="hiddenStashOids().length > 0"
@@ -1960,6 +1961,7 @@
     }
   }
   @if (contextMenu(); as menu) {
+    @let position = graphActionMenuPosition();
     <div
       #actionMenuElement
       class="context-menu graph-action-menu"
@@ -1967,9 +1969,9 @@
       [class.branch-context-menu]="menu.kind === 'branch'"
       role="menu"
       [attr.aria-label]="menu.kind === 'commit' ? (menu.oids.length === 1 ? 'Actions for commit ' + menu.label : 'Actions for ' + menu.oids.length + ' selected commits') : menu.kind === 'tag' ? 'Actions for tag ' + menu.label : menu.kind === 'remote' ? 'Actions for remote branch ' + menu.label : menu.kind === 'checkpoint' ? 'Actions for Copilot checkpoint ' + menu.label : menu.kind === 'original' ? 'Actions for original reference ' + menu.label : 'Actions for branch ' + menu.label"
-      [style.left.px]="menu.x"
-      [style.top.px]="menu.y"
-      [style.--context-menu-top.px]="menu.y"
+      [style.left.px]="position.x"
+      [style.top.px]="position.y"
+      [style.--context-menu-top.px]="position.y"
       (click)="$event.stopPropagation()"
       (keydown)="handleContextMenuKeydown($event, menu)"
     >
@@ -2088,10 +2090,11 @@
     @let ignoreLabel = ignoreRuleOnly ? 'Add ignore rule' : 'Ignore and stop tracking';
     <div class="confirmation-backdrop" [class.over-recovery]="recoveryHistoryOpen() && savedDiscardConfirmation()" (click)="dismissFileConfirmation(true, action)">
       <section #fileConfirmationDialog class="confirmation-dialog" [class.discard-recovery-confirmation]="action.recovery"
-        [class.choosing-discard-paths]="action.kind === 'discard-bulk' && blockedDiscardChoicePaths() !== null" role="alertdialog" aria-modal="true" aria-labelledby="file-confirmation-title" (click)="$event.stopPropagation()" (keydown)="handleFileConfirmationKeydown($event)">
+        [class.choosing-discard-paths]="action.kind === 'discard-bulk' && blockedDiscardChoicePaths() !== null" role="alertdialog" aria-modal="true"
+        [attr.aria-labelledby]="action.recovery ? 'file-confirmation-operation file-confirmation-title' : 'file-confirmation-title'" (click)="$event.stopPropagation()" (keydown)="handleFileConfirmationKeydown($event)">
         <div class="confirmation-icon" [class.danger]="!ignoreRuleOnly && action.kind !== 'restore-commit'"><gk-icon [name]="action.kind === 'ignore' ? 'file' : action.kind === 'restore-commit' ? 'archive-restore' : 'trash'" [size]="19" /></div>
         <div class="confirmation-copy">
-          <span>{{ action.kind === 'discard-bulk' ? 'Discard unstaged changes' : action.kind === 'recover-discard' ? 'Recover discarded changes' : action.kind === 'forget-discard' ? 'Remove recovery capture' : action.kind === 'discard' ? 'Discard changes' : action.kind === 'discard-hunk' ? 'Discard hunk' : action.kind === 'discard-lines' ? 'Discard selected lines' : action.kind === 'restore-commit' ? 'Restore from commit' : ignoreLabel }}</span>
+          <span id="file-confirmation-operation">{{ action.kind === 'discard-bulk' ? 'Discard unstaged changes' : action.kind === 'recover-discard' ? (action.recovery?.restored ? 'Discard recovered changes again' : 'Recover discarded changes') : action.kind === 'forget-discard' ? 'Remove recovery capture' : action.kind === 'discard' ? 'Discard changes' : action.kind === 'discard-hunk' ? 'Discard hunk' : action.kind === 'discard-lines' ? 'Discard selected lines' : action.kind === 'restore-commit' ? 'Restore from commit' : ignoreLabel }}</span>
           <h2 id="file-confirmation-title">{{ action.kind === 'restore-commit' && (action.paths?.length ?? 0) > 1 ? (action.paths?.length ?? 0) + ' selected files' : action.path }}</h2>
           @if (!currentReview) {
             <p role="alert">The checkout, branch or HEAD changed. Cancel and open a fresh file review before continuing.</p>

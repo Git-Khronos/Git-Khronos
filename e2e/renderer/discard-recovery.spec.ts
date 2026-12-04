@@ -610,7 +610,7 @@ test('finds discarded changes in Recovery History and returns focus through reco
   await saved.getByRole('button', { name: 'Recover…' }).click();
   const confirmation = page.getByRole('alertdialog');
   await expect(backdrop).toHaveAttribute('inert', '');
-  await expect(confirmation).toContainText('notes.txt');
+  await expect(confirmation).toHaveAccessibleName(/^Recover discarded changes notes\.txt — .+/);
   await expect(confirmation.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await confirmation.getByRole('button', { name: 'Cancel' }).press('Escape');
   await expect(openDiscards).toBeFocused();
@@ -759,6 +759,7 @@ test('distinguishes captures and warns when file details are incomplete', async 
 
   await truncated.getByRole('button', { name: 'Recover…' }).click();
   let confirmation = page.getByRole('alertdialog');
+  await expect(confirmation).toHaveAccessibleName(/^Recover discarded changes Partial file list — .+/);
   await expect(confirmation).toContainText('known.txt');
   await expect(confirmation).toContainText('This action affects the entire capture');
   await confirmation.getByRole('button', { name: 'Cancel' }).click();
@@ -766,6 +767,7 @@ test('distinguishes captures and warns when file details are incomplete', async 
   await page.getByRole('button', { name: 'Open discarded-change recovery…' }).click();
   await unavailable.getByRole('button', { name: 'Recover…' }).click();
   confirmation = page.getByRole('alertdialog');
+  await expect(confirmation).toHaveAccessibleName(/^Recover discarded changes File list unavailable — .+/);
   await expect(confirmation.getByRole('alert').first()).toContainText('The capture could not be inspected');
   await expect(confirmation.getByRole('alert').first()).toContainText('This action may affect files not shown here');
   await expect(confirmation.getByRole('alert').last()).toContainText('Changes to this capture after review cannot be detected');
@@ -797,6 +799,7 @@ test('blocks mismatched recovery states and warns before using legacy states', a
   await expect(mismatch.getByRole('button', { name: 'Discard again…' })).toBeDisabled();
   await mismatch.getByRole('button', { name: 'Remove capture…' }).click();
   const confirmation = page.getByRole('alertdialog');
+  await expect(confirmation).toHaveAccessibleName(/^Remove recovery capture mismatched\.txt — .+/);
   await expect(confirmation.getByRole('alert')).toContainText('cannot be matched');
   await confirmation.getByRole('button', { name: 'Cancel' }).click();
 
@@ -804,6 +807,7 @@ test('blocks mismatched recovery states and warns before using legacy states', a
   const legacy = saved.locator('.saved-discard-item').filter({ hasText: 'legacy.txt' });
   await expect(legacy.getByRole('button', { name: 'Discard again…' })).toBeEnabled();
   await legacy.getByRole('button', { name: 'Discard again…' }).click();
+  await expect(confirmation).toHaveAccessibleName(/^Discard recovered changes again legacy\.txt — .+/);
   await expect(confirmation.getByRole('alert')).toContainText('older recovery state');
   await expect(confirmation.getByRole('button', { name: 'Discard again' })).toBeEnabled();
   await confirmation.getByRole('button', { name: 'Cancel' }).click();
@@ -819,7 +823,7 @@ test('makes control characters in captured file names unambiguous', async ({ pag
   const saved = page.getByRole('dialog', { name: 'Discarded-change recovery' });
   await expect(saved.getByRole('list', { name: 'Files in this capture' })).toContainText('"note\\twith\\nlines.txt"');
   await saved.getByRole('button', { name: 'Recover…' }).click();
-  await expect(page.getByRole('alertdialog')).toContainText('"note\\twith\\nlines.txt"');
+  await expect(page.getByRole('alertdialog')).toHaveAccessibleName(/^Recover discarded changes "note\\twith\\nlines\.txt" — .+/);
 });
 
 for (const width of [320, 700]) {
@@ -847,6 +851,7 @@ for (const width of [320, 700]) {
     await saved.screenshot({ path: testInfo.outputPath(`discard-paths-${width}.png`) });
     await saved.getByRole('button', { name: 'Recover…' }).click();
     const confirmation = page.getByRole('alertdialog');
+    await expect(confirmation).toHaveAccessibleName(/^Recover discarded changes 21 files — .+/);
     await expect(confirmation.getByRole('button', { name: 'Cancel' })).toBeFocused();
     await expect(confirmation).toContainText('folder/file-19.txt');
     expect(await confirmation.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);

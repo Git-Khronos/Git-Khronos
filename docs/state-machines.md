@@ -1502,6 +1502,10 @@ than retaining the smaller loading placeholder's dimensions. Keyboard focus
 transfers from a removed loading action to an enabled action, without forcing
 focus into pointer-opened menus. A replaced or retired request remains governed
 by the root; resolving an old code import does not recreate the old request.
+Refitting changes only the menu position, not the request identity: Escape
+still dismisses the menu between measurement and repaint. If its opener was
+a commit row, focus returns to the rendered row for that OID in the same
+checkout visit, unless focus has already moved elsewhere.
 
 Coverage: renderer `deferred-graph-actions.spec.ts`, existing
 `context-menu-interactions.spec.ts` and `reference-actions.spec.ts`.
