@@ -1,4 +1,5 @@
 import type { RepositoryStatus, WorkingTreeEntry } from '@git-khronos/contracts';
+import type { IconName } from './icon-shapes';
 
 type EntryUpdate = (entry: WorkingTreeEntry) => WorkingTreeEntry | null;
 
@@ -152,13 +153,13 @@ export function preserveUntrackedEntries(
   };
 }
 
-const CHANGE_DESCRIPTIONS: Record<string, string> = {
-  M: 'Modified',
-  T: 'File type changed',
-  A: 'Added',
-  D: 'Deleted',
-  R: 'Renamed',
-  C: 'Copied',
+const CHANGE_BADGES: Record<string, { label: string; icon: IconName }> = {
+  M: { label: 'Modified', icon: 'edit' },
+  T: { label: 'Type change', icon: 'refresh' },
+  A: { label: 'Added', icon: 'file-add' },
+  D: { label: 'Deleted', icon: 'minus' },
+  R: { label: 'Renamed', icon: 'move' },
+  C: { label: 'Copied', icon: 'copy' },
 };
 
 const CONFLICT_DESCRIPTIONS: Record<string, string> = {
@@ -171,20 +172,23 @@ const CONFLICT_DESCRIPTIONS: Record<string, string> = {
   UD: 'deleted on the other branch, changed on this one',
 };
 
-/** Plain-language explanation of a working-tree status letter for tooltips and screen readers. */
-export function describeWorkingTreeStatus(entry: WorkingTreeEntry, staged: boolean): string {
+export function workingTreeStatusBadge(entry: WorkingTreeEntry, staged: boolean): {
+  code: string; label: string; icon: IconName; description: string;
+} {
   if (entry.conflicted) {
     const detail = CONFLICT_DESCRIPTIONS[`${entry.indexStatus}${entry.worktreeStatus}`];
-    return detail ? `Merge conflict: ${detail}` : 'Merge conflict';
+    return { code: 'U', label: 'Conflict', icon: 'warning', description: detail ? `Merge conflict: ${detail}` : 'Merge conflict' };
   }
   if (isUntracked(entry)) {
-    return entry.path.endsWith('/')
-      ? 'New folder, not tracked by Git yet'
-      : 'New file, not tracked by Git yet';
+    const folder = entry.path.endsWith('/');
+    return { code: '?', label: 'Untracked', icon: folder ? 'folder-git' : 'file', description: `New ${folder ? 'folder' : 'file'}, not tracked by Git yet` };
   }
   const code = staged ? entry.indexStatus : entry.worktreeStatus;
-  const change = code === 'R' && entry.previousPath
-    ? `Renamed from ${entry.previousPath}`
-    : CHANGE_DESCRIPTIONS[code] ?? `Changed (${code.trim() || 'unknown'})`;
-  return staged ? `${change}, staged for the next commit` : `${change}, not staged yet`;
+  const badge = CHANGE_BADGES[code];
+  const source = code === 'R' || code === 'C' ? entry.previousPath : null;
+  const moved = code === 'R' && source &&
+    entry.path.slice(entry.path.lastIndexOf('/') + 1) === source.slice(source.lastIndexOf('/') + 1);
+  const label = moved ? 'Moved' : badge?.label ?? 'Changed';
+  const change = source ? `${label} from ${source}` : code === 'T' ? 'File type changed' : badge ? label : `Changed (${code.trim() || 'unknown'})`;
+  return { code, label, icon: badge?.icon ?? 'file', description: `${change}, ${staged ? 'staged for the next commit' : 'not staged yet'}` };
 }

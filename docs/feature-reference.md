@@ -662,6 +662,14 @@ status poll is required to place the remote reference at the pushed commit.
 
 Use **Copy file path** in a working-tree or commit file's context menu to
 copy its exact repository-relative path. This does not open or modify the file.
+A file moved between directories appears once in a commit's **Changed Files**,
+with its old and new paths. Filtering by either path finds the same row. If Git
+reports separate additions and deletions, the inspector joins only unambiguous
+matches with the same filename, Git object ID and file mode.
+**Unstaged Files** also shows an unchanged file moved into another directory
+as one row, even before `git add`. Stage on that row stages both paths.
+Open a submodule itself to see these file moves; its parent shows the changed
+submodule, not the files inside it.
 
 To explore a `.json` file in a commit, open its file diff and choose **Content**.
 For a JSON change, the selected version opens full-width (the parent version for

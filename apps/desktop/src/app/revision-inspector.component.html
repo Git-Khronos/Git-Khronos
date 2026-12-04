@@ -33,14 +33,15 @@
             <button class="file-tree-directory" type="button" [style.padding-left.px]="9 + row.depth * 12" [attr.aria-expanded]="!view.isCommitDirectoryCollapsed(row.path)" (click)="view.toggleCommitDirectory(row.path)"><gk-icon [name]="view.isCommitDirectoryCollapsed(row.path) ? 'chevron-right' : 'chevron-down'" [size]="10" /><gk-icon name="folder-git" [size]="11" /><span>{{ row.label }}</span></button>
           } @else if (row.file; as file) {
             @let selected = view.isPanelFileSelected(file.path, source);
+            @let moved = file.previousPath && file.status.startsWith('R') && view.fileName(file.previousPath) === view.fileName(file.path);
             <button class="commit-file" [class.tree-commit-file]="tree" type="button" [style.padding-left.px]="tree ? 10 + row.depth * 12 : null"
               [class.selected]="selected" [attr.aria-current]="selected ? 'true' : null"
-              [attr.aria-label]="'Open diff for ' + (file.previousPath ? file.previousPath + ' renamed to ' + file.path : file.path)"
+              [attr.aria-label]="'Open diff for ' + (file.previousPath ? file.previousPath + (moved ? ' moved to ' : ' renamed to ') + file.path : file.path)"
               (click)="view.selectPanelFile($event, file, source, files)"
               (keydown)="view.handleCommitFileActionKeydown($event, file, revision, source)"
               (contextmenu)="view.openCommitFileMenu($event, file, revision, source)"
               title="Open diff for {{ file.previousPath ? file.previousPath + ' → ' + file.path : file.path }}">
-              <span class="change-kind" [attr.data-status]="file.status.charAt(0)">{{ file.status.charAt(0) }}</span>
+              <span class="change-kind" [attr.data-status]="file.status.charAt(0)" [attr.title]="moved ? 'Moved' : null">{{ file.status.charAt(0) }}</span>
               <span class="commit-file-path">
                 @if (tree) {
                   @if (file.previousPath) { <small>{{ file.previousPath }} →</small> }{{ row.label }}

@@ -703,6 +703,15 @@ The renderer waits for the returned status instead of predicting a half
 rename. The operation does not move working files, and the review is not a
 lock against independent Git processes.
 
+An ordinary filesystem move may instead appear in porcelain as a deletion and
+an untracked file (or directory). The Changes list pairs unique same-name
+regular files only after checking the destination bytes against the original
+index blob and mode. It expands a collapsed directory only if a match is
+found. Matching is bounded and does not add intent-to-add entries. Git's raw
+status remains authoritative for other operations. Stage and diff recheck
+the pair; discard requests a native review of both paths. A submodule opened
+directly uses its own index, not its parent's gitlink.
+
 The rename diff also binds the exact source and destination to the selected
 staged or unstaged side. Git compares the two paths in one bounded read; the
 destination is not presented as an entirely new file. The diff is read-only:

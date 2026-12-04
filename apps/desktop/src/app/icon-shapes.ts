@@ -14,6 +14,7 @@ export type IconName =
   | 'cherry-pick'
   | 'copy'
   | 'file'
+  | 'file-add'
   | 'filter'
   | 'folder-git'
   | 'git-commit'
@@ -25,6 +26,7 @@ export type IconName =
   | 'merge'
   | 'maximize'
   | 'more'
+  | 'move'
   | 'edit'
   | 'external-terminal'
   | 'eye'
@@ -86,6 +88,8 @@ export const ICON_SHAPES: Readonly<Record<IconName, readonly IconPrimitive[]>> =
   "star": [{"kind": "path", "d": "m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9Z"}],
   "keyboard": [{"kind": "rect", "x": "3", "y": "5", "width": "18", "height": "14", "rx": "2"}, {"kind": "path", "d": "M7 9h.01M10 9h.01M13 9h.01M16 9h.01M7 13h.01M10 13h.01M13 13h4M7 16h10"}],
   "minus": [{"kind": "path", "d": "M5 12h14"}],
+  "move": [{"kind": "path", "d": "M4 5v8h15m-5-5 5 5-5 5"}],
+  "file-add": [{"kind": "path", "d": "M5 3h9l5 5v13H5zM14 3v5h5M8 14h8m-4-4v8"}],
   "plus": [{"kind": "path", "d": "M12 5v14M5 12h14"}],
   "x": [{"kind": "path", "d": "m6 6 12 12M18 6 6 18"}],
   "chevron-down": [{"kind": "path", "d": "m6 9 6 6 6-6"}],

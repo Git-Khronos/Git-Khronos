@@ -15,6 +15,11 @@ enum RenameSide {
     Worktree,
 }
 
+enum ReviewedRename {
+    Porcelain,
+    ExactUntrackedMove,
+}
+
 fn stale_rename() -> AppError {
     AppError::new(
         "staleWorkingTreeRename",
@@ -56,7 +61,7 @@ fn require_review(
     source: &str,
     destination: &str,
     side: RenameSide,
-) -> Result<(), AppError> {
+) -> Result<ReviewedRename, AppError> {
     if source.is_empty() || destination.is_empty() || source == destination {
         return Err(stale_rename());
     }
@@ -68,7 +73,10 @@ fn require_review(
                 "status",
                 "--porcelain=v1",
                 "-z",
-                "--untracked-files=no",
+                match side {
+                    RenameSide::Index => "--untracked-files=no",
+                    RenameSide::Worktree => "--untracked-files=normal",
+                },
             ],
             MAX_REVIEW_BYTES,
         )
@@ -77,11 +85,36 @@ fn require_review(
         return Err(stale_rename());
     }
     ensure_success("recheck the reviewed rename", &output)?;
-    if !output.stdout.ends_with(b"\0") || !matches_review(&output.stdout, source, destination, side)
-    {
+    if !output.stdout.ends_with(b"\0") {
         return Err(stale_rename());
     }
-    Ok(())
+    if matches_review(&output.stdout, source, destination, side) {
+        return Ok(ReviewedRename::Porcelain);
+    }
+    if matches!(side, RenameSide::Worktree) {
+        let mut status = super::parse_porcelain_status(
+            &output.stdout,
+            Default::default(),
+            usize::MAX,
+            false,
+            Default::default(),
+        );
+        if status
+            .entries
+            .iter()
+            .any(|e| e.path == source && e.index_status == " " && e.worktree_status == "D")
+        {
+            super::unstaged_moves::group(path, &mut status, usize::MAX);
+            if status.entries.iter().any(|e| {
+                e.path == destination
+                    && e.worktree_status == "R"
+                    && e.previous_path.as_deref() == Some(source)
+            }) {
+                return Ok(ReviewedRename::ExactUntrackedMove);
+            }
+        }
+    }
+    Err(stale_rename())
 }
 
 fn require_full_checkout(path: &Path) -> Result<(), AppError> {
@@ -139,8 +172,33 @@ pub fn working_tree_rename_diff(
     } else {
         RenameSide::Worktree
     };
-    require_review(path, source, destination, side)?;
+    let reviewed = require_review(path, source, destination, side)?;
     require_literal_file_scope(path, source, destination, None)?;
+    if matches!(reviewed, ReviewedRename::ExactUntrackedMove) {
+        // Git diff omits untracked destinations. These verified bytes have
+        // no hunks; never generate or expose a deletion-only patch instead.
+        let label = |path: &str| {
+            if path
+                .chars()
+                .any(|c| c.is_control() || matches!(c, '"' | '\\'))
+            {
+                format!("{path:?}")
+            } else {
+                path.to_owned()
+            }
+        };
+        return Ok(WorkingTreeFileDiff {
+            path: destination.into(),
+            previous_path: Some(source.into()),
+            staged: false,
+            patch: format!(
+                "similarity index 100%\nrename from {}\nrename to {}\n",
+                label(source),
+                label(destination)
+            ),
+            truncated: false,
+        });
+    }
     if staged {
         require_literal_file_scope(path, source, destination, Some("HEAD"))?;
     }

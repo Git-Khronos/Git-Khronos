@@ -140,6 +140,14 @@ fn read_summary_status(path: &Path) -> Result<Option<RecapStatus>, AppError> {
             }
         }
     }
+    if !status.unstaged_partial {
+        let unchanged = super::unstaged_moves::unchanged_recap_paths(path, &output.stdout);
+        if !unchanged.is_empty() {
+            status
+                .unstaged_paths
+                .retain(|p| std::str::from_utf8(&p.name).map_or(true, |s| !unchanged.contains(s)));
+        }
+    }
     Ok(Some(status))
 }
 

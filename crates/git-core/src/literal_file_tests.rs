@@ -2058,6 +2058,105 @@ fn reviewed_index_rename_moves_both_literal_paths_and_preserves_unrelated_edits(
 }
 
 #[test]
+fn ordinary_unstaged_directory_moves_in_a_submodule_are_single_reviewed_rows() {
+    let origin = Repository::new();
+    fs::create_dir(origin.0.join("items")).unwrap();
+    let names = ["a [1].json", "b.json", "c.json", "d.json", "e.json"];
+    for name in names {
+        origin.write(&format!("items/{name}"), name.as_bytes());
+    }
+    origin.write("notes", b"before");
+    origin.commit("Base");
+    let parent = Repository::new();
+    parent.git(&[
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "--",
+        origin.0.to_str().unwrap(),
+        "child",
+    ]);
+    parent.commit("Add child");
+    let child = parent.0.join("child");
+    fs::create_dir(child.join("items/group")).unwrap();
+    for name in names {
+        fs::rename(
+            child.join("items").join(name),
+            child.join("items/group").join(name),
+        )
+        .unwrap();
+    }
+    fs::write(child.join("items/group/new.json"), b"new").unwrap();
+    fs::write(child.join("notes"), b"edited").unwrap();
+    let before = parent.git(&["-C", "child", "ls-files", "--stage", "-z"]);
+    for status in [
+        status_with_entry_limit_fast(&child, 100).unwrap(),
+        status_with_entry_limit(&child, 100).unwrap(),
+    ] {
+        assert_eq!(
+            (status.unstaged, status.untracked, status.entry_count),
+            (6, 1, 7)
+        );
+        assert_eq!(status.entries.len(), 7);
+        for name in names {
+            let old = format!("items/{name}");
+            assert!(status.entries.iter().any(|e| e.worktree_status == "R"
+                && e.path == format!("items/group/{name}")
+                && e.previous_path.as_ref() == Some(&old)));
+            assert!(!status.entries.iter().any(|e| e.path == old));
+        }
+    }
+    let outer = status_with_entry_limit_fast(&parent.0, 100).unwrap();
+    let recap = working_tree_change_summary(&child).unwrap();
+    assert_eq!(
+        (recap.additions, recap.deletions, recap.partial),
+        (2, 1, false)
+    );
+    assert_eq!(outer.entries.len(), 1);
+    assert_eq!(outer.entries[0].path, "child");
+    let source = "items/a [1].json";
+    let dest = "items/group/a [1].json";
+    let diff = working_tree_rename_diff(&child, source, dest, false).unwrap();
+    assert_eq!(diff.previous_path.as_deref(), Some(source));
+    assert!(diff.patch.contains("similarity index 100%"));
+    assert!(!diff.patch.contains("@@"));
+    assert_eq!(
+        parent.git(&["-C", "child", "ls-files", "--stage", "-z"]),
+        before
+    );
+    fs::write(child.join(dest), b"changed after review").unwrap();
+    assert!(stage_worktree_rename(&child, source, dest).is_err());
+    assert_eq!(
+        parent.git(&["-C", "child", "ls-files", "--stage", "-z"]),
+        before
+    );
+    fs::write(child.join(dest), names[0]).unwrap();
+    fs::create_dir(child.join("other")).unwrap();
+    fs::write(child.join("other").join(names[0]), names[0]).unwrap();
+    assert!(stage_worktree_rename(&child, source, dest).is_err());
+    fs::remove_file(child.join("other").join(names[0])).unwrap();
+    stage_worktree_rename(&child, source, dest).unwrap();
+    assert_eq!(
+        parent.git(&[
+            "-C",
+            "child",
+            "diff",
+            "--cached",
+            "--name-status",
+            "-z",
+            "-M"
+        ]),
+        format!("R100\0{source}\0{dest}\0").as_bytes()
+    );
+    unstage_index_rename(&child, source, dest).unwrap();
+    assert_eq!(
+        parent.git(&["-C", "child", "ls-files", "--stage", "-z"]),
+        before
+    );
+}
+
+#[test]
 fn unstaged_summary_discloses_bounded_untracked_files_without_reading_them() {
     let repository = Repository::new();
     let file = fs::File::create(repository.0.join("large.txt")).unwrap();

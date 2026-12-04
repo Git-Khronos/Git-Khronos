@@ -1244,16 +1244,22 @@
               <button type="button" data-file-view-mode="tree" [class.active]="workingTreeViewMode() === 'tree'" [attr.aria-pressed]="workingTreeViewMode() === 'tree'" [attr.tabindex]="workingTreeViewMode() === 'tree' ? 0 : -1" (click)="setWorkingTreeViewMode('tree')"><gk-icon name="folder-git" [size]="11" />Tree</button>
             </div>
           </div>
+          <ng-template #fileStatus let-entry let-staged="staged" let-id="id">
+            @let badge = workingTreeStatusBadge(entry, staged);
+            <span class="file-status" [id]="id" [attr.data-status]="badge.code" [title]="badge.description" [attr.aria-label]="badge.description" role="img">
+              <gk-icon [name]="badge.icon" [size]="14" />{{ badge.label }}
+            </span>
+          </ng-template>
           @if (repo.status.conflicted && (conflictedEntries().length || fileFilterQuery())) {
             <section class="file-section conflict-section">
               <div class="file-section-title"><button #conflictedSectionHeading class="file-section-toggle" type="button" [attr.aria-expanded]="conflictedFilesOpen()" (click)="conflictedFilesOpen.update(open => !open)"><gk-icon [name]="conflictedFilesOpen() ? 'chevron-down' : 'chevron-right'" [size]="10" />Conflicted Files ({{ conflictedEntries().length < repo.status.conflicted ? conflictedEntries().length + ' of ' : '' }}{{ repo.status.conflicted }})</button></div>
               @if (conflictedFilesOpen()) {
                 <div class="file-list">
                   @for (entry of conflictedEntries(); track entry.path) {
+                    @let badgeId = 'conflict-status-' + $index;
                     <div class="file-row conflict" (keydown)="handleFileActionKeydown($event, entry, false)" (contextmenu)="openFileMenu($event, entry, false)">
-                      <span class="conflict-alert">!</span>
-                      <span class="file-status" [title]="statusDescription(entry, false)" [attr.aria-label]="statusDescription(entry, false)" role="img">{{ entry.indexStatus }}{{ entry.worktreeStatus }}</span>
-                      <button class="file-name-button path-display" type="button" title="Open Merge Tool for {{ entry.path }}" (click)="openConflictTool(entry.path)"><span class="file-path-prefix">{{ fileDirectory(entry.path) }}</span><strong class="file-path-name">{{ fileName(entry.path) }}</strong></button>
+                      <ng-container [ngTemplateOutlet]="fileStatus" [ngTemplateOutletContext]="{ $implicit: entry, staged: false, id: badgeId }" />
+                      <button class="file-name-button path-display" type="button" [attr.aria-describedby]="badgeId" title="Open Merge Tool for {{ entry.path }}" (click)="openConflictTool(entry.path)"><span class="file-path-prefix">{{ fileDirectory(entry.path) }}</span><strong class="file-path-name">{{ fileName(entry.path) }}</strong></button>
                       <button class="open-merge-tool" type="button" (click)="openConflictTool(entry.path)">Merge Tool</button>
                     </div>
                   } @empty {
@@ -1276,7 +1282,7 @@
                 @let directory = !staged && isUntrackedDirectory(entry);
                 @let stageAction = staged ? 'Unstage' : 'Stage';
                 @let status = staged ? entry.indexStatus : entry.worktreeStatus;
-                @let statusLabel = statusDescription(entry, staged);
+                @let badgeId = section + '-status-' + $index;
                 @let inspectLabel = directory ? 'Show files in ' + entry.path : (staged ? 'View staged changes in ' : 'View changes in ') + entry.path;
                 <div class="file-row" [class.tree-file]="tree" [style.padding-left.px]="tree ? 10 + row.depth * 12 : null" [class.conflict]="entry.conflicted" [class.directory-summary]="directory"
                      [class.selected]="git.selectedWorkingTreeFile() === section + ':' + entry.path"
@@ -1284,10 +1290,10 @@
                   @if (!staged && discardSelectionMode()) { <input class="discard-selection" type="checkbox" [checked]="selectedDiscardPathSet().has(entry.path)" [disabled]="git.busy() || entry.conflicted" aria-label="Select {{ entry.path }} for discard" (change)="toggleDiscardSelection(entry.path)" /> }
                   <button class="stage-box" [class.unstage]="staged" type="button" title="{{ stageAction }} {{ status === 'R' && entry.previousPath ? entry.previousPath + ' → ' + entry.path : entry.path }}"
                           aria-label="{{ stageAction }} {{ entry.path }}" (click)="toggleWorkingTreeEntryStaged(entry, staged, repo.path)"><gk-icon [name]="staged ? 'minus' : 'plus'" [size]="12" /></button>
-                  <span class="file-status" [title]="statusLabel" [attr.aria-label]="statusLabel" role="img">{{ staged ? status : entry.conflicted ? '!' : entry.indexStatus === '?' ? 'A' : status }}</span>
-                  <button class="file-name-button" [class.path-display]="!tree" type="button" [title]="inspectLabel" [attr.aria-label]="inspectLabel"
+                  <ng-container [ngTemplateOutlet]="fileStatus" [ngTemplateOutletContext]="{ $implicit: entry, staged, id: badgeId }" />
+                  <button class="file-name-button" [class.path-display]="!tree" type="button" [title]="inspectLabel" [attr.aria-label]="inspectLabel" [attr.aria-describedby]="badgeId"
                           [disabled]="directory && git.changesLoading()" (click)="directory ? expandUntrackedDirectory(entry.path) : inspectWorkingTreeFile(entry.path, staged)">
-                    @if (directory) { <gk-icon name="folder-git" [size]="12" /> }
+                    @if (status === 'R' && entry.previousPath) { <span class="file-path-prefix">{{ entry.previousPath }} → </span> }
                     @if (tree) { {{ directory ? fileName(entry.path) : row.label }} }
                     @else { <span class="file-path-prefix">{{ fileDirectory(entry.path) }}</span><strong class="file-path-name">{{ fileName(entry.path) }}</strong> }
                   </button>

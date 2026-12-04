@@ -970,6 +970,11 @@ test('keeps the changed-file basename readable at the minimum window width', asy
   await expect(basename).toHaveText('app.component.html');
   expect(await basename.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   expect(await directory.evaluate((element) => element.clientWidth)).toBeGreaterThan(0);
+  const badge = page.locator('#unstaged-files-list .file-row', { has: basename }).locator('.file-status');
+  await expect(badge).toHaveText('Modified');
+  const nameBounds = await basename.boundingBox();
+  const statusBounds = await badge.boundingBox();
+  expect(statusBounds!.y + 1).toBeGreaterThanOrEqual(nameBounds!.y + nameBounds!.height);
 });
 
 test('keeps change-list bulk actions on one line at the minimum window width', async ({ page }) => {
@@ -8142,13 +8147,16 @@ test('revision filters match previous paths and preserve numeric order as the qu
     git.commitDetails.update((details: any) => ({ ...details, files: [
       { path: 'new/item10.txt', previousPath: 'old/item10.txt', status: 'R', additions: 0, deletions: 0 },
       { path: 'new/item2.txt', previousPath: 'old/item2.txt', status: 'R', additions: 0, deletions: 0 },
+      { path: 'new/name.txt', previousPath: 'old/title.txt', status: 'R100', additions: 0, deletions: 0 },
       { path: 'other.txt', previousPath: null, status: 'M', additions: 1, deletions: 0 },
     ] }));
   });
   const filter = panel.getByRole('searchbox', { name: 'Filter changed files' });
-  const two = 'old/item2.txt renamed to new/item2.txt';
-  const ten = 'old/item10.txt renamed to new/item10.txt';
+  const two = 'old/item2.txt moved to new/item2.txt';
+  const ten = 'old/item10.txt moved to new/item10.txt';
+  await expect(file('old/title.txt renamed to new/name.txt')).toBeVisible();
   await filter.fill('old/item');
+  await expect(panel.locator('.commit-file')).toHaveCount(2);
   await expect(panel.locator('.commit-file').first()).toHaveAttribute('aria-label', 'Open diff for ' + two);
   await expect(file(ten)).toBeVisible();
   await expect(file('other.txt')).toHaveCount(0);

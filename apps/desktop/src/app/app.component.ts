@@ -187,7 +187,7 @@ import {
 } from './reference-summary';
 import { createBranchPickerSearch, indexBranchPicker, isQualifiedBranchSearch } from './branch-picker';
 import { orderBranchesCurrentFirst } from './branch-order';
-import { describeWorkingTreeStatus } from './working-tree-status';
+import { workingTreeStatusBadge } from './working-tree-status';
 import { buildRemoteNameOrder, compareRemoteNames } from './remote-order';
 import { PULL_STRATEGY_LABEL, type PullStrategy } from './pull-strategy';
 import { ResizePointer } from './resize-pointer';
@@ -8601,9 +8601,7 @@ export class AppComponent implements OnInit, OnDestroy {
     return !query || filePathMatches(query, path, previousPath);
   }
 
-  protected statusDescription(entry: WorkingTreeEntry, staged: boolean): string {
-    return describeWorkingTreeStatus(entry, staged);
-  }
+  protected readonly workingTreeStatusBadge = workingTreeStatusBadge;
 
   protected toggleWorkingTreeEntryStaged(entry: WorkingTreeEntry, staged: boolean, repositoryPath: string): void {
     const status = staged ? entry.indexStatus : entry.worktreeStatus;
@@ -14336,6 +14334,12 @@ export class AppComponent implements OnInit, OnDestroy {
     const returnFocus = this.fileContextMenuReturnFocus;
     // Preparation can take time or refuse without opening a dialog.
     this.dismissFileActionMenu(true);
+    if (menu.renameSource !== undefined) {
+      if (menu.renameSource && menu.renameRepositoryPath === this.git.repository()?.path) {
+        void this.requestBulkDiscard(false, returnFocus ?? undefined, [menu.renameSource, menu.path]);
+      }
+      return;
+    }
     void this.requestSingleDiscard(menu.path, menu.untracked, returnFocus);
   }
 
@@ -14388,13 +14392,16 @@ export class AppComponent implements OnInit, OnDestroy {
     }, { injector: this.injector });
   }
 
-  protected async requestBulkDiscard(selected = false, returnFocus?: HTMLElement): Promise<void> {
+  protected async requestBulkDiscard(selected = false, returnFocus?: HTMLElement, move?: [string, string]): Promise<void> {
     const repositoryId = this.git.activeRepositoryId();
     if (!repositoryId || this.git.busy()) return;
     const checkout = this.fileActionCheckout();
     const generation = ++this.fileActionGeneration;
     const selection = selected ? this.selectedDiscardPaths() : null;
-    const paths = selected ? this.selectedEligibleDiscardPaths() : null;
+    if (move && this.git.renameSourceForPath(move[1], false) !== move[0]) return;
+    const destinations = selected ? new Set(this.selectedEligibleDiscardPaths()) : null;
+    const paths = move ?? (destinations ? this.unstagedEntries().filter(entry => destinations.has(entry.path))
+      .flatMap(entry => entry.worktreeStatus === 'R' && entry.previousPath ? [entry.previousPath, entry.path] : [entry.path]) : null);
     if (selected && !paths?.length) return;
     const preview = await this.git.previewDiscard(paths);
     if (checkout !== this.fileActionCheckout() || generation !== this.fileActionGeneration
@@ -14405,8 +14412,8 @@ export class AppComponent implements OnInit, OnDestroy {
     const selectionChanged = preview && paths && !this.discardPreviewMatchesSelection(
       paths, [...preview.paths, ...preview.blockedPaths, ...preview.skippedPaths],
     );
-    if (!preview || selectionChanged) {
-      if (selectionChanged) {
+    if (!preview || selectionChanged || (move && (preview.blockedPaths.length || preview.skippedPaths.length))) {
+      if (preview) {
         this.git.releaseDiscardPreview(repositoryId, preview.token);
         this.git.error.set('The discard preview no longer matches your selection. No files were discarded. Refresh and review your selection again.');
       }
@@ -14701,6 +14708,11 @@ export class AppComponent implements OnInit, OnDestroy {
   protected requestDiscardEntry(entry: WorkingTreeEntry, event: MouseEvent): void {
     event.stopPropagation();
     if (entry.conflicted || this.isUntrackedDirectory(entry)) return;
+    if (entry.worktreeStatus === 'R') {
+      if (entry.previousPath) void this.requestBulkDiscard(false,
+        event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined, [entry.previousPath, entry.path]);
+      return;
+    }
     void this.requestSingleDiscard(entry.path, entry.indexStatus === '?',
       event.currentTarget instanceof HTMLElement ? event.currentTarget : null);
   }
@@ -14789,7 +14801,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   protected async requestIgnoreFile(patternKind: 'file' | 'extension' | 'directory'): Promise<void> {
     const menu = this.fileContextMenu();
-    if (!menu || menu.staged) return;
+    if (!menu || menu.staged || menu.renameSource !== undefined) return;
     const returnFocus = this.fileContextMenuReturnFocus;
     this.dismissFileActionMenu();
     if (menu.untracked && patternKind === 'file') {

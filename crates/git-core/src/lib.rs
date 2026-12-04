@@ -295,10 +295,12 @@ pub use operation_recovery::{
     operation_recoveries, prepare_reset, preserve_operation, restore_operation_branch,
 };
 pub use worktree_actions::{WorktreeMove, WorktreeRepair, move_worktree, repair_worktree};
+mod commit_file_moves;
 mod commit_template;
 mod git_failure_hints;
 mod history_walk;
 mod integrity;
+mod unstaged_moves;
 pub use integrity::{IntegrityReport, inspect_integrity};
 mod branch_comparison;
 mod reference_actions;
@@ -1568,7 +1570,7 @@ fn snapshot_with_options(
         // The complete first file list is published with this snapshot, not
         // checked by a second status IPC. Bracket its read with HEAD samples.
         let head_before = (untracked_files == "normal").then(|| read_snapshot_head(path));
-        let status = read_status_with_limit_mode(path, status_limit, untracked_files)?;
+        let status = display_status(path, status_limit, untracked_files)?;
         let snapshot = snapshot_with_status(
             path,
             commit_limit,
@@ -7494,7 +7496,8 @@ pub fn commit_details(path: &Path, oid: &str) -> Result<CommitDetails, AppError>
             "diff-tree",
             "--root",
             "--no-commit-id",
-            "--name-status",
+            "--raw",
+            "--no-abbrev",
             "-r",
             "-z",
             "--find-renames",
@@ -7526,7 +7529,11 @@ pub fn commit_details(path: &Path, oid: &str) -> Result<CommitDetails, AppError>
     if !stats_output_truncated {
         ensure_success("read the file statistics in that commit", &stats_output)?;
     }
-    let mut files = parse_commit_files_with_stats(&files_output.stdout, &stats_output.stdout);
+    let mut files = commit_file_moves::committed_files(
+        &files_output.stdout,
+        &stats_output.stdout,
+        !files_output_truncated,
+    );
     let files_truncated =
         files_output_truncated || stats_output_truncated || files.len() > MAX_COMMIT_FILES;
     files.truncate(MAX_COMMIT_FILES);
@@ -9284,14 +9291,24 @@ pub fn status_with_entry_limit(
     path: &Path,
     entry_limit: usize,
 ) -> Result<RepositoryStatus, AppError> {
-    read_status_with_limit(path, entry_limit)
+    display_status(path, entry_limit, "all")
 }
 
 pub fn status_with_entry_limit_fast(
     path: &Path,
     entry_limit: usize,
 ) -> Result<RepositoryStatus, AppError> {
-    read_status_with_limit_mode(path, entry_limit, "normal")
+    display_status(path, entry_limit, "normal")
+}
+
+fn display_status(
+    path: &Path,
+    limit: usize,
+    untracked: &str,
+) -> Result<RepositoryStatus, AppError> {
+    let mut status = read_status_with_limit_mode(path, limit, untracked)?;
+    unstaged_moves::group(path, &mut status, limit);
+    Ok(status)
 }
 
 #[derive(Debug, Serialize, specta::Type)]
@@ -19708,6 +19725,75 @@ exec "$KHRONOS_REVIEWED_PUSH_REAL_GIT" "$@"
             .expect("read renamed file diff");
         assert!(diff.patch.contains("rename from old name.txt"));
         assert!(diff.patch.contains("rename to new name.txt"));
+    }
+
+    #[test]
+    fn commit_directory_move_never_counts_exact_added_and_deleted_sides_twice() {
+        let repo = TestRepository::new();
+        fs::create_dir(repo.path.join("old")).unwrap();
+        repo.write("old/settings.json", "{\"port\":443}\n");
+        repo.write("old/readme.txt", "unrelated old bytes\n");
+        stage_all(&repo.path).unwrap();
+        commit(&repo.path, "Before").unwrap();
+        fs::create_dir(repo.path.join("new")).unwrap();
+        fs::rename(
+            repo.path.join("old/settings.json"),
+            repo.path.join("new/settings.json"),
+        )
+        .unwrap();
+        fs::remove_file(repo.path.join("old/readme.txt")).unwrap();
+        repo.write("new/readme.txt", "different file\n");
+        stage_all(&repo.path).unwrap();
+        commit(&repo.path, "Move settings").unwrap();
+        let raw = run_git(
+            &repo.path,
+            &[
+                "diff-tree",
+                "-r",
+                "-z",
+                "--raw",
+                "--no-abbrev",
+                "--no-renames",
+                "--no-commit-id",
+                "HEAD",
+            ],
+        )
+        .unwrap();
+        let oid = snapshot(&repo.path).unwrap().head_oid.unwrap();
+        for files in [
+            commit_file_moves::committed_files(&raw.stdout, b"", true),
+            commit_details(&repo.path, &oid).unwrap().files,
+        ] {
+            assert_eq!(files.len(), 3);
+            let moved = files
+                .iter()
+                .find(|f| f.path == "new/settings.json")
+                .unwrap();
+            assert_eq!(moved.status, "R100");
+            assert_eq!(moved.previous_path.as_deref(), Some("old/settings.json"));
+            assert_eq!((moved.additions, moved.deletions), (Some(0), Some(0)));
+            assert!(
+                files
+                    .iter()
+                    .any(|f| f.path == "old/readme.txt" && f.status == "D")
+            );
+            assert!(
+                files
+                    .iter()
+                    .any(|f| f.path == "new/readme.txt" && f.status == "A")
+            );
+            assert!(
+                commit_file_diff(
+                    &repo.path,
+                    &oid,
+                    &moved.path,
+                    moved.previous_path.as_deref()
+                )
+                .unwrap()
+                .patch
+                .contains("rename from old/settings.json")
+            );
+        }
     }
 
     #[test]

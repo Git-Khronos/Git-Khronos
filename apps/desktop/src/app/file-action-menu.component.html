@@ -27,11 +27,13 @@
   @if (!menu.conflicted && !menu.staged) {
     <div class="context-divider"></div>
     <button class="danger-item" type="button" role="menuitem" [disabled]="busy()" (click)="choose('discard')"><span><gk-icon name="trash" [size]="13" /></span>Discard changes…</button>
+    @if (menu.renameSource === undefined) {
     <div class="context-divider"></div>
     <div class="context-subheading">Ignore</div>
     <button type="button" role="menuitem" [disabled]="busy()" (click)="choose('ignore-file')"><span><gk-icon name="file" [size]="13" /></span>Ignore file{{ menu.untracked ? '' : ' and stop tracking…' }}</button>
     <button type="button" role="menuitem" [disabled]="busy() || !hasExtension()" (click)="choose('ignore-extension')"><span><gk-icon name="file" [size]="13" /></span>Ignore all with this extension{{ menu.untracked ? '…' : ' and stop tracking…' }}</button>
     <button type="button" role="menuitem" [disabled]="busy() || !hasParentDirectory()" (click)="choose('ignore-directory')"><span><gk-icon name="folder-git" [size]="13" /></span>Ignore directory{{ menu.untracked ? '…' : ' and stop tracking…' }}</button>
+    }
   }
 } @else {
   @let menu = request.value;

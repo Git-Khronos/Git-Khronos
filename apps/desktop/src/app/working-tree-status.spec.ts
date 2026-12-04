@@ -1,7 +1,7 @@
 import type { RepositoryStatus, WorkingTreeEntry } from '@git-khronos/contracts';
 import { describe, expect, it } from 'vitest';
 import {
-  describeWorkingTreeStatus,
+  workingTreeStatusBadge,
   predictDiscardPath,
   predictStageAll,
   predictStagePath,
@@ -208,8 +208,9 @@ describe('preserveUntrackedEntries', () => {
   });
 });
 
-describe('describeWorkingTreeStatus', () => {
+describe('workingTreeStatusBadge', () => {
   it('explains staged, unstaged, untracked and conflicted letters', () => {
+    const describeWorkingTreeStatus = (entry: WorkingTreeEntry, staged: boolean) => workingTreeStatusBadge(entry, staged).description;
     expect(describeWorkingTreeStatus(entry('a.ts', ' M'), false)).toBe('Modified, not staged yet');
     expect(describeWorkingTreeStatus(entry('a.ts', 'MD'), false)).toBe('Deleted, not staged yet');
     expect(describeWorkingTreeStatus(entry('a.ts', 'A '), true)).toBe('Added, staged for the next commit');

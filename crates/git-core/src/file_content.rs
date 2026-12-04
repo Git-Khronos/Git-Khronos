@@ -260,23 +260,34 @@ pub fn read_file_content(
     cancellation: &CancellationToken,
 ) -> Result<FileContent, AppError> {
     validate_file(file)?;
+    if cancellation.is_cancelled() {
+        return Err(operation_cancelled());
+    }
+    git_cancellation::with(Some(cancellation), || match location {
+        FileContentLocation::WorkingTree => {
+            read_working_at_root(&worktree_root(path)?, file, cancellation)
+        }
+        _ => entry(path, file, location),
+    })
+}
+
+/// The caller resolved this checkout with `worktree_root`, once per batch.
+pub(super) fn read_working_at_root(
+    root: &Path,
+    file: &str,
+    cancellation: &CancellationToken,
+) -> Result<FileContent, AppError> {
+    validate_file(file)?;
     #[cfg(windows)]
-    if matches!(location, FileContentLocation::WorkingTree)
-        && Path::new(file)
-            .components()
-            .any(|part| repository_files::unsafe_windows_component(part.as_os_str()))
+    if Path::new(file)
+        .components()
+        .any(|part| repository_files::unsafe_windows_component(part.as_os_str()))
     {
         return Err(refused(
             "Choose a regular Windows file name outside Git metadata.",
         ));
     }
-    if cancellation.is_cancelled() {
-        return Err(operation_cancelled());
-    }
-    git_cancellation::with(Some(cancellation), || match location {
-        FileContentLocation::WorkingTree => worktree::read(path, file, cancellation),
-        _ => entry(path, file, location),
-    })
+    worktree::read(root, file, cancellation)
 }
 
 pub(super) fn worktree_root(path: &Path) -> Result<PathBuf, AppError> {
@@ -431,8 +442,7 @@ pub(crate) mod worktree {
         file: &str,
         cancellation: &CancellationToken,
     ) -> Result<FileContent, AppError> {
-        let root_path = worktree_root(path)?;
-        let root = absolute(&root_path)?;
+        let root = absolute(path)?;
         let relative = Path::new(file);
         let parent = relative.parent().unwrap_or(Path::new(""));
         let name = relative
@@ -503,7 +513,7 @@ pub(crate) mod worktree {
         if cancellation.is_cancelled() {
             return Err(operation_cancelled());
         }
-        let current_root = absolute(&root_path)?;
+        let current_root = absolute(path)?;
         let original_metadata = fs::File::from(root.try_clone().map_err(io_error)?)
             .metadata()
             .map_err(io_error)?;
