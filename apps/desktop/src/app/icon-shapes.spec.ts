@@ -52,6 +52,8 @@ const originalGeometry: Record<IconName, string> = {
   "eye-off": "00f0b1a3d4fce3e3a1f3f7bc239eec2eee4d2ffc99ac18c86b9193e968432f61",
   "trash": "cc8dedad699bc36c8eb7fbf60f0e5987b4d725419786aff96701be98d4c336df",
   "file": "532459db48f0a65b7509fcf1d66f7bee6f89aadcf5c6d61058dfe25eb1ab15eb",
+  "file-add": "e957e1bee1d9217254cbc9e74adf52829ea383123148f1ae1d6dc79b811a21c7",
+  "move": "f951b784cafa37236b41c3e6477dfdf1f117a9ccdaf35cdf0aa9b200c600a96f",
   "cherry-pick": "94e0270aa7763ae398e28523b14bc0ea1bda2d4fc59677055b3e1f1d9abb2901",
   "revert": "93bc0cb0ba612f14740341eacfc6cb58b974f797ede9169c7c916680d0b96757",
   "reset": "6e4b04b830c577261e2a98ef1d356a3bcddcb16a50957d7ec35df01769ec8968",
