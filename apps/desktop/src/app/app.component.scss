@@ -303,7 +303,7 @@
 .file-status[data-status='D'] { color: var(--danger); }
 .file-status[data-status='U'] { color: color-mix(in srgb, var(--danger) 58%, var(--text)); }
 .file-status[data-status='R'] { color: color-mix(in srgb, var(--purple) 62%, var(--text)); }
-@container (max-width: 300px) {
+@container (max-width: 355px) {
   .file-row:has(.stage-box) { --file-columns: 17px minmax(0, 1fr); --path-column: 2; padding-block: 0; }
   .file-row:has(.discard-selection) { --path-column: 3; }
   .file-row:has(.stage-box) > * { grid-row: 1; }
