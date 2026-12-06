@@ -126,6 +126,13 @@ try {
       await save();
     }
   }
+  let freshMs = 0, watchMs = report.setup.watchReadyMs;
+  report.cumulativeFeedback = Array.from({ length: pairs }, (_, i) => {
+    const samples = report.samples.filter(sample => sample.pair === i + 1);
+    freshMs += samples.find(sample => sample.mode === 'fresh').feedbackMs;
+    watchMs += samples.find(sample => sample.mode === 'watch').feedbackMs;
+    return { edits: i + 1, freshMs, watchIncludingStartupMs: watchMs, savingMs: freshMs - watchMs };
+  });
   report.status = 'passed';
 } catch (e) {
   report.status = 'failed';

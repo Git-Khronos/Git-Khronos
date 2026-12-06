@@ -66,6 +66,17 @@ cost. The polling interval (100 ms after each unsuccessful request) is part
 of observed developer feedback, not a pure compiler timing. A single smoke
 pair demonstrates correctness only.
 
+`cumulativeFeedback` adds the observed feedback intervals through each edit
+for each mode, charging watch startup once. Positive `savingMs` means the
+watch loop has paid for its startup on this sequence. Neither column includes
+copying the benchmark fixture, developer typing time, or the other mode's runs.
+
+In one six-pair Linux run, the first fresh edit took 24.33 s versus 25.98 s
+with watch startup included. After two edits the totals were 46.07 s fresh
+and 29.60 s watched; after six they were 141.01 s and 45.88 s. Use the
+[local watch loop](../CONTRIBUTING.md#local-checks) when iterating; keep
+fresh-server qualification separate. The break-even count is host-dependent.
+
 The watch process and test commands are owned process groups. Playwright owns
 its fresh server and browser. Normal completion, test failures, SIGINT and
 SIGTERM trigger cleanup; the runner removes the scratch copies, caches, and
