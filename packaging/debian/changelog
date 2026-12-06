@@ -1,3 +1,16 @@
+git-khronos (0.2.0) unstable; urgency=medium
+
+  * Browse GitHub Actions runs in the CI/CD sidebar and open hosted
+    repositories from individual remotes.
+  * Explore JSON changes in a foldable viewer, show exact file moves once,
+    and load large commit previews more responsively.
+  * Offer reviewed resets from branch tip menus and support safe discard
+    in linked worktrees. Keep file deletion bound to the reviewed checkout.
+  * Hide working-directory rows in bare repositories and preserve keyboard
+    focus when retrying a Git manual link.
+
+ -- Maurizio Casciano <maurizio.casciano@eng.it>  Sun, 06 Dec 2026 23:03:10 +0100
+
 git-khronos (0.1.11) unstable; urgency=medium
 
   * Improve in-app update authorization on WSLg with Alacritty. The
