@@ -15,8 +15,9 @@ workflows run in the packaged desktop application—not merely in a browser mock
    is the latest published Debian release as of 2026-12-02. The installed
    0.1.10-to-0.1.11 manual in-app upgrade passed on an Ubuntu 26.04 desktop,
    including cancellation at the OS prompt, retry, and workspace restoration
-   after restart. Automatic installation and interruption after the package
-   manager starts remain separate gates.
+   after restart. Automatic installation and recovery after stopping dpkg
+   before unpack also passed for those archives. Power loss during unpack
+   or configuration remains unqualified.
 3. **Finish desktop and hosted authentication qualification.** The installed
    Ubuntu 26.04 desktop launcher passed, and the user confirmed that the
    actual Windows-pinned WSLg shortcut drew the app and accepted keyboard and

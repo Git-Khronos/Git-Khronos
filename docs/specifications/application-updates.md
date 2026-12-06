@@ -6,8 +6,8 @@ The live feed and both publisher signatures verified. On a disposable Ubuntu
 26.04 XFCE desktop, exact installed public 0.1.10 verified and installed
 0.1.11 through the app and a real OS authorization prompt, then restored the
 workspace on relaunch. Dismissing an earlier authorization left 0.1.10 intact
-and allowed manual retry. This does not cover automatic installation or
-interruption after dpkg starts. See
+and allowed manual retry. Separate [installed VM evidence](#installed-upgrade-and-interruption-after-dpkg-starts)
+covers automatic installation and a pre-unpack interruption. See
 [production readiness](../production-readiness.md#december-stabilization-gate--2026-12-02)
 for the archive identities and remaining gates. The earlier
 [app-driven WSL rehearsal](#published-018-and-app-driven-wsl-rehearsal)
@@ -606,6 +606,18 @@ Downloading or installing the second release by hand does not pass this check.
 Neither does validating just the manifest or testing the offline updater.
 
 #### Installed upgrade and interruption after dpkg starts
+
+**Retained installed results (public 0.1.10 → 0.1.11).** Independent Ubuntu
+26.04 XFCE VM overlays exercised automatic installation and interruption.
+The automatic case required only opt-in and normal OS authorization. After
+restart, the running binary matched the installed binary and the open
+workspace and Git fixture were preserved. In the second case dpkg had started
+but was stopped before unpack. The old package remained configured, and the
+reopened app did not replay the attempt during 59 seconds of observation.
+After explicit OS repair, inspection retired the receipt and the Git fixture
+still matched. Local evidence: `target/local-review/signed-automatic-upgrade.X6JOLm/`.
+This is not a power cut during unpack or configuration; steps 3–4 below
+remain outstanding for that case.
 
 **2026-12-04 preflight; neither installed case ran.** Both retained public
 amd64 archives (0.1.10 and 0.1.11) matched the [published
