@@ -101,6 +101,7 @@ export class JsonPreviewComponent {
   private readonly host = viewChild.required<ElementRef<HTMLElement>>('host');
   private readonly nonce = inject(CSP_NONCE, { optional: true });
   private editor?: EditorView;
+  private copyGeneration = 0;
 
   constructor() {
     afterRenderEffect(cleanup => {
@@ -112,7 +113,7 @@ export class JsonPreviewComponent {
       places.mode = mode;
       this.lines.set(editor.state.doc.lines);
       this.copyStatus.set('');
-      cleanup(() => { places[mode] = capture(); editor.destroy(); this.editor = undefined; });
+      cleanup(() => { ++this.copyGeneration; places[mode] = capture(); editor.destroy(); this.editor = undefined; });
     });
   }
   protected fold(): void { if (this.editor) foldAll(this.editor); }
@@ -143,7 +144,11 @@ export class JsonPreviewComponent {
   }
   protected copyOriginal(): void { void this.copy(this.media().jsonText!, 'Original source copied.'); }
   private async copy(text: string, success: string): Promise<void> {
-    try { await navigator.clipboard.writeText(text); this.copyStatus.set(success); }
-    catch { this.copyStatus.set('Clipboard unavailable.'); }
+    const request = ++this.copyGeneration;
+    this.copyStatus.set('');
+    let message = success;
+    try { await navigator.clipboard.writeText(text); }
+    catch { message = 'Clipboard unavailable.'; }
+    if (request === this.copyGeneration) this.copyStatus.set(message);
   }
 }

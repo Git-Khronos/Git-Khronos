@@ -490,6 +490,31 @@ test('formatted and original JSON preserve syntax colors and copy the exact blob
   expect(await page.evaluate(() => (window as any).__jsonCopy)).toBe(jsonText);
 });
 
+test('JSON copy feedback belongs to the latest click in the same presentation', async ({ page }) => {
+  await prepare(page, { ...raster(), state: 'text', path: 'example.json', raster: null, dataUrl: null, jsonText: '{"a":1}' } as any);
+  const preview = page.getByRole('region', { name: 'After JSON preview' });
+  const status = preview.locator('footer').getByRole('status');
+  await page.evaluate(() => {
+    const replies: Array<(ok: boolean) => void> = (window as any).__copyReplies = [];
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: () => new Promise<void>((resolve, reject) => replies.push(ok => ok ? resolve() : reject(new Error('Denied')))),
+    } });
+  });
+  const source = preview.getByRole('button', { name: 'Copy original JSON source' });
+  await source.click();
+  await preview.getByRole('button', { name: 'Copy pointer' }).click();
+  await page.evaluate(() => (window as any).__copyReplies[1](true));
+  await expect(status).toHaveText('JSON Pointer copied.');
+  await page.evaluate(() => (window as any).__copyReplies[0](false));
+  await expect(status).toHaveText('JSON Pointer copied.');
+
+  await source.click();
+  await preview.getByRole('button', { name: 'Original', exact: true }).click();
+  await expect(preview.getByRole('textbox').locator('.cm-line')).toHaveCount(1);
+  await page.evaluate(() => (window as any).__copyReplies[2](true));
+  await expect(status).toBeEmpty();
+});
+
 test('JSON change navigation reveals folded fields and copies their escaped pointers', async ({ page }) => {
   const side = (jsonText: string) => ({ ...raster(), state: 'text', path: 'cfg.json', raster: null, dataUrl: null, jsonText } as any);
   await prepare(page, side('{"svc":{"a/b~c":{"limit":5,"added":false}}}'), 'ready',
