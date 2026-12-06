@@ -223,8 +223,12 @@ test('signed submission pins the candidate and dispatches only the verified publ
   };
   await writeFile(join(bin, 'git'), `#!/bin/sh
 set -eu
-test "$*" = 'ls-remote --exit-code https://github.com/Git-Khronos/Git-Khronos.git refs/tags/v0.1.6^{}'
-printf '%s\\trefs/tags/v0.1.6^{}\\n' "$REMOTE_COMMIT"
+test "$*" = 'ls-remote --exit-code https://github.com/Git-Khronos/Git-Khronos.git refs/tags/v0.1.6 refs/tags/v0.1.6^{}'
+if [ "$TAG_KIND" = annotated ]; then
+  printf '%s\\trefs/tags/v0.1.6\\n%s\\trefs/tags/v0.1.6^{}\\n' '${head}' "$REMOTE_COMMIT"
+else
+  printf '%s\\trefs/tags/v0.1.6\\n' "$REMOTE_COMMIT"
+fi
 `, { mode: 0o700 });
   await writeFile(join(bin, 'minisign'), `#!/bin/sh
 set -eu
@@ -239,13 +243,14 @@ test "$*" = 'workflow run publish-signed-debian.yml --repo github.com/Git-Khrono
 cat > "$CAPTURED"
 `, { mode: 0o700 });
   const script = fileURLToPath(new URL('./submit-signed-debian-release.sh', import.meta.url));
-  const invoke = (remoteCommit = commit, verifiedComment = comment) => spawnSync('bash', [script, root], {
+  const invoke = (remoteCommit = commit, verifiedComment = comment, tagKind = 'annotated') => spawnSync('bash', [script, root], {
     encoding: 'utf8', env: { ...process.env, HOME: root, PATH: bin + delimiter + process.env.PATH,
-      REMOTE_COMMIT: remoteCommit, VERIFIED_COMMENT: verifiedComment, CAPTURED: captured },
+      REMOTE_COMMIT: remoteCommit, TAG_KIND: tagKind, VERIFIED_COMMENT: verifiedComment, CAPTURED: captured },
   });
   assert.match(invoke().stderr, /Run task sign/);
   const encoded = await sign();
   assert.match(invoke(head).stderr, /tag no longer identifies/);
+  assert.match(invoke(head, comment, 'lightweight').stderr, /tag no longer identifies/);
   assert.match(invoke(commit, comment.replace('version:0.1.6', 'version:0.1.7')).stderr, /authenticated filename or version/);
   await sign(minisig + 'appended fixture data\n');
   assert.match(invoke().stderr, /extra data/);
@@ -258,6 +263,8 @@ cat > "$CAPTURED"
   await writeFile(packagePath, bytes);
   const result = invoke();
   assert.equal(result.status, 0, result.stderr);
+  const lightweight = invoke(commit, comment, 'lightweight');
+  assert.equal(lightweight.status, 0, lightweight.stderr);
   assert.match(result.stdout, /Submitted v0\.1\.6 for protected publication/);
   assert.ok(!result.stdout.includes(encoded));
   assert.deepEqual(JSON.parse(await readFile(captured, 'utf8')), {

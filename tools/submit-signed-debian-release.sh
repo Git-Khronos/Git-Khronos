@@ -25,9 +25,14 @@ run="$(jq -er '.runId | strings' "$candidate/candidate.json")"
 [[ "$run" =~ ^[1-9][0-9]{0,15}$ ]] || { echo 'Invalid candidate run ID.' >&2; exit 1; }
 commit="$(jq -er '.commit | strings' "$candidate/candidate.json")"
 node "$tools/check-debian-candidate-run.mjs" "$directory/candidate-run.json" "$run" "$candidate/candidate.json" "$tag" "$commit"
-remote_tag="$(git ls-remote --exit-code https://github.com/Git-Khronos/Git-Khronos.git "refs/tags/$tag^{}")"
-if [[ "$remote_tag" != "$commit"$'\t'"refs/tags/$tag^{}" ]]; then
-  echo 'The official annotated tag no longer identifies the qualified commit.' >&2
+tag_ref="refs/tags/$tag"
+if ! refs="$(git ls-remote --exit-code https://github.com/Git-Khronos/Git-Khronos.git "$tag_ref" "$tag_ref^{}")"; then
+  echo "Could not resolve the official release tag $tag." >&2
+  exit 1
+fi
+remote_commit="$(awk -v ref="$tag_ref" '$2 == ref { raw=$1 } $2 == ref "^{}" { peeled=$1 } END { print peeled ? peeled : raw }' <<< "$refs")"
+if [[ "$remote_commit" != "$commit" ]]; then
+  echo 'The official release tag no longer identifies the qualified commit.' >&2
   exit 1
 fi
 
