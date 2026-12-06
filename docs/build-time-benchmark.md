@@ -77,6 +77,18 @@ bytes on the post-generation rerun, and rebuilding after a master SVG edit.
 This checksum control used the earlier real build receipts; it did not time
 a new compiler run. See `target/build-time-benchmark/xml-input-proof/`.
 
+**Fixed real-package run:** `post-cold-xml-08e04f3b` built from empty
+workspace caches at `08e04f3b745f19a0dee93395b921c469bc55e76f`. The
+post-cold check and unchanged command both verified and reused the **first**
+archive (`f1a67853…`) and identical receipt bytes (`197aef9f…`). The HTML
+edit changed the packaged executable and archive (`f889d843…`) without
+changing the backend fingerprint. The Rust edit changed both the backend
+fingerprint and archive (`66d9f8cf…`), kept the same renderer index hash and
+replayed the nested Nx task. Only that archive's `/usr/bin/git-khronos`
+contained the native probe. All three archive hashes matched the receipts.
+The private source tree was removed. This run overlapped other functional
+work: it verifies execution and reuse, **not** a wall-time improvement.
+
 ### Choosing an edit loop
 
 The earlier single-cycle logs above separate compiler work from package checks:
