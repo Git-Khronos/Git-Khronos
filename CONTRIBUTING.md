@@ -23,6 +23,9 @@ not relax acceptance or publication checks.
 
 ## Local checks
 
+See [Repeatable performance benchmarks](docs/performance-benchmarks.md) for
+desktop startup, commit previews, wrapped scrolling, test feedback and build time.
+
 ```bash
 pnpm install
 pnpm check
