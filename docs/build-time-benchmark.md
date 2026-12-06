@@ -66,6 +66,17 @@ outputs, not arbitrary XML or the master SVG. An actual source, generator
 recipe or dependency change still counts. Neither receipt validation nor final
 payload verification changed.
 
+As a checksum control, applying the archived patches to a disposable clone
+reproduced all five old receipt checksums and backend fingerprints. With
+only the new Task exclusions, the cold, post-cold and unchanged source
+checksums were identical (`16c70e62…`), but the renderer (`6186eb93…`) and
+native edit (`427bc955…`) each changed it. Adding all generated icons and
+schemas instead of just those XML files gave the same result. The eight
+targeted package tests included a fresh Task build fixture, identical receipt
+bytes on the post-generation rerun, and rebuilding after a master SVG edit.
+This checksum control used the earlier real build receipts; it did not time
+a new compiler run. See `target/build-time-benchmark/xml-input-proof/`.
+
 ### Choosing an edit loop
 
 The earlier single-cycle logs above separate compiler work from package checks:
