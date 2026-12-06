@@ -650,8 +650,9 @@ altering source coordinates, or raising the scanner budget.
 both sides of a wrapped split diff.
 
 Diagnose first-open and scrolling separately. The viewer processes the whole
-patch into rows before selecting the mounted window; syntax scanning runs
-only for mounted rows. Copying uses the full original text.
+patch into rows before selecting the mounted window. Word comparison runs
+when either side of a replacement first enters the window; both sides share
+the result. Syntax scanning runs only for mounted rows. Copying uses the full original text.
 Detailed decoration is limited to 64,000 JavaScript string
 units and 1,500 lines. A syntax line over 2,048 units or 256 scanned fragments
 falls back to plain text; two decorative SVG paths draw at most 512 mark slots,

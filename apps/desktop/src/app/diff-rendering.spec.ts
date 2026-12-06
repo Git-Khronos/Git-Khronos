@@ -4,6 +4,7 @@ import {
   MAX_DETAILED_DIFF_LINES,
   MAX_SYNTAX_LINE_CHARACTERS,
   MAX_SYNTAX_TOKENS_PER_LINE,
+  diffLineSegments,
   summarizeRenderedDiff,
   renderDiffLines,
   shouldDecorateDiff,
@@ -65,7 +66,7 @@ describe('diff presentation', () => {
 
   it('keeps exact word change boundaries after a shared prefix and across repeated words', () => {
     const segments = (before: string, after: string) =>
-      renderDiffLines(`@@ -1 +1 @@\n-${before}\n+${after}\n`).slice(1).map(line => line.segments);
+      renderDiffLines(`@@ -1 +1 @@\n-${before}\n+${after}\n`).slice(1).map(diffLineSegments);
     expect(segments('prefix a b a', 'prefix b a b')).toEqual([
       [{ text: '-prefix ', changed: false }, { text: 'a ', changed: true }, { text: 'b a', changed: false }],
       [{ text: '+prefix b a', changed: false }, { text: ' b', changed: true }],
@@ -105,12 +106,13 @@ describe('diff rendering budget', () => {
     const long = '<source & text> '.repeat(Math.ceil(MAX_DETAILED_DIFF_CHARACTERS / 15));
     const lines = renderDiffLines(`@@ -4 +8 @@\n-${long}\n+${long}after\n`);
     expect(lines[1]).toMatchObject({
-      text: '-' + long, segments: [], oldLine: 4, newLine: null, changeIndices: [0, 1],
+      text: '-' + long, oldLine: 4, newLine: null, changeIndices: [0, 1],
     });
     expect(lines[2]).toMatchObject({
-      text: '+' + long + 'after', segments: [], oldLine: null, newLine: 8, changeIndices: [0, 1],
+      text: '+' + long + 'after', oldLine: null, newLine: 8, changeIndices: [0, 1],
     });
     expect(splitRenderedDiff(lines)[1]).toMatchObject({ kind: 'pair', left: lines[1], right: lines[2] });
+    expect(lines.map(diffLineSegments)).toEqual([null, null, null]);
   });
 
   describe('syntax token budget', () => {

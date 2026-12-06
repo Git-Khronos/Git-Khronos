@@ -5,7 +5,7 @@ import { FileHistoryComponent } from './file-history.component';
 import { FileMediaComponent } from './file-media.component';
 import { IconComponent } from './icon.component';
 import { calculateVirtualWindow } from './virtual-list';
-import { type DiffLine, renderDiffLines, splitRenderedDiff, summarizeRenderedDiff, tokenizeDiffLine } from './diff-rendering';
+import { type DiffLine, diffLineSegments, renderDiffLines, splitRenderedDiff, summarizeRenderedDiff, tokenizeDiffLine } from './diff-rendering';
 
 import { DiffRowOffsets } from './diff-viewport';
 
@@ -16,7 +16,8 @@ const INITIAL_DIFF_HEIGHT = 700;
 @Pipe({ name: 'diffTokens' })
 class DiffTokensPipe {
   transform(line: DiffLine | null, path: string) {
-    return line?.segments.length ? tokenizeDiffLine(line.segments, path) : null;
+    const segments = line && diffLineSegments(line);
+    return segments ? tokenizeDiffLine(segments, path) : null;
   }
 }
 
