@@ -4651,6 +4651,9 @@ and 823 ms (699–1331 ms) on trial archive
 For 100,000 commits the medians were 794 and 793 ms. Neither fixture showed
 a repeatable gain, so the trial was reverted.
 
+For the focused commit-file preview, wrapped diff, local test-loop and build-time
+benchmarks, see [Repeatable performance benchmarks](performance-benchmarks.md).
+
 To run a fresh interleaved comparison of two reviewed packages, use a new
 output directory and avoid running package builds at the same time:
 

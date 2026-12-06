@@ -25,11 +25,13 @@ def main():
     parser.add_argument("--candidate-package", type=Path, required=True)
     parser.add_argument("--candidate-sha256", type=sha256, required=True)
     parser.add_argument("--output", type=Path, required=True, help="new directory for logs and receipts")
-    parser.add_argument("--suite", choices=("large-repo-performance", "large-diff-performance"),
+    parser.add_argument("--suite", choices=("large-repo-performance", "large-diff-performance",
+                                            "commit-preview-performance", "wrapped-diff-performance", "cold-start-performance"),
                         default="large-repo-performance")
     parser.add_argument("--samples-per-variant", type=int, default=2,
                         help="even sample count from 2 to 100; use 10+ for a median decision, 30+ for p95")
     parser.add_argument("--performance-interactions", action="store_true")
+    parser.add_argument("--commit-preview-additions", action="store_true")
     parser.add_argument("--performance-cold-process", action="store_true")
     parser.add_argument("--diagnose-startup", action="store_true", help="trace Git and compare first-row DOM observations")
     parser.add_argument("--performance-diff-settled-entry", action="store_true",
@@ -47,7 +49,9 @@ def main():
     if not 2 <= args.samples_per_variant <= 100 or args.samples_per_variant % 2:
         parser.error("--samples-per-variant must be even and between 2 and 100")
     diff = args.suite == "large-diff-performance"
-    if diff and (args.performance_cold_process or args.performance_interactions or args.diagnose_startup or args.performance_largest_first or args.performance_dirty_files is not None):
+    if args.commit_preview_additions and args.suite != "commit-preview-performance":
+        parser.error("--commit-preview-additions requires commit-preview-performance")
+    if args.suite != "large-repo-performance" and (args.performance_cold_process or args.performance_interactions or args.diagnose_startup or args.performance_largest_first or args.performance_dirty_files is not None):
         parser.error("startup and dirty-file options require large-repo-performance")
     if not diff and args.performance_diff_settled_entry:
         parser.error("--performance-diff-settled-entry requires large-diff-performance")
@@ -64,6 +68,7 @@ def main():
     shared_options = [
         flag for flag, enabled in (
             ("--performance-diff-first-input", diff),
+            ("--commit-preview-additions", args.commit_preview_additions),
             ("--performance-diff-settled-entry", args.performance_diff_settled_entry),
             ("--performance-interactions", args.performance_interactions),
             ("--performance-cold-process", args.performance_cold_process),
@@ -110,6 +115,7 @@ def main():
         result = subprocess.check_output([
             sys.executable, str(ROOT / "tools/compare-native-performance.py"),
             *(["--large-diff"] if diff else []),
+            *(["--interaction-suite", args.suite] if args.suite not in ("large-repo-performance", "large-diff-performance") else []),
             *(["--compare-graphics-compatibility"] if args.compare_graphics_compatibility else []),
             "--baseline", *reports["baseline"], "--candidate", *reports["candidate"],
         ], text=True)

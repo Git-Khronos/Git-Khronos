@@ -292,6 +292,21 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite large-diff-performance --headless" }
     },
+    "native-commit-preview-performance": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite commit-preview-performance --headless" }
+    },
+    "native-cold-start-performance": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite cold-start-performance --headless" }
+    },
+    "native-wrapped-diff-performance": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite wrapped-diff-performance --headless" }
+    },
     "native-diff-rendering": {
       "executor": "nx:run-commands",
       "cache": false,

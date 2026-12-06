@@ -223,7 +223,49 @@ def diff_measurements(data):
     return fixture, metrics
 
 
-def cohort(paths, *, large_diff=False):
+def preview_measurements(data):
+    result = data.get("commitPreviewPerformance")
+    if not isinstance(result, dict) or not re.fullmatch("[0-9a-f]{40}|[0-9a-f]{64}", str(result.get("commit"))):
+        raise ValueError("missing commit-preview fixture identity")
+    metrics = {}
+    for phase, file in (("firstFile", "first.ts"), ("nextFile", "second.ts")):
+        row = result.get(phase)
+        if not isinstance(row, dict) or row.get("path") != file:
+            raise ValueError(f"missing commit-preview observation for {file}")
+        reply = milliseconds(row.get("clickToReplyMs"))
+        dom = milliseconds(row.get("clickToHighlightMs"))
+        metrics.update({phase + "ClickToReplyMs": reply, phase + "ClickToHighlightMs": dom,
+                        phase + "ReplyToHighlightMs": milliseconds(dom - reply)})
+    return (result["commit"],), metrics
+
+
+def wrapped_measurements(data):
+    result = data.get("wrappedDiffPerformance")
+    if not isinstance(result, dict) or type(result.get("patchBytes")) is not int or not 0 < result["patchBytes"] <= 256 * 1024:
+        raise ValueError("invalid wrapped diff fixture")
+    return (result["patchBytes"],), {
+        key: milliseconds(result.get(key)) for key in ("resizeToVerifiedFrameMs", "pageDownToVerifiedFrameMs")
+    }
+
+
+def cold_start_measurements(data):
+    result = data.get("coldStartPerformance")
+    if not isinstance(result, dict) or result.get("profile") != "fresh-empty" or type(result.get("appPid")) is not int or result["appPid"] <= 1:
+        raise ValueError("missing owned fresh-profile launch")
+    session = milliseconds(result.get("launchToSessionMs"))
+    observed = milliseconds(result.get("launchToOpenActionMs"))
+    return ("fresh-empty",), {"launchToSessionMs": session, "launchToOpenActionMs": observed,
+                              "sessionToOpenActionMs": milliseconds(observed - session)}
+
+
+INTERACTION_PROBES = {
+    "cold-start-performance": ("profile", cold_start_measurements),
+    "commit-preview-performance": ("commit", preview_measurements),
+    "wrapped-diff-performance": ("patchBytes", wrapped_measurements),
+}
+
+
+def cohort(paths, *, large_diff=False, interaction_suite=None):
     identity = None
     fixtures = {}
     if len(set(path.resolve() for path in paths)) != len(paths):
@@ -238,6 +280,7 @@ def cohort(paths, *, large_diff=False):
             raise ValueError("receipt exceeds 1 MiB")
         data = json.loads(raw)
         if not isinstance(data, dict) or data.get("passed") is not True or data.get("suite") not in (
+            (interaction_suite,) if interaction_suite else
             ("large-diff-performance",) if large_diff else ("performance", "large-repo-performance")
         ):
             raise ValueError("expected a passed native performance receipt")
@@ -252,11 +295,12 @@ def cohort(paths, *, large_diff=False):
             identity = current
         elif identity != current:
             raise ValueError("each cohort must use one package checksum and performance context")
-        if large_diff:
-            fixture, metrics = diff_measurements(data)
+        if large_diff or interaction_suite:
+            measure = INTERACTION_PROBES[interaction_suite][1] if interaction_suite else diff_measurements
+            fixture, metrics = measure(data)
             fixtures.setdefault(fixture, []).append(metrics)
             if len(fixtures) != 1:
-                raise ValueError("each large-diff cohort must share the same fixture")
+                raise ValueError("each cohort must share the same fixture")
             continue
         records = {}
         if not isinstance(data.get("performance"), list):
@@ -313,9 +357,9 @@ def cohort(paths, *, large_diff=False):
     return identity, fixtures
 
 
-def compare(baseline, candidate, *, large_diff=False, graphics_compatibility=False):
-    before, before_rows = cohort(baseline, large_diff=large_diff)
-    after, after_rows = cohort(candidate, large_diff=large_diff)
+def compare(baseline, candidate, *, large_diff=False, interaction_suite=None, graphics_compatibility=False):
+    before, before_rows = cohort(baseline, large_diff=large_diff, interaction_suite=interaction_suite)
+    after, after_rows = cohort(candidate, large_diff=large_diff, interaction_suite=interaction_suite)
     if set(path.resolve() for path in baseline) & set(path.resolve() for path in candidate):
         raise ValueError("baseline and candidate must use distinct receipts")
     before_context, after_context = before[1], after[1]
@@ -353,7 +397,8 @@ def compare(baseline, candidate, *, large_diff=False, graphics_compatibility=Fal
             second = summarize([row[name] for row in candidates])
             metrics[name] = {"baseline": first, "candidate": second,
                              "delta": round(second["median"] - first["median"], 1)}
-        keys = ("patchBytes",) if large_diff else ("commits", "branches", "linkedWorktrees")
+        keys = ((INTERACTION_PROBES[interaction_suite][0],) if interaction_suite else
+                ("patchBytes",) if large_diff else ("commits", "branches", "linkedWorktrees"))
         rows.append(dict(zip(keys, fixture)) | {"metrics": metrics})
     return ({"comparisonAxis": "WEBKIT_DISABLE_COMPOSITING_MODE"} if graphics_compatibility else {}) | {
             "unit": "ms", "baselineSha256": before[0], "candidateSha256": after[0],
@@ -362,14 +407,16 @@ def compare(baseline, candidate, *, large_diff=False, graphics_compatibility=Fal
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--large-diff", action="store_true", help="compare large-diff receipts with the first-input probe")
+    suites = parser.add_mutually_exclusive_group()
+    suites.add_argument("--large-diff", action="store_true", help="compare large-diff receipts with the first-input probe")
+    suites.add_argument("--interaction-suite", choices=tuple(INTERACTION_PROBES))
     parser.add_argument("--compare-graphics-compatibility", action="store_true",
                         help="permit only the candidate compositing override with the same package and context")
     parser.add_argument("--baseline", type=Path, nargs="+", required=True)
     parser.add_argument("--candidate", type=Path, nargs="+", required=True)
     args = parser.parse_args()
     try:
-        result = compare(args.baseline, args.candidate, large_diff=args.large_diff,
+        result = compare(args.baseline, args.candidate, large_diff=args.large_diff, interaction_suite=args.interaction_suite,
                          graphics_compatibility=args.compare_graphics_compatibility)
     except (OSError, ValueError) as error:
         parser.exit(2, f"Cannot compare performance: {error}\n")

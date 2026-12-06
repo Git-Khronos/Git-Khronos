@@ -1812,6 +1812,7 @@ def main():
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
         "workspace-locate-nearby", "workspace-reopen", "feature-rebase", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "sparse-checkout",
         "stash-review", "stash-selection", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "windowed-diff-keyboard", "large-diff-performance",
+        "commit-preview-performance", "wrapped-diff-performance", "cold-start-performance",
         "watcher-checkout", "watcher-reftable", "watcher-worktree-reopen", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "first-status", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
         "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-fork-ui", "hosted-fork-remote", "ci-runs", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history",
@@ -1865,7 +1866,15 @@ def main():
                         help="Use keyboard activation instead of mouse coordinates and leave the clipboard untouched")
     parser.add_argument("--performance-diff-settled-entry", action="store_true",
                         help="Wait for two frame callbacks after opening Changed Files before the diff click")
+    parser.add_argument("--commit-preview-additions", action="store_true",
+                        help="Measure 600 added lines per file instead of 400 replacement pairs")
     args = parser.parse_args()
+    if getattr(args, "commit_preview_additions", False) and args.suite != "commit-preview-performance":
+        parser.error("--commit-preview-additions requires commit-preview-performance")
+    if args.suite in ("commit-preview-performance", "wrapped-diff-performance", "cold-start-performance") and not args.describe_runner and not (
+        args.package and getattr(args, "expect_package_sha256", None)
+    ):
+        parser.error(f"{args.suite} requires a pinned package")
     if args.suite == "windowed-diff-keyboard" and not args.describe_runner and (
         not args.package or not getattr(args, "expect_package_sha256", None)
     ):
@@ -2172,7 +2181,8 @@ def main():
                 application_env["GIT_TRACE2_EVENT"] = str((output / trace_name).resolve())
                 application_env["GIT_KHRONOS_TRACE_STARTUP_STATUS"] = "1"
                 report["startupGitTrace"] = trace_name
-            if args.suite in ("performance", "large-repo-performance", "large-diff-performance"):
+            if args.suite in ("performance", "large-repo-performance", "large-diff-performance",
+                              "commit-preview-performance", "wrapped-diff-performance", "cold-start-performance"):
                 report["performanceContext"] = {
                     "display": "private-xvfb" if args.headless else "existing-session",
                     "headlessDisplaySizePx": [screen_width, screen_height] if args.headless else None,
@@ -2183,7 +2193,11 @@ def main():
                     "scrollOffsetsPx": PERFORMANCE_SCROLL_OFFSETS,
                 }
                 report["performanceContext"].update(performance_render_overrides(application_env))
-                if args.suite == "large-diff-performance":
+                if args.suite in ("commit-preview-performance", "wrapped-diff-performance", "cold-start-performance"):
+                    del report["performanceContext"]["fixtureOrder"], report["performanceContext"]["scrollOffsetsPx"]
+                    report["performanceContext"]["probeVersion"] = 1
+                    report["performanceContext"]["installed"] = report["installedExecutable"]
+                elif args.suite == "large-diff-performance":
                     del report["performanceContext"]["fixtureOrder"], report["performanceContext"]["scrollOffsetsPx"]
                     report["performanceContext"]["trustedFirstPageDown"] = diff_first_input
                     if explicit_page_down:
@@ -2263,14 +2277,33 @@ def main():
                             owned_display=owned_display)
             report["webdriverTransport"] = "tauri-session-creation-native-session-control"
             wait_webdriver_ready(driver, process, listen_port)
+            launch_started = time.monotonic() if args.suite == "cold-start-performance" else None
             driver.start(executable)
+            if launch_started is not None:
+                session_ready = time.monotonic()
+                viewport = driver.wait("""
+                  const action = document.querySelector('gk-welcome-launcher button.welcome-open-action:not(:disabled)');
+                  if (!action || document.visibilityState !== 'visible') return null;
+                  const r = action.getBoundingClientRect();
+                  return r.width > 0 && r.height > 0 && action.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2))
+                    ? [innerWidth, innerHeight, devicePixelRatio, navigator.userAgent] : null;
+                """)
+                observed = time.monotonic()
+                report["coldStartPerformance"] = {
+                    "profile": "fresh-empty", "launchToSessionMs": (session_ready-launch_started) * 1000,
+                    "launchToOpenActionMs": (observed-launch_started) * 1000,
+                    "appPid": driver.owned_session_application_pid(),
+                }
+                report["performanceContext"]["viewport"] = viewport
             progress.enter_phase("primary-scenarios")
             expected_startup_size = getattr(args, "expect_startup_size", None)
             if qualify_file_menu_zoom and expected_startup_size is None:
                 expected_startup_size = FILE_MENU_STARTUP_SIZE
             if expected_startup_size is not None:
                 verify_startup_size(driver, expected_startup_size, report, center_on_private_display=bool(driver.owned_display))
-            if args.suite == "workspace-restore":
+            if args.suite == "cold-start-performance":
+                report["scenarios"].append("fresh-profile-cold-process-to-hit-testable-open-repository-action")
+            elif args.suite == "workspace-restore":
                 from native_workspace_edit_scenarios import saved_workspace_repository_workflow
                 repository = saved_workspace_repository_workflow(driver, fixtures, report)
                 repo_id = driver.invoke("open_repository", path=str(repository))["id"]
@@ -2568,6 +2601,12 @@ def main():
                 bisect_start_rejects_a_stale_checkout(driver, fixtures, report)
                 repository, repo_id = bisect_can_start_without_switching_dirty_checkout(
                     driver, fixtures, report, verify_dialog_focus=True)
+            elif args.suite == "commit-preview-performance":
+                from native_commit_preview_performance import commit_preview_performance
+                repository, repo_id = commit_preview_performance(driver, fixtures, report, additions=args.commit_preview_additions)
+            elif args.suite == "wrapped-diff-performance":
+                from native_wrapped_diff_performance import wrapped_diff_performance
+                repository, repo_id = wrapped_diff_performance(driver, fixtures, report)
             elif args.suite == "large-diff-performance":
                 from native_diff_line_selection_scenarios import large_plain_diff_rendering
                 repository, repo_id = large_plain_diff_rendering(

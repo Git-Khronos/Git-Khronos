@@ -64,6 +64,47 @@ class NativePerformanceComparisonTest(unittest.TestCase):
         self.assertEqual(metrics["stageConfirmedResultDomMs"]["delta"], -90)
         self.assertNotIn("stageProgressDomMs", metrics)
 
+    def test_preview_requires_matching_destinations_and_measured_reply_before_highlight(self):
+        suite = "commit-preview-performance"
+        fixture = {"commit": "b" * 40, "firstFile": {"path": "first.ts", "clickToReplyMs": 2, "clickToHighlightMs": 5},
+                   "nextFile": {"path": "second.ts", "clickToReplyMs": 1, "clickToHighlightMs": 2}}
+        def report(name):
+            return self.report(name, suite=suite, commitPreviewPerformance=fixture)
+        baseline = report("a")
+        self.assertEqual(COMPARE([baseline], [report("b")], interaction_suite=suite)["fixtures"][0]
+                         ["metrics"]["firstFileReplyToHighlightMs"]["baseline"]["median"], 3)
+        fixture["nextFile"]["path"] = "first.ts"
+        with self.assertRaisesRegex(ValueError, "second.ts"):
+            COMPARE([baseline], [report("c")], interaction_suite=suite)
+        fixture["nextFile"].update(path="second.ts", clickToReplyMs=3)
+        with self.assertRaisesRegex(ValueError, "invalid timing"):
+            COMPARE([baseline], [report("d")], interaction_suite=suite)
+
+    def test_fresh_launch_requires_owned_process_and_ordered_readiness(self):
+        suite = "cold-start-performance"
+        sample = {"appPid": 42, "profile": "fresh-empty", "launchToSessionMs": 20, "launchToOpenActionMs": 65}
+        def launch(name, **overrides):
+            return self.report(name, suite=suite, coldStartPerformance=sample | overrides)
+        baseline = launch("a")
+        metrics = COMPARE([baseline], [launch("b")], interaction_suite=suite)["fixtures"][0]["metrics"]
+        self.assertEqual(metrics["sessionToOpenActionMs"]["baseline"]["median"], 45)
+        for overrides in ({"appPid": None}, {"profile": "restored"}, {"launchToOpenActionMs": 10}):
+            with self.subTest(overrides=overrides), self.assertRaises(ValueError):
+                COMPARE([baseline], [launch("c", **overrides)], interaction_suite=suite)
+
+    def test_wrapped_diff_requires_both_events_and_matching_fixture(self):
+        suite = "wrapped-diff-performance"
+        sample = {"patchBytes": 1000, "resizeToVerifiedFrameMs": 10, "pageDownToVerifiedFrameMs": 35}
+        def wrapped(name, **overrides):
+            return self.report(name, suite=suite, wrappedDiffPerformance=sample | overrides)
+        baseline = wrapped("a")
+        metrics = COMPARE([baseline], [wrapped("b", pageDownToVerifiedFrameMs=30)],
+                          interaction_suite=suite)["fixtures"][0]["metrics"]
+        self.assertEqual(metrics["pageDownToVerifiedFrameMs"]["delta"], -5)
+        for overrides in ({"patchBytes": 1001}, {"pageDownToVerifiedFrameMs": None}):
+            with self.subTest(overrides=overrides), self.assertRaises(ValueError):
+                COMPARE([baseline], [wrapped("c", **overrides)], interaction_suite=suite)
+
     def test_workspace_switch_keeps_first_feedback_and_destination_history_separate(self):
         before = self.report("switch-before.json")
         after = self.report("switch-after.json", "b" * 64)
