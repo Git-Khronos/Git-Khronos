@@ -590,7 +590,7 @@
     },
     "check": {
       "dependsOn": ["generate-native-icons"],
-      "inputs": ["default", "^production", "rust", "{workspaceRoot}/angular.json", "{workspaceRoot}/tsconfig*.json", "{workspaceRoot}/pnpm-lock.yaml", "{workspaceRoot}/tools/report-renderer-css-tokens*.mjs", "{workspaceRoot}/tools/cli-entry.mjs"],
+      "inputs": ["default", "^production", "rust", "{workspaceRoot}/rustfmt.toml", "{workspaceRoot}/angular.json", "{workspaceRoot}/tsconfig*.json", "{workspaceRoot}/pnpm-lock.yaml", "{workspaceRoot}/tools/report-renderer-css-tokens*.mjs", "{workspaceRoot}/tools/cli-entry.mjs"],
       "executor": "nx:run-commands",
       "options": {
         "commands": [
@@ -639,7 +639,7 @@
     },
     "renderer-unit-test": {
       "cache": true,
-      "inputs": ["default", "^production", "{workspaceRoot}/vitest.config.mts", "{workspaceRoot}/tsconfig*.json", "{workspaceRoot}/pnpm-lock.yaml", "{workspaceRoot}/tools/check-production-renderer.mjs", "{workspaceRoot}/tools/run-renderer-unit-tests.mjs", "{workspaceRoot}/tools/cli-entry.mjs"],
+      "inputs": ["default", "^production", "{workspaceRoot}/angular.json", "{workspaceRoot}/vitest.config.mts", "{workspaceRoot}/tsconfig*.json", "{workspaceRoot}/pnpm-lock.yaml", "{workspaceRoot}/tools/check-production-renderer.mjs", "{workspaceRoot}/tools/run-renderer-unit-tests.mjs", "{workspaceRoot}/tools/cli-entry.mjs"],
       "executor": "nx:run-commands",
       "options": { "command": "node tools/run-renderer-unit-tests.mjs" },
       "configurations": {
