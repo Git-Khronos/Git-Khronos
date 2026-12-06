@@ -163,6 +163,7 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
   private resizeObserver?: ResizeObserver;
   private readonly pendingOutput = new Map<string, Uint8Array[]>();
   private readonly pendingExits = new Set<string>();
+  private pendingRequestId: string | null = null;
   private resizeStartY = 0;
   private readonly resizePointer = new ResizePointer();
   private resizeStartHeight = 0;
@@ -202,45 +203,6 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
       this.error.set('Terminal sessions are available in the desktop app.');
       return;
     }
-    try {
-      this.unlistenOutput = await events.terminalOutput.listen(({ payload }) => {
-        if (this.destroyed) return;
-        const bytes = new Uint8Array(payload.data);
-        const tab = this.tabs().find((candidate) => candidate.id === payload.sessionId);
-        if (tab) tab.terminal.write(bytes);
-        else if (this.opening()) {
-          // Output can precede open_terminal's reply. Ignore sessions belonging
-          // to other repository panels once our own startup has completed.
-          const pending = this.pendingOutput.get(payload.sessionId);
-          if (pending) pending.push(bytes);
-          else this.pendingOutput.set(payload.sessionId, [bytes]);
-        }
-      });
-      if (this.destroyed) {
-        this.unlistenOutput();
-        return;
-      }
-      this.unlistenExit = await events.terminalExit.listen(({ payload }) => {
-        if (this.destroyed) return;
-        const tab = this.tabs().find((tab) => tab.id === payload.sessionId);
-        if (!tab) {
-          if (this.opening()) this.pendingExits.add(payload.sessionId);
-          return;
-        }
-        if (tab.ended) return;
-        this.tabs.update((tabs) => tabs.map((tab) => tab.id === payload.sessionId ? { ...tab, ended: true } : tab));
-        if (tab.terminal.element) tab.terminal.write(TERMINAL_EXIT_MESSAGE);
-      });
-      if (this.destroyed) {
-        this.unlistenExit();
-        return;
-      }
-    } catch (cause: unknown) {
-      this.unlistenOutput?.();
-      this.unlistenOutput = undefined;
-      this.error.set(this.errorMessage(cause));
-      return;
-    }
     this.resizeObserver = new ResizeObserver(() => {
       this.fitActive();
       const activeId = this.activeId();
@@ -252,12 +214,50 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
     await this.openTab();
   }
 
+  private async ensureListeners(): Promise<void> {
+    if (this.unlistenExit) return;
+    const output = await events.terminalOutput.listen(({ payload }) => {
+      if (this.destroyed) return;
+      const pending = this.pendingOutput.get(payload.sessionId);
+      if (pending) pending.push(new Uint8Array(payload.data));
+      else {
+        const tab = this.tabs().find((candidate) => candidate.id === payload.sessionId);
+        if (tab) tab.terminal.write(new Uint8Array(payload.data));
+        else if (this.pendingRequestId && payload.requestId === this.pendingRequestId) {
+          this.pendingOutput.set(payload.sessionId, [new Uint8Array(payload.data)]);
+        }
+      }
+    });
+    if (this.destroyed) { output(); return; }
+    this.unlistenOutput = output;
+    try {
+      const exit = await events.terminalExit.listen(({ payload }) => {
+        if (this.destroyed) return;
+        const tab = this.tabs().find((tab) => tab.id === payload.sessionId);
+        if (!tab) {
+          if (this.pendingRequestId && payload.requestId === this.pendingRequestId) this.pendingExits.add(payload.sessionId);
+          return;
+        }
+        if (tab.ended) return;
+        this.tabs.update((tabs) => tabs.map((tab) => tab.id === payload.sessionId ? { ...tab, ended: true } : tab));
+        if (!this.pendingOutput.has(tab.id)) tab.terminal.write(TERMINAL_EXIT_MESSAGE);
+      });
+      if (this.destroyed) exit();
+      else this.unlistenExit = exit;
+    } catch (cause) {
+      this.unlistenOutput?.();
+      this.unlistenOutput = undefined;
+      throw cause;
+    }
+  }
+
   ngOnDestroy(): void {
     this.destroyed = true;
     this.finishPendingRender?.();
     this.finishPendingRender = undefined;
     this.finishResize();
     this.unlistenOutput?.();
+    this.unlistenOutput = undefined;
     this.unlistenExit?.();
     this.resizeObserver?.disconnect();
     for (const tab of this.tabs()) {
@@ -329,9 +329,13 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
     let createdInput: IDisposable | undefined;
     let createdTitleChange: IDisposable | undefined;
     try {
-      const args = { repoId: this.repositoryId(), rows: 24, cols: 80 };
+      await this.ensureListeners();
+      if (this.destroyed) return;
+      this.pendingRequestId = crypto.randomUUID();
+      const args = { repoId: this.repositoryId(), rows: 24, cols: 80, requestId: this.pendingRequestId };
       const info = selectedProfile ? await ipc.open_configured_terminal({ ...args, profile: selectedProfile })
         : await ipc.open_terminal(args);
+      this.pendingRequestId = null;
       if (selectedProfile) this.profileLauncherOpen.set(false);
       nativeSession = info;
       if (this.destroyed) {
@@ -341,6 +345,8 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
       for (const id of this.pendingOutput.keys()) {
         if (id !== info.id) this.pendingOutput.delete(id);
       }
+      // The queue owns delivery until mount, even if no output preceded the reply.
+      if (!this.pendingOutput.has(info.id)) this.pendingOutput.set(info.id, []);
       const terminal = new Terminal({
         allowProposedApi: false,
         cursorBlink: true,
@@ -412,6 +418,7 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
       }
     } finally {
       this.finishPendingRender = undefined;
+      this.pendingRequestId = null;
       this.pendingOutput.clear();
       this.pendingExits.clear();
       this.opening.set(false);

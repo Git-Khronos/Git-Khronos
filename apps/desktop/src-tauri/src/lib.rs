@@ -229,6 +229,7 @@ struct TerminalSession {
 
 #[derive(Default)]
 struct TerminalLifecycle {
+    request_id: Option<String>,
     reader_finished: bool,
     reaped: bool,
     announced: bool,
@@ -256,6 +257,7 @@ struct TerminalInfo {
 #[serde(rename_all = "camelCase")]
 struct TerminalOutput {
     session_id: String,
+    request_id: Option<String>,
     data: Vec<u8>,
 }
 
@@ -263,6 +265,7 @@ struct TerminalOutput {
 #[serde(rename_all = "camelCase")]
 struct TerminalExit {
     session_id: String,
+    request_id: Option<String>,
 }
 
 #[derive(Serialize, specta::Type)]
@@ -4556,10 +4559,19 @@ fn open_terminal(
     repo_id: String,
     rows: u16,
     cols: u16,
+    request_id: Option<String>,
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<TerminalInfo, AppError> {
-    open_terminal_program(repo_id, rows, cols, TerminalLaunch::Default, app, state)
+    open_terminal_program(
+        repo_id,
+        rows,
+        cols,
+        request_id,
+        TerminalLaunch::Default,
+        app,
+        state,
+    )
 }
 
 enum TerminalLaunch {
@@ -4615,10 +4627,18 @@ fn open_terminal_program(
     repo_id: String,
     rows: u16,
     cols: u16,
+    request_id: Option<String>,
     program: TerminalLaunch,
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<TerminalInfo, AppError> {
+    if request_id.as_ref().is_some_and(|id| id.len() > 64) {
+        return Err(AppError {
+            kind: "invalidTerminalRequest".into(),
+            message: "Terminal request identifier is too long.".into(),
+            hint: None,
+        });
+    }
     let repository = state
         .repositories
         .lock()
@@ -4663,7 +4683,10 @@ fn open_terminal_program(
         "terminal-{}",
         state.next_terminal_id.fetch_add(1, Ordering::Relaxed) + 1
     );
-    let lifecycle = Arc::new(Mutex::new(TerminalLifecycle::default()));
+    let lifecycle = Arc::new(Mutex::new(TerminalLifecycle {
+        request_id: request_id.clone(),
+        ..Default::default()
+    }));
     terminals.insert(
         id.clone(),
         TerminalSession {
@@ -4686,6 +4709,7 @@ fn open_terminal_program(
                 Ok(length) => {
                     let _ = TerminalOutput {
                         session_id: output_id.clone(),
+                        request_id: request_id.clone(),
                         data: buffer[..length].to_vec(),
                     }
                     .emit(&app);
@@ -4697,6 +4721,7 @@ fn open_terminal_program(
             // handle for an explicit close retry and do not announce exit.
             let _ = TerminalOutput {
                 session_id: output_id.clone(),
+                request_id,
                 data: format!(
                     "\r\nTerminal cleanup failed: {} Close this tab to retry.\r\n",
                     error.message,
@@ -4799,14 +4824,14 @@ fn announce_terminal_exit(
     session_id: &str,
     lifecycle: &Mutex<TerminalLifecycle>,
 ) {
-    let announce = lifecycle
-        .lock()
-        .is_ok_and(|mut lifecycle| lifecycle.claim_exit());
-    if announce {
-        let _ = TerminalExit {
+    let event = lifecycle.lock().ok().and_then(|mut lifecycle| {
+        lifecycle.claim_exit().then(|| TerminalExit {
             session_id: session_id.to_owned(),
-        }
-        .emit(app);
+            request_id: lifecycle.request_id.clone(),
+        })
+    });
+    if let Some(event) = event {
+        let _ = event.emit(app);
     }
 }
 

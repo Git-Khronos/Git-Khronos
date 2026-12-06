@@ -411,24 +411,35 @@ test('a refused close discards pre-close queued input without replaying it', asy
   ]);
 });
 
-test('retains startup output and the exited state when a shell exits before its open reply', async ({ page }) => {
+async function startPendingTerminal(page: Page, failFirstExitListener = false): Promise<void> {
   await page.goto('/');
   await expect(page.locator('.commit-row').first()).toBeVisible();
-  await page.evaluate(() => {
+  await page.evaluate((failFirstExitListener) => {
     const state = window as any;
     const app = state.ng.getComponent(document.querySelector('gk-app'));
     app.git.systemInfo.set({ appVersion: 'renderer test', gitVersion: '2.50.0', gitSupported: true, minimumGitVersion: '2.39.0' });
     let nextId = 0;
     const callbacks = new Map<number, (event: unknown) => void>();
     const handlers = new Map<string, (event: unknown) => void>();
-    state.sendTerminalEvent = (name: string, payload: unknown) => handlers.get(name)?.({ payload });
+    state.sendTerminalEvent = (name: string, payload: object) => handlers.get(name)?.({ payload: { requestId: state.terminalRequestId, ...payload } });
     state.terminalResizeCalls = 0;
+    state.terminalOpenCalls = 0;
+    state.terminalListenerCalls = [];
     state.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => undefined };
     state.__TAURI_INTERNALS__ = {
       invoke: (command: string, args: any) => {
-        if (command === 'open_terminal') return new Promise(resolve => { state.finishTerminalStartup = resolve; });
+        if (command === 'open_terminal') {
+          state.terminalOpenCalls++;
+          state.terminalRequestId = args.requestId;
+          return new Promise(resolve => { state.finishTerminalStartup = resolve; });
+        }
         if (command === 'resize_terminal') state.terminalResizeCalls += 1;
         if (command === 'plugin:event|listen') {
+          state.terminalListenerCalls.push(args.event);
+          if (args.event === 'terminal-exit' && failFirstExitListener) {
+            failFirstExitListener = false;
+            return new Promise((_, reject) => { state.failTerminalListener = () => reject(new Error('Exit listener unavailable')); });
+          }
           handlers.set(args.event, callbacks.get(args.handler)!);
           return Promise.resolve(++nextId);
         }
@@ -440,8 +451,63 @@ test('retains startup output and the exited state when a shell exits before its 
       },
       unregisterCallback: () => undefined,
     };
-  });
+  }, failFirstExitListener);
   await page.getByTitle('Open repository terminal (Alt+T or Ctrl+`)').click();
+}
+
+test('requires both listeners before admitting new tabs and reinstalls them on retry', async ({ page }) => {
+  await startPendingTerminal(page, true);
+  const panel = page.locator('gk-terminal-panel');
+  await expect.poll(() => page.evaluate(() => typeof (window as any).failTerminalListener)).toBe('function');
+  await page.keyboard.press('Control+Shift+t');
+  expect(await page.evaluate(() => (window as any).terminalOpenCalls)).toBe(0);
+  await expect(panel.getByRole('button', { name: 'New terminal tab' })).toBeDisabled();
+  await page.evaluate(() => (window as any).failTerminalListener());
+  await expect(panel.getByRole('status')).toContainText('Exit listener unavailable');
+  await panel.getByRole('button', { name: 'Try again' }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).terminalOpenCalls)).toBe(1);
+  expect(await page.evaluate(() => (window as any).terminalListenerCalls))
+    .toEqual(['terminal-output', 'terminal-exit', 'terminal-output', 'terminal-exit']);
+});
+
+test('preserves byte order across the native reply and xterm mount', async ({ page }) => {
+  await startPendingTerminal(page);
+  const panel = page.locator('gk-terminal-panel');
+  await expect.poll(() => page.evaluate(() => typeof (window as any).finishTerminalStartup)).toBe('function');
+  await panel.evaluate(element => {
+    const state = window as any;
+    const component = state.ng.getComponent(element);
+    const mount = component.mount.bind(component);
+    component.mount = (tab: any) => {
+      if (component.tabs()[0].id !== 'ordered' || tab.terminal.element) throw new Error('Expected an identified but unmounted tab');
+      state.sendTerminalEvent('terminal-output', { sessionId: 'ordered', data: [0x80, 66] });
+      state.sendTerminalEvent('terminal-exit', { sessionId: 'ordered' });
+      mount(tab);
+    };
+    state.sendTerminalEvent('terminal-output', { sessionId: 'ordered', data: [65, 0xcf] });
+    state.finishTerminalStartup({ id: 'ordered', label: 'bash', cwd: '/fixture' });
+  });
+  await expect(panel.locator('.xterm-rows')).toHaveText(/^\s*AπB\s*\[Process exited\]\s*$/);
+});
+
+test('ignores unrelated bytes before the native open reply identifies the tab', async ({ page }) => {
+  await startPendingTerminal(page);
+  await expect.poll(() => page.evaluate(() => typeof (window as any).finishTerminalStartup)).toBe('function');
+  const unrelated = await page.evaluate(() => {
+    const state = window as any;
+    const component = state.ng.getComponent(document.querySelector('gk-terminal-panel'));
+    let reads = 0;
+    const data = [65];
+    Object.defineProperty(data, 0, { get() { reads++; return 65; } });
+    state.sendTerminalEvent('terminal-output', { sessionId: 'unrelated', requestId: 'other-open', data });
+    state.sendTerminalEvent('terminal-exit', { sessionId: 'unrelated', requestId: 'other-open' });
+    return { reads, output: component.pendingOutput.has('unrelated'), exit: component.pendingExits.has('unrelated') };
+  });
+  expect(unrelated).toEqual({ reads: 0, output: false, exit: false });
+});
+
+test('retains startup output and the exited state when a shell exits before its open reply', async ({ page }) => {
+  await startPendingTerminal(page);
   await expect.poll(() => page.evaluate(() => typeof (window as any).finishTerminalStartup)).toBe('function');
   await page.evaluate(() => {
     const state = window as any;

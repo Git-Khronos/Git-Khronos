@@ -23,11 +23,13 @@ pub fn validate_tool_profile(profile: ToolProfile, window: WebviewWindow) -> Res
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
+#[allow(clippy::too_many_arguments)]
 pub fn open_configured_terminal(
     repo_id: String,
     profile: ToolProfile,
     rows: u16,
     cols: u16,
+    request_id: Option<String>,
     window: WebviewWindow,
     app: AppHandle,
     state: State<'_, AppState>,
@@ -37,6 +39,7 @@ pub fn open_configured_terminal(
         repo_id,
         rows,
         cols,
+        request_id,
         TerminalLaunch::Configured(profile),
         app,
         state,

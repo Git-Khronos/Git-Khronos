@@ -100,7 +100,10 @@ test('selects a non-default terminal profile and retries its captured command af
   await panel.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(panel.getByRole('tab', { name: 'Other shell 2', exact: true })).toBeVisible();
   const calls = await page.evaluate(() => (window as any).toolCalls.filter((c: any) => c.command === 'open_configured_terminal'));
-  expect(calls).toHaveLength(2); expect(calls[0].args).toEqual(calls[1].args);
+  expect(calls).toHaveLength(2);
+  const [{ requestId: first, ...original }, { requestId: second, ...retried }] = calls.map((call: any) => call.args);
+  expect(retried).toEqual(original);
+  expect(second).not.toBe(first);
 });
 
 test('shows legacy profiles as terminal profiles without starting or silently defaulting them', async ({ page }) => {
