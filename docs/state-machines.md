@@ -7,14 +7,35 @@ ownership boundaries. Keep the existing Specta IPC generator as the schema
 source. Do not introduce a global store, statechart dependency, shadow Git
 sequencer, or another durable journal merely to standardize presentation.
 
-The inventory below identifies 71 lifecycle families from the source audit at
-`dce1c58`, including already-explicit machines. It is a static inventory, not a
+A local statechart would add a second way to express transitions already
+checked by a typed owner. Reconsider it if coordinating independent regions
+repeatedly produces invalid transitions that local types and tests cannot
+keep out; the number of named phases alone is not a reason to migrate.
+
+| Decision | When to use it | Example |
+|---|---|---|
+| Keep a generation guard | A newer read makes the older reply irrelevant; only the current owner may publish. | Workspace overview (F27) |
+| Use a local union | Two phases of one owner's request cannot coexist. Keep independent facts outside that union. | A history page cannot be both pending and exhausted (F05). |
+| Observe Git | Git already records whether a sequence is active. A renderer copy cannot authorize the next write. | Branch finish reconciliation (N05) |
+| Keep a durable receipt | An external write may have started before interruption. A missing reply is not permission to replay it. | Application installation (F57) |
+
+The inventory starts with the source audit at `dce1c58` and includes later
+runtime owners cross-checked at `8f7da54c`. Use the F (renderer/cross-layer),
+N (native) and D (delivery) tables as the index. It is a static inventory, not a
 claim that every possible interleaving has been exercised or every family has
 been migrated. Large families contain several orthogonal machines. Source
 symbols and test filenames are preferred to line numbers, which move during
 refactoring. Frontend owners below are in `apps/desktop/src/app`, native owners
 in `apps/desktop/src-tauri/src`, and core owners in `crates/git-core/src`.
 Renderer coverage names are relative to `e2e/renderer` unless stated otherwise.
+
+To recognize an implicit machine, ask which earlier event makes the same next
+event acceptable or stale. Look beyond `loading` flags: pending promises,
+registered listeners, timers, generations, outstanding reviews and on-disk
+receipts can each carry that history. For a change, start at the table's
+owner, trace both acceptance and retirement, and exercise the two reply
+orders if events can race. An enum naming one phase does not make independent
+lifetimes in the same row explicit.
 
 Separate these facts rather than compressing them into one phase:
 
@@ -62,8 +83,14 @@ database. In a reftable repository this includes the shared stack and any
 private stack of the selected linked checkout. Watch the directories rather
 than individual files so Git's atomic stack replacement is visible.
 If attaching one path fails, keep the successful paths and try the remaining
-paths. The next native repository open retries only missing registrations.
-The existing status refresh remains the fallback where events are unavailable.
+paths. Reopening the canonical checkout rediscovers the bounded set of Git
+metadata directories, skips paths already registered, and retries failed
+attachments. This includes a first `worktrees` directory created after open;
+there is no periodic metadata directory scan.
+Periodic status reads still report file state; they need not detect a
+same-branch ref change. To test coverage, create the first linked worktree after
+open, reopen the original checkout, then change nested registration metadata.
+Check both native notification and the refreshed display without manual refresh.
 
 ## Implemented transition ownership
 
@@ -81,6 +108,14 @@ checkout visit. Both dispatch and receipt recheck the visit, including a
 switch away and back to the same repository ID. Git emits distinct paths
 for tracked-file search; multiple unmerged index stages do not reserve
 multiple results or change the existing bounded search limit.
+The palette waits 180 ms and requests at most 30 results by default. It
+dispatches only while open, with a checkout, outside branches-only scope,
+and after at least two trimmed JavaScript string units. Native code trims
+the query: empty succeeds with no paths; more than 200 Unicode scalar values
+or embedded NUL, CR or LF is invalid. The native result limit is clamped to
+1–100. ASCII search uses an escaped case-insensitive Git pathspec and a
+1,000,000-byte stdout cap; Unicode search filters a bounded 16 MiB inventory
+locally. Hitting a byte cap can return complete path records marked truncated.
 The native listing has a five-second ceiling and respects any earlier
 deadline. On timeout Git is stopped without publishing partial results,
 and the palette distinguishes a failed file search from no matches.
@@ -98,6 +133,15 @@ submit those tips even when the common base and replay commits are unchanged.
 Git receives the reviewed destination commit ID, not a moving branch name;
 a changed tip before execution requires a fresh plan instead of a new replay.
 
+Autosquash previews a plan; it does not start Git. `previewAutosquash` requires
+unique commit IDs and every action set to Pick. For each marker, it searches
+earlier rows by exact subject or ID, then unique abbreviated ID, then unique
+subject prefix. An ambiguous or unmatched target refuses the whole preview
+without changing the draft. Success groups the steps; `amend!` becomes
+`fixup-reword` so the target message can change. Reset restores the original
+plan; only Start submits it. See `rebase-fixup.spec.ts` and core
+`autosquash_amend_marker_replaces_the_target_message_and_keeps_both_trees`.
+
 ### Diff patch export
 
 The patch panel owns the reviewed diff scope and explicit path selection.
@@ -112,6 +156,25 @@ copy of their bytes.
 Native Git reads the current diff and refuses partial selected exports; the
 destination must be a new file outside the repository and its metadata.
 `patch-exchange.spec.ts` covers the renderer gate before and after the picker.
+
+**Diff patch import uses different evidence.** `PatchRequest` carries the
+file, worktree/index/both target, complete patch bytes, HEAD OID, symbolic HEAD
+and staged-index listing. Patch and index each have a 4 MiB limit. Core
+requires a clean checkout, runs `git apply --check` for the target and samples
+state again. Confirmation repeats review and refuses before apply if the
+bytes, HEAD, ref or index differ. A bundle fingerprint cannot replace this.
+
+Import consent belongs to the originating checkout **visit**, not just the
+repository ID. Check that visit after the picker, before publishing or focusing
+a review, and before dispatching Apply. Leaving and returning in the same turn
+retires consent even if Git state and the repository ID are unchanged. This
+renderer check does not replace the native byte, ref and index checks.
+
+Tracked patch export and review run synchronously under the native repository
+operation lock; they can wait before Git even starts. Import keeps the lock
+through mutation and snapshot refresh. Committed-revision export uses a
+separate asynchronous command. A responsiveness check must hold Git, observe
+an unrelated native request, then release Git and verify the actual result.
 
 Diff line actions submit hunk-relative indices against the exact displayed
 native patch. Within a hunk, only the first prefix character determines an
@@ -172,10 +235,23 @@ The renderer shows queued and in-flight paths as opening, and only failed
 reads as couldn't open. Failed paths stay reviewable for that visit without
 changing saved membership. Opening, replacing or removing a path clears its
 status; switching visits drops the previous visit's status.
-`repository-restoration.spec.ts` exhausts the two reply orders and both
+The service spec `apps/desktop/src/app/repository-restoration.spec.ts`
+exhausts the two reply orders and both
 outcomes for the same saved path across two visits, with and without removal.
 It drives the service with a fake clock and held native replies, then checks
 the selection, displayed restore status, and saved order after each delivery.
+
+Saved startup has three independent milestones, not one ready flag:
+
+| Lane | What becomes usable | Failure or delay |
+|---|---|---|
+| Workspace and checkout | After the retryable workspace import, if no checkout is active, restoration tries the saved active path first, then alternatives until one opens. | Remaining tabs normally wait for a three-second timer. Foreground work, live refresh or background fetch rearms it; pending incoming links bypass it. This is a scheduling delay, not a completion deadline. |
+| History | The graph module can load during restoration, before a graph mounts. A visible commit row is a later observation than a successful import. | A failed graph import gives restart guidance. A pending file scan need not block history. |
+| Working tree | The first scan must publish for the active checkout before Changes can show usable file rows. | Until then status is unknown, not clean. A failed scan offers a read retry, not an app restart. |
+
+`startup-failures.spec.ts` holds replies to distinguish module ready from
+graph mounted, and visible history from usable file rows. These are ordering
+checks, not startup timings.
 
 The first usable snapshot may omit tags. Its full metadata read stays pending
 while a status read or foreground action is active, with at most one deferred
@@ -291,7 +367,7 @@ ID rather than a symbolic HEAD so a later move cannot change the commits
 the transport sends. This is a regular, non-force push.
 `commit-policy.spec.ts` covers both phases and the unchanged destination.
 
-### Toolbar split menus
+### Toolbar menu dismissal and focus
 
 The active toolbar overlay owns the opening button. Escape closes the menu
 and returns focus to it. Tab or Shift+Tab makes the closing menu inert and
@@ -573,9 +649,16 @@ altering source coordinates, or raising the scanner budget.
 `diff-performance.spec.ts` checks the span count and exact source text on
 both sides of a wrapped split diff.
 
-Revision previews window above 128 rendered lines, independently of the syntax
-budget; working-tree previews retain their 1,500-line threshold. Full view
-exposes the entire patch.
+Diagnose first-open and scrolling separately. The viewer processes the whole
+patch into rows before selecting the mounted window; copying uses the full
+original text. Detailed decoration is limited to 64,000 JavaScript string
+units and 1,500 lines. A syntax line over 2,048 units or 256 scanned fragments
+falls back to plain text; the minimap has at most 512 mark slots. Revision
+previews window above 128 rendered lines, independently of the syntax budget;
+working-tree previews retain their 1,500-line threshold. The mounted window
+defaults to a 240 px buffer on each side. Full view exposes the entire patch.
+Fewer than 100 mounted context rows in the 6,000-line `diff-performance.spec.ts`
+fixture is a work bound for that fixture, not a universal limit or frame time.
 
 ### Working-tree line recap freshness
 
@@ -676,14 +759,21 @@ per provider, disabling unavailable tabs. Pull requests and issues
 remain under Reviews and checks; the old workflow commands were removed.
 
 The toolbar Runs button and the Workflow runs palette command open the
-CI/CD view in the workspace center and load it once for the current branch
-(a visible checkbox widens it to all branches). The branch filter is part of
+CI/CD view in the workspace center and attempt one load for the current branch.
+If Git is busy when the deferred launch runs, it skips the read; becoming idle
+does not retry it. A checkbox widens the filter to all branches. The filter is part of
 the list owner key, so changing it hides earlier results and cancels any
 in-flight request; later loads remain explicit. The sidebar CI/CD group is
 collapsed by default, loads the current branch's runs only after being
-expanded (or refreshed), and opens the workspace center, directly on a run's
-jobs when one is chosen. Native code validates the
+expanded (or refreshed), and opens the workspace center when a run is chosen.
+It opens jobs only if the refreshed page still contains the selected run with
+details and an attempt, and no operation is busy. Otherwise it stays on the list.
+Native code validates the
 branch name and encodes it into the read-only runs request.
+
+On detached HEAD there is no branch to encode. With a supported remote the
+toolbar launch can request all branches (`branch: null`) without showing the
+branch checkbox; the sidebar declines to load without a current branch.
 
 The jobs view is a read-only detail of one workflow run attempt. The run list
 stays loaded while detail loads, fails or is cancelled. Detail belongs to the
@@ -692,6 +782,12 @@ commit; a reply for another owner, or one arriving after Back to runs, a new
 visit or cancellation, is discarded. Native code resolves the repository from
 the selected remote and rejects mismatched identifiers; no write, rerun or log
 download is possible from this view.
+
+Cancellation acknowledgement and read completion are separate. The read can
+settle and a replacement can start before the original cancellation returns.
+Only the operation that requested cancellation may publish a refusal or error,
+or clear its cancelling indicator. A late acknowledgement for the prior read
+must leave the replacement's warning and indicator untouched.
 
 ### Working-tree rename index actions
 
@@ -1150,7 +1246,7 @@ newer selection or a different checkout visit. Palette tags are distinguished
 by full reference name, including aliases that share a target; activation
 checks that the named tag still points to the captured object.
 
-### Toolbar split menus
+### Deferred toolbar menu ownership
 
 The primary toolbar buttons and their split toggles are always available.
 All seven split menus share one deferred presentation component; it cannot
@@ -1196,7 +1292,9 @@ ordinary failure belongs to its own row and does not abandon later rows.
 
 Successful clones are added without switching an existing active tab. Stop
 leaves the current clone running and prevents dispatch of further rows.
-Cancelling the current native operation ends the queue too. Leaving the
+Cancelling the current native operation ends the queue too. If unrelated
+foreground work takes Git between rows, remaining rows stay **not started**.
+The queue does not resume on idle or roll back completed clones. Leaving the
 overview retires the plan; if a committed clone returns after retirement, the
 existing repository-creation recovery saves its location in the originating
 workspace rather than opening a tab in the unowned view. No queue or retry
@@ -1223,6 +1321,12 @@ completed module loading cannot reopen an already closed request. The actual
 task and its Git authority stay in the deferred component. Reopening after a
 chunk error does not reload it in the
 same renderer; the fallback tells the user to restart.
+
+For merge preview, the deferred fallback checks focus ownership before
+returning focus. The loaded dialog schedules focus return without that check.
+If focus moves before the callback, it could displace the newer target; this
+is a source-level risk, not a reproduced accessibility failure. A shared guard
+should preserve intervening focus as well as the ordinary compact fallback.
 
 ### Shared deferred fetch and worktree review ownership
 
@@ -1914,7 +2018,7 @@ coverage, not proof of all transitions.
 | F02 Workspace/tab selection | `GitKhronosService`, `AppComponent` | Saved -> switching -> cached/restored/unavailable tabs -> selected; closed -> recently closed -> reopened. | `workspace.spec.ts`, `workspace-menu-busy.spec.ts` |
 | F03 Open/init/clone | `repository-dialog.component.ts` | Closed -> local/init/provider selection -> destination -> submitting -> opened/error/cancelled; keep drafts independent. | `clone-options.spec.ts`, `welcome-launcher.spec.ts` |
 | F04 Snapshot reconciliation | `GitKhronosService`, `scheduleRepositoryRefresh` | Scheduled -> reading -> accepted/stale/failed/deferred; per-repository mutation/status/history generations. | `background-status.spec.ts`, `snapshot-concurrency.spec.ts`, `snapshot-mutation-lifecycle.spec.ts` |
-| F05 History pagination | `GitKhronosService`, native cursor registry | Idle -> barrier -> page pending -> appended/exhausted/stale/error; close invalidates session cursor. | `history-pagination.spec.ts`, `history-review-loading.spec.ts` |
+| F05 History pagination | `GitKhronosService`, native cursor registry | Idle -> barrier -> page pending -> appended/exhausted/stale/error. Closing the tab retires renderer requests, not the native session cursor (N01). A paged native cursor starts with a walk or CLI frontier. A walk that encounters a decode failure latches an incomplete result: another page request still fails, even if the object was repaired. Explicit refresh/reset may reuse a healthy same-path walk but not a failed one. A complete snapshot needs no paging cursor. | `history-pagination.spec.ts`, `history-review-loading.spec.ts`, core `incremental_history_reports_damaged_objects_until_an_explicit_refresh` |
 | F06 Status paging/file search | `GitKhronosService`, native repository reads | Debounced query/page -> reading -> accepted/complete/stale/error; search and authoritative status differ. One page read at a time per repository; a late error does not follow the user into another checkout. Native status retains a page of rows, counts overflow, and concurrently drains bounded diagnostics. | `status-pagination.spec.ts`, `working-tree-lifecycle.spec.ts`, `bounded_status_drains_diagnostics_before_parsing_records` |
 | F07 Details/diff/comparison | `GitKhronosService` | Unselected -> details pending -> selected details -> file diff pending -> loaded/error; new identity invalidates old request. | `history-comparison-lifecycle.spec.ts`, `stash-preview-lifecycle.spec.ts`, `diff-action-lifecycle.spec.ts` |
 | F08 Whole-history search | `history-search.service.ts` | Prompt -> searching -> partial/complete/error; stopping -> acknowledgement -> incomplete; preserve prior results. | `history-search-lifecycle.spec.ts`, `history-search.spec.ts` |
@@ -1923,22 +2027,22 @@ coverage, not proof of all transitions.
 | F11 Foreground activity/cancellation | `GitKhronosService.run`, `cancellable-operation.ts` | Registered/running -> cancel requested -> accepted/unacknowledged/finished -> success/error/cancelled; operations may overlap. | `activity-log-concurrency.spec.ts`, `mutation-concurrency.spec.ts` |
 | F12 Working-tree mutation | `repository-file-actions.ts`, `GitKhronosService` | Dispatch -> applied/refused/unknown -> inspection -> confirmed/inspection failed; defer competing reads. | `file-operation-lifecycle.spec.ts`, `snapshot-mutation-lifecycle.spec.ts`, native `ignore_outcome_tests.rs` |
 | F13 Commit composer | `AppComponent`, `GitKhronosService`, `commit-template-banner.component.ts` | Edit/restore/template -> validation -> committing -> committed -> optional push -> pushed/push failed. Native commit/amend and snapshot refresh share the repository operation lock on a worker, without blocking other native UI commands. | `commit-template.spec.ts`, `commit-policy.spec.ts`, `push-sync.spec.ts`, native `commit-responsiveness` |
-| F14 Undo/redo | `operation-history.ts`, `GitKhronosService` | No entry -> reversible -> undo pending -> undone -> redo pending -> restored; expected-ref guards remain authoritative. | Unit `operation-history.spec.ts`, `operation-history-lifecycle.spec.ts` |
+| F14 Undo/redo | `operation-history.ts`, `GitKhronosService.replayHistory` | Undo/redo success flips only the captured per-repository entry. A HEAD move supplies expected and target OIDs; checkout uses a branch name, rename a name pair, and discard a recovery ID or toolbar recovery action. A verified checkout followed by failed fast-forward can still be undone; dismissing a generic failure does not create an entry. | Unit `operation-history.spec.ts`, `operation-history-lifecycle.spec.ts` |
 | F15 Rebase planning | `AppComponent`, rebase editor and merge-rebase dialog | Closed -> prepare -> reviewed/editing -> applying -> native running/conflicted/edit-stopped/completed; stale plan retired. | `rebase-loading.spec.ts`, `selected-rebase.spec.ts`, `merge-rebase.spec.ts` |
 | F16 Conflicts | `GitKhronosService`, `AppComponent` | Checkout-owned Show conflicted files -> focused file list (or paging when truncated); navigation issues no Git mutation. Inspect -> editable/read-only content -> resolution review -> writing/staging -> resolved/refused/reinspect. | `conflict-lifecycle.spec.ts`, `conflict-safety.spec.ts`, installed `conflict-navigation` suite |
 | F17 Stash actions | `GitKhronosService`, `stash-delete-dialog.component.ts` | Select exact ref/OID -> review -> apply/delete -> success/conflict/refusal/error; retain identity across reordering. | `stash-action-lifecycle.spec.ts`, `stash-delete-lifecycle.spec.ts`, `stash-file-restore.spec.ts` |
 | F18 Discard/reset/recovery | `AppComponent`, core `operation_recovery.rs` | Prepare -> review -> preserve -> apply -> refreshed/failed/unknown; saved capture -> restore/reverse/forget. | `discard-recovery.spec.ts`, `operation-recovery.spec.ts` |
 | F19 Reference/remote confirmations | `AppComponent`, `reference-action-dialog.component.ts` | Select -> inspect expected refs -> review -> applied/stale/error; dismiss retires review. Single `refs/original/*` deletion captures repository ID, full name and direct commit OID; an atomic non-dereferencing lease rejects changed or symbolic refs. | `reference-actions.spec.ts`, `push-sync.spec.ts`, `original-references.spec.ts`, native `original_reference_*` tests |
-| F20 Branch workflows | `branch-workflow-dialog.component.ts`, core finish journal | Settings -> prepare -> review -> apply -> durable ready/conflicted/complete/aborted; explicit retry/acknowledge. | `branch-workflows.spec.ts`, core `branch_workflow_finish.rs` tests |
+| F20 Branch workflows | `branch-workflow-dialog.component.ts`, core finish journal | Settings -> prepare -> review -> apply -> durable ready/conflicted/complete/aborted. Retry and acknowledgement depend on journal revision and Git evidence (N05), not phase alone. | `branch-workflows.spec.ts`, core `branch_workflow_finish.rs` tests |
 | F21 Mail patch | `mail-patch-panel.component.ts`, core `mail_patch.rs` | Choose -> import/export review -> execute -> stopped/conflict/completed; continue/skip/abort rediscovered from Git. Submission settings lead to an exact-byte review, optional trusted diagnostics and local export, or a separate one-time confirmation for Unix mail delivery. | `mail-patch.spec.ts`, native `kernel-submission`, packaged SMTP and system sendmail |
-| F22 Patch/bundle exchange | `patch-exchange-panel.component.ts`, `bundle-exchange-panel.component.ts` | Select -> verify/review -> ready -> import/export -> success/error. Imports bind a fingerprint; incremental export binds the repository visit, branch tip and prerequisite commit. Input or context changes invalidate the review. | `patch-exchange.spec.ts`, `bundle-exchange.spec.ts` |
-| F22a Committed source ZIP | `graph-action-menu.component.html`, `source_zip.rs` | Single commit -> save picker -> bounded, cancellable generation -> exclusive file write. The picker belongs to a checkout visit; it cannot dispatch after that visit ends. A cancellation during the final exclusive write does not erase the result. | `source-zip.spec.ts` and real-Git archive tests |
-| F23 Worktrees | Worktree move/registration dialogs, `AppComponent` | Inspect location/registration -> review -> create/move/repair/prune -> actual result/error. Registration removal requires the current reviewed entry and the original checkout visit. | `worktree-move.spec.ts`, `worktree-registration.spec.ts`, `worktree-repair.spec.ts` |
+| F22 Patch/bundle exchange | `patch-exchange-panel.component.ts`, `bundle-exchange-panel.component.ts` | Patch import and export bind consent to the checkout visit; import also rechecks full bytes and Git state (see [patch exchange](#diff-patch-export)). Bundle import binds a fingerprint; incremental bundle export binds the visit, branch tip and prerequisite commit. | `patch-exchange.spec.ts`, `bundle-exchange.spec.ts` |
+| F22a Committed source ZIP | `graph-action-menu.component.html`, `source_zip.rs` | Visit-owned picker -> offline archive of the exact commit using committed export attributes under `source-<first 12 OID characters>/`. A locally available shallow tip is eligible; promisor repositories are refused. Generation is limited to 64 MiB compressed and 30 seconds. Check ZIP signature, commit-ID comment and cancellation before exclusive write. Preserve an existing destination; once the write starts, report its actual outcome even if cancelled. | `source-zip.spec.ts` for picker ownership; real-Git fixtures in `source_zip.rs` for archive contents and refusal |
+| F23 Worktrees | Worktree move/registration/lock dialogs, `AppComponent` | Inspect location/registration -> review -> create/move/repair/prune -> actual result/error. Registration removal requires the current reviewed entry and the original checkout visit. Lock rechecks the owned request and unlocked target on confirmation; the reason is optional and an owned failure stays visible. Unlock dispatches directly for a locked target without a reason. | `worktree-move.spec.ts`, `worktree-registration.spec.ts`, `worktree-repair.spec.ts` |
 | F24 Submodules | `submodule-state-review.component.ts`, core `submodule_review.rs` | Inspect independent worktree/config facts -> confirm per-item/bulk action in the original checkout visit -> execute -> reload/partial/error. A workspace or path change retires the old review even if the repository ID is unchanged. Opening a missing checkout is review-only. Single remote update also requires explicit review and rechecks the selected checkout for local changes natively before transport. | `submodule-review.spec.ts`, `--suite submodule-initialize`, core `adds_initializes_and_updates_submodules` |
 | F25 LFS | `lfs-tracking-dialog.component.ts`, `AppComponent`, native commands | Inspect -> fetch/hydrate/lock/prune review -> execute -> result; distinct target and auth scopes. | `lfs-tracking.spec.ts`, `lfs-locks.spec.ts`, `lfs-prune.spec.ts`, `desktop:test-lfs` |
-| F26 Integrity/maintenance | `integrity-panel.component.ts` | Scan -> result/error/cancelling; separate maintenance confirmation -> pending -> complete/error. | `integrity.spec.ts` |
-| F27 Workspace center | `workspace-center.component.ts`, `workspace-actions.ts` | Parallel overview refresh, sequential batch/per-item outcomes, identity validation/persist/apply, file search/review/mutate. | `workspace-center.spec.ts`, `file-operation-lifecycle.spec.ts`, unit `identity-profiles.spec.ts` |
-| F28 CI/CD runs | `ci-panel.component.ts`, `sidebar-runs.component.ts`, core `ci.rs` | Provider detected -> keyed runs/detail pending -> loaded/error/cancelled; remote, provider or branch change invalidates reads. | `hosting-center.spec.ts` |
+| F26 Integrity/maintenance | `integrity-panel.component.ts`, core `integrity.rs` | Standalone inspection is cancellable. Truncation is not a pass even on exit zero; partial-clone/promisor configuration is refused. Confirmed maintenance runs a fresh inspection rather than trusting the displayed report. Only a complete pass admits metadata work (commit graph and reference packing); admitted maintenance is not cancellable and a failure may leave partial effects. | `integrity.spec.ts` |
+| F27 Workspace center | `workspace-center.component.ts`, `workspace-actions.ts`, `GitKhronosService.refreshWorkspaceOverview` | Refresh at most two checkouts concurrently, metadata then status within each. Recheck workspace visit, repository ID/path and status generation before publication; a branch mismatch reports a per-repository error, a retired workspace returns no results. Batch actions remain sequential with per-item outcomes; identity validation/persist/apply and file search/review/mutate are separate flows. | `workspace-center.spec.ts`, `file-operation-lifecycle.spec.ts`, unit `identity-profiles.spec.ts` |
+| F28a CI/CD runs | `ci-panel.component.ts`, `sidebar-runs.component.ts`, core `ci.rs` | One-shot launch may skip the read while Git is busy. Keyed runs/detail pending -> loaded/error/cancelled; remote, provider or branch change invalidates reads. A missing or ineligible sidebar selection stays on the list. | `hosting-center.spec.ts` |
 | F28 Hosted reads | `hosting-panel.component.ts`, core `hosting.rs` | Keyed page/review pending -> loaded/error/cancelling; context change invalidates read. | `hosting-center.spec.ts`, `hosted-writes.spec.ts` |
 | F29 Hosted writes | `hosted-write-panel.component.ts`, core `hosting_writes.rs` | Edit -> prepare -> immutable reviewed plan -> submit -> confirmed/refused/uncertain; unknown blocks replay. | `hosted-writes.spec.ts`, core hosting-write tests |
 | F30 Hosted browsing/clone | `hosted-repository-browser.component.ts` | Filter/page -> select -> inspect -> options -> prepare -> review -> clone -> opened/failure/cancel. | `hosted-repositories.spec.ts`, `clone-options.spec.ts` |
@@ -1948,40 +2052,92 @@ coverage, not proof of all transitions.
 | F34 GitLab clone | `gitlab-clone.component.ts`, native clone commands | Inspect -> options -> prepare -> review -> clone -> actual result; close/cancel retires view, not confirmed receipt. | `gitlab-clone.spec.ts`, native clone tests |
 | F35 GitLab forks | GitLab fork/create/records components and native submission | Discover/search -> draft -> reviewed -> submit -> awaiting/accepted/rejected/storage-unconfirmed; saved record inspection/archive never restores authority. | `gitlab-forks.spec.ts`, `gitlab-fork-creation.spec.ts`, native fork tests |
 | F36 Authentication | `authentication.component.ts`, native/core `authentication.rs` | Module load; listener setup/snapshot/listening; queued prompt -> active -> sending -> dismissed/expired/error; operation cancellation is separate. | `authentication-lifecycle.spec.ts`, `authentication.spec.ts`, native transport suites |
-| F37 Terminal | Root terminal intent, `terminal-panel.component.ts`, native terminal registry/I/O | A loading or failed renderer chunk can be dismissed before a PTY exists. Once mounted: opening -> registered -> running -> exited -> closing -> closed/close failed; early output/exits buffered; input serialized. | `terminal-loading.spec.ts`, `terminal-lifecycle.spec.ts`, native `terminal_lifecycle_tests.rs` |
-| F38 In-app editing | `working-file-editor.component.ts`, native working-file commands | Loading -> clean/dirty/read-only/needs-reload -> save -> confirmed/uncertain write plus independent staging outcome; close protection. | `working-file-editor.spec.ts`, `editor-draft-recovery.spec.ts`, native editor tests |
-| F39 Draft snapshots | `editor-draft-snapshots.ts` | Explicit idle -> pending -> saving -> saved/failed; debounce/coalesce, failure pauses retry, flush/discard/dispose preserve queue ownership. | `tools/editor-draft-snapshots.test.mjs` |
+| F37 Terminal | Root terminal intent, `terminal-panel.component.ts`, native terminal registry/I/O | A loading or failed renderer chunk can be dismissed before a PTY exists. Opening, listener registration and xterm mount have separate failure paths; see [Terminal admission and I/O](#terminal-admission-and-io). | `terminal-loading.spec.ts`, `terminal-lifecycle.spec.ts`, native `terminal_lifecycle_tests.rs` |
+| F38 In-app editing | `working-file-editor.component.ts`, native working-file commands | Loading -> clean/dirty/read-only/needs-reload -> save -> confirmed/uncertain write plus independent staging outcome. Closing during a save must not replay it. If window destruction is refused, retain the draft. Browser preview guards `beforeunload` while dirty or writing; native admission is in F41. | `working-file-editor.spec.ts`, `editor-draft-recovery.spec.ts`, native editor tests |
+| F39 Draft snapshots | `editor-draft-snapshots.ts` | Idle -> pending -> saving -> saved/failed; failure pauses retry. Keep one admitted recovery write plus only the latest replaceable unsent text per generation, even across multiple 350 ms debounce windows. With A acknowledged, B admitted and A desired again, B's success must trigger a new A write without a flush; do not claim saved until the final A acknowledgement. A superseded flush cannot confirm its old request. Rebind/dispose retires unsent work and stale replies, not a write already sent. | `tools/editor-draft-snapshots.test.mjs`; the 3 MiB per-write limit and debounce are not memory or latency measurements |
 | F40 Recovery inventory | `editor-draft-recovery.component.ts`, native/core recovery stores | Inspect partial/complete inventory -> exact-copy review -> read/load/discard -> removed/unknown -> reconcile; preserve corrupt/pending evidence. | `editor-draft-recovery.spec.ts`, native recovery suites |
-| F41 File/media loading | `file-content-dialog.component.ts`, `file-media.component.ts` | Target read -> content classification -> decode/display/error; close/context invalidates late reads/decodes. | `file-media.spec.ts`, `file-content-entry.spec.ts` |
+| F41 File/media loading | `file-content-dialog.component.ts`, `file-media.component.ts` | Target read -> content classification -> decode/display/error; close/context invalidates late reads/decodes. Before opening a writable native editor, wait for close-listener registration. Failure leaves editing unopened and retryable; unregister a late listener if its request was replaced. | `file-media.spec.ts`, `file-content-entry.spec.ts`, `working-file-editor.spec.ts` |
 | F42 External tools | `file-tools-dialog.component.ts`, `file-tool-actions.service.ts`, native runtime | Launch review -> launch -> running/exited/failed -> result/save/stage/cleanup reviews -> closed/cleanupFailed; pending and uncertainty can coexist. | `file-tools.spec.ts`, native/core file-tool tests |
 | F43 Configured programs | `configured-tools.service.ts`, panel | Absent/default or valid version -> decoded configuration; unreadable -> preserved/blocked; async validate -> persist -> activate. | Unit `configured-tools.spec.ts`, configured-tool renderer cases |
-| F44 Appearance | `AppComponent`, `ui-zoom.ts`, native `display_environment.rs` | Read/normalize -> DOM/webview apply -> native projection -> persist; reset selected preferences; requested/applied/persisted differ. | Unit `app-theme.spec.ts`, `ui-zoom.spec.ts`, `font-layout.spec.ts`, native display tests |
+| F44 Appearance | `AppComponent`, `ui-zoom.ts`, native `display_environment.rs` | Read/normalize -> DOM/webview apply -> native projection -> persist; reset selected preferences; requested/applied/persisted differ. On Linux an effective `WEBKIT_DISABLE_COMPOSITING_MODE=1` supplies the document-start font flag before Angular bootstrap (N11). | `startup-fonts.spec.ts` checks typography, not timing; `app-theme.spec.ts`, `ui-zoom.spec.ts`, `font-layout.spec.ts`, native display tests |
 | F45 Incoming links | `incoming-links-controller.ts`, link dialog, native inbox | Listener and inbox read independent; pending/overflow -> discover -> review/open/clone -> acknowledge; failures retain guard and pause fetch. | `incoming-repository-links.spec.ts`, `repository-links.spec.ts` |
-| F46 Overlays/focus | `AppComponent`, dialogs, `OverlayController` | Closed -> open -> rendered/focused -> action/nested review -> dismiss -> opener/fallback; local scopes, not one global phase. | Controller unit tests, characterization and context-menu/workspace/nested-review specs |
-| F47 Pointer/resize/hover | `resize-pointer.ts`, `AppComponent`, viewport components | Idle -> captured gesture -> move -> finish/cancel -> restore; hover pause/timer and measured viewport remain separate. | `graph-layout-readiness.spec.ts`, `graph-scrollbar.spec.ts`, `diff-keyboard-scroll.spec.ts` |
-| F48 Markdown worker | `markdown-preview.component.ts` | Input -> debounce -> worker -> result/error/timeout; replacement/dispose closes request and terminates owned worker. | Unit `markdown-preview.spec.ts`, `working-file-editor.spec.ts` |
+| F46 Overlays/focus | `AppComponent`, dialogs, `OverlayController` | Closed -> open -> rendered/focused -> action/nested review -> dismiss -> opener/fallback; local scopes, not one global phase. See [toolbar dismissal and focus](#toolbar-menu-dismissal-and-focus) and [deferred menu ownership](#deferred-toolbar-menu-ownership). | Controller unit tests, characterization and context-menu/workspace/nested-review specs |
+| F47 Pointer/resize/hover | `resize-pointer.ts`, `AppComponent`, viewport components | Idle -> captured gesture -> move -> finish/cancel -> restore; hover pause/timer is independent. | `graph-scrollbar.spec.ts`, `diff-keyboard-scroll.spec.ts` |
+| F47a List viewport | `ViewportSizeDirective`, reference and working-tree lists | Mount and observe -> scroll **or resize** -> update visible rows -> disconnect on unmount. Each working-tree pane retains its own scroll position. Selection, membership and native paging do not depend on mounted DOM. Check that the last row is reachable and resizing fills the viewport, not only that few rows mount. | `reference-list-virtualization.spec.ts`, `working-tree-virtualization.spec.ts` |
+| F48 Markdown worker | `markdown-preview.component.ts`, `markdown-preview.ts` | New input clears old nodes/errors and marks the preview busy. Debounce 200 ms before worker creation; its two-second watchdog starts after creation. Replacement/disposal clears timers and terminates the owned worker. Limits are 128 KiB UTF-8 input, 6,000 conversion nodes and depth 24. Refusal, failure or timeout leaves the draft unchanged; these bounds are not paint deadlines. | Unit `markdown-preview.spec.ts`, `working-file-editor.spec.ts` |
 | F49 Documentation/feedback | Documentation service/dialog, template banner | Topic selection -> manual opening -> success/error; copied/failed -> cleared; retry review -> restore focus. | `git-documentation.spec.ts`, unit topic tests, `commit-template.spec.ts` |
-| F50 Signing diagnosis | `GitKhronosService`, native signing inspection | No result -> captured-repository diagnosis -> available/attention/failed; cache is repository-bound, not signing authority. | `desktop:test-signing`; cross-context renderer characterization remains a candidate |
+| F50 Signing diagnosis | `GitKhronosService`, native signing inspection | No result -> diagnosis -> available/attention/failed. The cache belongs to the repository, not the signing authority. The active read scope guards admission and publication: a new visit may start a check before the old one finishes; stale success or failure cannot replace the active result or clear its busy state. | `desktop:test-signing`, `commit-policy.spec.ts` |
 | F51 Sparse checkout | `AppComponent`, core sparse commands | Edit -> set/disable confirmation -> apply -> refreshed/left-out-path warning/error; reapply is explicit and separate. | `sparse-left-paths.spec.ts`, core sparse tests |
 | F52 Bisect | `AppComponent`, `GitKhronosService`, core marker inspection | Inactive -> known-good/current-bad review -> active -> verdict -> next/found -> reset original context; externally mutable. | Characterization spec, core bisect tests; all verdict interleavings not established |
 | F53 Graph-local navigation | `AppComponent`, pure graph helpers | Search expand/filter -> derived matches -> next/previous/select; reference pin/solo/hover and viewport navigation are independent. | `history-search.spec.ts`, unit graph-scroll tests, `graph-virtualization.spec.ts` |
+| F54 JSON comparison | `json-preview.component.ts`, `json-preview-place.ts` | Mount side/mode -> restore place -> navigate/fold/search -> capture on replacement. Commit places use bounded history; transient places belong to the media object. Copy feedback is independent: latest click wins, and replacing the editor retires pending feedback, not the clipboard write. | `file-media.spec.ts`, unit `json-preview-document.spec.ts` |
+| F55 Windows shortcut inspection and repair | `windows-launcher.service.ts`, `windows-launcher.component.ts`, native `windows_launcher.rs` | Menu open -> shared inspection -> complete/partial/failed -> refresh. Acknowledgement belongs to path and fingerprint, not the menu visit. Repair is separately reviewed; neither an acknowledgement nor successful inspection authorizes a write. | `windows-launcher.spec.ts` |
+| F56 Workspace clone queue | `workspace-clone.component.ts` | Edit/import -> choose parent -> review -> running -> per-row results. Stop suppresses later dispatch; it does not cancel an admitted clone. See [Workspace clone queue](#workspace-clone-queue). | `workspace-center.spec.ts`, unit `workspace-clone-recipe.spec.ts` |
+| F57 Application updates | `application-updates.service.ts`, native `application_update_model.rs` | Dialog and poller lifetime are independent of consent, verified package and durable install outcome. See [update intent and receipts](#application-update-intent-consent-and-installation-receipts). | `application-updates.service.spec.ts`, renderer `application-updates.spec.ts` |
+| F58 Read-only merge preview | `merge-preview-dialog.component.ts`, core `merge_preview.rs` | Bind direction, ref names, tip OIDs and operation ID; revalidate tips before calculation and publication. A moved tip hides the result; cancellation suppresses late success. Only an explicit verdict means clean or conflicted. Unsupported or incomplete input yields **no verdict**, and zero conflict paths does not mean clean. No merge is applied. | `merge-preview.spec.ts`, core merge preview tests; see [dialog focus](#deferred-task-dialog-shell) |
+
+F58 requires Git 2.39 or newer. It refuses shallow, partial or promisor
+repositories, replacement refs, configured merge drivers or merge defaults,
+and unrelated histories. The isolated calculation uses the target's committed
+attributes. Before Git 2.43 the compatibility path limits the tree listing to
+8 MiB and attributes to 512 files and 4 MiB total. Truncated output or more
+than 5,000 conflict paths is incomplete, not a usable partial verdict.
 
 ## Native authority and durable protocols
 
 | ID / family | Owner | States and transitions | Relevant coverage |
 |---|---|---|---|
-| N01 Repository/operation registries | Native `lib.rs` | Absent -> registered session/watcher -> locked read/mutate -> closed; operation registered -> cancellation signalled -> RAII unregister. | Native checkpoint tests; renderer concurrency suites |
+| N01 Repository/operation registries | Native `lib.rs` | Reopening the same canonical root reuses its session and reuses or extends watcher coverage. Renderer tab close does not release that session. Each operation has a separate registration: cancellation signals it; dropping its guard unregisters it. | Native checkpoint tests; renderer concurrency suites |
 | N02 Git child/askpass/deadlines | Core `git_cancellation.rs`, `authentication.rs`, native authentication | Scoped -> child running/readers -> complete/cancelled/timeout/output-limited -> terminate/reap; prompt response/refusal/timeout -> cleanup. | Core cancellation/transport tests, native HTTPS/SSH scenarios |
-| N03 Terminal exit join | Native `terminal_io.rs`, registry | Reader done and child reaped can arrive in either order; announce exit once only after both. | Native `terminal_lifecycle_tests.rs`, renderer terminal lifecycle |
+| N03 Terminal exit join | Native `lib.rs`: `TerminalLifecycle::claim_exit`, `announce_terminal_exit`; `terminal_io.rs` provides cancellable I/O | Reader done and child reaped can arrive in either order; announce exit once only after both. EOF alone does not release a handle needed to retry cleanup. | Native `terminal_lifecycle_tests.rs`, renderer terminal lifecycle |
 | N04 Git operation observations | Core `lib.rs`, `no_commit_replay.rs`, `rebase_split.rs` | Git markers -> independent observed operations; replay applying/conflicted/index and split preparing/active require exact OID/tree journals. | Core replay/split/revert/rebase tests; renderer characterization |
-| N05 Branch finish journal | Core `branch_workflow_finish.rs` | ready -> checkingOut -> merging -> conflicted/next target -> tagging -> cleaning -> complete; abort/reconcile/retry. | Inline journal tests, `branch-workflows.spec.ts` |
+| N05 Branch finish journal | Core `branch_workflow_finish.rs` | ready -> checkingOut -> merging -> conflicted/next target -> tagging -> cleaning -> complete. Check record ID and revision; consume the revision before advancing a nonterminal command. A verified integration advances without replay; unclear Git evidence can pause for explicit retry because hooks may have run. Abort retains completed integrations, tags and recovery refs. Acknowledge only an unchanged terminal record with no active sequence. | Inline journal tests, `branch-workflows.spec.ts` |
 | N06 Review capabilities | Native review stores and command modules | Absent -> reserved/preparing -> published -> consumed/discarded/expired; reservation drop retires failed preparation. | Native file-tool/GitLab review tests; renderer stale-token tests |
 | N07 Hosted fork journal | Core `hosted_fork_request.rs` | awaitingConfirmation -> acceptedPending -> metadataAvailable -> ready/conflict; unknown remains inspectable; acknowledge/archive exact record. | `hosted_fork_request_tests.rs` |
 | N08 GitLab submission/journal | Native submission/session; core fork record/journal | Independent account lifetime, response, durable-storage confirmation, provider import and immutable successor revisions -> inspection/archive. | Native fork submission/recovery; core journal/reconcile tests |
 | N09 Editor revision/recovery | Native working-file/recovery; core recovery/write modules | Current revision -> active write -> confirmed/uncertain -> new revision; committed/pending/corrupt recovery evidence -> reconcile/retire. | Native editor/recovery tests, core recovery tests |
 | N10 External tool resources | Native file-tool runtime/reviews; core process model | Session launching/launched/failed/cleanupFailed; independent child running/exited/cancellation; reviewed result -> save/stage/cleanup. | Native/core file-tool suites |
-| N11 Native startup/chrome | Native `lib.rs`, `display_environment.rs` | Capture args -> window/chrome -> listeners; second instance forwards URI; coalesced refresh; persisted chrome is a projection. | Native incoming-link/display tests |
+| N11 Native startup/chrome | Native `lib.rs`, `display_environment.rs`, `wsl_accessibility.rs` | Before GTK, default `WEBKIT_DISABLE_COMPOSITING_MODE=1` only on WSL with no inherited value and no `GIT_KHRONOS_WEBKIT_COMPOSITING=1` opt-out (renderer effect: F44). Separately, eligible WSL/X11 startup allows 600 ms for a session-bus lookup: continue without a usable address, otherwise re-exec once with the explicit address. Capture args, construct the hidden window and install the incoming-link listener before reveal. Second instance forwards URI; refresh is coalesced and persisted chrome is a projection. | Native incoming-link/display and WSL accessibility tests |
 | N12 GitLab HTTPS | Core `gitlab_https.rs` | Validate origin -> connect -> response/refusal/timeout/cancelled; redirect refused; no automatic write replay. | `gitlab_https_tests.rs`, native GitLab fixtures |
+| N13 Renderer process recovery | Native `renderer_recovery.rs` | On Linux an API-requested stop spends no budget. A crash or memory termination reloads unless three reloads remain in the rolling 60-second window; then exit with status 1. A reload exactly 60 seconds old no longer counts. An ordinary page reload is not a new native process. | Inline `RecoveryPolicy` tests |
+| N14 External terminal handoff | Native `external_terminal.rs` | Resolve candidate -> spawn -> optional helper readiness -> hand off or try next candidate. The launched terminal is user-owned, not a managed F37 PTY. | Inline launch/ready/fallback tests |
+| N15 Repository watch coverage | Native `repository_watcher.rs`, `lib.rs` | On open/reopen discover current metadata paths and attach missing watches. Attachment does not itself prove event delivery or renderer refresh acceptance (F04). | Native watcher tests; `watcher-worktree-reopen` checks native notification and the rendered lock state |
+
+### Terminal admission and I/O
+
+Initial open, New, profile selection, the keyboard shortcut and Try again
+share one admission condition: both output and exit subscriptions must be
+ready before opening a PTY. Registration failure admits no open; retry must
+not duplicate listeners or an outstanding open intent.
+
+While open is pending, buffer early events by session ID only when they
+carry this open request's correlation ID. Other sessions cannot fill this
+buffer. Identifying the session does not make xterm ready: retain arrival
+order through mount and
+drain before live delivery. In particular, output A before the open reply,
+output B between reply and mount, then exit must reach the owning tab as A,
+B, exit exactly once. Hidden tabs still receive their own output; settled
+non-owners ignore it. The native 8 KiB chunk size and xterm scrollback do
+not establish an aggregate byte bound for the owner's pending output.
+
+Input is serialized per session. A rejected write invalidates the queued suffix;
+starting close also invalidates pre-close input, even if close is refused.
+Only fresh input can resume. If native open succeeds but xterm mount fails,
+the panel retains the session ID for cleanup. A failed cleanup blocks new opens
+until **Retry closing terminal** succeeds. `terminal-lifecycle.spec.ts` exercises
+held writes, refused close and failed startup cleanup.
+
+### What crash recovery can restore
+
+The Linux N13 policy decides whether to reload the renderer or exit the process;
+it does not flush drafts or certify operation outcomes.
+
+| Evidence before failure | Renderer reload | Process exit and restart |
+|---|---|---|
+| Commit draft held in renderer memory | A tab switch can preserve it, but a reload creates a new renderer; do not promise restoration. | No recovery guarantee for memory-only edits. |
+| Working-file recovery snapshot | Inspect native recovery evidence (F39/F40); the admitted write and latest unsent text are not acknowledgements. | Inspect the persisted inventory. An unsent edit has no native receipt, and the outcome of an in-flight snapshot is unknown until reconciled. |
+| Native mutation already dispatched | Losing the renderer reply does not undo the command. Reconcile against native state; do not redispatch. | Inspect Git and any operation-specific durable evidence. Where evidence is insufficient, the outcome remains unknown, not safe to replay. |
+| App-managed terminal (F37) | A crash need not run panel destruction. A native PTY may outlive its renderer; reload proves neither close nor reattachment nor shell-command completion. | Handle/child survival is not established by the renderer recovery tests. Do not replay input or treat the user-owned external terminal (N14) as a managed session. |
 
 ## Delivery and tooling protocols
 
@@ -1990,12 +2146,62 @@ installer/package-transition files must not be modified by this task.
 
 | ID / family | Owner | States and transitions | Relevant coverage |
 |---|---|---|---|
-| D01 Build receipts/cache | `tools/build-linux-package.sh`, `tools/package-build-receipt.mjs` | Acquire workspace writer lock -> owned pending attempt -> verified outputs -> atomic completed receipt -> reusable only with matching digests. The writer lock spans shared renderer and notice writes even across separate Cargo outputs. | `tools/package-deb.test.mjs` |
+| D01 Build receipts/cache | `tools/build-linux-package.sh`, `tools/package-build-receipt.mjs` | Refuse writer-lock contention even across separate Cargo targets: renderer and notice outputs are shared. Under the lock, local/Jammy Debian builds go from owned pending attempt to verified outputs and an atomic completed receipt. Jammy AppImage rebuilds and checks its artifact without a Debian receipt or build input ID. | `tools/package-deb.test.mjs` |
 | D02 Installer/package manager | `install.sh`, `tools/manage-linux-package.sh` | Validate -> select source/download/local -> verify -> fresh/legacy/already-present transaction -> install/uninstall -> inspect/cleanup. | Installer/package tests |
 | D03 APT guard parser | `tools/guard-linux-package-transition.sh` | Version header -> config frame -> terminator -> allowed action records -> required app action -> accept, otherwise refuse. | Package-transition tests |
-| D04 Validation resource ownership | `tools/run-validation.mjs`, `owned-command.mjs`, native harness | Started evidence -> owned child -> exit/abort -> graceful/forced cleanup -> reaped/pipes closed -> one report. | Owned-command/validation/native harness tests |
+| D04 Validation resource ownership | `tools/run-validation.mjs`, `owned-command.mjs`, native harness | Started evidence -> owned child -> exit/abort -> graceful/forced cleanup -> reaped/pipes closed -> one report. Focused installed qualification has a separate plan and receipt below. | Owned-command/validation/native harness tests |
 | D05 CI/release | `.github/workflows/ci.yml`, `release.yml`, `publish-signed-debian.yml` | Validate tag/version/ancestry -> build once with pinned trust -> qualify unchanged package -> sign offline -> verify exact assets read-only -> protected publication. Ordinary CI does not publish. | Workflow definitions and package tests; no live CI audit implied |
-| D06 IPC generation | `tools/generate-ipc.mjs`, Rust exporter, contracts | Rust schema -> Specta -> AST adapter -> generated bindings -> freshness/type checks; request/event lifetime remains caller-owned. | `contracts:check`, generator tests, unit `ipc-contract.spec.ts` |
+| D06 IPC generation | `tools/generate-ipc.mjs`, Rust exporter, contracts | Rust schema -> Specta -> AST adapter -> generated bindings -> freshness/type checks; request/event lifetime remains caller-owned. A bridge rejection alone does not prove a mutation never ran. | `contracts:check`, generator tests, unit `ipc-contract.spec.ts` |
+
+For a **local Debian** build, distinguish three outcomes:
+
+1. **Full package hit:** No pending attempt; source checksum, workspace, Cargo
+   target, build configuration and output digests match. Skip Tauri; the outer
+   package task still verifies the archive. The receipt hashes the executable
+   and selected Debian archive. Its loose renderer entries are `index.html`
+   and the license file, not every deferred JS chunk; it does not certify a
+   separately served `dist` tree.
+2. **Backend reuse on a package miss:** With no pending attempt, matching backend
+   identity, configuration and executable digest skip only the explicit desktop
+   clean. Tauri still builds the package.
+3. **Conservative rebuild:** Missing or mismatched evidence does not authorize
+   reuse. A live pending owner refuses a competitor; a dead owner permits a
+   new attempt, not reuse. Configuration includes the compiled publisher-key
+   fingerprint and explicit Rust overrides; timestamps alone are insufficient.
+
+An output digest identifies the package bytes, not an immutable source tree.
+Task supplies the starting source checksum; the wrapper rechecks itself, not
+every input, before recording completion. The writer lock excludes competing
+packagers, not editor saves. Use quiescent sources or a fixed snapshot when
+attributing a package or comparing build time to a particular source revision.
+
+For a detached validation run (D04), hand off its run directory, command and
+source mode. Successful `start` means the directory was claimed and
+`preparing.json` published; `started.json` records child admission. `status`
+prefers the terminal result; otherwise it checks owner identity and rechecks
+for a result before declaring stopped-without-result. An unverified owner or
+advisory progress is not a verdict. `status` can succeed while describing a
+failed run: use `wait` on the existing directory for the exit code rather than
+starting duplicate work. Live mode observes working files. `--guard-source`
+compares endpoints, not intermediate or ignored edits; `--snapshot REF`
+resolves a commit before detachment.
+
+Focused installed qualification is **not** a detached Nx run.
+`tools/run-focused-installed-acceptance.mjs PLAN PACKAGE.deb NEW_OUTPUT_DIR`
+preflights the runner, target distribution, package and installed identity
+before allocating evidence. It freezes `focused-plan.json` in a new directory;
+`progress.json` is advisory. An ordinary lane failure can leave later lanes
+eligible to run; a signal, spawn error or exit code ≥128 stops dispatch.
+Even zero exits are insufficient: final `run.json` needs every planned lane
+to succeed, verified lane reports covering the requested scenarios, and the
+unchanged package digest. A pass qualifies only that plan.
+
+An eligible upstream `dev` renderer CI shard (D05) may reuse a prior pass
+without executing browser cases. The runner still resolves its plan: the
+tree/runtime/image, shard and worker key, case count and plan digest must
+match the receipt. A miss runs with Nx cache skipped and retries disabled;
+only complete progress with one passing attempt per case qualifies for saving.
+Report reuse with the originating run and attempt, not fresh case timings.
 
 ## Already-explicit state: preserve, do not rewrite
 
@@ -2019,6 +2225,53 @@ ordinary user options do not need lifecycle controllers.
 
 ## Validation and safe continuation
 
+Choose the cheapest build that answers the question; do not substitute its
+result for a different artifact:
+
+| Need | Build or development loop | What it does not prove |
+|---|---|---|
+| See a renderer edit | `task preview` for live browser feedback; `task dev` for live Tauri development | Development assets are not checked production assets. |
+| Iterate on production-mode renderer assets | `pnpm nx run desktop:watch-renderer` writes to `dist/watch/desktop` | The watch loop does not run the production checker or budget reporter. |
+| Check production renderer output and size budgets | `pnpm nx run desktop:build` | Emitted bytes are not startup latency or an installer. |
+| Run the optimized native executable | `task build` (no bundle) | Does not qualify an installed app. |
+| Distribute a Linux package | `task package:deb`, `task package:ubuntu` or `task package:appimage` for the intended flavor; qualify the unchanged artifact (D04 describes focused installed Debian qualification) | A local build does not establish Jammy compatibility. Keep the eligible local launcher linker cache off the Jammy build. |
+
+For fast feedback, preview `pnpm test:changed`, inspect selected and omitted
+paths, then use `pnpm test:changed --run`; broad fallback execution requires
+`--allow-full`. A `--path` subset does not cover unrelated working edits.
+For example, `desktop:e2e:diff-workspace` checks renderer behavior, not native
+latency; `contracts:fast-check` checks the adapter, not Rust exporter freshness.
+Use focused checks for diagnosis and the broader gates below for integration.
+
+Report an Nx cache hit, reuse of the renderer-unit runner's trusted success
+marker, and actual test execution separately. An outer hit skips the runner.
+The outer `desktop:renderer-unit-test` inputs and the inner marker must both
+include root `angular.json`, which `production-renderer.spec.ts` reads.
+`desktop:check` must key on root `rustfmt.toml` because it runs
+`cargo fmt --all -- --check`. Reuse keyed to the relevant configuration is
+not a fresh renderer test or formatter execution.
+
+Match the measurement to the claim:
+
+| Evidence | Interpretation |
+|---|---|
+| Source limit | Bytes, mounted rows or a timer bound work or schedule it; none measures elapsed interaction time. |
+| Renderer observation | Separate dispatch, reply, publication, visible row and next-frame callback. A watcher can dispatch status before the timer; a frame callback does not measure paint. `expectGraphLayout` probes, polls transient geometry, and reports persistent invalid geometry. The delayed-reply and missing-cell controls in `graph-layout-readiness.spec.ts` test the helper, not a UI deadline. |
+| Extracted packaged executable | `tools/run-native-performance-comparison.py` interleaves matched fixtures from digest-pinned baseline/candidate packages. By default it launches extracted bytes, not the installed application. |
+| Installed interaction | Use `native_acceptance.py --installed` and retain the receipt with `installedExecutable: true` and verification of the system executable and desktop entry against the package. A package digest alone establishes neither installation nor desktop integration. |
+| Developer feedback | Record selected cases, cache state, time to first actionable result and total wall time. Compare matching case IDs with `tools/compare-renderer-case-timings.mjs`; a shorter suite is avoided work, not a faster equivalent build. |
+| Build wall time | Record artifact flavor, input identity and cache outcome. Compare cold builds, verified no-change hits, renderer-only edits and native edits separately. Time qualification separately from building. |
+
+For graph timing, separate raw harness `firstGraphMs` from `graphAfterSeedMs`
+(excludes fixture seeding) and `graphAfterProcessLaunchMs` (also excludes
+prelaunch preparation). Faster seeding or preparation need not shorten the
+post-launch wait. Hand off receipt paths, sample counts per cohort and any
+missing optional observations; missing is not zero. The runner defaults to
+two samples per variant; `tools/compare-native-performance.py` emits p95 only
+with at least 30 samples in that cohort. For graphics comparisons, record the
+effective compositing mode in both variants before attributing a difference:
+distinct launch environments can produce the same policy (N11/F44).
+
 Before each subsequent migration: characterize its acceptance and teardown
 predicate, keep old UI accessors as read-only projections, then run the
 repository's Nx targets (`desktop:test`, `desktop:check`, `desktop:build`,
@@ -2030,6 +2283,14 @@ collection, with deprecated legacy fields derived from the new representation.
 It preserves the replay detector's existing precedence, not every raw marker.
 Preserve this compatibility boundary when extending it.
 Regenerate, never hand-edit, `libs/contracts/src/native.ts`.
+
+At IPC dispatch (D06), recursive argument validation rejects unsafe numbers
+before invoke: no request was sent. A native rejection is passed through;
+interpret the native operation's outcome. If native resolves successfully
+but recursive response validation rejects an unsafe number, the renderer
+cannot accept the reply and the write may already have happened. Reconcile
+native state rather than replaying the mutation (`safe-json.ts`, `dispatch.ts`,
+`ipc-contract.spec.ts`).
 
 For asynchronous reads, preserve prior payload/guard behavior on failure and
 context retirement. Listener connectivity, initialization readiness, pending
@@ -2123,7 +2384,12 @@ The native controller owns HTTPS sources, pinned publisher trust, opaque offer
 IDs, bounded downloaded bytes, signed-version verification and installer paths.
 Read-only package inspection has output/time limits and owns its decompressor
 process group. Linux authorization uses fixed OS programs and the registered
-system authentication agent, without a textual-password fallback. Debian auth
+system authentication agent; the app does not collect passwords. On WSL, a
+terminal can host the OS agent. `with_terminal_fallback` permits one alternative
+to the preferred X11 terminal only if launch or helper connection fails. Agent
+registration is progress, not authorization or installer success. Once dispatch
+starts, a dispatch failure or lost reply must not launch another terminal.
+Debian auth
 refusal is distinct from potentially partial installer failure; ambiguous
 outcomes remain uncertain. The installed version is rechecked before launch;
 the Debian transaction itself refuses a downgrade even if another installer
@@ -2151,6 +2417,12 @@ update operation or changes consent. Rejected status reads use a separate
 automatic retry backoff from three to thirty seconds; an explicit refresh
 bypasses the delay, and any accepted native status resets it. Reopening the
 dialog can retry a failed event subscription.
+
+Installed does not mean the running process has changed version. The shortcut
+shows a restart notice only for an installed update whose installed and running
+versions differ. Activating the shortcut opens review; it neither installs nor
+restarts. If the focused shortcut disappears, focus returns to Main menu unless
+the user already moved it.
 
 Coverage: native `application_update` policy, signature/version binding, bounded
 transport, real signed inert package metadata and receipt/worker fault tests;
