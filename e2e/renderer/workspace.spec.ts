@@ -940,9 +940,8 @@ test('keeps working-tree file controls compact and easy to target', async ({ pag
   await expect(page.locator('#unstaged-files-list .stage-box gk-icon').first()).toBeVisible();
   await expect(page.locator('.stage-box.checked')).toHaveCount(0);
   const modifiedStatus = page.locator('#unstaged-files-list .file-row', { hasText: 'app.component.html' }).locator('.file-status');
-  await expect(modifiedStatus).toHaveAttribute('title', 'Modified, not staged yet');
+  await expect(modifiedStatus).toHaveAttribute('title', 'Modified');
   await expect(page.getByRole('img', { name: 'New file, not tracked by Git yet' })).toBeVisible();
-  await expect(page.locator('#staged-files-list .file-status').first()).toHaveAttribute('title', /staged for the next commit$/);
   const stageFile = page.getByRole('button', { name: 'Stage apps/desktop/src/app/app.component.html' });
   await stageFile.focus();
   await expect(stageFile).toBeFocused();
@@ -971,10 +970,11 @@ test('keeps the changed-file basename readable at the minimum window width', asy
   expect(await basename.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   expect(await directory.evaluate((element) => element.clientWidth)).toBeGreaterThan(0);
   const badge = page.locator('#unstaged-files-list .file-row', { has: basename }).locator('.file-status');
-  await expect(badge).toHaveText('Modified');
+  await badge.hover();
+  await expect(badge).toHaveAttribute('title', 'Modified');
   const nameBounds = await basename.boundingBox();
   const statusBounds = await badge.boundingBox();
-  expect(statusBounds!.y + 1).toBeGreaterThanOrEqual(nameBounds!.y + nameBounds!.height);
+  expect(statusBounds!.x + statusBounds!.width).toBeLessThanOrEqual(nameBounds!.x);
 });
 
 test('keeps change-list bulk actions on one line at the minimum window width', async ({ page }) => {

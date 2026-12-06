@@ -153,7 +153,9 @@ for (const theme of ['khronos', 'midnight']) {
     const icons = new Set<string>();
     for (const [label, description] of cases) {
       const badge = page.getByRole('img', { name: description, exact: true });
-      await expect(badge).toHaveText(label);
+      await expect(badge).toHaveText(label === 'Conflict' ? label : '');
+      await badge.hover();
+      await expect(badge).toHaveAttribute('title', label === 'Conflict' ? description : label);
       const icon = badge.locator('svg');
       await expect(icon).toBeVisible();
       icons.add(await icon.innerHTML());

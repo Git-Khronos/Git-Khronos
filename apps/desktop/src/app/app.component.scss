@@ -268,7 +268,7 @@
 .unstaged-files-resizer:focus-visible::after { height: 3px; background: var(--focus-ring); }
 .unstaged-files-resizer:focus-visible { outline: none; }
 @include inspector.file-directory;
-.file-row { --file-columns: 17px 7em minmax(0, 1fr); display: grid; grid-template-columns: var(--file-columns); align-items: center; gap: 6px; min-width: 0; padding: 6px 10px; border-top: 1px solid var(--inspector-divider); color: var(--inspector-text); font: var(--font-size-body) var(--font-mono); content-visibility: auto; contain-intrinsic-block-size: auto 29px; }
+.file-row { --file-columns: 17px 14px minmax(0, 1fr); display: grid; grid-template-columns: var(--file-columns); align-items: center; gap: 6px; min-width: 0; padding: 6px 10px; border-top: 1px solid var(--inspector-divider); color: var(--inspector-text); font: var(--font-size-body) var(--font-mono); content-visibility: auto; contain-intrinsic-block-size: auto 29px; }
 .file-row:has(.stage-box) { padding-block: 3px; }
 .file-row.tree-file { background: var(--inspector-list); }
 .file-row.tree-file:hover { background: var(--inspector-row-hover); }
@@ -303,14 +303,6 @@
 .file-status[data-status='D'] { color: var(--danger); }
 .file-status[data-status='U'] { color: color-mix(in srgb, var(--danger) 58%, var(--text)); }
 .file-status[data-status='R'] { color: color-mix(in srgb, var(--purple) 62%, var(--text)); }
-@container (max-width: 355px) {
-  .file-row:has(.stage-box) { --file-columns: 17px minmax(0, 1fr); --path-column: 2; padding-block: 0; }
-  .file-row:has(.discard-selection) { --path-column: 3; }
-  .file-row:has(.stage-box) > * { grid-row: 1; }
-  .file-row:has(.stage-box) :is(.file-name-button, .file-status) { grid-column: var(--path-column); }
-  .file-row:has(.stage-box) .file-name-button { height: 100%; padding-block: 0 14px; }
-  .file-row:has(.stage-box) .file-status { align-self: end; pointer-events: none; }
-}
 .conflict-section { background: #2b222d; }
 .conflict-section .file-section-title { color: #ec91a5; }
 .conflict-section .file-section-title b { min-width: 18px; padding: 2px 5px; border-radius: 8px; background: #713b4c; color: white; font-size: 12px; text-align: center; }

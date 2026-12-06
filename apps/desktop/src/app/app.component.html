@@ -1247,8 +1247,8 @@
           </div>
           <ng-template #fileStatus let-entry let-staged="staged" let-id="id">
             @let badge = workingTreeStatusBadge(entry, staged);
-            <span class="file-status" [id]="id" [attr.data-status]="badge.code" [title]="badge.description" [attr.aria-label]="badge.description" role="img">
-              <gk-icon [name]="badge.icon" [size]="14" />{{ badge.label }}
+            <span class="file-status" [id]="id" [attr.data-status]="badge.code" [title]="entry.conflicted ? badge.description : badge.label" [attr.aria-label]="badge.description" role="img">
+              <gk-icon [name]="badge.icon" [size]="14" />@if (entry.conflicted) { {{ badge.label }} }
             </span>
           </ng-template>
           @if (repo.status.conflicted && (conflictedEntries().length || fileFilterQuery())) {
