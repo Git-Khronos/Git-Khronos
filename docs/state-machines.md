@@ -573,6 +573,10 @@ altering source coordinates, or raising the scanner budget.
 `diff-performance.spec.ts` checks the span count and exact source text on
 both sides of a wrapped split diff.
 
+Revision previews window above 128 rendered lines, independently of the syntax
+budget; working-tree previews retain their 1,500-line threshold. Full view
+exposes the entire patch.
+
 ### Working-tree line recap freshness
 
 Porcelain status describes file states, not file contents. A successful

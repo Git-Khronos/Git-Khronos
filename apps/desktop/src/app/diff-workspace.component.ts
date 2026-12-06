@@ -9,7 +9,8 @@ import { renderDiffLines, splitRenderedDiff, summarizeRenderedDiff, tokenizeDiff
 
 import { DiffRowOffsets } from './diff-viewport';
 
-const DIFF_WINDOW_THRESHOLD = 1_500;
+const REVISION_WINDOW_THRESHOLD = 128;
+const WORKING_TREE_WINDOW_THRESHOLD = 1_500;
 const INITIAL_DIFF_HEIGHT = 700;
 
 @Component({
@@ -113,7 +114,9 @@ export class DiffWorkspaceComponent {
   });
   private readonly splitRows = computed(() => splitRenderedDiff(this.diffLines()));
   private readonly fullDocumentPatch = signal<ReturnType<typeof renderDiffLines> | null>(null);
-  protected readonly largeDiff = computed(() => this.diffLines().length > DIFF_WINDOW_THRESHOLD);
+  protected readonly largeDiff = computed(() => this.diffLines().length > (
+    this.model().activeWorkingTreeDiff() ? WORKING_TREE_WINDOW_THRESHOLD : REVISION_WINDOW_THRESHOLD
+  ));
   protected readonly windowed = this.largeDiff;
   protected readonly showingFullDocument = computed(() => this.fullDocumentPatch() === this.diffLines());
   private readonly fullDocument = viewChild<ElementRef<HTMLElement>>('fullDocument');

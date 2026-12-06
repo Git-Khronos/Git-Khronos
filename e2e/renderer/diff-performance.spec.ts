@@ -1,5 +1,34 @@
 import { expect, test } from '@playwright/test';
 
+test('commit preview mounts only viewport rows on first selection and next file', { tag: '@diff-workspace' }, async ({ page }) => {
+  await page.goto('/');
+  await page.getByText('Persist graph column preferences', { exact: true }).click();
+  await expect(page.locator('.commit-file').first()).toBeVisible();
+  await page.evaluate(() => {
+    const w = window as any, app = w.ng.getComponent(document.querySelector('gk-app')), git = app.git;
+    const files = ['first.ts', 'second.ts'].map(path => ({ path, status: 'A', additions: 600, deletions: 0, previousPath: null }));
+    const patches = files.map(({ path }) => '@@ -0,0 +1,600 @@\n' + Array.from({ length: 600 },
+      (_, i) => `+const name_${i} = "${path}";\n`).join(''));
+    git.commitDetails.update((details: any) => ({ ...details, files }));
+    w.__TAURI_INTERNALS__ = { invoke: async (command: string, args: any) => command === 'inspect_commit_file'
+      ? { oid: args.oid, path: args.path, patch: patches[files.findIndex(file => file.path === args.path)], truncated: false }
+      : null };
+    git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer test' }));
+  });
+  const rows = page.locator('.focus-diff-line.addition');
+  const counts: number[] = [];
+  for (const path of ['first.ts', 'second.ts']) {
+    if (path === 'first.ts') await page.locator('.commit-file').filter({ hasText: path }).click();
+    else await page.getByRole('button', { name: 'Next changed file' }).click();
+    await expect(rows.first().locator('code')).toHaveText(`+const name_0 = "${path}";`);
+    await expect(rows.first().locator('.syntax-keyword')).toHaveText('const');
+    counts.push(await rows.count());
+  }
+  expect(Math.max(...counts), `mounted addition rows on first open and switch: ${counts}`).toBeLessThan(100);
+  await page.getByRole('button', { name: 'Full view' }).click();
+  await expect(page.getByRole('region', { name: 'Full patch text' })).toContainText('+const name_599 = "second.ts";');
+});
+
 test('wrapped plain context keeps the text and number highlight without a span for every word', { tag: '@diff-workspace' }, async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('git-khronos.diff.word-wrap', 'true'));
   await page.goto('/?compare-commits&diff-viewer=split');
