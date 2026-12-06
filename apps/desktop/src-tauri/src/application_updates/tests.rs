@@ -4,13 +4,15 @@ use super::*;
 const PAYLOAD: &[u8] = include_bytes!("fixtures/payload");
 const SIGNATURE: &str = include_str!("fixtures/payload.sig");
 const PUBLIC_KEY: &str = include_str!("fixtures/public.key");
+// The signed fixtures offer 0.2.0; model an older installation regardless of the crate version.
+const INSTALLED_VERSION: &str = "0.1.0";
 
 fn updater() -> (
     tauri::App<tauri::test::MockRuntime>,
     tauri_plugin_updater::Updater,
 ) {
     let mut context = tauri::test::mock_context(tauri::test::noop_assets());
-    context.package_info_mut().version = env!("CARGO_PKG_VERSION").parse().unwrap();
+    context.package_info_mut().version = INSTALLED_VERSION.parse().unwrap();
     context.config_mut().plugins.0.insert(
         "updater".into(),
         serde_json::json!({"pubkey":PUBLIC_KEY.trim(),"requireSignedVersion":true}),
@@ -94,7 +96,7 @@ fn application_update_restoration_rejects_old_versions_and_malformed_manifests()
     );
     assert!(
         updater
-            .restore_update(manifest(env!("CARGO_PKG_VERSION"), SIGNATURE))
+            .restore_update(manifest(INSTALLED_VERSION, SIGNATURE))
             .unwrap()
             .is_none()
     );
