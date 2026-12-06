@@ -1619,6 +1619,24 @@ test('Jammy CI keys use the build source checksum and restored outputs must pass
   assert.match(verify().stderr, /does not match these source inputs/);
 });
 
+test('first-time Android icon generation does not invalidate a verified Debian build', async t => {
+  const f = await fixture(t);
+  const icons = 'apps/desktop/src-tauri/icons';
+  await f.put(`${icons}/icon.svg`, '<svg/>');
+  f.ok(['package:deb']);
+  const receipt = join(f.root, 'target/release/.git-khronos-package-build.v1.json');
+  const first = await readFile(receipt);
+  await f.put(`${icons}/android/mipmap-anydpi-v26/ic_launcher.xml`, '<adaptive-icon/>');
+  await f.put(`${icons}/android/values/ic_launcher_background.xml`, '<resources/>');
+  f.ok(['package:deb']);
+  assert.equal(await f.builds(), 1);
+  assert.deepEqual(await readFile(receipt), first);
+  assert.equal((await f.calls()).filter(call => call === 'verify').length, 2);
+  await f.put(`${icons}/icon.svg`, '<svg><circle/></svg>');
+  f.ok(['package:deb']);
+  assert.equal(await f.builds(), 2);
+});
+
 test('AppImage fails before compiling if the file command is missing', () => {
   const result = spawnSync('/bin/bash', ['tools/build-linux-package.sh', 'ubuntu-jammy-appimage', 'owned', 'unused.json'], {
     cwd: repositoryRoot,

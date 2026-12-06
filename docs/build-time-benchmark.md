@@ -52,3 +52,36 @@ python3 tools/benchmark_build_time_test.py
 ```
 
 The renderer executed, replayed its local Nx result, then executed after the HTML edit. Debian built from empty workspace caches, built once more with a changed Task input checksum after asset generation, then **verified and reused the exact second archive**. Both HTML-only and Rust-only changes produced new verified packages; the nested renderer log on the Rust edit showed a local Nx hit. The final native-edit archive SHA-256 was `ca412ea561c047a44ed0cbda15285eac20327ac2c7c36723b99ce838c8238f50`. Four distinct archives, five completed receipts, and per-case commands, wall times and logs remain in the Debian evidence directory. Both disposable clones were removed. These are functional observations, not benchmark thresholds or release qualification.
+
+### Why the first unchanged command rebuilt
+
+The first Tauri build generated `android/mipmap-anydpi-v26/ic_launcher.xml`
+and `android/values/ic_launcher_background.xml` under `apps/desktop/src-tauri/icons/`.
+Adding just these files in a fresh source tree reproduced the **exact** package
+checksum transition from the first two receipts: `f603a82b781aac694b38259bd6a7d3ee`
+→ `5ab482ebc533f478ce53a2942fbf6cb4`. The backend fingerprint and renderer
+index hash did not change. The new package build ID still forced a real launcher
+build and repack. The Debian source list now excludes these two generator
+outputs, not arbitrary XML or the master SVG. An actual source, generator
+recipe or dependency change still counts. Neither receipt validation nor final
+payload verification changed.
+
+### Choosing an edit loop
+
+The earlier single-cycle logs above separate compiler work from package checks:
+
+| Edit and command | Caller wall | Work observed |
+| --- | ---: | --- |
+| HTML, production renderer only | 25.54 s | Angular bundle generation 23.81 s; the **whole** Nx task, including both post-build checks, took 24.5 s. |
+| HTML, Debian | 35.46 s | Angular 17.94 s within an 18.6 s Nx task, then Cargo release 7.53 s for the desktop crate. About 9.3 s remained for all other work, not just verification. |
+| Launcher Rust, Debian | 158.78 s | Nx local hit (14 ms Nx run; the 17.94 s Angular log and both renderer checks were replayed). The changed backend identity took the conservative desktop-crate clean path. Cargo release took 2m27s; the roughly 12 s remainder includes preparation, bundling, repacking and verification. |
+
+These figures are nested or rounded; do not add Angular time to the Nx
+duration, or attribute the whole residual to a single check. The edit
+samples are from different stages/runs, not a head-to-head comparison.
+For interactive renderer work use `task preview` with sample data; for real
+native IPC use `task dev` (debug app and live renderer). To check production
+output, run `pnpm nx run desktop:build` without a Debian build. Use
+`task package:deb` when validating embedded assets, the release binary or the
+archive itself. Do not weaken release compilation or skip receipt/payload
+checks to shorten the edit loop.

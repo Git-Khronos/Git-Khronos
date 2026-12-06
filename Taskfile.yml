@@ -194,6 +194,8 @@ tasks:
       - exclude: apps/desktop/src-tauri/icons/**/*.png
       - exclude: apps/desktop/src-tauri/icons/**/*.ico
       - exclude: apps/desktop/src-tauri/icons/**/*.icns
+      - exclude: apps/desktop/src-tauri/icons/android/mipmap-anydpi-v26/ic_launcher.xml
+      - exclude: apps/desktop/src-tauri/icons/android/values/ic_launcher_background.xml
       - apps/desktop/src-tauri/icons/icon.svg
       - exclude: apps/desktop/src-tauri/gen/**/*
       - exclude: apps/desktop/src-tauri/target/**/*
