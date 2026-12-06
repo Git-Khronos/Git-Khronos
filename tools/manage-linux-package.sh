@@ -97,7 +97,11 @@ rename_desktop_entry() {
     local -a compression=()
     # On Ubuntu the local payload packs faster and smaller with XZ-4 than
     # with the distro's high-effort Zstd default. Keep release and user settings.
-    if [[ "$flavor" == local && -z "${DPKG_DEB_COMPRESSOR_TYPE+x}${DPKG_DEB_COMPRESSOR_LEVEL+x}" ]] &&
+    if [[ -n "${DPKG_DEB_COMPRESSOR_TYPE+x}${DPKG_DEB_COMPRESSOR_LEVEL+x}" ]]; then
+      # Jammy's dpkg-deb supports the flags but not the compressor environment variables.
+      [[ -z "${DPKG_DEB_COMPRESSOR_TYPE:-}" ]] || compression+=("-Z$DPKG_DEB_COMPRESSOR_TYPE")
+      [[ -z "${DPKG_DEB_COMPRESSOR_LEVEL:-}" ]] || compression+=("-z$DPKG_DEB_COMPRESSOR_LEVEL")
+    elif [[ "$flavor" == local ]] &&
        command -v dpkg-vendor >/dev/null && dpkg-vendor --derives-from Ubuntu; then
       compression=(-Zxz -z4)
     fi
