@@ -42,6 +42,19 @@ directly from a fresh checkout, run `pnpm icons:generate` first. The default wor
 release-staging tests. Run `pnpm nx run desktop:release-staging-test` to
 exercise those local fixtures alone, without signing or publishing.
 
+Desktop CI also checks for unused Rust dependencies with
+[cargo-machete](https://github.com/bnjbvr/cargo-machete) (MIT). To run the
+same check locally, install the development tool once and scan from the
+workspace root:
+
+```sh
+cargo install cargo-machete --locked --version 0.10.1
+cargo machete --skip-target-dir
+```
+
+Review findings before removing a dependency: macros or generated code can
+use a crate without an explicit reference in the sources.
+
 For a change-specific local plan, run `pnpm test:changed`. It shows which
 checks cover your staged, unstaged, and untracked edits; add `--run` to
 execute them. Use `--base origin/dev` to include commits ahead of that

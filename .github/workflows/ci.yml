@@ -92,6 +92,10 @@ jobs:
       - uses: ./.github/actions/linux-ci-checks
         with:
           rust-cache-prefix: static-line-tables-v1
+      - name: Check for unused Rust dependencies
+        run: |
+          cargo install cargo-machete --locked --version 0.10.1
+          cargo machete --skip-target-dir
       - name: Check production renderer budgets
         run: pnpm nx run desktop:build:production --output-style=static
       - uses: actions/upload-artifact@v6
