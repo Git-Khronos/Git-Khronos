@@ -7,12 +7,13 @@ async function setup(page: Page): Promise<void> {
     const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
     const git = app.git;
     git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer test' }));
-    const fixture = { calls: [] as any[], fail: false };
+    const fixture = { calls: [] as any[], fail: false, defer: false, finish: null as (() => void) | null };
     (window as any).__documentation = fixture;
     (window as any).__TAURI_INTERNALS__ = { invoke: (command: string, args: any) => {
       fixture.calls.push({ command, args });
       if (command === 'open_external_url') {
         if (fixture.fail) return Promise.reject({ kind: 'externalUrlUnavailable', message: 'The link could not be opened. Check your default browser.' });
+        if (fixture.defer) return new Promise<void>(resolve => { fixture.finish = resolve; });
         return Promise.resolve();
       }
       if (command === 'refresh_repository' || command === 'refresh_repository_metadata') return Promise.resolve(git.repository());
@@ -105,9 +106,23 @@ test('manual opening failures are explicit, focused and retryable without losing
   await expect(dialog.getByRole('alert')).toBeFocused();
   await expect(dialog.locator('details[open]')).toHaveCount(1);
   await expect(page.locator('.error-toast')).toHaveCount(0);
-  await page.evaluate(() => { (window as any).__documentation.fail = false; });
-  await dialog.getByRole('button', { name: /^Official manual:/ }).click();
+  await page.evaluate(() => Object.assign((window as any).__documentation, { fail: false, defer: true }));
+  const manual = dialog.getByRole('button', { name: /^Official manual:/ });
+  await manual.click();
   await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(manual).toBeDisabled();
+  await expect(manual).toBeFocused();
+  await page.keyboard.press('Enter');
+  const launches = await page.evaluate(() => {
+    const fixture = (window as any).__documentation;
+    fixture.finish();
+    return fixture.calls.filter((call: any) => call.command === 'open_external_url').length;
+  });
+  expect(launches).toBe(2);
+  await expect(manual).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Git command reference…', exact: true })).toBeFocused();
 });
 
 test('lazy reference loading has a focused keyboard escape before any external link is opened', async ({ page }) => {

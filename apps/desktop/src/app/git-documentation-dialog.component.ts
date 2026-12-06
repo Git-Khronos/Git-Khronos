@@ -27,9 +27,9 @@ import { GIT_DOCUMENTATION_TOPICS, GIT_RELATED_MANUALS } from './git-documentati
                 <p>{{ topic.hint }}</p>
                 <p class="caution"><strong>Before you act:</strong> {{ topic.caution }}</p>
                 <div class="manuals">
-                  <button type="button" [disabled]="opening() || git.busy()" (click)="openManual(topic.manual)">Official manual: {{ topic.title }} (opens browser)</button>
+                  <button #primaryManual type="button" [attr.aria-disabled]="opening() || git.busy()" (click)="openManual(topic.manual, primaryManual)">Official manual: {{ topic.title }} (opens browser)</button>
                   @for (manual of relatedManuals[topic.id] ?? []; track manual.url) {
-                    <button type="button" [disabled]="opening() || git.busy()" (click)="openManual(manual.url)">Official manual: {{ manual.command }} (opens browser)</button>
+                    <button #relatedManual type="button" [attr.aria-disabled]="opening() || git.busy()" (click)="openManual(manual.url, relatedManual)">Official manual: {{ manual.command }} (opens browser)</button>
                   }
                 </div>
               </details>
@@ -54,7 +54,7 @@ import { GIT_DOCUMENTATION_TOPICS, GIT_RELATED_MANUALS } from './git-documentati
     button { padding: 8px 12px; border-radius: 4px; color: var(--accent); background: var(--inspector-row); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
     footer { display: flex; justify-content: flex-end; margin-top: 18px; }
     .manuals { display: flex; flex-wrap: wrap; gap: 8px; }
-    button:disabled { opacity: .5; cursor: not-allowed; }
+    button:disabled, button[aria-disabled=true] { opacity: .5; cursor: not-allowed; }
     input:focus-visible, summary:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     [role=alert] { color: var(--danger); }
   `],
@@ -96,8 +96,9 @@ export class GitDocumentationDialogComponent {
     else if (this.selected() === id) this.selected.set(null);
   }
 
-  async openManual(url: string): Promise<void> {
+  async openManual(url: string, button: HTMLButtonElement): Promise<void> {
     if (this.opening() || this.git.busy()) return;
+    button.focus();
     this.opening.set(true);
     this.error.set('');
     try {

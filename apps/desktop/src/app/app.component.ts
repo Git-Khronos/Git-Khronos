@@ -3343,7 +3343,8 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private readonly graphWorktrees = computed(() => {
     const repository = this.git.repository();
-    return (repository?.worktrees ?? [])
+    if (!repository || repository.bare) return [];
+    return repository.worktrees
       .filter((worktree) => (worktree.current || worktree.changes > 0)
         && (!worktree.branch || this.isBranchGraphVisible(worktree.branch)))
       .sort((left, right) => Number(right.current) - Number(left.current) || left.path.localeCompare(right.path));
