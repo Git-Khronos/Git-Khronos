@@ -104,11 +104,13 @@
 .remote-glyph { width: 14px; height: 14px; display: grid; flex: 0 0 14px; place-items: center; }
 .remote-locations { padding-bottom: 2px; }
 .remote-location + .remote-location { border-top: 1px solid var(--nav-divider); }
-.remote-location-heading { position: relative; min-height: 30px; display: grid; grid-template-columns: 24px 14px minmax(0, 1fr) auto 24px 24px; align-items: center; gap: 4px; padding: 3px 8px 3px 9px; color: #aaa9bb; }
+.remote-location-heading { position: relative; min-height: 30px; display: grid; grid-template-columns: 24px 14px minmax(0, 1fr) auto repeat(3, 24px); align-items: center; gap: 4px; padding: 3px 8px 3px 9px; color: #aaa9bb; }
 .remote-collapse { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 3px; background: transparent; color: var(--nav-icon-muted); }
 .remote-collapse:hover, .remote-collapse:focus-visible { background: var(--nav-control-hover); color: white; }
 .remote-location-heading strong { overflow: hidden; font-size: var(--font-size-body); font-weight: 750; letter-spacing: .03em; text-overflow: ellipsis; white-space: nowrap; }
 .remote-location-heading > b { color: var(--nav-muted-text); font-size: 12px; }
+.remote-browser { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 3px; background: transparent; color: var(--nav-icon-muted); }
+.remote-browser:enabled:is(:hover, :focus-visible) { background: var(--nav-control-hover); color: var(--nav-text); }
 .remote-visibility { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 3px; background: transparent; color: var(--nav-icon-muted); opacity: 0; }
 .remote-location:hover .remote-visibility, .remote-visibility:focus-visible, .remote-location.reference-hidden .remote-visibility, .remote-location.reference-soloed .remote-visibility { opacity: 1; }
 .remote-visibility:hover, .remote-visibility:focus-visible { background: var(--nav-control-hover); color: white; }

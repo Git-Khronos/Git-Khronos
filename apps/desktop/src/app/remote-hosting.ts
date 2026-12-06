@@ -14,6 +14,7 @@ export interface HostedReviewRequests {
 interface RemoteLocation {
   host: string;
   segments: string[];
+  standardPort: boolean;
 }
 
 const PATH_SEGMENT = /^[a-z0-9._-]+$/i;
@@ -27,6 +28,7 @@ function remoteLocation(remoteUrl: string): RemoteLocation | null {
     : value.match(/^(?:[^@\s]+@)?([^:/\s]+):([^\s]+)$/);
   let host: string;
   let path: string;
+  let standardPort = true;
   if (scpStyle) {
     host = scpStyle[1];
     path = scpStyle[2];
@@ -36,6 +38,8 @@ function remoteLocation(remoteUrl: string): RemoteLocation | null {
       if (!['https:', 'ssh:', 'git:'].includes(url.protocol)) return null;
       host = url.hostname;
       path = url.pathname;
+      standardPort = !url.port || (url.protocol === 'ssh:' && url.port === '22')
+        || (url.protocol === 'git:' && url.port === '9418');
     } catch {
       return null;
     }
@@ -46,11 +50,21 @@ function remoteLocation(remoteUrl: string): RemoteLocation | null {
     .replace(/\.git$/i, '')
     .split('/');
   if (segments.length < 2 || segments.some((segment) => !PATH_SEGMENT.test(segment))) return null;
-  return { host: host.toLocaleLowerCase(), segments };
+  return { host: host.toLocaleLowerCase(), segments, standardPort };
 }
 
 export function hostedReviewRequestsForRemote(remote: Remote): HostedReviewRequests | null {
   const location = remoteLocation(remote.fetchUrl) ?? remoteLocation(remote.pushUrl);
+  return hostedDestination(remote.name, location);
+}
+
+export function remoteBrowserUrl(remote: Remote): string | null {
+  const location = remoteLocation(remote.fetchUrl);
+  if (!location?.standardPort || location.segments.some(segment => segment === '.' || segment === '..')) return null;
+  return hostedDestination(remote.name, location)?.repositoryUrl ?? null;
+}
+
+function hostedDestination(remoteName: string, location: RemoteLocation | null): HostedReviewRequests | null {
   if (!location) return null;
 
   const path = location.segments.join('/');
@@ -58,7 +72,7 @@ export function hostedReviewRequestsForRemote(remote: Remote): HostedReviewReque
   if (location.host === 'github.com' && location.segments.length === 2) {
     return {
       provider: 'GitHub',
-      remoteName: remote.name,
+      remoteName,
       repositoryUrl,
       reviewRequestsUrl: `${repositoryUrl}/pulls`,
       actionLabel: 'Open pull requests',
@@ -68,7 +82,7 @@ export function hostedReviewRequestsForRemote(remote: Remote): HostedReviewReque
   if (location.host === 'gitlab.com') {
     return {
       provider: 'GitLab',
-      remoteName: remote.name,
+      remoteName,
       repositoryUrl,
       reviewRequestsUrl: `${repositoryUrl}/-/merge_requests`,
       actionLabel: 'Open merge requests',
@@ -78,7 +92,7 @@ export function hostedReviewRequestsForRemote(remote: Remote): HostedReviewReque
   if (location.host === 'bitbucket.org' && location.segments.length === 2) {
     return {
       provider: 'Bitbucket',
-      remoteName: remote.name,
+      remoteName,
       repositoryUrl,
       reviewRequestsUrl: `${repositoryUrl}/pull-requests`,
       actionLabel: 'Open pull requests',

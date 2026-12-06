@@ -177,7 +177,7 @@ import {
   normalizeZoom,
 } from './ui-zoom';
 import { SidebarRunsComponent } from './sidebar-runs.component';
-import { hostedReviewRequestsForRemotes } from './remote-hosting';
+import { hostedReviewRequestsForRemotes, remoteBrowserUrl } from './remote-hosting';
 import {
   buildCompactReferenceSummary,
   buildReferenceGroups,
@@ -362,6 +362,7 @@ interface RepositoryConfirmationLease {
 }
 
 interface RemoteBranchGroup extends Remote {
+  browserUrl: string | null;
   branches: Branch[];
   branchCount: number;
 }
@@ -3237,6 +3238,7 @@ export class AppComponent implements OnInit, OnDestroy {
           name,
           fetchUrl: remote?.fetchUrl ?? '',
           pushUrl: remote?.pushUrl ?? '',
+          browserUrl: remote ? remoteBrowserUrl(remote) : null,
           branches: branches.sort((left, right) => compareNaturalNames(labels.get(left)!, labels.get(right)!)),
           branchCount: branchCounts.get(name) ?? 0,
         };

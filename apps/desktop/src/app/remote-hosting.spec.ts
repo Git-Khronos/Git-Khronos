@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { hostedReviewRequestsForRemote, hostedReviewRequestsForRemotes } from './remote-hosting';
+import { hostedReviewRequestsForRemote, hostedReviewRequestsForRemotes, remoteBrowserUrl } from './remote-hosting';
 
 describe('remote hosting links', () => {
+  it.each([
+    ['https://user:secret@github.com/team/repo.git?token=private#ref', 'https://github.com/team/repo'],
+    ['git@gitlab.com:parent/team/repo.git', 'https://gitlab.com/parent/team/repo'],
+    ['ssh://git@bitbucket.org:22/team/repo.git', 'https://bitbucket.org/team/repo'],
+    ['ssh://git@github.com:2222/team/repo.git', null],
+    ['git@work:team/repo.git', null],
+    ['/local/repo.git', null],
+  ])('opens only the known fetch repository page for %s', (fetchUrl, expected) => {
+    expect(remoteBrowserUrl({ name: 'fork', fetchUrl: fetchUrl!, pushUrl: 'https://github.com/other/fork' })).toBe(expected);
+  });
+
   it.each([
     'git@github.com:khronos/git-khronos.git',
     'ssh://git@github.com/khronos/git-khronos.git',

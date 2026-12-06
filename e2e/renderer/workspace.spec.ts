@@ -2849,6 +2849,18 @@ test('keeps the active branch name readable beside multiple remote locations', a
   await expect(mainBranch.locator('.current-check gk-icon')).toBeVisible();
 });
 
+test('opens the remote repository from its collapsed sidebar row', async ({ page }) => {
+  const origin = page.getByRole('region', { name: 'Remote origin' });
+  await origin.getByRole('button', { name: 'Collapse remote origin' }).click();
+  await page.evaluate(() => {
+    window.open = (url) => { sessionStorage.setItem('remote-browser-url', String(url)); return null; };
+  });
+  await origin.getByRole('button', { name: 'Open remote origin in browser' }).press('Enter');
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('remote-browser-url')))
+    .toBe('https://github.com/example/git-khronos');
+  await expect(origin.getByRole('button', { name: 'Expand remote origin' })).toHaveAttribute('aria-expanded', 'false');
+});
+
 test('collapses individual remote locations and persists their disclosure state', async ({ page }) => {
   let origin = page.getByRole('region', { name: 'Remote origin' });
   await expect(origin.getByRole('button', { name: 'Remote branch origin/docs' })).toBeVisible();
