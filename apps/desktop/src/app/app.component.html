@@ -1512,14 +1512,19 @@
         }
       </aside>
     </main>
-    @if (diffViewerOpen() && activeDiff()) {
-      @defer (on immediate) {
+    @let showDiff = diffViewerOpen() && activeDiff();
+    @defer (when showDiff || git.selectedCommitFile() !== null) {
+      @if (showDiff) {
         <gk-diff-workspace #diffWorkspace [model]="diffWorkspaceView" />
-      } @loading (after 100ms) {
+      }
+    } @loading (after 100ms) {
+      @if (showDiff) {
         <aside class="diff-workspace-loading" aria-label="Loading diff viewer">
           <p role="status">Opening diff viewer…</p><button #diffWorkspaceLoaderClose type="button" (click)="closeDiffViewer()">{{ returnsToWorkingFiles() ? 'Back to changed files' : 'Back to graph' }}</button>
         </aside>
-      } @error {
+      }
+    } @error {
+      @if (showDiff) {
         <aside class="diff-workspace-loading" aria-label="Diff viewer unavailable">
           <p role="alert">The diff viewer could not load. Preserve drafts and restart to try again.</p><button #diffWorkspaceLoaderClose type="button" (click)="closeDiffViewer()">{{ returnsToWorkingFiles() ? 'Back to changed files' : 'Back to graph' }}</button>
         </aside>

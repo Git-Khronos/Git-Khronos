@@ -137,8 +137,6 @@ export interface DiffLine {
   hunkIndex: number | null;
   changeIndices: number[];
   segments: DiffTextSegment[];
-  // A patch beyond the decoration budget can render line.text directly.
-  tokens: DiffSyntaxToken[] | null;
 }
 
 export interface SplitDiffRow {
@@ -149,7 +147,7 @@ export interface SplitDiffRow {
   hunkIndex: number | null;
 }
 
-export function renderDiffLines(patch: string | null | undefined, path: string): DiffLine[] {
+export function renderDiffLines(patch: string | null | undefined): DiffLine[] {
   if (!patch) return [];
   const patchLines = patch.split('\n');
   // split() adds an empty entry for the patch's terminating newline. A
@@ -169,22 +167,22 @@ export function renderDiffLines(patch: string | null | undefined, path: string):
       newLine = Number(hunk[2]);
       currentHunkIndex = hunkIndex++;
       changeIndex = 0;
-      return { text, kind: 'hunk', oldLine: null, newLine: null, hunkIndex: currentHunkIndex, changeIndices: [], segments: [], tokens: null };
+      return { text, kind: 'hunk', oldLine: null, newLine: null, hunkIndex: currentHunkIndex, changeIndices: [], segments: [] };
     }
     // Only the first byte of a hunk body identifies a change. Content
     // starting with ++ or -- must still advance the native change index.
     // Backslash notices (such as a missing final newline) consume neither
     // a source line nor a change index.
     if (currentHunkIndex === null || text.startsWith('\\ ')) {
-      return { text, kind: 'header', oldLine: null, newLine: null, hunkIndex: null, changeIndices: [], segments: [], tokens: null };
+      return { text, kind: 'header', oldLine: null, newLine: null, hunkIndex: null, changeIndices: [], segments: [] };
     }
     if (text.startsWith('+')) {
-      return { text, kind: 'addition', oldLine: null, newLine: newLine++, hunkIndex: currentHunkIndex, changeIndices: [changeIndex++], segments: [], tokens: null };
+      return { text, kind: 'addition', oldLine: null, newLine: newLine++, hunkIndex: currentHunkIndex, changeIndices: [changeIndex++], segments: [] };
     }
     if (text.startsWith('-')) {
-      return { text, kind: 'deletion', oldLine: oldLine++, newLine: null, hunkIndex: currentHunkIndex, changeIndices: [changeIndex++], segments: [], tokens: null };
+      return { text, kind: 'deletion', oldLine: oldLine++, newLine: null, hunkIndex: currentHunkIndex, changeIndices: [changeIndex++], segments: [] };
     }
-    const line: DiffLine = { text, kind: 'context', oldLine, newLine, hunkIndex: currentHunkIndex, changeIndices: [], segments: [], tokens: null };
+    const line: DiffLine = { text, kind: 'context', oldLine, newLine, hunkIndex: currentHunkIndex, changeIndices: [], segments: [] };
     oldLine += 1;
     newLine += 1;
     return line;
@@ -213,7 +211,6 @@ export function renderDiffLines(patch: string | null | undefined, path: string):
   if (decorate) {
     for (const line of lines) {
       if (!line.segments.length) line.segments = [{ text: line.text, changed: false }];
-      line.tokens = tokenizeDiffLine(line.segments, path);
     }
   }
   return lines;

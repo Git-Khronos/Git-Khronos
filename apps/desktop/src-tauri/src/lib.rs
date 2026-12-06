@@ -2201,41 +2201,44 @@ async fn execute_merge_rebase(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
-fn export_diff_patch(
+async fn export_diff_patch(
     repo_id: String,
     staged: bool,
     paths: Vec<String>,
     destination: String,
-    state: tauri::State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<usize, AppError> {
-    with_repository(&repo_id, &state, |path| {
+    with_repository_background(repo_id, app, move |path| {
         git_khronos_git_core::export_patch(path, staged, &paths, std::path::Path::new(&destination))
     })
+    .await
 }
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
-fn review_diff_patch(
+async fn review_diff_patch(
     repo_id: String,
     file: String,
     target: git_khronos_git_core::PatchTarget,
-    state: tauri::State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<git_khronos_git_core::PatchReview, AppError> {
-    with_repository(&repo_id, &state, |path| {
+    with_repository_background(repo_id, app, move |path| {
         git_khronos_git_core::review_patch(path, std::path::Path::new(&file), target)
     })
+    .await
 }
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
-fn import_diff_patch(
+async fn import_diff_patch(
     repo_id: String,
     request: git_khronos_git_core::PatchRequest,
-    state: tauri::State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<RepositorySnapshot, AppError> {
-    mutate_and_refresh(&repo_id, &state, |path| {
+    mutate_and_refresh_background(repo_id, app, move |path| {
         git_khronos_git_core::import_patch(path, &request)
     })
+    .await
 }
 
 #[tauri::command(rename_all = "camelCase")]

@@ -134,10 +134,10 @@
                 } @else {
                   <div #diffRow [attr.data-diff-row]="windowed() ? startRow() + slot : null" class="split-row">
                     <div class="split-side" data-side="Before" [attr.data-diff-old-line]="row.left && row.left.hunkIndex !== null ? row.left.oldLine : null" [class.deletion]="row.left?.kind === 'deletion'" [class.empty]="!row.left">
-                      <span>{{ row.left?.oldLine }}</span>@if (row.left?.tokens; as tokens) {<code>@for (token of tokens; track $index) {<span class="syntax-{{ token.kind }}" [class.word-change]="token.changed">{{ token.text }}</span>}</code>} @else {<code [textContent]="row.left?.text ?? ''"></code>}
+                      <span>{{ row.left?.oldLine }}</span>@if (row.left | diffTokens:diff.path; as tokens) {<code>@for (token of tokens; track $index) {<span class="syntax-{{ token.kind }}" [class.word-change]="token.changed">{{ token.text }}</span>}</code>} @else {<code [textContent]="row.left?.text ?? ''"></code>}
                     </div>
                     <div class="split-side" data-side="After" [attr.data-diff-new-line]="row.right && row.right.hunkIndex !== null ? row.right.newLine : null" [class.addition]="row.right?.kind === 'addition'" [class.empty]="!row.right">
-                      <span>{{ row.right?.newLine }}</span>@if (row.right?.tokens; as tokens) {<code>@for (token of tokens; track $index) {<span class="syntax-{{ token.kind }}" [class.word-change]="token.changed">{{ token.text }}</span>}</code>} @else {<code [textContent]="row.right?.text ?? ''"></code>}
+                      <span>{{ row.right?.newLine }}</span>@if (row.right | diffTokens:diff.path; as tokens) {<code>@for (token of tokens; track $index) {<span class="syntax-{{ token.kind }}" [class.word-change]="token.changed">{{ token.text }}</span>}</code>} @else {<code [textContent]="row.right?.text ?? ''"></code>}
                     </div>
                   </div>
                 }
@@ -154,7 +154,7 @@
               <div #diffRow [attr.data-diff-row]="windowed() ? startRow() + slot : null" class="focus-diff-line {{ line.kind }}" [attr.data-diff-old-line]="line.hunkIndex !== null ? line.oldLine : null" [attr.data-diff-new-line]="line.hunkIndex !== null ? line.newLine : null" [class.active-hunk]="line.kind === 'hunk' && line.hunkIndex === view.activeDiffHunk()" [class.line-selected]="view.isDiffLineSelected(line)" [attr.data-diff-hunk]="line.kind === 'hunk' ? line.hunkIndex : null">
                 <span>@if (line.kind === 'addition' && view.selectableWorkingTreeDiff()) { <button class="diff-line-selector" type="button" [class.selected]="view.isDiffLineSelected(line)" [disabled]="view.busy() || diff.truncated" [attr.aria-pressed]="view.isDiffLineSelected(line)" aria-label="{{ view.isDiffLineSelected(line) ? 'Deselect' : 'Select' }} added line {{ line.newLine }}" (click)="view.toggleDiffLineSelection(line)">{{ view.isDiffLineSelected(line) ? '✓' : '+' }}</button> } @else { {{ line.oldLine }} }</span>
                 <span>@if (line.kind === 'deletion' && view.selectableWorkingTreeDiff()) { <button class="diff-line-selector" type="button" [class.selected]="view.isDiffLineSelected(line)" [disabled]="view.busy() || diff.truncated" [attr.aria-pressed]="view.isDiffLineSelected(line)" aria-label="{{ view.isDiffLineSelected(line) ? 'Deselect' : 'Select' }} removed line {{ line.oldLine }}" (click)="view.toggleDiffLineSelection(line)">{{ view.isDiffLineSelected(line) ? '✓' : '−' }}</button> } @else { {{ line.newLine }} }</span>
-                <div class="focus-diff-code">@if (line.tokens; as tokens) {<code>@for (token of tokens; track $index) {<span class="syntax-{{ token.kind }}" [class.word-change]="token.changed">{{ token.text }}</span>}</code>} @else {<code [textContent]="line.text"></code>}
+                <div class="focus-diff-code">@if (line | diffTokens:diff.path; as tokens) {<code>@for (token of tokens; track $index) {<span class="syntax-{{ token.kind }}" [class.word-change]="token.changed">{{ token.text }}</span>}</code>} @else {<code [textContent]="line.text"></code>}
                   @if (view.diffViewMode() === 'hunk' && line.kind === 'hunk' && line.hunkIndex !== null && view.selectableWorkingTreeDiff(); as workingDiff) {
                     <div class="focus-hunk-actions">
                       <button type="button" [disabled]="view.busy() || diff.truncated" (click)="view.applyHunk(workingDiff.path, workingDiff.staged, line.hunkIndex)">{{ workingDiff.staged ? 'Unstage Hunk' : 'Stage Hunk' }}</button>
@@ -173,7 +173,10 @@
       }
       <aside class="diff-minimap" aria-label="File change mini-map">
         <div class="diff-minimap-track">
-          @for (mark of diffMapMarks(); track $index) { <i class="{{ mark.kind }}" [style.top.%]="mark.position"></i> }
+          <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
+            <path class="addition" [attr.d]="diffMapPaths().added" vector-effect="non-scaling-stroke" />
+            <path class="deletion" [attr.d]="diffMapPaths().removed" vector-effect="non-scaling-stroke" />
+          </svg>
           @for (hunk of diffHunks(); track hunk.index) { <button type="button" [class.active]="hunk.index === view.activeDiffHunk()" [style.top.%]="hunk.position" (click)="view.jumpToDiffHunk(hunk.index)" aria-label="Jump to change {{ hunk.index + 1 }}" title="Jump to change {{ hunk.index + 1 }}"></button> }
         </div>
       </aside>

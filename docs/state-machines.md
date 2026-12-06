@@ -170,8 +170,8 @@ a review, and before dispatching Apply. Leaving and returning in the same turn
 retires consent even if Git state and the repository ID are unchanged. This
 renderer check does not replace the native byte, ref and index checks.
 
-Tracked patch export and review run synchronously under the native repository
-operation lock; they can wait before Git even starts. Import keeps the lock
+Tracked patch export, review and import wait for the native repository
+operation lock on blocking workers, not the UI thread. Import keeps the lock
 through mutation and snapshot refresh. Committed-revision export uses a
 separate asynchronous command. A responsiveness check must hold Git, observe
 an unrelated native request, then release Git and verify the actual result.
@@ -650,10 +650,12 @@ altering source coordinates, or raising the scanner budget.
 both sides of a wrapped split diff.
 
 Diagnose first-open and scrolling separately. The viewer processes the whole
-patch into rows before selecting the mounted window; copying uses the full
-original text. Detailed decoration is limited to 64,000 JavaScript string
+patch into rows before selecting the mounted window; syntax scanning runs
+only for mounted rows. Copying uses the full original text.
+Detailed decoration is limited to 64,000 JavaScript string
 units and 1,500 lines. A syntax line over 2,048 units or 256 scanned fragments
-falls back to plain text; the minimap has at most 512 mark slots. Revision
+falls back to plain text; two decorative SVG paths draw at most 512 mark slots,
+separately from the accessible hunk buttons. Revision
 previews window above 128 rendered lines, independently of the syntax budget;
 working-tree previews retain their 1,500-line threshold. The mounted window
 defaults to a 240 px buffer on each side. Full view exposes the entire patch.

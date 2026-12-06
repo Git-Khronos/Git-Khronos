@@ -25,6 +25,13 @@ test('commit preview mounts only viewport rows on first selection and next file'
     counts.push(await rows.count());
   }
   expect(Math.max(...counts), `mounted addition rows on first open and switch: ${counts}`).toBeLessThan(100);
+  const minimap = page.locator('.diff-minimap-track');
+  await expect(minimap.getByRole('button', { name: 'Jump to change 1' })).toBeVisible();
+  expect(await minimap.locator('.addition').evaluate(path => (path as SVGPathElement).getTotalLength())).toBeGreaterThan(0);
+  expect(await minimap.locator('*').count()).toBeLessThan(10);
+  await page.locator('.focus-diff-view').evaluate(view => { view.scrollTop = view.scrollHeight; });
+  await expect(rows.last().locator('code')).toHaveText('+const name_599 = "second.ts";');
+  await expect(rows.last().locator('.syntax-keyword')).toHaveText('const');
   await page.getByRole('button', { name: 'Full view' }).click();
   await expect(page.getByRole('region', { name: 'Full patch text' })).toContainText('+const name_599 = "second.ts";');
 });

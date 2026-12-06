@@ -51,7 +51,7 @@ describe('diff presentation', () => {
       '@@ -1,3 +1,3 @@', '--- old content', '+++ new content', '',
       '-old tail', '+new tail', '',
     ].join('\n');
-    const lines = renderDiffLines(patch, 'fixture');
+    const lines = renderDiffLines(patch);
     expect(lines.slice(4).map(({ kind, oldLine, newLine, changeIndices }) =>
       [kind, oldLine, newLine, changeIndices],
     )).toEqual([
@@ -65,7 +65,7 @@ describe('diff presentation', () => {
 
   it('keeps exact word change boundaries after a shared prefix and across repeated words', () => {
     const segments = (before: string, after: string) =>
-      renderDiffLines(`@@ -1 +1 @@\n-${before}\n+${after}\n`, 'example.ts').slice(1).map(line => line.segments);
+      renderDiffLines(`@@ -1 +1 @@\n-${before}\n+${after}\n`).slice(1).map(line => line.segments);
     expect(segments('prefix a b a', 'prefix b a b')).toEqual([
       [{ text: '-prefix ', changed: false }, { text: 'a ', changed: true }, { text: 'b a', changed: false }],
       [{ text: '+prefix b a', changed: false }, { text: ' b', changed: true }],
@@ -81,7 +81,7 @@ describe('diff presentation', () => {
       '@@ -1 +1 @@', '-old tail', '\\ No newline at end of file',
       '+new tail', '\\ No newline at end of file', '',
     ].join('\n');
-    const rows = splitRenderedDiff(renderDiffLines(patch, 'fixture'));
+    const rows = splitRenderedDiff(renderDiffLines(patch));
     expect(rows.map(({ kind, left, right, label }) => [kind, left?.text, right?.text, label])).toEqual([
       ['hunk', undefined, undefined, '@@ -1 +1 @@'],
       ['pair', '-old tail', '+new tail', null],
@@ -103,12 +103,12 @@ describe('diff rendering budget', () => {
 
   it('keeps raw large-patch text and line selections without preparing token arrays', () => {
     const long = '<source & text> '.repeat(Math.ceil(MAX_DETAILED_DIFF_CHARACTERS / 15));
-    const lines = renderDiffLines(`@@ -4 +8 @@\n-${long}\n+${long}after\n`, 'large.ts');
+    const lines = renderDiffLines(`@@ -4 +8 @@\n-${long}\n+${long}after\n`);
     expect(lines[1]).toMatchObject({
-      text: '-' + long, tokens: null, segments: [], oldLine: 4, newLine: null, changeIndices: [0, 1],
+      text: '-' + long, segments: [], oldLine: 4, newLine: null, changeIndices: [0, 1],
     });
     expect(lines[2]).toMatchObject({
-      text: '+' + long + 'after', tokens: null, segments: [], oldLine: null, newLine: 8, changeIndices: [0, 1],
+      text: '+' + long + 'after', segments: [], oldLine: null, newLine: 8, changeIndices: [0, 1],
     });
     expect(splitRenderedDiff(lines)[1]).toMatchObject({ kind: 'pair', left: lines[1], right: lines[2] });
   });

@@ -892,9 +892,9 @@ def blame_and_history_navigation(driver, fixtures, report, large, revision, inde
     driver.wait("return !!document.querySelector('.commit-file[aria-label=\"Open diff for fixture.txt\"]')")
     driver.click_visible('.commit-file[aria-label="Open diff for fixture.txt"]')
     driver.wait("return !!document.querySelector('.diff-insight-toggle button:nth-child(3):not(:disabled)')")
-    mark_count = driver.script("return document.querySelectorAll('.diff-minimap-track i').length")
-    report["largeBlameDiffMinimapMarks"] = mark_count
-    assert 0 < mark_count <= 512, f"Dense diff rendered {mark_count} decorative minimap marks"
+    paths = driver.script("return [...document.querySelectorAll('.diff-minimap-track path')].map(p => p.getTotalLength())")
+    report["largeBlameDiffMinimapPathLengths"] = paths
+    assert len(paths) == 2 and max(paths) > 0, f"Dense diff did not draw change marks: {paths}"
     driver.click_text('.diff-insight-toggle button', 'Blame')
     driver.wait("return document.querySelectorAll('.blame-line').length === 100")
     driver.click_text('gk-file-blame button', 'Next lines')
@@ -1030,8 +1030,16 @@ def diff_layout_continuity(driver, fixtures, report):
         if driver.script("return document.querySelector('.diff-workspace').classList.contains('word-wrap')") != wrapped:
             driver.click_visible('.diff-wrap-toggle, .diff-footer-wrap-toggle')
         driver.click_visible('[data-diff-mode="split"]')
-        driver.wait("return !!document.querySelector('.split-diff-body [data-diff-new-line=\"60\"]')")
         driver.click_visible('.split-diff-body')
+        # Offscreen revision rows are not mounted until the viewport reaches them.
+        driver.key("\ue011")  # Home
+        painted()
+        for _ in range(20):
+            if driver.script("return !!document.querySelector('.split-diff-body [data-diff-new-line=\"60\"]')"):
+                break
+            driver.key("\ue00f")  # Page Down
+            painted()
+        driver.wait("return !!document.querySelector('.split-diff-body [data-diff-new-line=\"60\"]')")
         driver.script("document.querySelector('.diff-primary-view [data-diff-new-line=\"60\"] code').scrollIntoView({block: 'start', behavior: 'auto'})")
         painted()
         before = driver.script(geometry)

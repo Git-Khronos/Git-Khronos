@@ -1,11 +1,11 @@
-import { ChangeDetectionStrategy, Component, ElementRef, Injector, ViewEncapsulation, afterNextRender, afterRenderEffect, computed, inject, input, signal, untracked, viewChild, viewChildren } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, Pipe, ViewEncapsulation, afterNextRender, afterRenderEffect, computed, inject, input, signal, untracked, viewChild, viewChildren } from '@angular/core';
 import type { AppComponent } from './app.component';
 import { FileBlameComponent } from './file-blame.component';
 import { FileHistoryComponent } from './file-history.component';
 import { FileMediaComponent } from './file-media.component';
 import { IconComponent } from './icon.component';
 import { calculateVirtualWindow } from './virtual-list';
-import { renderDiffLines, splitRenderedDiff, summarizeRenderedDiff, tokenizeDiffLine } from './diff-rendering';
+import { type DiffLine, renderDiffLines, splitRenderedDiff, summarizeRenderedDiff, tokenizeDiffLine } from './diff-rendering';
 
 import { DiffRowOffsets } from './diff-viewport';
 
@@ -13,9 +13,16 @@ const REVISION_WINDOW_THRESHOLD = 128;
 const WORKING_TREE_WINDOW_THRESHOLD = 1_500;
 const INITIAL_DIFF_HEIGHT = 700;
 
+@Pipe({ name: 'diffTokens' })
+class DiffTokensPipe {
+  transform(line: DiffLine | null, path: string) {
+    return line?.segments.length ? tokenizeDiffLine(line.segments, path) : null;
+  }
+}
+
 @Component({
   selector: 'gk-diff-workspace',
-  imports: [IconComponent, FileBlameComponent, FileHistoryComponent, FileMediaComponent],
+  imports: [IconComponent, FileBlameComponent, FileHistoryComponent, FileMediaComponent, DiffTokensPipe],
   templateUrl: './diff-workspace.component.html',
   styleUrl: './diff-workspace.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -110,7 +117,7 @@ export class DiffWorkspaceComponent {
 
   protected readonly diffLines = computed(() => {
     const diff = this.model().activeDiff();
-    return renderDiffLines(diff?.patch, diff?.path ?? '');
+    return renderDiffLines(diff?.patch);
   });
   private readonly splitRows = computed(() => splitRenderedDiff(this.diffLines()));
   private readonly fullDocumentPatch = signal<ReturnType<typeof renderDiffLines> | null>(null);
@@ -173,12 +180,14 @@ export class DiffWorkspaceComponent {
     top: number;
   } | null = null;
   private previousLines: ReturnType<typeof renderDiffLines> | null = null;
+  private layoutAnchor: { geometry: DiffRowOffsets; index: number; offset: number; top: number } | null = null;
   private readonly resetViewport = afterRenderEffect(() => {
     const lines = this.diffLines();
     if (lines === this.previousLines) return;
     this.previousLines = lines;
     untracked(() => {
       ++this.scrollGeneration;
+      this.layoutAnchor = null;
       this.pendingViewportMove = null;
       this.fullDocumentPatch.set(null);
       const scroller = this.diffScroller()?.nativeElement;
@@ -211,8 +220,12 @@ export class DiffWorkspaceComponent {
       const top = this.viewportMoveFor(element)?.top ?? element.scrollTop;
       const position = this.scrollPosition();
       const atEnd = position?.lines === this.diffLines() && position.atEnd;
-      const anchor = geometry.indexAt(top);
-      const offset = top - geometry.top(anchor);
+      // A layout switch targets a source row, which may start just below the
+      // viewport edge. Expanding its predecessor must not displace that row.
+      const restore = this.layoutAnchor;
+      const owned = restore?.geometry === geometry && Math.abs(restore.top - top) <= 1;
+      const anchor = owned ? restore.index : geometry.indexAt(top);
+      const offset = owned ? restore.offset : top - geometry.top(anchor);
       if (!geometry.measure(entries.map(({ target, borderBoxSize }) => {
         let height = borderBoxSize?.[0]?.blockSize ?? target.getBoundingClientRect().height;
         if (target.classList.contains('hunk')) {
@@ -226,7 +239,10 @@ export class DiffWorkspaceComponent {
       // its final rows have been measured. Stay at the end as they expand.
       const next = atEnd ? geometry.top(this.rowCount()) - element.clientHeight
         : geometry.top(anchor) + Math.min(offset, geometry.top(anchor + 1) - geometry.top(anchor) - 1);
-      if (Math.abs(next - top) > 0.5) this.moveViewport(element, next, element.scrollLeft);
+      if (Math.abs(next - top) > 0.5) {
+        this.moveViewport(element, next, element.scrollLeft);
+        if (owned) restore.top = this.viewportMoveFor(element)!.top;
+      }
     });
     for (const row of rows) resize.observe(row.nativeElement);
     onCleanup(() => resize.disconnect());
@@ -241,6 +257,7 @@ export class DiffWorkspaceComponent {
     if (this.viewportMoveFor(element)) return;
     const generation = ++this.scrollGeneration;
     const top = element.scrollTop;
+    if (this.layoutAnchor && Math.abs(this.layoutAnchor.top - top) > 1) this.layoutAnchor = null;
     const atEnd = top > 0 && element.scrollHeight - element.clientHeight - top <= 2;
     const lines = this.diffLines();
     this.scrollPosition.set({ lines, top, atEnd });
@@ -308,6 +325,7 @@ export class DiffWorkspaceComponent {
   }
 
   scrollToWindowHunk(hunk: number): boolean {
+    this.layoutAnchor = null;
     const split = this.model().diffViewMode() === 'split';
     const rows = split ? this.splitRows() : this.diffLines();
     if (!this.windowed()) return false;
@@ -337,6 +355,7 @@ export class DiffWorkspaceComponent {
     const element = this.diffScroller()?.nativeElement;
     if (!geometry || !element) return true;
     const { anchor } = position;
+    this.layoutAnchor = null;
     let top = position.top;
     if (anchor) {
       const old = anchor.attribute === 'data-diff-old-line';
@@ -346,7 +365,9 @@ export class DiffWorkspaceComponent {
         : this.diffLines().findIndex(row => old ? row.oldLine === line : row.newLine === line);
       if (index >= 0) {
         const height = geometry.top(index + 1) - geometry.top(index);
-        top = geometry.top(index) - Math.max(1 - height, anchor.offset);
+        const offset = -Math.max(1 - height, anchor.offset);
+        top = geometry.top(index) + offset;
+        this.layoutAnchor = { geometry, index, offset, top };
       }
     }
     this.moveViewport(element, Math.max(0, top), position.left);
@@ -361,5 +382,12 @@ export class DiffWorkspaceComponent {
 
   protected readonly diffStats = computed(() => summarizeRenderedDiff(this.diffLines()));
   readonly diffHunks = computed(() => this.diffStats().hunks);
-  protected readonly diffMapMarks = computed(() => this.diffStats().marks);
+  protected readonly diffMapPaths = computed(() => {
+    let added = '', removed = '';
+    for (const { kind, position } of this.diffStats().marks) {
+      if (kind !== 'deletion') added += `M${kind === 'mixed' ? 50 : 0} ${position}H100`;
+      if (kind !== 'addition') removed += `M0 ${position}H${kind === 'mixed' ? 50 : 100}`;
+    }
+    return { added, removed };
+  });
 }

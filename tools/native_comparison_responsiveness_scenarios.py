@@ -1,4 +1,5 @@
 """Hold real Git commands while checking an unrelated native command."""
+import subprocess
 import threading
 import time
 
@@ -81,6 +82,27 @@ def comparison_responsiveness(driver, fixtures, report):
     assert comparison['mergeBase'] == base and comparison['incomingCount'] == 1, comparison
     assert comparison['outgoingCount'] == 0 and [row['oid'] for row in comparison['incoming']] == [target]
     assert checkout_footprint(fixtures, repository) == before
+    patch = fixtures.root / 'owned-export.patch'
+    expected = subprocess.check_output(['git', '-C', str(repository), 'diff', '--full-index', '--', 'fixture.txt'],
+                                       env=fixtures.env, timeout=10)
+    size = held_git_command(driver, gate, 'export_diff_patch', '--full-index', {
+        'repoId': repo_id, 'staged': False, 'paths': ['fixture.txt'], 'destination': str(patch),
+    }, records)
+    assert size == len(expected) and patch.read_bytes() == expected
+    assert checkout_footprint(fixtures, repository) == before
+    fixtures.git(repository, 'restore', '--', 'fixture.txt')
+    clean = checkout_footprint(fixtures, repository)
+    review = held_git_command(driver, gate, 'review_diff_patch', '--check', {
+        'repoId': repo_id, 'file': str(patch), 'target': 'worktree',
+    }, records)
+    assert bytes(review['request']['patch']) == expected and checkout_footprint(fixtures, repository) == clean
+    result = held_git_command(driver, gate, 'import_diff_patch', '--check', {
+        'repoId': repo_id, 'request': review['request'],
+    }, records)
+    assert result['headOid'] == target
+    assert (repository / 'fixture.txt').read_bytes() == b'owned working comparison line\n'
+    assert fixtures.git(repository, 'diff', '--cached') == ''
+    report['scenarios'].append('held-tracked-patch-export-review-import-leave-native-status-responsive')
     report['scenarios'].append('native-branch-comparison-keeps-native-status-responsive-and-preserves-checkout')
     report['scenarios'].append('native-git-comparisons-do-not-block-unrelated-native-status-and-preserve-worktree')
     return repository, repo_id
