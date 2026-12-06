@@ -507,20 +507,10 @@ fn install_repository_watcher(
     state: &tauri::State<'_, AppState>,
     app: &AppHandle,
 ) {
-    let Ok(watchers) = state.repository_watchers.lock() else {
-        return;
-    };
-    if watchers
-        .get(repository_id)
-        .is_some_and(repository_watcher::RepositoryWatcher::is_complete)
-    {
-        return;
-    }
-    drop(watchers);
-    // Resolve Git metadata outside the watcher lock; Git can block.
+    // Reopen can reveal a new worktrees or reftable directory. Resolve outside
+    // the registry lock; the existing watcher skips paths already attached.
     let metadata = repository_watch_paths(root);
     let mut paths = vec![(root.to_owned(), RecursiveMode::NonRecursive)];
-    let metadata_discovered = metadata.is_ok();
     if let Ok(metadata) = metadata {
         paths.extend(
             metadata
@@ -560,9 +550,7 @@ fn install_repository_watcher(
             entry.insert(repository_watcher::RepositoryWatcher::new(backend))
         }
     };
-    if !watcher.is_complete() {
-        watcher.attach(paths, metadata_discovered);
-    }
+    watcher.attach(paths);
 }
 
 // Opt-in timestamps for comparing the native snapshot boundary with WebView

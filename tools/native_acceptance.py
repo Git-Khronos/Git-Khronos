@@ -1812,7 +1812,7 @@ def main():
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
         "workspace-locate-nearby", "workspace-reopen", "feature-rebase", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "sparse-checkout",
         "stash-review", "stash-selection", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "windowed-diff-keyboard", "large-diff-performance",
-        "watcher-checkout", "watcher-reftable", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "first-status", "repository-creation-scope",
+        "watcher-checkout", "watcher-reftable", "watcher-worktree-reopen", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "first-status", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
         "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-fork-ui", "hosted-fork-remote", "ci-runs", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history",
         "commit-responsiveness", "history-control-responsiveness", "local-mutation-responsiveness", "ignore-responsiveness", "conflict-navigation", "conflict-draft-copy", "revision-comparison", "comparison-patch", "branch-picker-exact", "previous-branch", "tag-preview", "history-depth", "repository-file-filter",
@@ -2643,6 +2643,9 @@ def main():
             elif args.suite == "watcher-shallow-history":
                 from native_watcher_scenarios import watcher_shallow_history
                 repository, repo_id = watcher_shallow_history(driver, fixtures, report)
+            elif args.suite == "watcher-worktree-reopen":
+                from native_watcher_scenarios import watcher_worktree_reopen
+                repository, repo_id = watcher_worktree_reopen(driver, fixtures, report)
             elif args.suite in ("conflict-navigation", "conflict-draft-copy"):
                 from native_conflict_navigation_scenarios import conflict_navigation
                 repository, repo_id = conflict_navigation(

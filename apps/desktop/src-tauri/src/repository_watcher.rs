@@ -10,17 +10,14 @@ pub(super) struct RepositoryWatcher {
 #[derive(Default)]
 struct WatchCoverage {
     registered: Vec<(PathBuf, RecursiveMode)>,
-    complete: bool,
 }
 
 impl WatchCoverage {
     fn attach(
         &mut self,
         paths: impl IntoIterator<Item = (PathBuf, RecursiveMode)>,
-        metadata_discovered: bool,
         mut watch: impl FnMut(&Path, RecursiveMode) -> notify::Result<()>,
     ) {
-        let mut complete = metadata_discovered;
         for (path, mode) in paths {
             if self
                 .registered
@@ -31,12 +28,8 @@ impl WatchCoverage {
             }
             if watch(&path, mode).is_ok() {
                 self.registered.push((path, mode));
-            } else {
-                // Keep earlier paths alive and still try the later ones.
-                complete = false;
             }
         }
-        self.complete = complete;
     }
 }
 
@@ -48,19 +41,9 @@ impl RepositoryWatcher {
         }
     }
 
-    pub(super) fn is_complete(&self) -> bool {
-        self.coverage.complete
-    }
-
-    pub(super) fn attach(
-        &mut self,
-        paths: impl IntoIterator<Item = (PathBuf, RecursiveMode)>,
-        metadata_discovered: bool,
-    ) {
+    pub(super) fn attach(&mut self, paths: impl IntoIterator<Item = (PathBuf, RecursiveMode)>) {
         self.coverage
-            .attach(paths, metadata_discovered, |path, mode| {
-                self.backend.watch(path, mode)
-            });
+            .attach(paths, |path, mode| self.backend.watch(path, mode));
     }
 }
 
@@ -89,8 +72,7 @@ mod tests {
         let (send, receive) = mpsc::channel();
         let mut watcher = notify::recommended_watcher(send).unwrap();
         let mut coverage = WatchCoverage::default();
-        coverage.attach(paths.clone(), true, |path, mode| watcher.watch(path, mode));
-        assert!(!coverage.complete);
+        coverage.attach(paths.clone(), |path, mode| watcher.watch(path, mode));
         assert_eq!(coverage.registered, [paths[0].clone(), paths[2].clone()]);
 
         let identifiers = [
@@ -121,25 +103,31 @@ mod tests {
 
         fs::create_dir(&missing).unwrap();
         let mut attempts = Vec::new();
-        coverage.attach(paths, true, |path, mode| {
+        coverage.attach(paths, |path, mode| {
             attempts.push(path.to_owned());
             watcher.watch(path, mode)
         });
         assert_eq!(attempts, [missing]);
-        assert!(coverage.complete);
     }
 
     #[test]
-    fn metadata_lookup_failure_marks_coverage_incomplete_without_losing_the_root() {
+    fn later_discovery_adds_metadata_without_reattaching_the_root() {
         let mut coverage = WatchCoverage::default();
         let root = PathBuf::from("worktree");
         let paths = [(root, RecursiveMode::NonRecursive)];
-        coverage.attach(paths.clone(), false, |_, _| Ok(()));
+        coverage.attach(paths.clone(), |_, _| Ok(()));
         assert_eq!(coverage.registered, paths);
-        assert!(!coverage.complete);
-        coverage.attach(paths, true, |_, _| {
-            panic!("a working root must not be registered twice")
-        });
-        assert!(coverage.complete);
+        let metadata = PathBuf::from("new-metadata");
+        let mut attempts = Vec::new();
+        coverage.attach(
+            paths
+                .into_iter()
+                .chain([(metadata.clone(), RecursiveMode::Recursive)]),
+            |path, _| {
+                attempts.push(path.to_owned());
+                Ok(())
+            },
+        );
+        assert_eq!(attempts, [metadata]);
     }
 }

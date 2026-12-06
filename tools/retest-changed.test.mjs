@@ -1042,7 +1042,7 @@ test('watcher scenario edits select only the watcher acceptance profiles for an 
   const plan = f.run('--native-package', 'candidate.deb');
   assert.match(plan, /"desktop:native-harness-test"/);
   assert.deepEqual([...plan.matchAll(/"desktop:(native-watcher-[\w-]+)"/g)].map(([, suite]) => suite), [
-    'native-watcher-refresh', 'native-watcher-checkout', 'native-watcher-reftable', 'native-watcher-shallow-history',
+    'native-watcher-refresh', 'native-watcher-checkout', 'native-watcher-reftable', 'native-watcher-worktree-reopen', 'native-watcher-shallow-history',
   ]);
   assert.doesNotMatch(plan, /desktop:e2e|desktop:check|desktop:native-full/);
 });

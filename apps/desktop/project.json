@@ -412,6 +412,11 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite watcher-reftable --headless" }
     },
+    "native-watcher-worktree-reopen": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite watcher-worktree-reopen --headless" }
+    },
     "native-watcher-shallow-history": {
       "executor": "nx:run-commands",
       "cache": false,

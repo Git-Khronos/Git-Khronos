@@ -1188,6 +1188,11 @@ unchanged, so the final check distinguishes shallow metadata from commit
 identity. The harness observes the actual watcher; it does not refresh
 the renderer itself.
 
+`--suite watcher-worktree-reopen` opens the original checkout before its
+first linked worktree exists, then reopens it in the same native process.
+External lock and unlock must each deliver a repository notification and
+change the visible worktree row without a manual refresh.
+
 Use `--suite conflict-navigation` to start a real conflicting merge and
 move from the commit inspector to the focused **Conflicted Files** section
 with **Show conflicted files**. Independent Git reads verify that

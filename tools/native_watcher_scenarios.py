@@ -171,6 +171,40 @@ def watcher_reftable(driver, fixtures, report):
     return repository, repo_id
 
 
+def watcher_worktree_reopen(driver, fixtures, report):
+    from native_acceptance import open_ui
+
+    repository = fixtures.repository()
+    repo_id = open_ui(driver, repository)
+    assert not (repository / '.git/worktrees').exists()
+    linked = fixtures.root / 'linked-after-open'
+    fixtures.git(repository, 'worktree', 'add', '-b', 'linked-after-open', str(linked))
+    assert open_ui(driver, repository) == repo_id
+    toggle = '#reference-section-worktrees .heading-toggle'
+    driver.wait(f'return !!document.querySelector({json.dumps(toggle)})')
+    if driver.script("return document.querySelector(arguments[0]).getAttribute('aria-expanded') === 'false'", toggle):
+        driver.click_visible(toggle)
+    row = '.worktree-list-main[aria-label^="Worktree linked-after-open,"]'
+    locked = row + '[aria-label$=", locked: owned watcher probe"]'
+    driver.wait(f'return !!document.querySelector({json.dumps(row)})')
+    with observe_repository_changes(driver, fixtures, report, 'worktreeReopenObservation',
+                                    repository_id=repo_id, selector=row) as mark:
+        for phase, command, expected in [
+            ('lock', ['lock', '--reason', 'owned watcher probe'], True),
+            ('unlock', ['unlock'], False),
+        ]:
+            mark(phase)
+            fixtures.git(repository, 'worktree', *command, str(linked))
+            driver.wait(f'return !!document.querySelector({json.dumps(row)}) && '
+                        f'!!document.querySelector({json.dumps(locked)}) === {json.dumps(expected)}', 8)
+            mark(phase + '-rendered')
+    events = [e['type'] for e in report['worktreeReopenObservation']['sample']]
+    for phase in ['lock', 'unlock']:
+        assert 'repository-changed' in events[events.index(phase):events.index(phase + '-rendered')]
+    report['scenarios'].append('native-reopen-observes-first-linked-worktree-lock-and-unlock')
+    return repository, repo_id
+
+
 def watcher_shallow_history(driver, fixtures, report):
     from native_acceptance import open_ui
     from native_worktree_scenarios import checkout_footprint
