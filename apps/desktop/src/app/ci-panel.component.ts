@@ -212,14 +212,15 @@ export class CiPanelComponent implements OnDestroy {
     setTimeout(() => { if (!this.destroyed && this.key() === key) this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus(); });
   }
   async cancel(): Promise<void> {
-    if (!this.operation || this.cancelling()) return;
-    this.operation.cancelled = true; this.cancelling.set(true);
-    if (!this.operation.detailRequest) this.page.set(null);
+    const operation = this.operation;
+    if (!operation || this.cancelling()) return;
+    operation.cancelled = true; this.cancelling.set(true);
+    if (!operation.detailRequest) this.page.set(null);
     try {
-      const acknowledged = await ipc.cancel_git_operation({ operationId: this.operation.id });
-      if (!acknowledged && !this.destroyed) this.error.set('Cancellation is not yet acknowledged; the result will be discarded.');
+      const acknowledged = await ipc.cancel_git_operation({ operationId: operation.id });
+      if (!acknowledged && !this.destroyed && this.operation === operation) this.error.set('Cancellation is not yet acknowledged; the result will be discarded.');
     }
-    catch { if (!this.destroyed) { this.error.set('Cancellation could not be confirmed. Close this panel or wait for the request.'); this.cancelling.set(false); } }
+    catch { if (!this.destroyed && this.operation === operation) { this.error.set('Cancellation could not be confirmed. Close this panel or wait for the request.'); this.cancelling.set(false); } }
   }
   ngOnDestroy(): void { this.destroyed = true; if (this.operation) { this.operation.cancelled = true; void ipc.cancel_git_operation({ operationId: this.operation.id }).catch(() => undefined); } }
 }

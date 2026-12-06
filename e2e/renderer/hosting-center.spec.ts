@@ -100,6 +100,37 @@ test('reports provider failures without substituting empty success', async ({ pa
   await expect(dialog).not.toContainText('records loaded');
 });
 
+test('a late CI cancel rejection cannot publish feedback or unlock cancellation for a newer read', async ({ page }) => {
+  const dialog = await openCi(page);
+  const load = dialog.getByRole('button', { name: 'Load runs', exact: true });
+  const cancel = dialog.getByRole('button', { name: 'Cancel request', exact: true });
+  await page.evaluate(() => {
+    const w = window as any, fixture = w.__hosting, bridge = w.__TAURI_INTERNALS__;
+    fixture.hold = true;
+    const invoke = bridge.invoke;
+    fixture.cancels = [];
+    bridge.invoke = (command: string, args: unknown) => command === 'cancel_git_operation'
+      ? new Promise((resolve, reject) => fixture.cancels.push({ resolve, reject }))
+      : invoke(command, args);
+  });
+  await load.click(); await cancel.click();
+  await page.evaluate(() => (window as any).__hosting.finish());
+  await load.click(); await cancel.click();
+  await expect(cancel).toBeDisabled();
+  await page.evaluate(async () => {
+    (window as any).__hosting.cancels[0].reject(new Error('retired cancel'));
+    await new Promise(resolve => setTimeout(resolve));
+  });
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(cancel).toBeDisabled();
+  await page.evaluate(() => {
+    const f = (window as any).__hosting;
+    f.cancels[1].resolve(true); f.finish(); f.hold = false;
+  });
+  await load.click();
+  await expect(dialog).toContainText('<script>literal title</script>');
+});
+
 test('cancellation and closing reject late successful hosted responses', async ({ page }) => {
   let dialog = await open(page);
   await page.evaluate(() => (window as any).__hosting.hold = true);
