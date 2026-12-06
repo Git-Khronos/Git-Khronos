@@ -100,7 +100,7 @@ mod linux {
                 .create(&root)
                 .unwrap();
             let journal =
-                core::GitLabForkJournal::open(&root.join("journal"), unsafe { libc::geteuid() })
+                core::GitLabForkJournal::open(&root.join("journal"), crate::effective_uid())
                     .unwrap();
             let record = core::GitLabForkRecord::new(
                 "b".repeat(32),
@@ -176,8 +176,7 @@ mod linux {
     fn fork_recovery_lists_records_after_reopen_as_data_without_provider_calls_or_tokens() {
         let f = Fixture::new(41, false);
         let reopened =
-            core::GitLabForkJournal::open(&f.root.join("journal"), unsafe { libc::geteuid() })
-                .unwrap();
+            core::GitLabForkJournal::open(&f.root.join("journal"), crate::effective_uid()).unwrap();
         let listed = inspect(&reopened, &CancellationToken::default()).unwrap();
         assert_eq!(listed.entries.len(), 1);
         assert!(listed.issues.is_empty());

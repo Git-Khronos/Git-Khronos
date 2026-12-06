@@ -174,10 +174,10 @@ pub fn checkout_lfs_object(
     let mut nonce = [0_u8; 16];
     getrandom::fill(&mut nonce).map_err(checkout_io)?;
     let suffix: String = nonce.iter().map(|byte| format!("{byte:02x}")).collect();
-    let temporary = target
+    let parent = target
         .parent()
-        .ok_or_else(|| unsafe_checkout("No ordinary parent directory."))?
-        .join(format!(".khronos-lfs-{suffix}.tmp"));
+        .ok_or_else(|| unsafe_checkout("No ordinary parent directory."))?;
+    let temporary = parent.join(format!(".khronos-lfs-{suffix}.tmp"));
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -256,7 +256,7 @@ pub fn checkout_lfs_object(
         return Err(checkout_io(error));
     }
     #[cfg(unix)]
-    fs::File::open(target.parent().unwrap())
+    fs::File::open(parent)
         .and_then(|directory| directory.sync_all())
         .map_err(|error| changed_checkout(error.to_string()))?;
     if repository_identity(path).map_err(|error| changed_checkout(error.message))? != identity {

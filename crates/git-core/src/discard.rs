@@ -288,6 +288,10 @@ fn descriptor_path(file: &fs::File) -> PathBuf {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[expect(
+    unsafe_code,
+    reason = "install kernel restrictions on the Git child before exec"
+)]
 fn restrict_git_to_read_only(command: &mut Command) -> Result<(), AppError> {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     use std::os::unix::fs::{FileTypeExt, MetadataExt};
@@ -2026,6 +2030,10 @@ enum DiscardMove {
 
 // Only the dedicated rename thread receives the narrower filesystem policy.
 #[cfg(target_os = "linux")]
+#[cfg_attr(
+    target_arch = "x86_64",
+    expect(unsafe_code, reason = "confine the rename thread with Landlock")
+)]
 fn confined_discard_rename(
     boundary: &DiscardBoundary,
     working: (&fs::File, &str),
@@ -3610,6 +3618,10 @@ mod tests {
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     #[test]
+    #[expect(
+        unsafe_code,
+        reason = "create an inherited sentinel descriptor for the confinement test"
+    )]
     fn discard_inspection_confines_filter_writes_and_metadata_changes() {
         use std::os::fd::{AsRawFd, FromRawFd};
         use std::os::unix::fs::PermissionsExt;

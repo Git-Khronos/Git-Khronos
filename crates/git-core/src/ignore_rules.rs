@@ -165,6 +165,7 @@ fn matches_open_file(file: &fs::File, path: &Path) -> io::Result<bool> {
 }
 
 #[cfg(windows)]
+#[expect(unsafe_code, reason = "read file identity from a Windows handle")]
 fn matches_open_file(file: &fs::File, path: &Path) -> io::Result<bool> {
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;

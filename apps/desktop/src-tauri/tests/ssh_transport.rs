@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 //! Live SSH qualification against a loopback OpenSSH server.
 //!
 //! Requires an OpenSSH `sshd` binary (set `GIT_KHRONOS_SSHD`, otherwise `/usr/sbin/sshd`)
@@ -58,7 +60,7 @@ struct SshFixture {
 }
 
 impl SshFixture {
-    fn new() -> Self {
+    fn new(bin: &Path) -> Self {
         let sshd = std::env::var_os("GIT_KHRONOS_SSHD")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/usr/sbin/sshd"));
@@ -194,8 +196,7 @@ impl SshFixture {
             .trim()
             .to_owned();
         assert!(!real_ssh.is_empty(), "SSH qualification requires ssh");
-        let bin = path("bin");
-        fs::create_dir(&bin).unwrap();
+        fs::create_dir(bin).unwrap();
         fs::write(
             bin.join("ssh"),
             format!(
@@ -205,12 +206,6 @@ impl SshFixture {
         )
         .unwrap();
         run("chmod", &["755", &text(&bin.join("ssh"))]);
-        let search = std::env::var_os("PATH").unwrap_or_default();
-        let mut entries = vec![bin];
-        entries.extend(std::env::split_paths(&search));
-        // SAFETY: this integration-test binary contains a single test, so no other
-        // thread reads the environment concurrently.
-        unsafe { std::env::set_var("PATH", std::env::join_paths(entries).unwrap()) };
 
         let source = path("source");
         let remote = path("repo.git");
@@ -321,7 +316,26 @@ fn assert_safe_failure(error: &AppError, kind: &str) {
 #[test]
 #[ignore = "requires an OpenSSH sshd; set GIT_KHRONOS_SSHD"]
 fn real_ssh_host_trust_passphrase_rejection_cancel_background_fetch_and_push() {
-    let fixture = SshFixture::new();
+    const WORKER_BIN: &str = "GIT_KHRONOS_SSH_FIXTURE_BIN";
+    let Some(bin) = std::env::var_os(WORKER_BIN) else {
+        let temp = tempfile::tempdir().unwrap();
+        let bin = temp.path().join("bin");
+        let search = std::env::var_os("PATH").unwrap_or_default();
+        let paths = std::iter::once(bin.clone()).chain(std::env::split_paths(&search));
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "real_ssh_host_trust_passphrase_rejection_cancel_background_fetch_and_push",
+            ])
+            .env(WORKER_BIN, bin)
+            .env("PATH", std::env::join_paths(paths).unwrap())
+            .status()
+            .unwrap();
+        assert!(status.success(), "SSH fixture worker failed: {status}");
+        return;
+    };
+    let fixture = SshFixture::new(Path::new(&bin));
     let never = || -> Arc<dyn Fn(PromptKind) -> Option<String> + Send + Sync> {
         Arc::new(|_| panic!("host trust must fail before any passphrase prompt"))
     };

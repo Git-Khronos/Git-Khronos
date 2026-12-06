@@ -198,7 +198,7 @@ mod linux {
                 .create(&root)
                 .unwrap();
             let journal_path = root.join("journal");
-            let uid = unsafe { libc::geteuid() };
+            let uid = crate::effective_uid();
             let journal = core::GitLabForkJournal::open(&journal_path, uid).unwrap();
             let accounts = Arc::new(GitLabAccounts::default());
             let calls = Arc::new(AtomicUsize::new(0));
@@ -370,8 +370,7 @@ mod linux {
             .unwrap();
         assert_eq!(outcome.phase, SubmissionPhase::AwaitingConfirmation);
         let reopened =
-            core::GitLabForkJournal::open(&f.root.join("journal"), unsafe { libc::geteuid() })
-                .unwrap();
+            core::GitLabForkJournal::open(&f.root.join("journal"), crate::effective_uid()).unwrap();
         let saved = reopened
             .load(&outcome.record_id)
             .unwrap()
@@ -628,7 +627,7 @@ mod linux {
             .unwrap()
             .permissions()
             .mode();
-        let journal = open_journal_at(&directory, unsafe { libc::geteuid() }).unwrap();
+        let journal = open_journal_at(&directory, crate::effective_uid()).unwrap();
         assert!(journal.inspect().unwrap().entries.is_empty());
         assert_eq!(
             std::fs::metadata(&directory).unwrap().permissions().mode() & 0o7777,
@@ -664,7 +663,7 @@ mod linux {
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o775)).unwrap();
         let alias = f.root.join("app-data");
         symlink(&target, &alias).unwrap();
-        assert!(open_journal_at(&alias, unsafe { libc::geteuid() }).is_err());
+        assert!(open_journal_at(&alias, crate::effective_uid()).is_err());
         assert_eq!(
             std::fs::metadata(&target).unwrap().permissions().mode() & 0o7777,
             0o775
@@ -678,7 +677,7 @@ mod linux {
         let directory = f.root.join("app-data");
         std::fs::create_dir(&directory).unwrap();
         std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o775)).unwrap();
-        assert!(open_journal_at(&directory, unsafe { libc::geteuid() } + 1).is_err());
+        assert!(open_journal_at(&directory, crate::effective_uid() + 1).is_err());
         assert_eq!(
             std::fs::metadata(&directory).unwrap().permissions().mode() & 0o7777,
             0o775
@@ -694,7 +693,7 @@ mod linux {
         std::fs::create_dir_all(&child).unwrap();
         std::fs::set_permissions(&child, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::write(child.join("retained"), b"owned retained journal bytes").unwrap();
-        assert!(open_journal_at(&directory, unsafe { libc::geteuid() }).is_err());
+        assert!(open_journal_at(&directory, crate::effective_uid()).is_err());
         assert_eq!(
             std::fs::metadata(&child).unwrap().permissions().mode() & 0o7777,
             0o755
@@ -709,7 +708,7 @@ mod linux {
         let f = Fixture::new(Behavior::Accepted, true);
         let file = f.root.join("app-data");
         std::fs::write(&file, b"owned existing regular file").unwrap();
-        let uid = unsafe { libc::geteuid() };
+        let uid = crate::effective_uid();
         assert!(open_journal_at(&file, uid).is_err());
         assert!(open_journal_at(std::path::Path::new("relative-app-data"), uid).is_err());
         assert!(open_journal_at(&f.root.join("../substituted"), uid).is_err());

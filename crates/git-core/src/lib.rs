@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
@@ -11488,6 +11490,7 @@ fn configure_process_tree(command: &mut Command) {
 
 fn terminate_process_tree(child: &mut std::process::Child) {
     #[cfg(unix)]
+    #[expect(unsafe_code, reason = "signal the owned Git process group")]
     {
         unsafe extern "C" {
             fn kill(pid: i32, signal: i32) -> i32;

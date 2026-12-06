@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 //! Original process-isolated real-Git handoff fixtures; external protocols blocked.
 use git_khronos_git_core as core;
 use serde_json::{Value, json};

@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 use git_khronos_git_core::authentication::{PromptKind, configure, with_authentication};
 use git_khronos_git_core::{CancellationToken, fetch_cancellable};
 use std::fs;

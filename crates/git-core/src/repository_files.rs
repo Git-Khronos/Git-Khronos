@@ -268,6 +268,7 @@ fn locked_windows_creation_directory(directory: &Path) -> Result<fs::File, AppEr
 }
 
 #[cfg(windows)]
+#[expect(unsafe_code, reason = "query Windows file identity on an open handle")]
 fn windows_creation_identity(file: &fs::File) -> Result<(u64, [u8; 16]), AppError> {
     use std::ffi::c_void;
     use std::os::windows::io::AsRawHandle;
@@ -1876,6 +1877,7 @@ mod tests {
     }
 
     #[cfg(windows)]
+    #[expect(unsafe_code, reason = "query the Windows short path for the fixture")]
     fn windows_short_path(path: &Path) -> PathBuf {
         use std::os::windows::ffi::{OsStrExt, OsStringExt};
 

@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 use git_khronos_git_core::clone_repository;
 use std::fs;
 use std::io::ErrorKind;

@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 //! Dependency regression for reduced-trust path protection. This exercises an
 //! in-memory index only: no crafted path is ever checked out onto the host.
 use std::fs;

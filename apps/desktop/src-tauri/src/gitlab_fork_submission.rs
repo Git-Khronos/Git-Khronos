@@ -192,7 +192,7 @@ pub(super) fn open_journal(app: &AppHandle) -> Result<core::GitLabForkJournal, A
         .map_err(|_| refused("The application-data location is unavailable."))?;
     // Native-selected application namespace and actual effective UID, never
     // renderer-provided paths, permissions or identities.
-    open_journal_at(&directory, unsafe { libc::geteuid() })
+    open_journal_at(&directory, crate::effective_uid())
 }
 
 #[cfg(target_os = "linux")]

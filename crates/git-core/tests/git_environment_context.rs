@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 //! Exercise inherited config-file selectors in child processes, never by
 //! mutating the environment of parallel tests or touching personal config.
 use git_khronos_git_core::{commit, review_push_destination, set_repository_identity, snapshot};

@@ -35,8 +35,7 @@ impl Fixture {
         Self { root, repo }
     }
     fn uid(&self) -> u32 {
-        // SAFETY: geteuid takes no pointer arguments and has no memory effects.
-        unsafe { libc::geteuid() }
+        crate::effective_uid()
     }
     fn tool(&self, role: core::ToolRole) -> core::PreparedFileTool {
         let request = if role == core::ToolRole::Editor {
@@ -59,7 +58,6 @@ impl Fixture {
         } else {
             vec!["{before}".into(), "{after}".into()]
         };
-        // SAFETY: geteuid has no pointer arguments or memory effects.
         core::prepare_file_tool(
             &self.repo,
             request,

@@ -10,6 +10,9 @@ authors = ["Maurizio Casciano <mauriziocasciano7@gmail.com>"]
 homepage = "https://github.com/Git-Khronos/Git-Khronos"
 repository = "https://github.com/Git-Khronos/Git-Khronos.git"
 
+[lints]
+workspace = true
+
 [[bin]]
 name = "git-khronos"
 path = "src/main.rs"

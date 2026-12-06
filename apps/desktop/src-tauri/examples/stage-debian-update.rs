@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 //! Local publisher tooling only. Never signs, installs, or uploads a package.
 
 #[cfg(not(target_os = "linux"))]

@@ -8,6 +8,12 @@ edition = "2024"
 license = "GPL-3.0-only"
 rust-version = "1.100"
 
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+
 [workspace.dependencies]
 git-khronos-git-core = { path = "crates/git-core" }
 gix = { version = "0.90", default-features = false, features = ["sha1", "max-performance"] }

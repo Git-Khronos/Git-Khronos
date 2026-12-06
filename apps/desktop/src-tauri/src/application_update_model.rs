@@ -268,6 +268,8 @@ impl UpdateModel {
         native_idle: bool,
         attempt_token: String,
     ) -> Result<PreparedInstall, &'static str> {
+        const REFUSED: &str = "The update is not verified, current, or safe to install.";
+        let offer = self.offer.as_ref().ok_or(REFUSED)?;
         if attempt_token.is_empty()
             || attempt_token.len() > 128
             || !self.configured
@@ -275,16 +277,16 @@ impl UpdateModel {
             || !native_idle
             || self.preferences.attempt.is_some()
             || !matches!(self.phase, UpdatePhase::Ready | UpdatePhase::Refused)
-            || self.offer.as_ref().is_none_or(|offer| offer.token != token)
+            || offer.token != token
             || !self.origin_current(origin)
             || (matches!(origin, Origin::Automatic(_)) && !self.can_automatically_install())
         {
-            return Err("The update is not verified, current, or safe to install.");
+            return Err(REFUSED);
         }
         Ok(PreparedInstall {
             receipt: InstallAttempt {
                 token: attempt_token,
-                version: self.offer.as_ref().unwrap().version.clone(),
+                version: offer.version.clone(),
             },
             generation: self.generation,
             offer_token: token.to_owned(),

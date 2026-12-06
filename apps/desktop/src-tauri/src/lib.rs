@@ -1,3 +1,5 @@
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+
 use git_khronos_git_core::{
     AppError, BranchIntegrationReview, CancellationToken, CommitAuthorInput, CommitComparison,
     CommitDetails, CommitFileDiff, CommitHistoryCursor, CommitHistoryPage, ConflictDetails,
@@ -4927,13 +4929,20 @@ pub fn run() {
     )
 }
 
+#[cfg(target_os = "linux")]
+fn effective_uid() -> u32 {
+    // SAFETY: geteuid takes no arguments and has no memory preconditions.
+    #[expect(unsafe_code)]
+    unsafe {
+        libc::geteuid()
+    }
+}
+
 pub fn run_with_context(
     context: fn() -> tauri::Context<tauri::Wry>,
     publisher_key: &'static str,
     build_input_id: Option<&'static str>,
 ) {
-    #[cfg(target_os = "linux")]
-    configure_wsl_startup_graphics();
     #[cfg(target_os = "linux")]
     wsl_accessibility::route_before_gtk(display_environment::running_under_wsl());
     let bindings = ipc_events();
@@ -5040,17 +5049,10 @@ pub fn run_with_context(
 /// process-level opt-out for hosts whose graphics stack works better with the
 /// default compositor.
 #[cfg(target_os = "linux")]
-fn configure_wsl_startup_graphics() {
-    if !display_environment::running_under_wsl()
-        || std::env::var_os("GIT_KHRONOS_WEBKIT_COMPOSITING").is_some_and(|value| value == "1")
-        || std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_some()
-    {
-        return;
-    }
-
-    // This runs at the start of the main entry point, before GTK/WebKit or
-    // application worker threads are initialized; WebKit reads this at init.
-    unsafe { std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1") };
+pub fn should_disable_wsl_compositing() -> bool {
+    display_environment::running_under_wsl()
+        && std::env::var_os("GIT_KHRONOS_WEBKIT_COMPOSITING").is_none_or(|value| value != "1")
+        && std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_none()
 }
 
 fn ipc_events() -> tauri_specta::Builder<tauri::Wry> {

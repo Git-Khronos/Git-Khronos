@@ -352,8 +352,7 @@ pub(super) async fn prepare_launch(
         let state = app.state::<FileToolState>();
         let reservation = Reservation::new(&state, &request.context_id, Purpose::Launch)?;
         let parent = storage(app)?;
-        // SAFETY: geteuid takes no arguments and has no pointer or memory effects.
-        let uid = unsafe { libc::geteuid() };
+        let uid = crate::effective_uid();
         let mut tool = repository(app, &request.repo_id, |root| {
             core::prepare_file_tool(root, request.request, request.profile, &parent, uid, token)
         })?;

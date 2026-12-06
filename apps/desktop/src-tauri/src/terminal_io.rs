@@ -47,6 +47,10 @@ mod unix {
         )
     }
 
+    #[expect(
+        unsafe_code,
+        reason = "duplicate and configure the live PTY descriptor"
+    )]
     pub(super) fn connect(
         master: &dyn MasterPty,
         cancelled: Arc<AtomicBool>,
@@ -82,6 +86,7 @@ mod unix {
     }
 
     impl Stream {
+        #[expect(unsafe_code, reason = "poll the owned terminal descriptor")]
         fn wait(&self, events: libc::c_short) -> io::Result<()> {
             loop {
                 if self.cancelled.load(Ordering::Acquire) {

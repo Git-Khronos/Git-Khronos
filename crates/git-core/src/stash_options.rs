@@ -211,7 +211,7 @@ fn stash_selected_index(
     let index = operation_storage::git_entry(path, "index")?;
     let metadata = operation_storage::file(&index)?
         .ok_or_else(|| AppError::new("missingIndex", "The repository index is missing.", None))?;
-    let directory = index.parent().unwrap().join(format!(
+    let directory = index.with_file_name(format!(
         "git-khronos-stash-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()

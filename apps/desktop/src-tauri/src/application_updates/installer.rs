@@ -90,6 +90,10 @@ fn query(program: &str, args: &[&std::ffi::OsStr]) -> Result<String, String> {
 }
 
 #[cfg(target_os = "linux")]
+#[expect(
+    unsafe_code,
+    reason = "manage the inspector process group and nonblocking pipe"
+)]
 fn query_with_deadline(
     mut command: Command,
     timeout: std::time::Duration,

@@ -55,7 +55,7 @@ fn with_store<T>(
             .map_err(|_| refused("The application-data directory could not be created."))?;
         // libc is already declared by the native crate. The effective UID is
         // obtained from the OS, never from a renderer or directory owner.
-        let uid = unsafe { libc::geteuid() };
+        let uid = crate::effective_uid();
         *store = Some(RecoveryDraftStore::open(
             &directory.join("editor-drafts-v1"),
             uid,
@@ -687,7 +687,7 @@ mod tests {
             Self(path)
         }
         fn open(&self) -> RecoveryDraftStore {
-            RecoveryDraftStore::open(&self.0.join("drafts"), unsafe { libc::geteuid() }).unwrap()
+            RecoveryDraftStore::open(&self.0.join("drafts"), crate::effective_uid()).unwrap()
         }
         fn entry(&self, id: &str, suffix: &str) -> std::path::PathBuf {
             self.0.join("drafts").join(format!("{id}.{suffix}"))

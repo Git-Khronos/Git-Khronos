@@ -89,6 +89,10 @@ fn package_command(package: &Path) -> Option<Command> {
     Some(command)
 }
 
+#[expect(
+    unsafe_code,
+    reason = "read kernel credentials for the connected socket"
+)]
 fn same_app_peer(stream: &UnixStream) -> io::Result<bool> {
     let mut credentials = std::mem::MaybeUninit::<libc::ucred>::uninit();
     let mut size = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
@@ -109,7 +113,7 @@ fn same_app_peer(stream: &UnixStream) -> io::Result<bool> {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let credentials = unsafe { credentials.assume_init() };
-    if credentials.uid != unsafe { libc::geteuid() } || credentials.pid <= 0 {
+    if credentials.uid != crate::effective_uid() || credentials.pid <= 0 {
         return Ok(false);
     }
     let local = std::fs::metadata("/proc/self/exe")?;
@@ -325,6 +329,7 @@ fn self_process_identity() -> io::Result<String> {
     Ok(format!("{},{start}", std::process::id()))
 }
 
+#[expect(unsafe_code, reason = "configure the authorization child before exec")]
 fn start_agent() -> io::Result<TerminalAgent> {
     let (mut signal, child_signal) = UnixStream::pair()?;
     signal.set_read_timeout(Some(Duration::from_secs(4)))?;

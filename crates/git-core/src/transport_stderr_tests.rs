@@ -166,6 +166,7 @@ pub(super) fn check_escaped_pipe_holder(
     // exclusively owned marker path. Its six-second lifetime is also bounded.
     struct OwnedSession(PathBuf);
     impl OwnedSession {
+        #[expect(unsafe_code, reason = "terminate the verified fixture process group")]
         fn stop(&self) {
             let Some(pid) = fs::read_to_string(&self.0)
                 .ok()

@@ -176,47 +176,47 @@ fn with_runtime<T>(
         .inner
         .lock()
         .map_err(|_| error("The updater state is unavailable."))?;
-    if slot.is_none() {
-        let store = app
-            .path()
-            .app_config_dir()
-            .map_err(|_| error("The update settings directory is unavailable."))?
-            .join("application-updates.json");
-        let (preferences, storage_error) = match model::load_preferences(&store) {
-            Ok(value) => (value, None),
-            Err(message) => (UpdatePreferences::default(), Some(message)),
-        };
-        let configured = !state.publisher_key.trim().is_empty() && installer::format().is_some();
-        // Pending receipts stay uncertain until off-thread native inspection.
-        // Running a new binary alone cannot prove Debian/RPM configuration.
-        let model = UpdateModel::new(preferences, configured);
-        let message = if state.publisher_key.trim().is_empty() {
-            "The publisher has not configured a signing key in this build. Unsigned updates cannot be installed."
-        } else if installer::format().is_none() {
-            "Run an installed application bundle to use signed updates."
-        } else if model.phase == UpdatePhase::Uncertain {
-            "An earlier installation needs native inspection. No installer has been replayed."
-        } else {
-            "Manual checks are available. Automatic updates are off unless you enable them."
-        };
-        *slot = Some(Runtime {
-            model,
-            store,
-            revision: 0,
-            update: None,
-            bytes: None,
-            installed_version: None,
-            notes: String::new(),
-            downloaded: 0,
-            total: None,
-            message: message.into(),
-            storage_error,
-            install_diagnostic: None,
-            update_log: UpdateLog::default(),
-            next_check: Instant::now(),
-        });
+    if let Some(runtime) = slot.as_mut() {
+        return action(runtime);
     }
-    action(slot.as_mut().unwrap())
+    let store = app
+        .path()
+        .app_config_dir()
+        .map_err(|_| error("The update settings directory is unavailable."))?
+        .join("application-updates.json");
+    let (preferences, storage_error) = match model::load_preferences(&store) {
+        Ok(value) => (value, None),
+        Err(message) => (UpdatePreferences::default(), Some(message)),
+    };
+    let configured = !state.publisher_key.trim().is_empty() && installer::format().is_some();
+    // Pending receipts stay uncertain until off-thread native inspection.
+    // Running a new binary alone cannot prove Debian/RPM configuration.
+    let model = UpdateModel::new(preferences, configured);
+    let message = if state.publisher_key.trim().is_empty() {
+        "The publisher has not configured a signing key in this build. Unsigned updates cannot be installed."
+    } else if installer::format().is_none() {
+        "Run an installed application bundle to use signed updates."
+    } else if model.phase == UpdatePhase::Uncertain {
+        "An earlier installation needs native inspection. No installer has been replayed."
+    } else {
+        "Manual checks are available. Automatic updates are off unless you enable them."
+    };
+    action(slot.insert(Runtime {
+        model,
+        store,
+        revision: 0,
+        update: None,
+        bytes: None,
+        installed_version: None,
+        notes: String::new(),
+        downloaded: 0,
+        total: None,
+        message: message.into(),
+        storage_error,
+        install_diagnostic: None,
+        update_log: UpdateLog::default(),
+        next_check: Instant::now(),
+    }))
 }
 
 const EDITOR_BLOCKER: &str = "Finish and close open file editors before installing the update.";
