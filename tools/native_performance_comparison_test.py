@@ -80,6 +80,20 @@ class NativePerformanceComparisonTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid timing"):
             COMPARE([baseline], [report("d")], interaction_suite=suite)
 
+    def test_preview_text_must_be_observed_between_reply_and_highlight(self):
+        suite = "commit-preview-performance"
+        def preview(name, text):
+            row = {"clickToReplyMs": 2, "clickToTextMs": text, "clickToHighlightMs": 7}
+            return self.report(name, suite=suite, performanceContext={"probeVersion": 2},
+                commitPreviewPerformance={"commit": "a" * 40, "firstFile": row | {"path": "first.ts"},
+                                          "nextFile": row | {"path": "second.ts"}})
+        baseline = preview("a", 7)
+        metrics = COMPARE([baseline], [preview("b", 4)], interaction_suite=suite)["fixtures"][0]["metrics"]
+        self.assertEqual(metrics["firstFileClickToTextMs"]["delta"], -3)
+        for invalid in (None, 1, 8):
+            with self.subTest(text=invalid), self.assertRaises(ValueError):
+                COMPARE([baseline], [preview("c", invalid)], interaction_suite=suite)
+
     def test_fresh_launch_requires_owned_process_and_ordered_readiness(self):
         suite = "cold-start-performance"
         sample = {"appPid": 42, "profile": "fresh-empty", "launchToSessionMs": 20, "launchToOpenActionMs": 65}

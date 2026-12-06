@@ -13,13 +13,15 @@ async function openSeparatedChanges(page: Page, options: {width?: number; fontSi
   await page.evaluate(wordWrap => {
     const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
     const patch = 'diff --git a/large.txt b/large.txt\n--- a/large.txt\n+++ b/large.txt\n'
-      + '@@ -1,140 +1,140 @@\n-old opening\n+new opening\n'
-      + Array.from({length: 139}, (_, i) => ` context line ${i + 2}${wordWrap ? ' long readable source content'.repeat(8) : ''}\n`).join('')
-      + '@@ -200,70 +200,70 @@\n-old later change\n+new later change\n'
-      + Array.from({length: 69}, (_, i) => ` context line ${i + 201}${wordWrap ? ' long readable source content'.repeat(8) : ''}\n`).join('');
+      // Exercise the full-document layout anchor. The separate windowed
+      // cases navigate by source position, not by finding unmounted DOM.
+      + '@@ -70,60 +70,60 @@\n-old opening\n+new opening\n'
+      + Array.from({length: 59}, (_, i) => ` context line ${i + 71}${wordWrap ? ' long readable source content'.repeat(8) : ''}\n`).join('')
+      + '@@ -200,60 +200,60 @@\n-old later change\n+new later change\n'
+      + Array.from({length: 59}, (_, i) => ` context line ${i + 201}${wordWrap ? ' long readable source content'.repeat(8) : ''}\n`).join('');
     app.git.comparisonFileDiff.update((diff: any) => ({...diff, patch}));
   }, wordWrap);
-  await expect(page.locator('.diff-primary-view')).toContainText('context line 269');
+  await expect(page.locator('.diff-primary-view')).toContainText('context line 259');
   await page.getByRole('button', {name: 'Next change', exact: true}).click();
   await expect(page.locator('.diff-hunk-nav')).toContainText('2 / 2');
   await expect(page.locator('.diff-primary-view [data-diff-hunk="1"]')).toBeInViewport();
@@ -48,8 +50,12 @@ test('dense diffs bound decorative minimap marks without losing precise hunk nav
     app.git.comparisonFileDiff.update((diff: any) => ({...diff, patch}));
   });
   const map = page.getByLabel('File change mini-map');
-  await expect(map.locator('i.mixed').first()).toBeAttached();
-  expect(await map.locator('i').count()).toBeLessThanOrEqual(512);
+  for (const kind of ['addition', 'deletion']) {
+    const path = map.locator(`svg path.${kind}`);
+    // A mixed bin divides its stroke between the two halves of the track.
+    await expect(path).toHaveAttribute('d', kind === 'addition' ? /M50 / : /H50(?:M|$)/);
+    expect((await path.getAttribute('d'))!.split('M').length - 1).toBeLessThanOrEqual(512);
+  }
   await expect(map.getByRole('button', {name: /Jump to change/})).toHaveCount(2);
   await map.getByRole('button', {name: 'Jump to change 1', exact: true}).click();
   await expect(page.locator('.diff-hunk-nav')).toContainText('1 / 2');

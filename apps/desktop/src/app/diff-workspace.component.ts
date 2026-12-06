@@ -15,7 +15,8 @@ const INITIAL_DIFF_HEIGHT = 700;
 
 @Pipe({ name: 'diffTokens' })
 class DiffTokensPipe {
-  transform(line: DiffLine | null, path: string) {
+  transform(line: DiffLine | null, path: string, plainReplacements = false) {
+    if (plainReplacements && typeof line?.decoration === 'object') return null;
     const segments = line && diffLineSegments(line);
     return segments ? tokenizeDiffLine(segments, path) : null;
   }
@@ -130,6 +131,40 @@ export class DiffWorkspaceComponent {
   private readonly fullDocument = viewChild<ElementRef<HTMLElement>>('fullDocument');
   private readonly focusFullDocument = afterRenderEffect(() => this.fullDocument()?.nativeElement.focus({ preventScroll: true }));
   private readonly diffScroller = viewChild<ElementRef<HTMLElement>>('diffScroller');
+  private readonly pendingDecoration = computed(() => {
+    const view = this.model();
+    if (!this.windowed() || view.activeWorkingTreeDiff() || view.diffWordWrap() || view.diffViewMode() === 'split') return null;
+    const lines = this.diffLines();
+    return lines.some(line => typeof line.decoration === 'object') ? lines : null;
+  });
+  private readonly decorated = signal<DiffLine[] | null>(null);
+  protected readonly plainReplacements = computed(() => !!this.pendingDecoration() && this.pendingDecoration() !== this.decorated());
+  private readonly decorateAfterFrame = afterRenderEffect(onCleanup => {
+    const lines = this.pendingDecoration();
+    const scroller = this.diffScroller()?.nativeElement;
+    if (!lines || !scroller) {
+      this.decorated.set(null);
+      return;
+    }
+    let timer: number | undefined;
+    const finish = () => {
+      if (lines !== this.pendingDecoration() || !scroller.isConnected) return;
+      const selection = document.getSelection();
+      if (selection && !selection.isCollapsed && selection.containsNode(scroller, true)) {
+        document.addEventListener('selectionchange', finish, { once: true });
+        return;
+      }
+      this.decorated.set(lines);
+    };
+    // Give the plain source a rendering opportunity before replacing text
+    // nodes. Never replace a user's active text selection to add color.
+    const frame = requestAnimationFrame(() => { timer = window.setTimeout(finish); });
+    onCleanup(() => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+      document.removeEventListener('selectionchange', finish);
+    });
+  });
   private readonly diffRows = viewChildren<ElementRef<HTMLElement>>('diffRow');
   private readonly scrollPosition = signal<{ lines: ReturnType<typeof renderDiffLines>; top: number; atEnd: boolean } | null>(null);
   private readonly height = signal(INITIAL_DIFF_HEIGHT);

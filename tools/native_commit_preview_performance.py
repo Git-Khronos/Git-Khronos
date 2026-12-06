@@ -23,6 +23,7 @@ def commit_preview_performance(driver, fixtures, report, *, additions=False):
     context = report["performanceContext"]
     context["viewport"] = driver.script("return [innerWidth, innerHeight, devicePixelRatio, navigator.userAgent]")
     context["commitPreviewFixture"] = "600-additions" if additions else "400-replacements"
+    context["probeVersion"] = 2
     samples = report["commitPreviewPerformance"] = {"commit": oid}
     for path, action, selector in (
         (paths[0], "firstFile", '.commit-file[aria-label="Open diff for first.ts"]'),
@@ -35,7 +36,7 @@ def commit_preview_performance(driver, fixtures, report, *, additions=False):
           if (!(callbacks instanceof Map) || Object.hasOwn(callbacks, 'set'))
             throw new Error('Expected an unmodified Tauri renderer callback map');
           window.__previewSample = null;
-          let start, reply;
+          let start, reply, text;
           const click = event => {
             if (!event.isTrusted || !event.target.closest(selector)) return;
             start = performance.now();
@@ -53,10 +54,12 @@ def commit_preview_performance(driver, fixtures, report, *, additions=False):
           const observer = new MutationObserver(() => {
             if (start === undefined) return;
             const code = document.querySelector(additions ? '.focus-diff-line.addition code' : '.focus-diff-line.deletion code');
-            if (code?.textContent !== expected || !code.querySelector(additions ? '.syntax-keyword' : '.word-change')) return;
+            if (code?.textContent !== expected) return;
             const dom = performance.now();
+            text ??= dom;
+            if (!code.querySelector(additions ? '.syntax-keyword' : '.word-change')) return;
             window.__previewSample = {path, clickToReplyMs: reply === undefined ? null : reply-start,
-                                      clickToHighlightMs: dom-start};
+                                      clickToTextMs: text-start, clickToHighlightMs: dom-start};
             observer.disconnect();
           });
           observer.observe(document.body, {childList:true, subtree:true, characterData:true});
@@ -69,7 +72,7 @@ def commit_preview_performance(driver, fixtures, report, *, additions=False):
             driver.click_visible(selector)
             reading = driver.wait("return window.__previewSample")
             assert reading["clickToReplyMs"] is not None, "Matching native reply was not observed"
-            assert 0 <= reading["clickToReplyMs"] <= reading["clickToHighlightMs"], reading
+            assert 0 <= reading["clickToReplyMs"] <= reading["clickToTextMs"] <= reading["clickToHighlightMs"], reading
             samples[action] = reading
         finally:
             driver.script("window.__stopPreviewSample()")

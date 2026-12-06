@@ -236,6 +236,10 @@ def preview_measurements(data):
         dom = milliseconds(row.get("clickToHighlightMs"))
         metrics.update({phase + "ClickToReplyMs": reply, phase + "ClickToHighlightMs": dom,
                         phase + "ReplyToHighlightMs": milliseconds(dom - reply)})
+        if data.get("performanceContext", {}).get("probeVersion") == 2:
+            text = milliseconds(row.get("clickToTextMs"))
+            metrics.update({phase + "ClickToTextMs": text, phase + "ReplyToTextMs": milliseconds(text - reply),
+                            phase + "TextToHighlightMs": milliseconds(dom - text)})
     return (result["commit"],), metrics
 
 

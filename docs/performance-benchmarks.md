@@ -37,17 +37,39 @@ the second uses its Next File button. Fixture creation, commit selection, and
 WebDriver polling are outside the measured intervals.
 
 The renderer's monotonic clock marks trusted click dispatch, delivery of the
-decoded Tauri reply matching both commit and path, and observation of the
-matching first source line with its highlight. The probe forwards callbacks
+decoded Tauri reply matching both commit and path, observation of the exact
+first source line, and observation of its highlight. If one DOM update
+publishes both text and styling, those timestamps are identical. The probe forwards callbacks
 unchanged; an unobservable reply fails the run rather than being estimated.
 Click-to-reply includes dispatch and delivery, **not just Git execution**.
 Highlight observation is DOM readiness, **not paint**. No system install occurs.
 
 The runner retains per-launch logs and receipts and writes `comparison.json`
-with the two phases and their total for first open and next file separately.
+with the phase breakdown and click-to-text/highlight totals for first open
+and next file separately. Compare only receipts from the same probe version.
 Compare like fixtures, runtime, viewport and graphics settings. Two launches
 per archive are a wiring check; use at least ten for a median and thirty for a
 p95. Use the same archive on both sides to estimate host noise.
+
+### Text-first replacement preview trial
+
+In ten interleaved extracted-package launches per archive on one host
+(`68e89f87` baseline; full hashes and receipts in
+`target/local-review/preview-text-first/`), the 400-line replacement
+fixture gave these median click-to-DOM times:
+
+| Destination | First matching text, before → after | Matching highlight, before → after |
+|---|---:|---:|
+| First file | 99 → 79.5 ms | 99 → 135 ms |
+| Next file | 93.5 → 70.5 ms | 93.5 → 112.5 ms |
+
+This trades time to color for earlier readable source, not faster completion
+of every phase. The plain-text pass applies only to windowed, unwrapped,
+non-split revision replacements. Active text selections postpone decoration;
+the working tree and large undecorated patches keep their existing behavior.
+On the separate additions control, first/next medians were 79.5/68.5 ms
+before and 81.5/73 ms after; no improvement was measured there. No paint
+or tail-latency claim follows from these samples.
 
 ## Cold app start
 
