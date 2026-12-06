@@ -19,12 +19,22 @@ async function setup(page: Page): Promise<void> {
     const fixture = { repository, calls: [] as any[], selectedFile: '/owned/input.patch' as string | null,
       destination: '/owned/export.patch' as string | null, request,
       refused: false, applyRefused: false, deferred: false, finish: null as (() => void) | null,
+      deferOpen: false, finishOpen: null as (() => void) | null,
       deferSave: false, finishSave: null as (() => void) | null };
-    (window as any).__patch = fixture;
+    const revisit = () => {
+      const other = { ...repository, id: 'patch-other', path: '/owned/patch-other' };
+      git.repositories.update((items: any[]) => [...items.filter(item => item.id !== other.id), other]);
+      git.activateRepository(other.id);
+      git.activateRepository(repository.id);
+    };
+    (window as any).__patch = Object.assign(fixture, { revisit });
     app.commitMessage.set('Keep unrelated draft');
     (window as any).__TAURI_INTERNALS__ = { invoke: (command: string, args: any) => {
       fixture.calls.push({ command, args });
-      if (command === 'plugin:dialog|open') return Promise.resolve(fixture.selectedFile);
+      if (command === 'plugin:dialog|open') {
+        if (fixture.deferOpen) return new Promise(resolve => { fixture.finishOpen = () => resolve(fixture.selectedFile); });
+        return Promise.resolve(fixture.selectedFile);
+      }
       if (command === 'plugin:dialog|save') {
         if (fixture.deferSave) return new Promise(resolve => { fixture.finishSave = () => resolve(fixture.destination); });
         return Promise.resolve(fixture.destination);
@@ -240,6 +250,84 @@ test('preflight and stale-apply failures are focused, explicit and require a fre
   await expect(panel.getByRole('button', { name: 'Apply reviewed patch', exact: true })).toHaveCount(0);
   expect((await page.evaluate(() => (window as any).__patch.calls))
     .filter((call: any) => call.command === 'import_diff_patch')).toHaveLength(1);
+});
+
+for (const phase of ['picker', 'review'] as const) {
+  test(`same-turn checkout revisit retires a pending patch ${phase}`, async ({ page }) => {
+    await setup(page);
+    const panel = page.locator('gk-patch-exchange-panel');
+    const choose = panel.getByRole('button', { name: 'Choose and check patch…' });
+    await page.evaluate(phase => {
+      (window as any).__patch[phase === 'picker' ? 'deferOpen' : 'deferred'] = true;
+    }, phase);
+    await choose.click();
+    const finish = phase === 'picker' ? 'finishOpen' : 'finish';
+    await expect.poll(() => page.evaluate(key => typeof (window as any).__patch[key], finish)).toBe('function');
+    await page.evaluate(key => {
+      const fixture = (window as any).__patch;
+      fixture.revisit();
+      fixture[key]();
+    }, finish);
+    await expect(choose).toBeEnabled();
+    const commands = await page.evaluate(() => (window as any).__patch.calls.map((call: any) => call.command));
+    expect(commands.filter((name: string) => name === 'review_diff_patch')).toHaveLength(phase === 'picker' ? 0 : 1);
+    await expect(panel.getByRole('region', { name: 'Patch import review' })).toHaveCount(0);
+    expect(commands).not.toContain('import_diff_patch');
+  });
+}
+
+test('same-turn checkout revisit retires Apply; only a fresh review can import', async ({ page }) => {
+  await setup(page);
+  const panel = page.locator('gk-patch-exchange-panel');
+  const choose = panel.getByRole('button', { name: 'Choose and check patch…' });
+  const apply = panel.getByRole('button', { name: 'Apply reviewed patch' });
+  await choose.click();
+  await apply.evaluate((button: HTMLButtonElement) => {
+    const fixture = (window as any).__patch;
+    fixture.retired = button;
+    fixture.revisit();
+    button.click();
+  });
+  const imports = () => page.evaluate(() => (window as any).__patch.calls.filter((call: any) => call.command === 'import_diff_patch'));
+  expect(await imports()).toEqual([]);
+  await expect(apply).toHaveCount(0);
+  await choose.click();
+  await expect(apply).toBeEnabled();
+  await page.evaluate(() => (window as any).__patch.retired.click());
+  expect(await imports()).toEqual([]);
+  // Re-check identical bytes on the same visit. The mounted Apply control must still be a new one.
+  await apply.evaluate(button => { (window as any).__patch.previous = button; });
+  await choose.click();
+  await expect(apply).toBeEnabled();
+  await page.evaluate(() => (window as any).__patch.previous.click());
+  expect(await imports()).toEqual([]);
+  await apply.click();
+  await expect(panel.getByRole('status')).toContainText('Patch applied');
+  const payload = await page.evaluate(() => {
+    const { repository, request } = (window as any).__patch;
+    return { repoId: repository.id, request };
+  });
+  expect(await imports()).toEqual([{ command: 'import_diff_patch', args: payload }]);
+});
+
+test('Apply waiting for history cannot dispatch after its checkout visit retires', async ({ page }) => {
+  await setup(page);
+  const panel = page.locator('gk-patch-exchange-panel');
+  const choose = panel.getByRole('button', { name: 'Choose and check patch…' });
+  await choose.click();
+  await panel.getByRole('button', { name: 'Apply reviewed patch' }).evaluate((button: HTMLButtonElement) => {
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    let release!: () => void;
+    const loading = new Promise<void>(resolve => { release = resolve; });
+    git.historyLoadsInFlight.add(loading);
+    button.click();
+    (window as any).__patch.revisit();
+    git.historyLoadsInFlight.delete(loading);
+    release();
+  });
+  await expect(choose).toBeEnabled();
+  await expect(panel.getByRole('region', { name: 'Patch import review' })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__patch.calls.filter((call: any) => call.command === 'import_diff_patch'))).toEqual([]);
 });
 
 test('late checked patch never returns after switching away and back to the original repository', async ({ page }) => {

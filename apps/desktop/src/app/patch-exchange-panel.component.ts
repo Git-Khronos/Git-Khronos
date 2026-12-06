@@ -8,6 +8,14 @@ import { GitHelpComponent } from './git-help.component';
 import { BundleExchangePanelComponent } from './bundle-exchange-panel.component';
 import { MailPatchPanelComponent } from './mail-patch-panel.component';
 
+interface PanelOwner {
+  repositoryId: string;
+  visit: string;
+  generation: number;
+}
+
+type CheckedPatch = PatchReview & { owner: PanelOwner };
+
 @Component({
   selector: 'gk-patch-exchange-panel',
   imports: [FormsModule, GitHelpComponent, BundleExchangePanelComponent, MailPatchPanelComponent],
@@ -67,7 +75,7 @@ import { MailPatchPanelComponent } from './mail-patch-panel.component';
           fallback, partial hunks, whitespace fixing or unsafe-path override is used.</p>
         <button type="button" (click)="reviewPatch()">Choose and check patch…</button>
       </fieldset>
-      @if (review(); as checked) {
+      @for (checked of visibleReviews(); track checked) {
         <section #reviewRegion role="region" aria-label="Patch import review" tabindex="-1">
           <strong>Review before applying</strong>
           <p>File: {{ checked.request.file }}<br />{{ checked.request.patch.length }} bytes;
@@ -82,8 +90,8 @@ import { MailPatchPanelComponent } from './mail-patch-panel.component';
             views before staging anything. Review validity is checked again against the exact file,
             HEAD, branch and index. No commit or reference will move. Keep the source patch for recovery.</p>
           <div class="actions">
-            <button type="button" [disabled]="disabled() || pending()" (click)="cancelReview()">Cancel patch review</button>
-            <button type="button" [disabled]="disabled() || pending()" (click)="apply()">Apply reviewed patch</button>
+            <button type="button" [disabled]="disabled() || pending()" (click)="cancelReview(checked)">Cancel patch review</button>
+            <button type="button" [disabled]="disabled() || pending()" (click)="apply(checked)">Apply reviewed patch</button>
           </div>
         </section>
       }
@@ -130,7 +138,11 @@ export class PatchExchangePanelComponent {
     && (!!this.stalePaths().length || this.selected().length !== this.exportPaths().size));
   readonly exportIssue = computed(() => this.scopeIssue(this.staged(), this.allFiles(), this.selected()));
   readonly target = signal<PatchTarget>('worktree');
-  readonly review = signal<PatchReview | null>(null);
+  private readonly review = signal<CheckedPatch | null>(null);
+  readonly visibleReviews = computed(() => {
+    const checked = this.review();
+    return checked && this.current(checked.owner) ? [checked] : [];
+  });
   readonly error = signal('');
   readonly notice = signal('');
   private readonly panel = viewChild<ElementRef<HTMLElement>>('panel');
@@ -141,7 +153,7 @@ export class PatchExchangePanelComponent {
     inject(DestroyRef).onDestroy(() => this.generation++);
     effect(() => {
       this.repositoryId();
-      this.git.activeRepositoryId();
+      this.git.activeRepositoryReadScope();
       this.generation++;
       this.review.set(null);
       this.selected.set([]);
@@ -174,7 +186,11 @@ export class PatchExchangePanelComponent {
   }
 
   setExportScope(staged: boolean): void { this.staged.set(staged); this.selected.set([]); }
-  setTarget(target: PatchTarget): void { this.target.set(target); this.review.set(null); }
+  setTarget(target: PatchTarget): void {
+    this.generation++;
+    this.target.set(target);
+    this.review.set(null);
+  }
   toggle(path: string): void {
     if (this.disabled() || this.pending() || !this.exportPaths().has(path)) return;
     this.selected.update(paths => paths.includes(path) ? paths.filter(file => file !== path) : [...paths, path]);
@@ -191,28 +207,30 @@ export class PatchExchangePanelComponent {
   targetLabel(target: PatchTarget): string {
     return target === 'worktree' ? 'working files only' : target === 'index' ? 'index only' : 'index and working files';
   }
-  cancelReview(): void {
+  cancelReview(checked: CheckedPatch): void {
+    if (this.review() !== checked || !this.current(checked.owner)) return;
     this.review.set(null);
     this.panel()?.nativeElement.querySelector<HTMLSelectElement>('#patch-import-target')?.focus();
   }
 
-  private current(repositoryId: string, generation: number): boolean {
+  private current({ repositoryId, visit, generation }: PanelOwner): boolean {
     return repositoryId === this.repositoryId() && repositoryId === this.git.activeRepositoryId()
-      && generation === this.generation;
+      && visit === this.git.activeRepositoryReadScope() && generation === this.generation;
   }
 
-  private async run(label: string, action: (repositoryId: string, generation: number, report: ActivityReporter) => Promise<void>): Promise<void> {
+  private async run(label: string, action: (owner: PanelOwner, report: ActivityReporter) => Promise<void>): Promise<void> {
     if (this.disabled() || this.pending() || !this.git.requireRecoveryRepository(this.repositoryId())) return;
     const repositoryId = this.repositoryId();
-    const generation = this.generation;
+    const owner = { repositoryId, generation: this.generation, visit: this.git.activeRepositoryReadScope() };
     this.pending.set(true);
     this.error.set('');
     this.notice.set('');
     try {
-      const result = await this.git.run(label, report => action(repositoryId, generation, report), repositoryId);
-      if (result !== 'success' && this.current(repositoryId, generation)) {
+      const result = await this.git.run(label, report => action(owner, report), repositoryId, null, true, true,
+        { announceFailure: () => this.current(owner) });
+      if (result !== 'success' && this.current(owner)) {
         this.error.set(this.git.error() ?? 'Patch exchange did not complete. Review the repository before retrying.');
-        setTimeout(() => this.panel()?.nativeElement.querySelector<HTMLElement>('[role=alert]')?.focus());
+        setTimeout(() => { if (this.current(owner)) this.panel()?.nativeElement.querySelector<HTMLElement>('[role=alert]')?.focus(); });
       }
     } finally { this.pending.set(false); }
   }
@@ -222,11 +240,10 @@ export class PatchExchangePanelComponent {
     const allFiles = this.allFiles();
     const paths = allFiles ? [] : [...this.selected()];
     if (this.scopeIssue(staged, allFiles, paths)) return;
-    const scope = this.git.activeRepositoryReadScope();
-    await this.run('Exporting complete diff patch…', async (repositoryId, generation, report) => {
+    await this.run('Exporting complete diff patch…', async (owner, report) => {
       const destination = await save({ title: 'Save a new diff patch outside the repository',
         filters: [{ name: 'Diff patch', extensions: ['patch', 'diff'] }] });
-      const stillOwnsDestination = this.current(repositoryId, generation) && this.git.activeRepositoryReadScope() === scope;
+      const stillOwnsDestination = this.current(owner);
       // A null result authorizes nothing, even if Escape also closed Preferences.
       if (!destination) {
         if (stillOwnsDestination) this.notice.set('Export cancelled. No file was written.');
@@ -238,49 +255,50 @@ export class PatchExchangePanelComponent {
       }
       const issue = this.scopeIssue(staged, allFiles, paths);
       if (issue) throw new Error(`${issue} No patch was exported.`);
-      const bytes = await ipc.export_diff_patch({ repoId: repositoryId, staged, paths, destination });
+      const bytes = await ipc.export_diff_patch({ repoId: owner.repositoryId, staged, paths, destination });
       report('Complete diff patch exported');
-      if (this.current(repositoryId, generation)) this.notice.set(`Saved ${bytes} bytes to ${destination}. Repository files and references unchanged.`);
+      if (this.current(owner)) this.notice.set(`Saved ${bytes} bytes to ${destination}. Repository files and references unchanged.`);
     });
   }
 
   async reviewPatch(): Promise<void> {
+    if (this.disabled() || this.pending()) return;
     const target = this.target();
     this.review.set(null);
-    await this.run('Checking complete diff patch…', async (repositoryId, generation, report) => {
+    await this.run('Checking complete diff patch…', async (owner, report) => {
+      if (!this.current(owner)) return;
       const file = await open({ title: 'Choose a diff patch to check', directory: false, multiple: false,
         filters: [{ name: 'Diff patch', extensions: ['patch', 'diff'] }] });
       if (!file) {
-        if (this.current(repositoryId, generation)) this.notice.set('Import selection cancelled. No changes made.');
+        if (this.current(owner)) this.notice.set('Import selection cancelled. No changes made.');
         report('Patch selection cancelled');
         return;
       }
-      if (!this.current(repositoryId, generation)) throw new Error('Repository changed while choosing the patch file. No review started.');
+      if (!this.current(owner)) throw new Error('Repository changed while choosing the patch file. No review started.');
       if (typeof file !== 'string') throw new Error('The file chooser returned multiple paths. Choose one patch; no review started.');
-      const review = await ipc.review_diff_patch({ repoId: repositoryId, file, target });
+      const review = await ipc.review_diff_patch({ repoId: owner.repositoryId, file, target });
       report('Patch checked; no changes applied');
-      if (this.current(repositoryId, generation)) {
-        this.review.set(review);
-        setTimeout(() => { if (this.current(repositoryId, generation)) this.reviewRegion()?.nativeElement.focus(); });
+      if (this.current(owner)) {
+        const checked = { ...review, owner };
+        this.review.set(checked);
+        setTimeout(() => { if (this.review() === checked && this.current(owner)) this.reviewRegion()?.nativeElement.focus(); });
       }
     });
   }
 
-  async apply(): Promise<void> {
-    const review = this.review();
-    if (!review || this.disabled() || this.pending()) return;
-    const repositoryId = this.repositoryId();
-    const generation = this.generation;
+  async apply(checked: CheckedPatch): Promise<void> {
+    const { owner, request } = checked;
+    if (this.review() !== checked || !this.current(owner) || this.disabled() || this.pending()) return;
     this.pending.set(true);
     this.error.set('');
     this.review.set(null);
     try {
-      const success = await this.git.importDiffPatch(repositoryId, review.request);
-      if (!this.current(repositoryId, generation)) return;
-      if (success) this.notice.set(`Patch applied to ${this.targetLabel(review.request.target)}. Inspect the changes before committing.`);
+      const success = await this.git.importDiffPatch(owner.repositoryId, request, () => this.current(owner));
+      if (!this.current(owner)) return;
+      if (success) this.notice.set(`Patch applied to ${this.targetLabel(request.target)}. Inspect the changes before committing.`);
       else {
         this.error.set(this.git.error() ?? 'Patch import failed. Inspect changes and prepare a fresh review; do not repeat blindly.');
-        setTimeout(() => this.panel()?.nativeElement.querySelector<HTMLElement>('[role=alert]')?.focus());
+        setTimeout(() => { if (this.current(owner)) this.panel()?.nativeElement.querySelector<HTMLElement>('[role=alert]')?.focus(); });
       }
     } finally { this.pending.set(false); }
   }

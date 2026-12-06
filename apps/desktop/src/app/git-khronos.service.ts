@@ -2277,8 +2277,13 @@ export class GitKhronosService implements OnDestroy {
       snapshot => this.rebaseActivity(snapshot), { request }) === 'success';
   }
 
-  async importDiffPatch(repositoryId: string, request: PatchRequest): Promise<boolean> {
-    if (!this.requireRecoveryRepository(repositoryId)) return false;
+  async importDiffPatch(repositoryId: string, request: PatchRequest, ownsReview: () => boolean): Promise<boolean> {
+    // Drain earlier history reads before the last consent check, not between that check and IPC.
+    if (this.historyLoadsInFlight.size) {
+      const release = this.beginHistoryBarrier();
+      try { await Promise.all(this.historyLoadsInFlight); } finally { release(); }
+    }
+    if (!ownsReview() || this.busy() || !this.requireRecoveryRepository(repositoryId)) return false;
     return await this.mutate('import_diff_patch', 'Applying reviewed patch…',
       'Patch applied; review changes before committing. No reference moved.', { request }) === 'success';
   }
