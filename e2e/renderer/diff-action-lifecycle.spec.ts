@@ -92,7 +92,9 @@ for (const action of ['discard', 'ignore', 'restore-commit']) {
       return { repositoryId, expected: state.repository.id, calls: state.calls.slice(count), error: git.error() };
     });
     expect(result.repositoryId).toBe(result.expected);
-    expect(result.calls).toEqual([]);
+    expect(result.calls).toEqual(action === 'discard'
+      ? [{ command: 'release_discard_preview', args: { repoId: result.expected, token: 'owned-review' } }]
+      : []);
     expect(result.error).toContain('active repository changed');
   });
 }
