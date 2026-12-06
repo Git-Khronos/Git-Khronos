@@ -71,7 +71,9 @@ async function outputDigest(path) {
       fail(`Expected a bounded regular package build output: ${path}`);
     }
     const hash = createHash('sha256');
-    for await (const chunk of file.createReadStream({ autoClose: false, end: Number(before.size - 1n) })) hash.update(chunk);
+    const size = Number(before.size);
+    const stream = file.createReadStream({ autoClose: false, end: size - 1, highWaterMark: Math.min(size, 1024 * 1024) });
+    for await (const chunk of stream) hash.update(chunk);
     const after = await file.stat({ bigint: true });
     const current = await lstat(path, { bigint: true });
     for (const key of ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs']) {
