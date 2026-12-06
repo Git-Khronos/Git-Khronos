@@ -70,6 +70,47 @@ test('serializes overlapping flushes and does not label an older buffer saved', 
   } finally { controller.dispose(); }
 });
 
+test('returning to acknowledged text while a different snapshot is held saves it again', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const held = deferred(), writes = [];
+  const { controller, states } = fixture({ async snapshot_editor_draft(args) {
+    writes.push(args.text);
+    if (args.text === 'B') await held.promise;
+    return summary(args.text, args);
+  } });
+  try {
+    assert.equal(await controller.flush('A'), true);
+    controller.schedule('B'); t.mock.timers.tick(60_000); await started();
+    controller.schedule('A');
+    assert.notEqual(states.at(-1).kind, 'saved');
+    held.resolve(); await started();
+    t.mock.timers.tick(60_000); await started();
+    assert.deepEqual(writes, ['A', 'B', 'A']);
+    assert.equal(states.at(-1).summary.id, 'A');
+  } finally { held.resolve(); controller.dispose(); }
+});
+
+test('only the latest unsent edit survives a held transport across debounce windows', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const held = deferred(), writes = [];
+  const { controller } = fixture({ async snapshot_editor_draft(args) {
+    writes.push(args.text);
+    await held.promise;
+    return summary(args.text, args);
+  } });
+  try {
+    const first = controller.flush('held'); await started();
+    for (const text of ['one', 'two', 'three']) {
+      controller.schedule(text); t.mock.timers.tick(60_000); await started();
+    }
+    const superseded = controller.flush('three'), latest = controller.flush('four');
+    assert.deepEqual(writes, ['held']);
+    held.resolve();
+    assert.deepEqual(await Promise.all([first, superseded, latest]), [false, false, true]);
+    assert.deepEqual(writes, ['held', 'four']);
+  } finally { held.resolve(); controller.dispose(); }
+});
+
 test('new editor binding ignores an old in-flight response and resets its sequence', async () => {
   const pending = deferred(), calls = [];
   const { controller, states } = fixture({ snapshot_editor_draft(args) {
@@ -77,9 +118,11 @@ test('new editor binding ignores an old in-flight response and resets its sequen
   } });
   try {
     const old = controller.flush('old'); await started();
+    const stale = controller.flush('never sent');
     controller.bind({ editorId: 'new-editor', revision: 'new-revision' });
     const fresh = controller.flush('new'); pending.resolve(summary('old'));
-    assert.equal(await old, false); assert.equal(await fresh, true);
+    assert.equal(await old, false); assert.equal(await stale, false); assert.equal(await fresh, true);
+    assert.equal(calls.length, 2);
     assert.equal(states.some(state => state.kind === 'saved' && state.summary.id === 'old'), false);
     assert.deepEqual(calls[1], { editorId: 'new-editor', revision: 'new-revision', sequence: 1, text: 'new' });
   } finally { controller.dispose(); }
@@ -191,10 +234,10 @@ test('dispose drops pending timers and ignores an in-flight reply', async () => 
   const { controller, states } = fixture({ snapshot_editor_draft: () => pending.promise });
   const saving = controller.flush('sent'); await started();
   const count = states.length;
-  controller.schedule('not-sent'); controller.dispose();
+  const retired = controller.flush('not-sent'); controller.dispose();
   const disposedCount = states.length;
   pending.resolve(summary('old'));
-  assert.equal(await saving, false); assert.equal(await controller.flush('later'), false);
+  assert.equal(await saving, false); assert.equal(await retired, false); assert.equal(await controller.flush('later'), false);
   assert.equal(states.length, disposedCount); assert.ok(disposedCount >= count);
 });
 

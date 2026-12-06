@@ -17,6 +17,8 @@ export class EditorDraftSnapshots {
   private summary: RecoveryDraftSummary | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private queue: Promise<void> = Promise.resolve();
+  private queued = false;
+  private admission: 'background' | 'retry' | null = null;
   private destroyed = false;
   private discarding = false;
   private paused = false;
@@ -43,7 +45,9 @@ export class EditorDraftSnapshots {
 
   schedule(text: string): void {
     if (this.destroyed || this.discarding || !this.context) return;
-    this.clearTimer(); this.desired = text;
+    this.clearTimer();
+    if (text !== this.desired) this.admission = null;
+    this.desired = text;
     if (this.paused) { this.changed({ kind: 'failed', error: this.failure }); return; }
     if (this.acknowledged === text && this.summary) {
       this.changed({ kind: 'saved', summary: this.summary }); return;
@@ -65,7 +69,7 @@ export class EditorDraftSnapshots {
 
   /** Drop queued work before an approved save/discard changes native revision. */
   cancelPending(): void {
-    this.clearTimer(); this.generation++; this.desired = null;
+    this.clearTimer(); this.generation++; this.desired = null; this.admission = null;
     this.acknowledged = null; this.summary = null;
   }
 
@@ -108,17 +112,25 @@ export class EditorDraftSnapshots {
   }
 
   private enqueue(retry = false): void {
-    const context = this.context, text = this.desired, generation = this.generation;
-    if (this.destroyed || !context || text === null) return;
+    if (this.destroyed || !this.context || this.desired === null) return;
+    if (retry || !this.admission) this.admission = retry ? 'retry' : 'background';
+    if (this.queued) return;
+    this.queued = true;
     this.queue = this.queue.then(async () => {
-      if (this.destroyed || generation !== this.generation || this.acknowledged === text) return;
-      if (this.paused && !retry) return;
+      this.queued = false;
+      const context = this.context, text = this.desired, generation = this.generation;
+      const admission = this.admission;
+      this.admission = null;
+      if (!admission || !context || text === null || this.acknowledged === text) return;
+      if (this.paused && admission !== 'retry') return;
       this.paused = false;
       if (this.sequence >= 0xffffffff) {
         this.changed({ kind: 'failed', error: new Error('Reload the editor before another recovery snapshot.') });
         return;
       }
       const sequence = ++this.sequence;
+      // An admitted write can replace the previous recovery copy even before it replies.
+      this.acknowledged = null; this.summary = null;
       this.changed({ kind: 'saving' });
       try {
         if (text.length > 3 * 1024 * 1024) throw new Error('The text exceeds the local recovery snapshot limit. Retain it and use an external editor for larger files.');
