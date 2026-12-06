@@ -4919,16 +4919,6 @@ fn default_shell() -> String {
     std::env::var("COMSPEC").unwrap_or_else(|_| "powershell.exe".into())
 }
 
-#[cfg(mobile)]
-#[tauri::mobile_entry_point]
-pub fn run() {
-    run_with_context(
-        || tauri::generate_context!(),
-        option_env!("GIT_KHRONOS_UPDATER_PUBLIC_KEY").unwrap_or(""),
-        option_env!("GIT_KHRONOS_BUILD_INPUT_ID"),
-    )
-}
-
 #[cfg(target_os = "linux")]
 fn effective_uid() -> u32 {
     // SAFETY: geteuid takes no arguments and has no memory preconditions.
