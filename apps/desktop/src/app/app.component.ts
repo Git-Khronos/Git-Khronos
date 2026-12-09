@@ -2619,6 +2619,32 @@ export class AppComponent implements OnInit, OnDestroy {
       this.diffWordWrap();
       this.stopDiffViewportTracking?.();
     });
+    effect((onCleanup) => {
+      if (!this.git.systemInfo()?.windowsSubsystemForLinux || this.git.browserPreview()) return;
+      let disposed = false;
+      let frame = 0;
+      let unlisten: (() => void) | undefined;
+      const refresh = () => {
+        if (disposed || frame) return;
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          this.refreshAutoZoom();
+        });
+      };
+      void import('@tauri-apps/api/event')
+        .then(({ listen }) => listen('wsl-display-changed', refresh, { target: 'main' }))
+        .then(stop => {
+          if (disposed) return stop();
+          unlisten = stop;
+          refresh(); // Read after subscribing in case GTK already published the change.
+        })
+        .catch(error => console.warn('Could not subscribe to display changes', error));
+      onCleanup(() => {
+        disposed = true;
+        cancelAnimationFrame(frame);
+        unlisten?.();
+      });
+    });
     effect(() => {
       const zoom = this.effectiveZoom();
       const scaleWindowChrome = this.git.systemInfo()?.windowsSubsystemForLinux === true && !this.git.browserPreview();

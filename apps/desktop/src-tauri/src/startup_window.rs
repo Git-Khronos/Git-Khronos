@@ -92,6 +92,41 @@ fn prepare_placement(
 }
 
 #[cfg(target_os = "linux")]
+fn watch_wsl_display(window: &WebviewWindow, native: &gtk::ApplicationWindow) {
+    use gtk::prelude::*;
+    use tauri::Emitter;
+
+    if !crate::display_environment::running_under_wsl() {
+        return;
+    }
+    let Some(screen) = WidgetExt::screen(native) else {
+        return;
+    };
+    let notify = {
+        let handle = window.app_handle().clone();
+        move || {
+            let _ = handle.emit_to("main", "wsl-display-changed", ());
+        }
+    };
+    let monitors = screen.connect_monitors_changed({
+        let notify = notify.clone();
+        move |_| notify()
+    });
+    let size = screen.connect_size_changed({
+        let notify = notify.clone();
+        move |_| notify()
+    });
+    native.connect_scale_factor_notify(move |_| notify());
+    let handlers = std::cell::Cell::new(Some((monitors, size)));
+    native.connect_destroy(move |_| {
+        if let Some((monitors, size)) = handlers.take() {
+            screen.disconnect(monitors);
+            screen.disconnect(size);
+        }
+    });
+}
+
+#[cfg(target_os = "linux")]
 fn prepare_linux_startup(window: &WebviewWindow) {
     let display = window
         .current_monitor()
@@ -117,6 +152,7 @@ fn prepare_linux_startup(window: &WebviewWindow) {
     // normal frame. Apply the same state natively before mapping instead.
     if let Ok(native) = window.gtk_window() {
         use gtk::prelude::*;
+        watch_wsl_display(window, &native);
         native.maximize();
     }
 }
