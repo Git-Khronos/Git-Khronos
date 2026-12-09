@@ -39,6 +39,11 @@ class ScreenshotPolicyTests(unittest.TestCase):
         self.assertTrue(captures_native_screenshots("windowed-diff-keyboard", headless=True))
         self.assertTrue(captures_native_screenshots("diff-rendering", headless=False))
 
+    def test_only_live_startup_traces_omit_the_post_measurement_snapshot(self):
+        self.assertFalse(captures_native_screenshots("large-repo-performance", False, startup_only=True))
+        self.assertTrue(captures_native_screenshots("large-repo-performance", True, startup_only=True))
+        self.assertTrue(captures_native_screenshots("large-repo-performance", False))
+
 
 class PerformanceRenderContextTests(unittest.TestCase):
     def test_records_graphics_cache_controls_without_recording_paths(self):

@@ -95,6 +95,78 @@ The receipt identifies the verified app PID. No OS page caches are flushed.
 For the **returning user** workload instead, use
 `--suite large-repo-performance --performance-cold-process --diagnose-startup`.
 That scenario seeds saved tabs and verifies a different PID after relaunch.
-Compare `firstGraphAfterProcessLaunchMs`, `firstFileListAfterProcessLaunchMs`
-and `workingTreeReadyAfterProcessLaunchMs` for the same repository size.
+In the comparison report, use `graphAfterProcessLaunchMs`, `fileListAfterProcessLaunchMs`
+and `lineTotalsAfterProcessLaunchMs` for the same repository size.
 Do not combine these with empty-profile launches or WebView-only reloads.
+
+### December 9: restore with graph reference menus built on demand
+
+The trial kept the reference trigger visible but only created its menu items on
+expansion. The baseline was the installed 0.2.0 payload (source checkout
+`b1f65868`); the candidate used the same checkout with the template change.
+Ten interleaved runs per archive on private Xvfb restored both fixtures, each
+with 64 branches and 36 linked worktrees. Medians in milliseconds:
+
+| Commits | Process → graph (baseline → candidate) | Process → changed files (baseline → candidate) |
+| ---: | ---: | ---: |
+| 20,000 | 1,179 → 1,409 | 1,445 → 1,665 |
+| 100,000 | 1,293 → 1,212 | 1,555 → 1,465 |
+
+The first graph animation-frame callback from navigation also moved in opposite
+directions (896 → 1,089 ms and 1,003 → 929 ms). It is not a paint timestamp.
+The fixture distributes branches across commits; this is not a stress test of
+many references on one commit. No consistent restore win: candidate not retained.
+
+A **separate instrumented baseline** attributed a 27/30 ms `clientWidth` read
+to `syncGraphHeader` on the two fixtures. This can flush layout requested by
+earlier DOM writes; it does not explain the whole pre-frame interval. A live
+WSLg run timed out during the graph scroll probe and is not included in the
+comparison. The archives, patch, comparison and diagnostic receipts are under
+`target/local-review/graph-first-frame-dec09/`.
+
+### Live WSLg: window, graph and first changed file
+
+To isolate restore from scrolling, run the extracted archive on the live display
+with an owned private profile, Git fixture, and D-Bus. This opens visible windows.
+Use the normal native prerequisites plus a C compiler and GTK 3 development
+headers (`cc`, `pkg-config --cflags --libs gtk+-3.0`). No changes to the
+installed app are required.
+
+```sh
+python3 tools/native_acceptance.py --suite large-repo-performance \
+  --startup-only --performance-cold-process --diagnose-startup \
+  --package "$CANDIDATE_DEB" --expect-package-sha256 "$CANDIDATE_SHA256" \
+  --output target/local-review/live-restore
+```
+
+Add `--headless` for the private Xvfb control. Use `--diagnose-startup-dom-costs`
+in a **separate** diagnostic run to attribute synchronous geometry reads.
+`startupMilestones` records milliseconds from WebDriver's relaunch request,
+after the old PID exits. A temporary GTK 3 module records the first application
+window map and its backend. The probe joins that marker to the verified new PID
+and the renderer navigation clock. Graph and file milestones are the next
+animation-frame callbacks after their first rows appear, not compositor
+presentation. A missed window/frame isn't counted as zero. Neither mode
+measures Windows starting the WSL VM.
+
+December 9, same 0.2.0 archive (`77bf66e1…`), five launches per fixture per
+display. These are exploratory medians; the two display cohorts were sequential,
+not a graphics-backend-only causal experiment.
+
+| Display / commits | Window mapped | Graph frame | Changed-file frame |
+| --- | ---: | ---: | ---: |
+| WSLg Wayland / 20k | 398 ms | 1,701 ms | 4,664 ms |
+| Private Xvfb / 20k | 193 ms | 1,146 ms | 1,397 ms |
+| WSLg Wayland / 100k | 405 ms | 1,597 ms | 4,396 ms |
+| Private Xvfb / 100k | 189 ms | 1,159 ms | 1,493 ms |
+
+On WSLg the median interval from repository activation to initial status IPC
+dispatch was 2,053/1,236 ms (20k/100k); the native status command itself took
+72/76 ms. From publication of the snapshot to the first file frame was another
+828/629 ms. A separate live diagnostic found the viewport changing from
+2496 px at 1× to 1920 px at 1.3×. The commit list width read in
+`syncGraphHeader` took 109/187 ms. These observations prioritize renderer
+scheduling and layout; they do not prove that zoom caused the delay or that
+removing a single width read would save that time. The retry gate in
+`deferMetadataRefresh` deserves individual blocker timings before changing it.
+Receipts: `target/local-review/wslg-startup-only-dec09/`.

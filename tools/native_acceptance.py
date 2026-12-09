@@ -49,11 +49,11 @@ def startup_size_argument(value):
     return tuple(map(int, match.groups()))
 
 
-def captures_native_screenshots(suite, headless):
+def captures_native_screenshots(suite, headless, *, startup_only=False):
     # The interactive diff suite asserts the document and Git index directly.
     # A Wayland snapshot can wait indefinitely for a compositor frame after
     # all keyboard checks have passed. Keep private-display screenshots.
-    return suite != "windowed-diff-keyboard" or headless
+    return headless or (suite != "windowed-diff-keyboard" and not startup_only)
 
 
 def performance_render_overrides(environment):
@@ -1043,7 +1043,7 @@ if (!capture(true)) observer.observe(document.documentElement, {
 
 
 def restore_ui(driver, repository, *, measure=False, require_history=True, diagnose_startup=False,
-               cold_process=False, diagnose_dom_costs=False, cpu_probe=None):
+               cold_process=False, diagnose_dom_costs=False, cpu_probe=None, startup_only=False):
     # Bootstrap via existing persisted tabs, then exercise the real renderer.
     # No Angular debug API, injected component state, or production test endpoint.
     started = time.monotonic() if measure else None
@@ -1080,6 +1080,9 @@ def restore_ui(driver, repository, *, measure=False, require_history=True, diagn
             launched = restart["launchStartedMonotonic"]
             timings["relaunchPreparationMs"] = (launched - seeded) * 1000
             timings["newProcessCommandMs"] = (reloaded - launched) * 1000
+            if startup_only:
+                timings["launchStartedMonotonic"] = launched
+                timings["restoredPid"] = restart["newPid"]
         else:
             timings["reloadCommandMs"] = (reloaded - seeded) * 1000
         return timings
@@ -1615,7 +1618,7 @@ def performance_dirty_file_count(value):
 
 def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_order=PERFORMANCE_FIXTURE_ORDER,
                 dirty_file_count=PERFORMANCE_DIRTY_FILES_DEFAULT, interactions=False, cold_process=False,
-                diagnose_dom_costs=False, diagnose_process_cpu=False):
+                diagnose_dom_costs=False, diagnose_process_cpu=False, startup_only=False):
     from native_worktree_scenarios import checkout_footprint
     from native_working_tree_recaps import wait_for_line_recaps
 
@@ -1654,14 +1657,15 @@ def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_ord
             start = time.monotonic()
             restore_phases = restore_ui(driver, repository, measure=True, diagnose_startup=diagnose_startup,
                                         cold_process=cold_process, diagnose_dom_costs=diagnose_dom_costs,
-                                        cpu_probe=cpu_probe)
+                                        cpu_probe=cpu_probe, startup_only=startup_only)
             loaded_ms = (time.monotonic() - start) * 1000
             driver.wait(f"""
               return document.querySelector('.wip-nav small')?.textContent.trim() === '{dirty_file_count} changed files'
                 && !!document.querySelector('#unstaged-files-list .file-row, #staged-files-list .file-row');
             """)
             file_list_ms = (time.monotonic() - start) * 1000
-            wait_for_line_recaps(driver, unstaged_totals, (1, 0), changed_files=dirty_file_count)
+            if not startup_only:
+                wait_for_line_recaps(driver, unstaged_totals, (1, 0), changed_files=dirty_file_count)
             status_ready_ms = (time.monotonic() - start) * 1000
             if diagnose_dom_costs:
                 from native_startup_dom_costs import FINISH
@@ -1670,8 +1674,10 @@ def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_ord
                 # DOM and line recaps can be ready before the WebView dispatches
                 # its next frame. This grace period is outside the startup totals.
                 try:
-                    driver.wait("""const probe = window.__ownedStartupGraphProbe;
-                      return !probe || ['graph', 'firstFileRow', 'lineRecaps'].every(name =>
+                    required = ["graph", "firstFileRow"] if startup_only else ["graph", "firstFileRow", "lineRecaps"]
+                    driver.wait("const required = " + json.dumps(required) + """;
+                      const probe = window.__ownedStartupGraphProbe;
+                      return !probe || required.every(name =>
                         probe[name + 'PresentAtInstall'] ||
                           (probe[name + 'AnimationFrameMs'] !== null && probe[name + 'TimerMs'] !== null));
                     """, timeout=5)
@@ -1698,6 +1704,16 @@ def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_ord
                 "error": cpu_data["error"],
                 "limitReached": cpu_data["limitReached"],
             }
+        if startup_only:
+            from native_startup_milestones import milestones
+            record = milestones(restore_phases, Path(report["artifactsDirectory"]) / "driver.log")
+            if diagnose_dom_costs:
+                record["rendererDomCosts"] = restore_phases["rendererDomCosts"]
+            if diagnose_process_cpu:
+                record["startupProcessCpu"] = restore_phases["startupProcessCpu"]
+            assert checkout_footprint(fixtures, repository, dirty_files) == before
+            report.setdefault("startupMilestones", []).append({"commits": count, **record})
+            continue
         driver.script("window.__nativeHeartbeat = {last: performance.now(), max: 0}; window.__nativeTimer = setInterval(() => { const h = window.__nativeHeartbeat; const now = performance.now(); h.max = Math.max(h.max, now - h.last); h.last = now; }, 50);")
         probes = []
         scroll_updates = []
@@ -1793,6 +1809,9 @@ def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_ord
             assert {k: v for k, v in after.items() if k != "indexSha256"} == {
                 k: v for k, v in before.items() if k != "indexSha256"
             }
+    if startup_only:
+        report["scenarios"].append("restored-process-startup-milestones")
+        return repository, None
     report["scenarios"].append("large-history-responsiveness")
     report["scenarios"].append("large-history-working-tree-recaps-ready-without-writes")
     return repository, repo_id
@@ -1831,6 +1850,8 @@ def main():
     parser.add_argument("--headless", action="store_true")
     parser.add_argument("--diagnose-startup", action="store_true",
                         help="Record native Git Trace2 events and early DOM graph timing for large-repo-performance")
+    parser.add_argument("--startup-only", action="store_true",
+                        help="Measure the GTK window map and restored renderer milestones without scrolling")
     parser.add_argument("--diagnose-startup-dom-costs", action="store_true",
                         help="Record synchronous layout/text read costs in an owned diagnostic run")
     parser.add_argument("--diagnose-startup-process-cpu", action="store_true",
@@ -1911,10 +1932,14 @@ def main():
     diagnose_startup = getattr(args, "diagnose_startup", False)
     if diagnose_startup and (args.suite != "large-repo-performance" or args.describe_runner):
         parser.error("--diagnose-startup requires a large-repo-performance suite run")
+    startup_only = getattr(args, "startup_only", False)
+    if startup_only and not (diagnose_startup and cold_process and args.package and not args.installed
+                             and getattr(args, "expect_package_sha256", None) and not interactions):
+        parser.error("--startup-only requires an extracted pinned cold-process startup diagnostic without interactions")
     diagnose_dom_costs = getattr(args, "diagnose_startup_dom_costs", False)
-    if diagnose_dom_costs and not (diagnose_startup and args.headless and args.package
+    if diagnose_dom_costs and not (diagnose_startup and (args.headless or startup_only) and args.package
                                    and getattr(args, "expect_package_sha256", None)):
-        parser.error("--diagnose-startup-dom-costs requires startup diagnostics, private Xvfb and a pinned package")
+        parser.error("--diagnose-startup-dom-costs requires startup diagnostics, private Xvfb or an extracted startup-only run, and a pinned package")
     diagnose_process_cpu = getattr(args, "diagnose_startup_process_cpu", False)
     if diagnose_process_cpu and not (diagnose_startup and cold_process and args.headless):
         parser.error("--diagnose-startup-process-cpu requires cold-process startup diagnostics and private Xvfb")
@@ -2174,6 +2199,9 @@ def main():
                 owned_display = (fixtures.env["DISPLAY"], display)
             listen_port, native_port = webdriver_ports()
             application_env = fixtures.env.copy()
+            if startup_only:
+                from native_startup_milestones import install_window_probe
+                install_window_probe(fixtures.root, application_env)
             if args.suite == "repository-file-filter":
                 application_env["GIT_TRACE2_EVENT"] = str(fixtures.root / "file-filter-git.jsonl")
             if diagnose_startup:
@@ -2211,6 +2239,8 @@ def main():
                 else:
                     if dirty_file_count != PERFORMANCE_DIRTY_FILES_DEFAULT:
                         report["performanceContext"]["dirtyFiles"] = dirty_file_count
+                    if startup_only:
+                        report["performanceContext"].update(startupOnly=True, scrollOffsetsPx=[])
                     if interactions:
                         report["performanceContext"]["trustedInteractions"] = True
                         report["performanceContext"]["interactionFeedback"] = "progress-or-confirmed-result"
@@ -2704,7 +2734,7 @@ def main():
                                                   fixture_order=fixture_order, dirty_file_count=dirty_file_count,
                                                   interactions=interactions, cold_process=cold_process,
                                                   diagnose_dom_costs=diagnose_dom_costs,
-                                                  diagnose_process_cpu=diagnose_process_cpu)
+                                                  diagnose_process_cpu=diagnose_process_cpu, startup_only=startup_only)
             elif args.suite == "configured-tools":
                 repository = fixtures.repository("configured-tools-home")
                 repo_id = open_ui(driver, repository)
@@ -2836,15 +2866,16 @@ def main():
                 progress.enter_phase("performance")
                 performance(driver, fixtures, report)
                 progress.enter_phase("final-evidence")
-            if captures_native_screenshots(args.suite, args.headless):
+            if captures_native_screenshots(args.suite, args.headless, startup_only=startup_only):
                 driver.screenshot(output / "desktop.png")
             else:
-                report["screenshotOmitted"] = "Interactive keyboard suite verifies DOM and Git without a compositor snapshot"
+                report["screenshotOmitted"] = ("Startup-only trace records GTK map and renderer frames" if startup_only
+                                               else "Interactive keyboard suite verifies DOM and Git without a compositor snapshot")
             report["passed"] = True
     except Exception:
         progress.note_failure()
         report["failure"] = traceback.format_exc()
-        if driver and driver.session and captures_native_screenshots(args.suite, args.headless):
+        if driver and driver.session and captures_native_screenshots(args.suite, args.headless, startup_only=startup_only):
             try:
                 driver.screenshot(output / "failure.png")
             except Exception:
