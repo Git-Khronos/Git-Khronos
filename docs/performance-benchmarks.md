@@ -170,3 +170,39 @@ scheduling and layout; they do not prove that zoom caused the delay or that
 removing a single width read would save that time. The retry gate in
 `deferMetadataRefresh` deserves individual blocker timings before changing it.
 Receipts: `target/local-review/wslg-startup-only-dec09/`.
+
+### Tall-display startup pagination trial
+
+A live diagnostic build recorded which condition first deferred the initial
+status request. Both repository fixtures recorded history loading. With a
+40-commit initial page, a tall commit list could already scroll, but its
+remaining distance at the top still satisfied the prefetch threshold. Native
+pages add 160 commits to the history retained by later snapshots. Trace2 showed
+the baseline going from a 41-entry log request to 361 (including lookahead)
+without user scrolling. The trial fills genuinely underfull windows, but in
+a scrollable window waits for a positive scroll offset before prefetching.
+
+Ten interleaved WSLg runs per version, medians from launch request:
+
+| Commits | First graph frame: baseline → candidate | First changed-file frame: baseline → candidate |
+| ---: | ---: | ---: |
+| 20,000 | 1,693 → 1,874 ms | 3,427 → 3,012 ms |
+| 100,000 | 1,767 → 1,755 ms | 2,960 → 2,421 ms |
+
+All candidate refreshes stayed at the 41-entry limit; all baselines reached 361.
+A contended first block was excluded for both packages. A candidate attempt
+timed out obtaining a Wayland screenshot *after* collecting its timings;
+including those timings gives candidate file medians of 3,679/2,435 ms. Do not
+interpret the 20k file result as robust to outliers or claim a graph speedup.
+Live startup-only runs now omit that unrelated screenshot. The separate
+candidate-first confirmation was stopped to avoid interrupting the user's
+single display, not treated as a complete balanced cohort. The production
+candidate passed the focused pagination, status-dispatch and packaged
+first-status checks. Receipts, exact packages and exclusions:
+`target/local-review/wslg-status-dec10/`.
+
+For routine diagnostics while someone is working, use **`--headless`**;
+set `--headless-display-size 2496x1664` to exercise a tall viewport. This uses
+a private virtual display rather than showing windows on their desktop. Do not
+pool these timings with live Wayland measurements, and arrange a separate
+uninterrupted session before repeating a foreground comparison.

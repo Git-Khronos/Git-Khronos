@@ -9165,13 +9165,18 @@ export class AppComponent implements OnInit, OnDestroy {
   private prefetchOlderHistory(list: HTMLElement): void {
     const repository = this.git.repository();
     if (!repository?.historyTruncated || this.git.historyLoading()) return;
-    const scrollableHeight = list.scrollHeight - list.clientHeight;
+    const height = list.clientHeight;
+    if (height <= 0) return;
+    const scrollableHeight = list.scrollHeight - height;
+    // At the top, fetch only to fill an underfull viewport. A tall window
+    // can be within one viewport of the bottom before the user has scrolled.
+    if (list.scrollTop <= 0 && scrollableHeight > 0) return;
     const remaining = scrollableHeight - list.scrollTop;
-    const lookahead = Math.max(COMMIT_ROW_HEIGHT * HISTORY_PREFETCH_ROWS, list.clientHeight * 6);
+    const lookahead = Math.max(COMMIT_ROW_HEIGHT * HISTORY_PREFETCH_ROWS, height * 6);
     // The initial page is deliberately smaller than the usual lookahead.
     // Don't fetch the second page at the top just because the graph mounted.
     // Still fill a short viewport and prefetch well before the user hits the end.
-    const threshold = Math.min(lookahead, Math.max(list.clientHeight, scrollableHeight / 2));
+    const threshold = Math.min(lookahead, Math.max(height, scrollableHeight / 2));
     if (remaining > threshold) return;
     void this.git.loadMoreHistory().then((loaded) => {
       if (!loaded || this.commitListElement !== list) return;

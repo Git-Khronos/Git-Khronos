@@ -451,7 +451,7 @@ test('frame-coordinated wheel input preserves distance, delta modes, and zoom ge
 });
 
 test('short initial history does not prefetch at the top but loads before the viewport reaches the end', async ({ page }) => {
-  await loadLongHistory(page, 80);
+  await loadLongHistory(page, 40);
   await page.evaluate(() => {
     const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
     const repository = git.repository();
@@ -466,8 +466,16 @@ test('short initial history does not prefetch at the top but loads before the vi
     } };
     git.repositories.set([{ ...repository, historyTruncated: true }]);
   });
-  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.setViewportSize({ width: 1920, height: 1250 });
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  // This is the tall, scrollable viewport where the old proximity check
+  // requested an extra 160 commits at scrollTop zero.
+  const listShape = await page.locator('.commit-list').evaluate(list => ({
+    top: list.scrollTop, range: list.scrollHeight - list.clientHeight, height: list.clientHeight,
+  }));
+  expect(listShape.top).toBe(0);
+  expect(listShape.range).toBeGreaterThan(0);
+  expect(listShape.range).toBeLessThan(listShape.height);
   const reads = () => page.evaluate(() => (window as any).__initialHistoryPrefetch.historyReads);
   expect(await reads()).toBe(0);
   await page.locator('.commit-list').evaluate(list => {
@@ -480,4 +488,25 @@ test('short initial history does not prefetch at the top but loads before the vi
   await expect.poll(reads).toBe(1);
   const remaining = await page.locator('.commit-list').evaluate(list => list.scrollHeight - list.clientHeight - list.scrollTop);
   expect(remaining).toBeGreaterThan(0);
+});
+
+test('underfilled history still loads without requiring an impossible scroll', async ({ page }) => {
+  await loadLongHistory(page, 4);
+  const list = page.locator('.commit-list');
+  await page.evaluate(() => {
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    const repository = git.repository();
+    (window as any).__underfilledReads = 0;
+    (window as any).__TAURI_INTERNALS__ = { invoke: (command: string) => {
+      if (command === 'load_more_commits') {
+        (window as any).__underfilledReads++;
+        return Promise.resolve({ commits: [], historyTruncated: false });
+      }
+      return Promise.resolve(null);
+    } };
+    git.repositories.set([{ ...repository, historyTruncated: true }]);
+  });
+  await page.setViewportSize({ width: 1920, height: 1250 });
+  expect(await list.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+  await expect.poll(() => page.evaluate(() => (window as any).__underfilledReads)).toBe(1);
 });
