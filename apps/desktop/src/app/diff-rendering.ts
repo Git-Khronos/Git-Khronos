@@ -37,6 +37,17 @@ export function summarizeRenderedDiff(lines: readonly { kind: string; hunkIndex?
   return { additions, deletions, hunks, marks };
 }
 
+export function hunkIndexForChangedLine(
+  patch: string, side: 'old' | 'new', line: number, text: string, truncated = false,
+): number | null {
+  // A header can describe lines beyond the byte limit; discard only the cut row.
+  const visible = truncated && !patch.endsWith('\n') ? patch.slice(0, patch.lastIndexOf('\n') + 1) : patch;
+  const match = renderDiffLines(visible).find(row =>
+    (side === 'old' ? row.kind === 'deletion' && row.oldLine === line : row.kind === 'addition' && row.newLine === line)
+    && row.text.slice(1).includes(text));
+  return match?.hunkIndex ?? null;
+}
+
 export interface DiffTextSegment {
   text: string;
   changed: boolean;

@@ -5,6 +5,7 @@ import {
   MAX_SYNTAX_LINE_CHARACTERS,
   MAX_SYNTAX_TOKENS_PER_LINE,
   diffLineSegments,
+  hunkIndexForChangedLine,
   summarizeRenderedDiff,
   renderDiffLines,
   shouldDecorateDiff,
@@ -217,5 +218,22 @@ describe('diff rendering budget', () => {
         { text: '# note', kind: 'comment', changed: false },
       ]);
     });
+  });
+});
+
+describe('changed-line hunk lookup', () => {
+  const patch = '@@ -1,2 +1,2 @@\n a\n-b\n+c\n@@ -50 +50,0 @@\n-gone\n@@ -90,2 +90,3 @@\n x\n+y\n z\n';
+  it('requires the requested coordinate, change side, and literal text', () => {
+    expect(hunkIndexForChangedLine(patch, 'new', 2, 'c')).toBe(0);
+    expect(hunkIndexForChangedLine(patch, 'old', 50, 'gone')).toBe(1);
+    expect(hunkIndexForChangedLine(patch, 'new', 91, 'y')).toBe(2);
+    expect(hunkIndexForChangedLine(patch, 'new', 91, 'Y')).toBeNull();
+    expect(hunkIndexForChangedLine(patch, 'old', 2, 'c')).toBeNull();
+    expect(hunkIndexForChangedLine(patch, 'new', 1, 'a')).toBeNull();
+  });
+  it('accepts a complete matching row but not a cut-off or missing row in a truncated hunk', () => {
+    expect(hunkIndexForChangedLine(patch.split(' z')[0], 'new', 91, 'y', true)).toBe(2);
+    expect(hunkIndexForChangedLine(patch.split('+y')[0], 'new', 91, 'y', true)).toBeNull();
+    expect(hunkIndexForChangedLine(patch.split('+y')[0] + '+y', 'new', 91, 'y', true)).toBeNull();
   });
 });

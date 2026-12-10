@@ -9,6 +9,35 @@ path, and a single ref or `A..B` range. Empty scope searches all local refs and
 HEAD, independently of graph loading and visibility. Remote-tracking refs are
 local snapshots; this does not fetch remote history.
 
+An optional changed-line filter (`diffText`, trimmed; blank means off) requires
+an explicit single ref or `A..B` scope. It matches a literal, case-sensitive,
+single-line string on lines added or removed by a commit (Git `-G` semantics,
+so a moved line matches even when its occurrence count is unchanged). Regex
+metacharacters are escaped, and external diff and textconv are disabled.
+Repositories configured as partial clones (`extensions.partialClone` or
+`remote.*.promisor`) refuse the filter with `historyDiffSearchUnsupported`,
+because Git before 2.44 cannot be told not to fetch missing objects; metadata
+search still works there. It composes with the other filters and the optional path. Limits:
+merge commits are not diffed and never match; binary files are skipped; a
+scan of a large history can hit the 15-second limit, which is reported as
+incomplete rather than as no matches. A literal path filter keeps Git's
+path-limited history walk but checks the full, rename-aware diff of each
+candidate, accepting matching changes only for the requested file or directory.
+Either side of a rename can be in scope; unchanged text in a rename does not match.
+
+Each changed-line result also offers an explicit "Go to changed line" action
+(keyboard focusable; ordinary selection never runs it). It asks native code for
+the first added or removed line of that one commit containing the submitted text
+(optionally limited to the literal path filter), reading the commit's raw
+`-z` file list and a zero-context patch with external diff, textconv and lazy
+fetch disabled. Files follow Git's diff order, lines their order; context lines
+never match. The result is a typed path, optional previous path (renames) and
+old or new line, or none. The inspector then opens that commit and file and
+scrolls the existing diff to the containing hunk (hunk-level, not line-level).
+A late reply from a replaced search, checkout or selection is ignored. If no
+location is found, the search stays open with guidance. If the file or changed
+line is unavailable in the loaded diff, the commit stays open with an explanation.
+
 Default scope excludes the reserved `refs/git-khronos/recovery/*` namespace,
 so protected recovery captures and their synthetic index/worktree commits do
 not appear solely because an internal recovery ref retains them. Explicit OID

@@ -1,10 +1,10 @@
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, effect, inject, input, output, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import type { HistoryQuery } from '@git-khronos/contracts';
+import type { HistoryDiffLocation, HistoryQuery } from '@git-khronos/contracts';
 import { BackgroundOperationWarningsComponent } from './background-operation-warnings.component';
 import { GitKhronosService } from './git-khronos.service';
-import { HistorySearchService, emptyHistoryQuery } from './history-search.service';
+import { HistorySearchService, emptyHistoryQuery, validateHistoryQuery, type HistoryQueryProblem } from './history-search.service';
 import { restoreHistorySearchFocus } from './history-search-focus';
 import { IconComponent } from './icon.component';
 
@@ -52,7 +52,7 @@ export interface HistorySearchOpenOptions {
                 </button>
               </div>
 
-              <details class="advanced-filters">
+              <details #advancedFilters class="advanced-filters">
                 <summary>
                   <span class="summary-label"><gk-icon name="settings" [size]="15" />Advanced filters</span>
                   @if (activeFilterCount()) { <span class="filter-count">{{ activeFilterCount() }} active</span> }
@@ -64,10 +64,18 @@ export interface HistorySearchOpenOptions {
                   <label>Author date from<input name="since" type="date" [(ngModel)]="query.since" /></label>
                   <label>Author date through<input name="until" type="date" [(ngModel)]="query.until" /></label>
                   <label>Repository-relative path<input name="path" [(ngModel)]="query.path" autocomplete="off" spellcheck="false" /></label>
-                  <label>Ref or A..B range<input name="scope" [(ngModel)]="query.scope" autocomplete="off" spellcheck="false" placeholder="All refs and HEAD" /></label>
+                  <label>Ref or A..B range<input #scopeInput name="scope" [(ngModel)]="query.scope" (ngModelChange)="problem.set(null)" autocomplete="off" spellcheck="false"
+                    [placeholder]="query.diffText ? 'Required for changed-line search' : 'All refs and HEAD'"
+                    [attr.aria-invalid]="problem()?.field === 'scope' ? 'true' : null" [attr.aria-describedby]="problem()?.field === 'scope' ? 'history-search-problem' : null" /></label>
+                  <label class="changed-lines">Changed lines contain
+                    <input #diffTextInput id="history-diff-text" name="diffText" [(ngModel)]="query.diffText" (ngModelChange)="problem.set(null)" autocomplete="off" spellcheck="false"
+                      aria-describedby="history-diff-text-hint" placeholder="Literal text in an added or removed line"
+                      [attr.aria-invalid]="problem()?.field === 'diffText' ? 'true' : null" />
+                  </label>
+                  <p id="history-diff-text-hint" class="changed-lines-hint">Finds commits whose diffs add or remove a line containing this exact, case-sensitive text — not text that merely exists in current files. Requires a ref or A..B range, and runs only when you search. Select a commit to open its diff.</p>
                 </div>
                 <div class="filter-footer">
-                  <p>Text matching is case-insensitive. Dates include their full calendar day.</p>
+                  <p>Other text matching is case-insensitive. Dates include their full calendar day.</p>
                   @if (activeFilterCount()) {
                     <button class="quiet-action" type="button" [disabled]="history.busy() && !history.cancellationRequested()" (click)="clearAdvancedFilters()">Clear filters</button>
                   }
@@ -91,6 +99,17 @@ export interface HistorySearchOpenOptions {
               }
             </form>
 
+            @if (problem(); as issue) {
+              <div id="history-search-problem" class="feedback error-feedback" role="alert">
+                <gk-icon name="warning" [size]="17" />
+                <span>{{ issue.message }}</span>
+              </div>
+            }
+
+            @if (locateNotice(); as notice) {
+              <div class="feedback" role="status"><gk-icon name="search" [size]="17" /><span>{{ notice }}</span></div>
+            }
+
             @if (history.error()) {
               <div class="feedback error-feedback" role="alert">
                 <gk-icon name="warning" [size]="17" />
@@ -100,13 +119,14 @@ export interface HistorySearchOpenOptions {
 
             @if (history.entries().length) {
               <div class="results-heading">
-                <div><h3>Commits</h3><span>{{ history.entries().length }} {{ history.entries().length === 1 ? 'result' : 'results' }}</span></div>
+                <div><h3>{{ history.activeDiffText() ? 'Commits changing matching lines' : 'Commits' }}</h3><span>{{ history.entries().length }} {{ history.entries().length === 1 ? 'result' : 'results' }}</span></div>
                 @if (!history.complete()) { <span class="incomplete-badge">Search incomplete</span> }
               </div>
             }
 
             <div class="results" [attr.aria-busy]="history.busy()" aria-label="History search results">
               @for (entry of history.entries(); track entry.oid) {
+                <div class="result-item">
                 <button class="result-row" type="button" (click)="selectCommit(entry.oid)" [title]="entry.oid">
                   <span class="commit-mark" aria-hidden="true"><gk-icon name="git-commit" [size]="16" /></span>
                   <span class="result-copy">
@@ -118,6 +138,13 @@ export interface HistorySearchOpenOptions {
                   </span>
                   <gk-icon class="result-arrow" name="chevron-right" [size]="16" />
                 </button>
+                @if (history.activeDiffText()) {
+                  <button class="locate-line" type="button" [disabled]="!!history.locatingOid()" (click)="openChangedLine(entry.oid)"
+                    [attr.aria-label]="'Open first matching changed line of commit ' + entry.oid.slice(0, 8)">
+                    {{ history.locatingOid() === entry.oid ? 'Locating…' : 'Go to changed line' }}
+                  </button>
+                }
+                </div>
               }
             </div>
 
@@ -130,7 +157,11 @@ export interface HistorySearchOpenOptions {
             @if (history.complete() && !history.entries().length) {
               <div class="empty-state">
                 <span class="empty-icon" aria-hidden="true"><gk-icon name="search" [size]="22" /></span>
-                <div><strong>No matching commits in the selected history.</strong><p>Try fewer filters, a broader revision range, or a shorter message.</p></div>
+                @if (history.activeDiffText()) {
+                  <div><strong>No commit in the selected range added or removed a line containing that text.</strong><p>This searched changes only, case-sensitively; current file contents were not searched. Try a shorter fragment, a broader range, or fewer filters.</p></div>
+                } @else {
+                  <div><strong>No matching commits in the selected history.</strong><p>Try fewer filters, a broader revision range, or a shorter message.</p></div>
+                }
               </div>
             }
           </section>
@@ -251,6 +282,8 @@ export interface HistorySearchOpenOptions {
     .advanced-filters > summary { padding: 3px 10px; }
     .filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; padding: 12px 12px 10px; border-top: 1px solid var(--border); }
     .filters label, .comparison-grid label, .comparison-options label { display: grid; gap: 5px; min-width: 0; color: var(--muted); font-size: 12px; font-weight: 600; }
+    .changed-lines { grid-column: 1 / -1; }
+    .changed-lines-hint { grid-column: 1 / -1; margin: -4px 0 0; color: var(--muted); font-size: 11px; line-height: 1.45; }
     .filter-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px 10px; }
     .filter-footer p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
     .quiet-action { min-height: 28px; border-radius: 5px; padding: 4px 8px; color: var(--accent); font-size: 12px; font-weight: 650; white-space: nowrap; }
@@ -272,6 +305,11 @@ export interface HistorySearchOpenOptions {
     .results-heading span { color: var(--muted); font-size: 11px; }
     .results { overflow: auto; display: grid; max-height: min(310px, 38vh); border: 1px solid var(--border); border-radius: 7px; background: var(--surface); }
     .results:empty { display: none; }
+    .result-item { display: flex; align-items: stretch; border-bottom: 1px solid var(--border); }
+    .result-item:last-child { border-bottom: 0; }
+    .result-item .result-row { flex: 1; min-width: 0; border-bottom: 0; }
+    .locate-line { align-self: center; margin-right: 8px; min-height: 28px; border-radius: 5px; padding: 4px 8px; color: var(--accent); font-size: 12px; font-weight: 650; white-space: nowrap; }
+    .locate-line:disabled { opacity: .6; }
     .result-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 48px; padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--border); }
     .result-row:last-child { border-bottom: 0; }
     .result-row:hover { background: var(--surface-hover); }
@@ -322,13 +360,17 @@ export class HistorySearchComponent {
   readonly git = inject(GitKhronosService);
   readonly history = inject(HistorySearchService);
   readonly returnFocusFallback = input<HTMLElement | null>(null);
+  readonly captureSelection = input.required<() => () => boolean>();
   readonly commitSelected = output<string>();
+  readonly changedLineSelected = output<{ oid: string; location: HistoryDiffLocation; diffText: string }>();
+  protected readonly locateNotice = signal<string | null>(null);
   readonly comparisonReady = output<void>();
   readonly opened = signal(false);
   readonly comparisonOnly = signal(false);
   readonly searchBlocked = computed(() => this.history.busy() && !this.history.cancellationRequested());
   readonly canContinue = computed(() => !this.history.busy() && !this.history.complete() && !!(this.history.cursor() || this.history.error()));
   protected readonly pagingStarted = signal(false);
+  protected readonly problem = signal<HistoryQueryProblem | null>(null);
   readonly refOptionLimit = 100;
   readonly comparisonRefGroups = computed(() => {
     const repo = this.git.repository();
@@ -343,6 +385,9 @@ export class HistorySearchComponent {
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
   private readonly messageInput = viewChild<ElementRef<HTMLInputElement>>('messageInput');
   private readonly baseInput = viewChild<ElementRef<HTMLInputElement>>('baseInput');
+  private readonly advancedFilters = viewChild<ElementRef<HTMLDetailsElement>>('advancedFilters');
+  private readonly scopeInput = viewChild<ElementRef<HTMLInputElement>>('scopeInput');
+  private readonly diffTextInput = viewChild<ElementRef<HTMLInputElement>>('diffTextInput');
   private readonly searchButton = viewChild<ElementRef<HTMLButtonElement>>('searchButton');
   private readonly pageButton = viewChild<ElementRef<HTMLButtonElement>>('pageButton');
   private readonly cancelButton = viewChild<ElementRef<HTMLButtonElement>>('cancelButton');
@@ -384,6 +429,8 @@ export class HistorySearchComponent {
     this.scope = options.scope;
     this.comparisonOnly.set(options.mode === 'compare');
     this.pagingStarted.set(false);
+    this.problem.set(null);
+    this.locateNotice.set(null);
     if (options.mode === 'compare' || this.lastFormScope !== options.scope) {
       this.base = options.base ?? 'HEAD~1';
       this.target = 'HEAD';
@@ -413,6 +460,7 @@ export class HistorySearchComponent {
     this.comparing.set(false);
     this.history.cancelComparison();
     void this.history.cancel();
+    this.history.cancelLocate();
     setTimeout(() => {
       if (!this.opened() && scope === this.git.activeRepositoryReadScope()) {
         restoreHistorySearchFocus(surface, opener, this.returnFocusFallback());
@@ -421,6 +469,28 @@ export class HistorySearchComponent {
   }
   selectCommit(oid: string): void { this.commitSelected.emit(oid); this.close(); }
 
+  // Only an explicit activation resolves a line; plain selection never does.
+  async openChangedLine(oid: string): Promise<void> {
+    const diffText = this.history.activeDiffText();
+    if (!diffText || this.history.locatingOid() || !this.ownsSearchView()) return;
+    const ownsSelection = this.captureSelection()();
+    const selectedFile = this.git.selectedCommitFile();
+    const current = () => this.ownsSearchView() && ownsSelection() && this.git.selectedCommitFile() === selectedFile;
+    this.locateNotice.set(null);
+    try {
+      const location = await this.history.locateChangedLine(oid);
+      if (location === 'stale' || !current()) return;
+      if (location) {
+        this.changedLineSelected.emit({ oid, location, diffText: diffText.trim() });
+        this.close();
+      } else {
+        this.locateNotice.set(`No added or removed line in ${oid.slice(0, 8)} could be located (merge commits and binary files are not scanned). Select the commit to read its diff instead.`);
+      }
+    } catch (error) {
+      if (current()) this.locateNotice.set(`${error instanceof Error ? error.message : String(error)} Select the commit to read its diff instead.`);
+    }
+  }
+
   private ownsSearchView(): boolean {
     return this.opened() && !this.comparisonOnly() && this.scope === this.git.activeRepositoryReadScope()
       && this.dialog().nativeElement.open;
@@ -428,7 +498,16 @@ export class HistorySearchComponent {
 
   submitSearch(): void {
     if (!this.ownsSearchView() || this.searchBlocked()) return;
+    const issue = validateHistoryQuery(this.query);
+    this.problem.set(issue);
+    if (issue) {
+      const details = this.advancedFilters()?.nativeElement;
+      if (details) details.open = true;
+      (issue.field === 'scope' ? this.scopeInput() : this.diffTextInput())?.nativeElement.focus();
+      return;
+    }
     this.pagingStarted.set(false);
+    this.locateNotice.set(null);
     void this.history.search(this.query);
   }
 
@@ -440,13 +519,14 @@ export class HistorySearchComponent {
   }
 
   activeFilterCount(): number {
-    return [this.query.author, this.query.oid, this.query.since, this.query.until, this.query.path, this.query.scope]
+    return [this.query.author, this.query.oid, this.query.since, this.query.until, this.query.path, this.query.scope, this.query.diffText]
       .filter(Boolean).length;
   }
 
   clearAdvancedFilters(): void {
     const message = this.query.message;
     this.query = { ...emptyHistoryQuery(), message } satisfies HistoryQuery;
+    this.problem.set(null);
   }
 
   chooseRef(event: Event, endpoint: 'base' | 'target'): void {

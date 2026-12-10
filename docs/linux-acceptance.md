@@ -4357,8 +4357,10 @@ commit and switches to the new branch without disturbing other refs or leaving
 worktree changes.
 `desktop:native-file-history` qualifies rename-following file history, bounded
 history and blame pages, exact literal paths, timeout/cancellation handling,
-and large-file blame navigation against the packaged application. For builds
-with the **Copy searched path** action, the smaller
+and large-file blame navigation against the packaged application. It also uses
+the keyboard to jump from a literal changed-line result to a later visible diff
+hunk and checks that refs, index, configuration, and working files stay unchanged.
+For builds with the **Copy searched path** action, the smaller
 `desktop:native-file-history-search-copy` profile checks that a deleted
 literal path can be copied and pasted from the system clipboard under a
 private X11 display without changing the checkout.

@@ -2516,8 +2516,8 @@ def main():
                 repository, repo_id = working_file_menu_reads_committed_rename(driver, fixtures, report)
             elif args.suite == "file-history":
                 from native_scenarios import (
-                    blame_parent_follows_rename, blame_read_acceptance, bounded_file_history_reads, commit_preview_output,
-                    file_history_tracks_renames,
+                    blame_parent_follows_rename, blame_read_acceptance, bounded_file_history_reads,
+                    changed_line_search_jumps_by_keyboard, commit_preview_output, file_history_tracks_renames,
                 )
                 from native_tracked_file_search_scenarios import (
                     deleted_file_history_from_exact_path, tracked_file_search_during_merge,
@@ -2527,6 +2527,8 @@ def main():
                 repository, repo_id = commit_preview_output(driver, fixtures, report)
                 progress.enter_phase("file-history-renames")
                 file_history_tracks_renames(driver, fixtures, report)
+                progress.enter_phase("changed-line-search-jump")
+                changed_line_search_jumps_by_keyboard(driver, fixtures, report)
                 progress.enter_phase("working-file-menu-history")
                 working_file_menu_reads_committed_rename(driver, fixtures, report)
                 progress.enter_phase("blame-parent-rename")

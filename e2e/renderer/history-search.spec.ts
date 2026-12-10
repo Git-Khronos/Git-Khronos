@@ -530,6 +530,139 @@ test('keeps history search structured, responsive, and easy to reset', async ({ 
   }))).toEqual({ fitsViewport: true, noHorizontalOverflow: true });
 });
 
+test('changed-line search is explicit, scoped, literal and never runs while typing', async ({ page }) => {
+  await page.keyboard.press('Control+Shift+f');
+  const dialog = page.getByRole('dialog', { name: 'Search repository history' });
+  const searches = () => page.evaluate(() => (window as any).__historyFixture.calls.filter((call: any) => call.command === 'search_repository_history').map((call: any) => call.args.query));
+  await dialog.getByText('Advanced filters', { exact: true }).click();
+  const changed = dialog.getByLabel('Changed lines contain');
+  await changed.pressSequentially('Needle');
+  await expect(dialog.getByText('1 active', { exact: true })).toBeVisible();
+  await expect(dialog).toContainText('not text that merely exists in current files');
+  expect(await searches()).toEqual([]);
+
+  await changed.press('Enter');
+  await expect(dialog.getByRole('alert')).toContainText('needs a ref or A..B range');
+  await expect(dialog.getByLabel('Ref or A..B range')).toBeFocused();
+  expect(await searches()).toEqual([]);
+
+  await dialog.getByLabel('Ref or A..B range').fill('main..topic');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await changed.fill('  Needle  ');
+  await dialog.getByLabel('Repository-relative path').fill('src/a.ts');
+  await dialog.getByLabel('Message contains').fill('fix');
+  await changed.press('Enter');
+  await expect(dialog).toContainText('1 results');
+  const [query] = await searches();
+  expect(query).toMatchObject({ diffText: '  Needle  ', scope: 'main..topic', path: 'src/a.ts', message: 'fix' });
+  await expect(dialog.getByRole('heading', { name: 'Commits changing matching lines' })).toBeVisible();
+
+  await dialog.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await expect(changed).toHaveValue('');
+  await changed.fill('   ');
+  await dialog.getByRole('button', { name: 'Search repository', exact: true }).click();
+  await expect.poll(async () => (await searches()).length).toBe(2);
+  expect((await searches())[1].diffText ?? null).toBeNull();
+  await expect(dialog).toContainText('No matching commits in the selected history');
+});
+
+test('changed-line search reports an empty result and a result still opens its commit', async ({ page }) => {
+  await page.keyboard.press('Control+Shift+f');
+  const dialog = page.getByRole('dialog', { name: 'Search repository history' });
+  await page.evaluate(() => { (window as any).__historyFixture.searchPages = 1; });
+  await dialog.getByText('Advanced filters', { exact: true }).click();
+  await dialog.getByLabel('Ref or A..B range').fill('main');
+  await dialog.getByLabel('Changed lines contain').fill('absent');
+  await dialog.getByRole('button', { name: 'Search repository', exact: true }).click();
+  await expect(dialog).toContainText('No commit in the selected range added or removed a line containing that text');
+  await expect(dialog).toContainText('current file contents were not searched');
+
+  await page.evaluate(() => { (window as any).__historyFixture.searchPages = 0; });
+  await dialog.getByLabel('Changed lines contain').fill('present');
+  await dialog.getByRole('button', { name: 'Search repository', exact: true }).click();
+  await dialog.getByRole('button', { name: /Older than every loaded/ }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.locator('.commit-panel')).toContainText('Older than every loaded graph page');
+});
+
+test('changed-line result navigates to its hunk only on explicit activation and ignores late replies', async ({ page }) => {
+  await page.evaluate(() => {
+    const fixture = (window as any).__historyFixture;
+    fixture.files = [{ status: 'M', path: 'src/a.ts', previousPath: null, additions: 2, deletions: 1 }];
+    fixture.patch = 'diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1,81 @@\n a\n'
+      + '+earlier addition\n'.repeat(80) + '@@ -50,2 +130,3 @@\n x\n+needle\n y\n';
+    fixture.searchPages = 0;
+  });
+  const calls = (command: string) => page.evaluate((name) => (window as any).__historyFixture.calls.filter((call: any) => call.command === name), command);
+  const openSearch = async () => {
+    await page.keyboard.press('Control+Shift+f');
+    const dialog = page.getByRole('dialog', { name: 'Search repository history' });
+    if (!await dialog.getByLabel('Changed lines contain').isVisible()) await dialog.getByText('Advanced filters', { exact: true }).click();
+    await dialog.getByLabel('Ref or A..B range').fill('main');
+    await dialog.getByLabel('Changed lines contain').fill('needle');
+    await dialog.getByRole('button', { name: 'Search repository', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: /Open first matching changed line/ })).toBeVisible();
+    return dialog;
+  };
+  let dialog = await openSearch();
+
+  // A late reply belonging to a replaced search must not move the selection.
+  await page.evaluate(() => { (window as any).__historyFixture.locateHold = true; (window as any).__historyFixture.searchPages = 0; });
+  await dialog.getByRole('button', { name: /Open first matching changed line/ }).click();
+  await expect(dialog.getByRole('button', { name: /Open first matching changed line/ })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Search repository', exact: true }).click();
+  await page.evaluate(() => {
+    const fixture = (window as any).__historyFixture;
+    fixture.locateGate({ path: 'src/a.ts', previousPath: null, oldLine: null, newLine: 131 });
+  });
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('.commit-panel')).not.toContainText('Older than every loaded graph page');
+  expect(await page.evaluate(() => (window as any).__historyFixture.calls.filter((call: any) => call.command === 'inspect_commit_file').length)).toBe(0);
+
+  // Ordinary selection never resolves a line.
+  await page.evaluate(() => { (window as any).__historyFixture.locateHold = false; (window as any).__historyFixture.searchPages = 0; });
+  await dialog.getByRole('button', { name: 'Search repository', exact: true }).click();
+  await dialog.getByRole('button', { name: /Older than every loaded/ }).click();
+  await expect(dialog).not.toBeVisible();
+  expect(await calls('locate_history_diff_match')).toHaveLength(1);
+  expect(await calls('inspect_commit_file')).toHaveLength(0);
+
+  // No location keeps the dialog open with guidance.
+  await page.evaluate(() => { (window as any).__historyFixture.searchPages = 0; });
+  dialog = await openSearch();
+  await dialog.getByRole('button', { name: /Open first matching changed line/ }).focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog.locator('.feedback[role=status]')).toContainText('could be located');
+  await expect(dialog).toBeVisible();
+
+  for (const change of ['selection', 'checkout'] as const) {
+    await page.evaluate(() => { (window as any).__historyFixture.locateHold = true; });
+    await dialog.getByRole('button', { name: /Open first matching changed line/ }).click();
+    await expect(dialog.getByRole('button', { name: /Open first matching changed line/ })).toBeDisabled();
+    await page.evaluate(change => {
+      const fixture = (window as any).__historyFixture;
+      if (change === 'selection') fixture.app.selectCommit(fixture.parentOid);
+      else fixture.app.git.repositories.update((repos: any[]) => repos.map(repo =>
+        repo.id === fixture.app.git.activeRepositoryId()
+          ? { ...repo, status: { ...repo.status, branch: 'different-branch' } }
+          : repo));
+      fixture.locateHold = false;
+      fixture.locateGate({ path: 'src/a.ts', previousPath: null, oldLine: null, newLine: 131 });
+    }, change);
+    await expect(dialog.getByRole('button', { name: /Open first matching changed line/ })).toBeEnabled();
+    await expect(dialog).toBeVisible();
+    expect(await calls('inspect_commit_file')).toHaveLength(0);
+  }
+
+  // A resolved line opens the file diff at the containing hunk.
+  await page.evaluate(() => { (window as any).__historyFixture.location = { path: 'src/a.ts', previousPath: null, oldLine: null, newLine: 131 }; });
+  await dialog.getByRole('button', { name: /Open first matching changed line/ }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect.poll(async () => (await calls('inspect_commit_file')).map((call: any) => call.args.path)).toEqual(['src/a.ts']);
+  await expect.poll(() => page.evaluate(() => (window as any).__historyFixture.app.activeDiffHunk())).toBe(1);
+  await expect(page.locator('.diff-primary-view [data-diff-hunk="1"]').first()).toBeInViewport();
+});
+
 test('retains results and cursor after real operation cancellation, reports incomplete and supports retry', async ({ page }) => {
   await page.getByRole('button', { name: 'Search all repository history' }).click();
   const dialog = page.getByRole('dialog', { name: 'Search repository history' });

@@ -98,6 +98,10 @@ pub struct HistoryQuery {
     /// Empty means all refs plus HEAD; supports a single ref or an A..B range.
     #[serde(default)]
     pub scope: String,
+    /// Literal, case-sensitive text that must be added or removed on a changed
+    /// line of a commit diff. Requires an explicit `scope`.
+    #[serde(default)]
+    pub diff_text: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, specta::Type)]
@@ -162,6 +166,29 @@ pub(super) fn bounded_git_with_limit(
     token: &CancellationToken,
     output_limit: usize,
 ) -> Result<Output, AppError> {
+    bounded_git_with_env(path, args, token, output_limit, &[])
+}
+
+fn bounded_git_with_env(
+    path: &Path,
+    args: &[String],
+    token: &CancellationToken,
+    output_limit: usize,
+    extra_env: &[(&str, &str)],
+) -> Result<Output, AppError> {
+    let output = run_bounded_git(path, args, token, output_limit, extra_env)?;
+    ensure_success("inspect history", &output)?;
+    Ok(output)
+}
+
+/// Like `bounded_git_with_env`, but leaves interpreting the exit status to the caller.
+fn run_bounded_git(
+    path: &Path,
+    args: &[String],
+    token: &CancellationToken,
+    output_limit: usize,
+    extra_env: &[(&str, &str)],
+) -> Result<Output, AppError> {
     if token.is_cancelled() {
         return Err(cancelled_history());
     }
@@ -171,6 +198,7 @@ pub(super) fn bounded_git_with_limit(
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("LC_ALL", "C")
+        .envs(extra_env.iter().copied())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     configure_process_tree(&mut command);
@@ -274,13 +302,11 @@ pub(super) fn bounded_git_with_limit(
     if overflow.load(Ordering::Acquire) {
         return Err(limit_error());
     }
-    let output = Output {
+    Ok(Output {
         status,
         stdout,
         stderr,
-    };
-    ensure_success("inspect history", &output)?;
-    Ok(output)
+    })
 }
 
 fn git(path: &Path, args: &[&str], token: &CancellationToken) -> Result<Output, AppError> {
@@ -439,9 +465,81 @@ fn validate_date(value: &str) -> Result<(), AppError> {
     Ok(())
 }
 
+/// GIT_NO_LAZY_FETCH only exists in Git 2.44+, so changed-line search refuses
+/// recognized partial-clone configuration instead of risking a hidden fetch.
+fn refuse_partial_clone(path: &Path, token: &CancellationToken) -> Result<(), AppError> {
+    let args = [
+        "config".to_owned(),
+        "--get-regexp".into(),
+        "^(extensions\\.partialclone|remote\\..*\\.promisor)$".into(),
+    ];
+    let output = run_bounded_git(path, &args, token, 64 * 1024, &[])?;
+    match output.status.code() {
+        Some(0) => Err(AppError::new(
+            "historyDiffSearchUnsupported",
+            "Changed-line search is unavailable in partial clones because it could fetch missing objects. Search metadata only.",
+            None,
+        )),
+        Some(1) => Ok(()),
+        _ => {
+            ensure_success("inspect repository configuration", &output)?;
+            Ok(())
+        }
+    }
+}
+
+/// Escapes every POSIX ERE metacharacter so Git's `-G` treats `text` literally.
+fn escape_ere_literal(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len() * 2);
+    for ch in text.chars() {
+        if matches!(
+            ch,
+            '\\' | '^' | '$' | '.' | '[' | ']' | '|' | '(' | ')' | '*' | '+' | '?' | '{' | '}'
+        ) {
+            escaped.push('\\');
+        }
+        escaped.push(ch);
+    }
+    escaped
+}
+
+fn normalize_diff_path(path: &str) -> String {
+    let separator = std::path::is_separator;
+    let mut normalized = path
+        .split(separator)
+        .filter(|part| !matches!(*part, "" | "."))
+        .collect::<Vec<_>>()
+        .join("/");
+    if path.ends_with(separator)
+        || path
+            .strip_suffix('.')
+            .is_some_and(|prefix| prefix.ends_with(separator))
+    {
+        normalized.push('/');
+    }
+    normalized
+}
+
+fn diff_path_in_scope(candidate: &[u8], filter: &str) -> bool {
+    let filter = filter.as_bytes();
+    candidate.strip_prefix(filter).is_some_and(|suffix| {
+        filter.ends_with(b"/") || suffix.is_empty() || suffix.starts_with(b"/")
+    })
+}
+
+const CHANGED_LINE_DIFF_ARGS: &[&str] = &[
+    "--diff-merges=off",
+    "--root",
+    "--find-renames",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-relative",
+    "--submodule=short",
+];
+
 pub fn search_history(
     path: &Path,
-    query: HistoryQuery,
+    mut query: HistoryQuery,
     cursor: Option<HistoryCursor>,
     token: &CancellationToken,
 ) -> Result<HistorySearchPage, AppError> {
@@ -454,7 +552,8 @@ pub fn search_history(
         &query.path,
         &query.scope,
     ]
-    .iter()
+    .into_iter()
+    .chain(query.diff_text.as_ref())
     .any(|value| value.len() > 4096 || value.contains('\0'))
     {
         return Err(AppError::new(
@@ -462,6 +561,28 @@ pub fn search_history(
             "History filters must be at most 4,096 bytes and contain no NUL.",
             None,
         ));
+    }
+    query.diff_text = query
+        .diff_text
+        .take()
+        .map(|text| text.trim().to_owned())
+        .filter(|text| !text.is_empty());
+    if let Some(text) = &query.diff_text {
+        if text.contains(['\n', '\r']) {
+            return Err(AppError::new(
+                "invalidHistoryQuery",
+                "Changed-line search matches a single line; remove line breaks.",
+                None,
+            ));
+        }
+        if query.scope.trim().is_empty() {
+            return Err(AppError::new(
+                "historyScopeRequired",
+                "Choose a ref or A..B range to search changed lines.",
+                None,
+            ));
+        }
+        refuse_partial_clone(path, token)?;
     }
     validate_date(&query.since)?;
     validate_date(&query.until)?;
@@ -526,62 +647,101 @@ pub fn search_history(
         "--no-show-signature".into(),
         "--no-color".into(),
         "--no-decorate".into(),
-        "--no-patch".into(),
         "--format=%H%x00%an%x00%ae%x00%aI%x00%s%x00%B%x00".into(),
         "-z".into(),
         "--max-count=201".into(),
         format!("--skip={offset}"),
     ];
+    // Merge commits are never diffed, so they never match diffText.
+    let diff_filter = query.diff_text.as_deref().map(escape_ere_literal);
+    let scoped_diff =
+        (diff_filter.is_some() && !query.path.is_empty()).then(|| normalize_diff_path(&query.path));
+    if let Some(pattern) = &diff_filter {
+        args.extend(CHANGED_LINE_DIFF_ARGS.iter().map(|arg| (*arg).to_owned()));
+        args.push(format!("-G{pattern}"));
+    }
+    if scoped_diff.is_some() {
+        // Keep path-limited traversal, but pair renames before filtering the
+        // paths of file pairs selected by -G. Either rename endpoint is in scope.
+        args.extend(["--no-follow".into(), "--full-diff".into(), "--raw".into()]);
+    } else {
+        args.push("--no-patch".into());
+    }
     args.extend(revisions.iter().cloned());
     args.push("--".into());
     if !query.path.is_empty() {
         args.push(query.path.clone());
     }
-    let output = bounded_git(path, &args, token)?;
-    let fields = output.stdout.split(|b| *b == 0).collect::<Vec<_>>();
-    let mut entries = Vec::new();
-    let (records, remainder) = fields.as_chunks::<7>();
-    if remainder.iter().any(|field| !field.is_empty()) {
-        return Err(AppError::new(
+    let output = if diff_filter.is_some() {
+        bounded_git_with_env(
+            path,
+            &args,
+            token,
+            OUTPUT_LIMIT,
+            &[("GIT_NO_LAZY_FETCH", "1")],
+        )?
+    } else {
+        bounded_git(path, &args, token)?
+    };
+    let invalid = || {
+        AppError::new(
             "invalidHistoryOutput",
-            "Commit metadata contains unsupported NUL fields.",
+            "Git returned incomplete or invalid history records.",
             None,
-        ));
+        )
+    };
+    if !output.stdout.is_empty() && output.stdout.last() != Some(&0) {
+        return Err(invalid());
     }
-    let scanned = records.len().min(200);
-    for record in records.iter().take(scanned) {
-        let strings = record
-            .iter()
-            .map(|s| String::from_utf8_lossy(s).into_owned())
-            .collect::<Vec<_>>();
-        validate_commit_oid(&strings[0]).map_err(|_| {
-            AppError::new(
-                "invalidHistoryOutput",
-                "Git returned invalid commit metadata.",
-                None,
-            )
-        })?;
-        let date = strings[3].get(..10).unwrap_or("");
-        if strings[0].starts_with(&query.oid.to_ascii_lowercase())
-            && strings[5]
+    let mut fields = output.stdout.split(|b| *b == 0).peekable();
+    let mut entries = Vec::new();
+    let mut records = 0;
+    let (oid_prefix, message_filter, author_filter) = (
+        query.oid.to_ascii_lowercase(),
+        query.message.to_lowercase(),
+        query.author.to_lowercase(),
+    );
+    while let Some(oid) = fields.next() {
+        if oid.is_empty() && fields.peek().is_none() {
+            break;
+        }
+        let mut record = [oid; 6];
+        for field in &mut record[1..] {
+            *field = fields.next().ok_or_else(invalid)?;
+        }
+        if fields.next() != Some(&[][..]) {
+            return Err(invalid());
+        }
+        let [oid, author, email, authored_at, subject, message] =
+            record.map(String::from_utf8_lossy);
+        validate_commit_oid(&oid).map_err(|_| invalid())?;
+        let matches_path = match scoped_diff.as_deref() {
+            Some(filter) => matching_diff_paths(&mut fields, filter)?,
+            None => true,
+        };
+        records += 1;
+        let date = authored_at.get(..10).unwrap_or("");
+        if records <= 200
+            && matches_path
+            && oid.starts_with(&oid_prefix)
+            && message.to_lowercase().contains(&message_filter)
+            && format!("{author} {email}")
                 .to_lowercase()
-                .contains(&query.message.to_lowercase())
-            && format!("{} {}", strings[1], strings[2])
-                .to_lowercase()
-                .contains(&query.author.to_lowercase())
+                .contains(&author_filter)
             && (query.since.is_empty() || date >= query.since.as_str())
             && (query.until.is_empty() || date <= query.until.as_str())
         {
             entries.push(FileHistoryEntry {
-                oid: strings[0].clone(),
-                author_name: strings[1].clone(),
-                author_email: strings[2].clone(),
-                authored_at: strings[3].clone(),
-                subject: strings[4].clone(),
+                oid: oid.into_owned(),
+                author_name: author.into_owned(),
+                author_email: email.into_owned(),
+                authored_at: authored_at.into_owned(),
+                subject: subject.into_owned(),
             });
         }
     }
-    let complete = records.len() <= 200;
+    let complete = records <= 200;
+    let scanned = records.min(200);
     Ok(HistorySearchPage {
         entries,
         scanned,
@@ -788,6 +948,207 @@ pub fn comparison_endpoints(
             None,
         )),
     }
+}
+
+/// First added or removed line of one commit that contains a literal text.
+/// A line number is absent on the side where the line does not exist.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryDiffLocation {
+    pub path: String,
+    pub previous_path: Option<String>,
+    pub old_line: Option<u32>,
+    pub new_line: Option<u32>,
+}
+
+fn invalid_diff_output() -> AppError {
+    AppError::new(
+        "invalidHistoryOutput",
+        "Git returned a commit diff that could not be read safely.",
+        None,
+    )
+}
+
+fn raw_diff_file<'a>(
+    meta: &[u8],
+    tokens: &mut impl Iterator<Item = &'a [u8]>,
+) -> Result<(&'a [u8], Option<&'a [u8]>), AppError> {
+    if !meta.starts_with(b":") {
+        return Err(invalid_diff_output());
+    }
+    let status = meta
+        .rsplit(|b| *b == b' ')
+        .next()
+        .and_then(|status| status.first())
+        .ok_or_else(invalid_diff_output)?;
+    let mut path = || {
+        tokens
+            .next()
+            .filter(|token| !token.is_empty())
+            .ok_or_else(invalid_diff_output)
+    };
+    let first = path()?;
+    if matches!(status, b'R' | b'C') {
+        Ok((path()?, Some(first)))
+    } else {
+        Ok((first, None))
+    }
+}
+
+fn matching_diff_paths<'a>(
+    fields: &mut std::iter::Peekable<impl Iterator<Item = &'a [u8]>>,
+    filter: &str,
+) -> Result<bool, AppError> {
+    // Git prefixes the first raw record after the pretty header with a LF.
+    let mut meta = fields
+        .next()
+        .and_then(|meta| meta.strip_prefix(b"\n"))
+        .ok_or_else(invalid_diff_output)?;
+    let includes = |candidate| diff_path_in_scope(candidate, filter);
+    let mut matched = false;
+    loop {
+        let (current, previous) = raw_diff_file(meta, fields)?;
+        matched |= includes(current) || previous.is_some_and(includes);
+        let Some(next) = fields.next_if(|meta| meta.starts_with(b":")) else {
+            return Ok(matched);
+        };
+        meta = next;
+    }
+}
+
+/// Paths in Git's NUL-delimited raw output, in the same order as the patch sections.
+fn raw_diff_paths(raw: &[u8]) -> Result<Vec<(String, Option<String>)>, AppError> {
+    let mut tokens = raw.split(|b| *b == 0).filter(|token| !token.is_empty());
+    let mut files = Vec::new();
+    let text = |bytes: &[u8]| {
+        String::from_utf8(bytes.to_vec()).map_err(|_| {
+            AppError::new(
+                "unsupportedPathEncoding",
+                "A changed path is not valid UTF-8, so its line cannot be located.",
+                None,
+            )
+        })
+    };
+    while let Some(meta) = tokens.next() {
+        let (current, previous) = raw_diff_file(meta, &mut tokens)?;
+        files.push((text(current)?, previous.map(text).transpose()?));
+    }
+    Ok(files)
+}
+
+fn parse_hunk_start(line: &[u8]) -> Option<(u32, u32)> {
+    let text = std::str::from_utf8(line).ok()?.strip_prefix("@@ -")?;
+    let (ranges, _) = text.split_once(" @@")?;
+    let (old, new) = ranges.split_once(" +")?;
+    let start = |range: &str| range.split(',').next()?.parse::<u32>().ok();
+    Some((start(old)?, start(new)?))
+}
+
+/// Finds the first added or removed line containing `text` in one commit.
+/// Context lines never match. Files follow Git's diff order and lines their order.
+pub fn locate_diff_match(
+    path: &Path,
+    oid: &str,
+    file: Option<&str>,
+    text: &str,
+    token: &CancellationToken,
+) -> Result<Option<HistoryDiffLocation>, AppError> {
+    let text = text.trim();
+    validate_commit_oid(oid)?;
+    if text.is_empty()
+        || text.len() > 4096
+        || text.contains(['\0', '\n', '\r'])
+        || file.is_some_and(|file| file.is_empty() || file.len() > 4096 || file.contains('\0'))
+    {
+        return Err(AppError::new(
+            "invalidHistoryQuery",
+            "Changed-line text must be one non-empty line and the path must be valid.",
+            None,
+        ));
+    }
+    refuse_partial_clone(path, token)?;
+    let pattern = format!("-G{}", escape_ere_literal(text));
+    let file = file.map(normalize_diff_path);
+    let command = |mode: &[&str]| {
+        let mut args = vec![
+            "--literal-pathspecs".to_owned(),
+            "diff-tree".into(),
+            "-r".into(),
+            "--no-commit-id".into(),
+            "--no-color".into(),
+        ];
+        args.extend(CHANGED_LINE_DIFF_ARGS.iter().map(|arg| (*arg).to_owned()));
+        args.extend(mode.iter().map(|arg| (*arg).to_owned()));
+        args.extend([pattern.clone(), oid.to_owned(), "--".into()]);
+        args
+    };
+    let env = [("GIT_NO_LAZY_FETCH", "1")];
+    let raw = bounded_git_with_env(path, &command(&["--raw", "-z"]), token, OUTPUT_LIMIT, &env)?;
+    let files = raw_diff_paths(&raw.stdout)?;
+    let patch = bounded_git_with_env(
+        path,
+        &command(&["-p", "-U0", "--inter-hunk-context=0"]),
+        token,
+        OUTPUT_LIMIT,
+        &env,
+    )?;
+    let needle = text.as_bytes();
+    let mut section = None;
+    let mut sections = 0usize;
+    let (mut old_line, mut new_line) = (0u32, 0u32);
+    let mut in_hunk = false;
+    let mut found = None;
+    for line in patch.stdout.split(|b| *b == b'\n') {
+        if line.starts_with(b"diff --git ") {
+            let (current, previous) = files.get(sections).ok_or_else(invalid_diff_output)?;
+            // Filtering Git's input pathspec would split renames into adds or deletes.
+            let accepted = file.as_deref().is_none_or(|filter| {
+                diff_path_in_scope(current.as_bytes(), filter)
+                    || previous
+                        .as_deref()
+                        .is_some_and(|previous| diff_path_in_scope(previous.as_bytes(), filter))
+            });
+            section = accepted.then_some(sections);
+            sections += 1;
+            in_hunk = false;
+        } else if line.starts_with(b"@@ ") {
+            (old_line, new_line) = parse_hunk_start(line).ok_or_else(invalid_diff_output)?;
+            in_hunk = true;
+        } else if in_hunk && found.is_none() && section.is_some() {
+            let matches = |content: &[u8]| content.windows(needle.len()).any(|w| w == needle);
+            match line.first() {
+                Some(b'+') => {
+                    if matches(&line[1..]) {
+                        found = section.map(|index| (index, None, Some(new_line)));
+                    }
+                    new_line += 1;
+                }
+                Some(b'-') => {
+                    if matches(&line[1..]) {
+                        found = section.map(|index| (index, Some(old_line), None));
+                    }
+                    old_line += 1;
+                }
+                Some(b' ') => {
+                    old_line += 1;
+                    new_line += 1;
+                }
+                _ => {}
+            }
+        }
+    }
+    if sections != files.len() {
+        return Err(invalid_diff_output());
+    }
+    Ok(found.map(|(index, old_line, new_line)| {
+        let (path, previous_path) = files[index].clone();
+        HistoryDiffLocation {
+            path,
+            previous_path,
+            old_line,
+            new_line,
+        }
+    }))
 }
 
 pub fn history_commit(
@@ -1166,6 +1527,341 @@ mod tests {
         assert_eq!(introduced.parent_path, None);
         let existing = blame_navigation(&repo.0, "HEAD", "existing.txt", &token).unwrap();
         assert_eq!(existing.parent_path.as_deref(), Some("existing.txt"));
+    }
+
+    #[test]
+    fn changed_line_search_is_literal_scoped_and_composes_with_filters() {
+        let repo = Fixture::new();
+        let token = CancellationToken::default();
+        let literal = "a.b*[c]|(d)+?{1}^$\\e";
+        let first = repo.commit("a.txt", &format!("keep\n{literal}\n"), "add literal");
+        repo.commit("a.txt", "keep\naxb\n", "decoy");
+        let added = repo.commit("b.txt", "Mixed Case\nMovedLine\nz\n", "other file");
+        // Moving a line changes it without changing the occurrence count.
+        let moved = repo.commit("b.txt", "Mixed Case\nz\nMovedLine\n", "reorder");
+        repo.run(&["config", "log.showRoot", "false"]);
+        let search = |diff: Option<&str>, scope: &str, path: &str| {
+            search_history(
+                &repo.0,
+                HistoryQuery {
+                    scope: scope.into(),
+                    path: path.into(),
+                    diff_text: diff.map(Into::into),
+                    ..Default::default()
+                },
+                None,
+                &token,
+            )
+        };
+        let oids =
+            |page: HistorySearchPage| page.entries.into_iter().map(|e| e.oid).collect::<Vec<_>>();
+        assert_eq!(oids(search(Some(literal), "main", "").unwrap()).len(), 2);
+        assert!(oids(search(Some("a.b"), "main", "").unwrap()).contains(&first));
+        assert!(search(Some(".*"), "main", "").unwrap().entries.is_empty());
+        assert!(
+            search(Some("mixed case"), "main", "")
+                .unwrap()
+                .entries
+                .is_empty()
+        );
+        assert_eq!(
+            oids(search(Some("  Mixed Case "), "main", "").unwrap()),
+            std::slice::from_ref(&added)
+        );
+        assert_eq!(
+            oids(search(Some("MovedLine"), "main", "b.txt").unwrap()),
+            [moved.clone(), added]
+        );
+        assert!(oids(search(Some("MovedLine"), "main", "a.txt").unwrap()).is_empty());
+        assert_eq!(
+            oids(search(Some("MovedLine"), &format!("{first}..main"), "").unwrap()).len(),
+            2
+        );
+        // Blank text means no diff filter; legacy JSON omits the field.
+        assert_eq!(search(Some("  "), "", "").unwrap().entries.len(), 4);
+        let legacy: HistoryQuery = serde_json::from_str("{}").unwrap();
+        assert_eq!(legacy.diff_text, None);
+        assert_eq!(
+            search(Some("keep"), "", "").unwrap_err().kind,
+            "historyScopeRequired"
+        );
+        assert_eq!(
+            search(Some("a\nb"), "main", "").unwrap_err().kind,
+            "invalidHistoryQuery"
+        );
+        let combined = search_history(
+            &repo.0,
+            HistoryQuery {
+                scope: "main".into(),
+                message: "reorder".into(),
+                path: "b.txt".into(),
+                diff_text: Some("MovedLine".into()),
+                ..Default::default()
+            },
+            None,
+            &token,
+        )
+        .unwrap();
+        assert_eq!(oids(combined), [moved]);
+    }
+
+    #[test]
+    fn changed_line_search_uses_rename_aware_diffs_on_both_literal_path_sides() {
+        let repo = Fixture::new();
+        let token = CancellationToken::default();
+        let old = "docs/old[1].txt";
+        let middle = "docs/mid[1].txt";
+        let new = "archive/new[1].txt";
+        fs::create_dir(repo.0.join("docs")).unwrap();
+        fs::create_dir(repo.0.join("archive")).unwrap();
+        let unchanged = "unchanged needle\nlong line one to keep rename similarity high\n\
+                         long line two to keep rename similarity high\n";
+        let base = repo.commit(old, &format!("{unchanged}removed at rename\n"), "base");
+        repo.run(&["mv", "--", old, middle]);
+        // A match in a similarly named file cannot make either side of the rename match.
+        let pure = repo.commit(
+            "docs/old1.txt",
+            "unchanged needle\n",
+            "pure rename with decoy",
+        );
+        repo.run(&["mv", "--", middle, new]);
+        let edited = repo.commit(new, &format!("{unchanged}added at rename\n"), "edit rename");
+        repo.run(&["rm", "--", new]);
+        repo.run(&["commit", "-qm", "delete the renamed file"]);
+        let deleted = repo.run(&["rev-parse", "HEAD"]);
+
+        let search = |filter: &str, text: &str| {
+            let page = search_history(
+                &repo.0,
+                HistoryQuery {
+                    scope: format!("{base}..main"),
+                    path: filter.into(),
+                    diff_text: Some(text.into()),
+                    ..Default::default()
+                },
+                None,
+                &token,
+            )
+            .unwrap();
+            assert!(page.complete);
+            page.entries.into_iter().map(|e| e.oid).collect::<Vec<_>>()
+        };
+        for filter in [old, middle] {
+            assert!(search(filter, "unchanged needle").is_empty(), "{filter}");
+            assert!(
+                locate_diff_match(&repo.0, &pure, Some(filter), "unchanged needle", &token)
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        assert_eq!(search("docs/old1.txt", "unchanged needle"), [pure.as_str()]);
+        assert_eq!(search(new, "unchanged needle"), [deleted.as_str()]);
+        assert!(search("arch", "added at rename").is_empty());
+        assert!(search("archive/new[1].txt/", "added at rename").is_empty());
+        for filter in [middle, new, "archive/", "archive//./new[1].txt"] {
+            assert_eq!(
+                search(filter, "removed at rename"),
+                [edited.as_str()],
+                "{filter}"
+            );
+            let expected = if filter == middle {
+                vec![edited.as_str()]
+            } else {
+                vec![deleted.as_str(), edited.as_str()]
+            };
+            assert_eq!(search(filter, "added at rename"), expected, "{filter}");
+            let jump =
+                locate_diff_match(&repo.0, &edited, Some(filter), "removed at rename", &token)
+                    .unwrap()
+                    .unwrap();
+            assert_eq!(jump.previous_path.as_deref(), Some(middle));
+            assert_eq!(
+                (jump.path.as_str(), jump.old_line, jump.new_line),
+                (new, Some(4), None)
+            );
+        }
+        assert_eq!(
+            locate_diff_match(&repo.0, &deleted, Some(new), "unchanged needle", &token)
+                .unwrap()
+                .unwrap()
+                .old_line,
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn changed_line_search_refuses_partial_clone_config_but_metadata_search_works() {
+        let repo = Fixture::new();
+        let token = CancellationToken::default();
+        let oid = repo.commit("a.txt", "needle\n", "subject");
+        let search = |diff: Option<&str>| {
+            search_history(
+                &repo.0,
+                HistoryQuery {
+                    scope: "main".into(),
+                    diff_text: diff.map(Into::into),
+                    ..Default::default()
+                },
+                None,
+                &token,
+            )
+        };
+        for key in ["remote.origin.promisor", "extensions.partialClone"] {
+            repo.run(&["config", key, "true"]);
+            assert_eq!(
+                search(Some("needle")).unwrap_err().kind,
+                "historyDiffSearchUnsupported"
+            );
+            let metadata = search(None).unwrap();
+            assert_eq!(metadata.entries[0].oid, oid);
+            repo.run(&["config", "--unset", key]);
+        }
+        assert_eq!(search(Some("needle")).unwrap().entries.len(), 1);
+    }
+
+    #[test]
+    fn changed_line_search_ignores_textconv_and_external_diff_and_pages_with_cursor() {
+        let repo = Fixture::new();
+        let token = CancellationToken::default();
+        let marker = repo.0.join("ran");
+        let script = repo.0.join("hook.sh");
+        fs::write(
+            &script,
+            format!("#!/bin/sh\ntouch '{}'\ncat \"$1\"\n", marker.display()),
+        )
+        .unwrap();
+        repo.run(&[
+            "config",
+            "diff.conv.textconv",
+            &format!("sh {}", script.display()),
+        ]);
+        repo.run(&[
+            "config",
+            "diff.external",
+            &format!("sh {}", script.display()),
+        ]);
+        fs::write(repo.0.join(".gitattributes"), "*.dat diff=conv\n").unwrap();
+        let literal_path = "f[1].dat";
+        let initial = repo.commit(literal_path, "needle\n", "add");
+        for i in 0..205 {
+            fs::write(repo.0.join(literal_path), format!("needle\nscoped {i}\n")).unwrap();
+            repo.run(&["add", "--", literal_path]);
+            repo.commit("g.txt", &format!("needle {i}\n"), &format!("c{i}"));
+        }
+        let query = HistoryQuery {
+            scope: "main".into(),
+            diff_text: Some("needle".into()),
+            ..Default::default()
+        };
+        let first = search_history(&repo.0, query.clone(), None, &token).unwrap();
+        assert!(!first.complete && first.entries.len() == 200);
+        let second = search_history(&repo.0, query.clone(), first.cursor.clone(), &token).unwrap();
+        assert!(second.complete && second.entries.len() == 6);
+        let scoped_query = HistoryQuery {
+            path: literal_path.into(),
+            ..query.clone()
+        };
+        let scoped_first = search_history(&repo.0, scoped_query.clone(), None, &token).unwrap();
+        assert!(!scoped_first.complete && scoped_first.entries.is_empty());
+        assert_eq!(scoped_first.scanned, 200);
+        repo.commit(literal_path, "new needle after pin\n", "advance ref");
+        let scoped_second =
+            search_history(&repo.0, scoped_query, scoped_first.cursor, &token).unwrap();
+        assert!(scoped_second.complete);
+        assert_eq!(scoped_second.scanned, 6);
+        assert_eq!(
+            scoped_second
+                .entries
+                .iter()
+                .map(|entry| &entry.oid)
+                .collect::<Vec<_>>(),
+            [&initial]
+        );
+        let mut changed = query;
+        changed.diff_text = Some("other".into());
+        assert_eq!(
+            search_history(&repo.0, changed, first.cursor, &token)
+                .unwrap_err()
+                .kind,
+            "staleHistoryCursor"
+        );
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn locates_first_changed_line_with_typed_paths_and_never_context() {
+        let repo = Fixture::new();
+        let token = CancellationToken::default();
+        let odd = "odd name\nline.txt";
+        let locate = |oid: &str, file: Option<&str>, text: &str| {
+            locate_diff_match(&repo.0, oid, file, text, &token)
+        };
+        let base = repo.commit("a.txt", "needle ctx\nx\ny\nz\n", "base");
+        let added = repo.commit("a.txt", "needle ctx\nx\ny\nz\nnew needle\n", "add");
+        let loc = locate(&added, None, "needle").unwrap().unwrap();
+        assert_eq!(
+            (loc.path.as_str(), loc.old_line, loc.new_line),
+            ("a.txt", None, Some(5))
+        );
+        // The unchanged first line is context, so it is never selected.
+        assert_eq!(
+            locate(&base, None, "needle ctx").unwrap().unwrap().new_line,
+            Some(1)
+        );
+        assert!(locate(&added, None, "ctx").unwrap().is_none());
+        let removed = repo.commit("a.txt", "needle ctx\nx\ny\nz\n", "remove");
+        let loc = locate(&removed, None, "new needle").unwrap().unwrap();
+        assert_eq!((loc.old_line, loc.new_line), (Some(5), None));
+        repo.run(&["config", "diff.interHunkContext", "10"]);
+        let joined = repo.commit("a.txt", "first\nx\ny\nz\nnew needle\n", "two changes");
+        assert_eq!(
+            locate(&joined, None, "new needle")
+                .unwrap()
+                .unwrap()
+                .new_line,
+            Some(5)
+        );
+        // A literal path containing a newline is a typed value, not split text.
+        repo.commit(odd, "q1\nq2\nq3\nq4\n", "odd");
+        let both = repo.commit(odd, "q1\nq2\nq3\nq4\nneedle two\n", "odd add");
+        let loc = locate(&both, Some(odd), "needle").unwrap().unwrap();
+        assert_eq!((loc.path.as_str(), loc.new_line), (odd, Some(5)));
+        assert!(locate(&both, Some("a.txt"), "needle").unwrap().is_none());
+        repo.run(&["mv", "--", odd, "moved needle.txt"]);
+        fs::write(
+            repo.0.join("moved needle.txt"),
+            "q1\nq2\nq3\nq4\nneedle two\nrenamed needle\n",
+        )
+        .unwrap();
+        repo.run(&["add", "-A"]);
+        repo.run(&["commit", "-qm", "rename"]);
+        let renamed = repo.run(&["rev-parse", "HEAD"]);
+        let loc = locate(&renamed, None, "renamed").unwrap().unwrap();
+        assert_eq!(loc.path, "moved needle.txt");
+        assert_eq!(loc.previous_path.as_deref(), Some(odd));
+        assert_eq!(loc.new_line, Some(6));
+        for file in [odd, "moved needle.txt"] {
+            assert_eq!(
+                locate(&renamed, Some(file), "renamed").unwrap(),
+                Some(loc.clone())
+            );
+            assert!(
+                locate(&renamed, Some(file), "needle two")
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        // Wildcards are literal, text is trimmed, and blank/multiline text is rejected.
+        assert!(locate(&added, None, "n*dle").unwrap().is_none());
+        assert!(locate(&added, None, " new needle ").unwrap().is_some());
+        assert_eq!(
+            locate(&added, None, " ").unwrap_err().kind,
+            "invalidHistoryQuery"
+        );
+        assert_eq!(
+            locate(&added, None, "a\nb").unwrap_err().kind,
+            "invalidHistoryQuery"
+        );
     }
 
     #[test]

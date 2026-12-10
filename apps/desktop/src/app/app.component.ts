@@ -4,7 +4,7 @@ import { RepositorySetupDialogComponent, type RepositoryEditorOwner, type Reposi
 import { WorkspaceEditDialogsComponent } from './workspace-edit-dialogs.component';
 import { BranchDropMenuComponent, type BranchDropAdvice, type BranchDropStrategy } from './branch-drop-menu.component';
 import { ConflictEditorComponent, type ConflictEditorAction } from './conflict-editor.component';
-import type { BisectCandidate, ConflictDetails, CommitFixupTarget } from '@git-khronos/contracts';
+import type { BisectCandidate, ConflictDetails, CommitFixupTarget, HistoryDiffLocation } from '@git-khronos/contracts';
 import type { PushDestinationReview } from '@git-khronos/contracts';
 import { ToolbarOptionsComponent, type ToolbarOptionsAction, type ToolbarOptionsKind, type ToolbarOptionsView } from './toolbar-options.component';
 import { MainMenuContentComponent } from './main-menu-content.component';
@@ -158,7 +158,7 @@ import {
   repositoryTabOverflowState,
   repositoryTabScrollPosition,
 } from './repository-tabs';
-import type { DiffLine } from './diff-rendering';
+import { hunkIndexForChangedLine, type DiffLine } from './diff-rendering';
 import {
   APP_THEME_OPTIONS,
   appThemeNavigationValue,
@@ -826,6 +826,22 @@ export class AppComponent implements OnInit, OnDestroy {
   });
   private readonly diffWorkspace = viewChild<unknown, ElementRef<HTMLElement>>('diffWorkspace', { read: ElementRef });
   private readonly diffWorkspacePanel = viewChild<DiffWorkspaceComponent>('diffWorkspace');
+  private readonly pendingHistoryHunk = signal<{ index: number; current: () => boolean } | null>(null);
+  private readonly historyHunkRender = afterRenderEffect(onCleanup => {
+    const jump = this.pendingHistoryHunk();
+    if (!jump) return;
+    if (!jump.current()) {
+      this.pendingHistoryHunk.set(null);
+      return;
+    }
+    if (!this.diffWorkspacePanel()) return;
+    const frame = requestAnimationFrame(() => {
+      if (this.pendingHistoryHunk() !== jump) return;
+      this.pendingHistoryHunk.set(null);
+      if (jump.current()) this.scrollToDiffHunk(jump.index);
+    });
+    onCleanup(() => cancelAnimationFrame(frame));
+  });
   private readonly diffWorkspaceLoaderClose = viewChild<ElementRef<HTMLButtonElement>>('diffWorkspaceLoaderClose');
   private diffWorkspaceLoaderFocused = false;
   private readonly diffWorkspaceRenderFocus = afterRenderEffect(() => {
@@ -10320,7 +10336,7 @@ export class AppComponent implements OnInit, OnDestroy {
     await this.checkoutBranch(branch.name);
   }
 
-  protected selectCommit(oid: string, summary?: CommitSummary): void {
+  protected selectCommit(oid: string, summary?: CommitSummary): Promise<void> {
     const intent = this.beginHistoryNavigation();
     if (this.commitMessageEditing()) this.cancelCommitMessageEdit();
     this.clearPanelFileSelection();
@@ -10343,8 +10359,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.changesOpen.set(false);
     this.setPanelVisibility('commit-panel', true);
     const stash = this.stashForOid(oid);
-    if (stash) void this.git.inspectStash(stash);
-    else void this.git.inspectCommit(oid);
+    return stash ? this.git.inspectStash(stash) : this.git.inspectCommit(oid);
   }
 
   protected handleCommitRowKeydown(event: KeyboardEvent, oid: string): void {
@@ -11152,6 +11167,60 @@ export class AppComponent implements OnInit, OnDestroy {
     if (wrapped) {
       const scroller = primary.querySelector<HTMLElement>('.split-diff-body') ?? primary;
       this.trackDiffViewport(scroller, line, Math.max(0, (scroller.clientHeight - line.getBoundingClientRect().height) / 2), scroller.scrollLeft);
+    }
+  }
+
+  protected readonly captureHistorySelection = () => {
+    const intent: HistoryNavigationIntent = { generation: this.historyNavigationGeneration, scope: this.git.activeRepositoryReadScope() };
+    const checkout = this.git.activeCheckoutScope();
+    const commit = this.selectedCommit();
+    const commits = this.selectedCommits();
+    const files = this.selectedPanelFiles();
+    const comparison = this.git.commitComparison();
+    const viewer = this.diffViewerGeneration;
+    return () => this.ownsHistoryNavigation(intent) && this.git.activeCheckoutScope() === checkout
+      && this.selectedCommit() === commit && this.selectedCommits() === commits
+      && this.selectedPanelFiles() === files && this.git.commitComparison() === comparison
+      && this.diffViewerGeneration === viewer;
+  };
+
+  protected async openHistoryChangedLine(target: { oid: string; location: HistoryDiffLocation; diffText: string }): Promise<void> {
+    const { oid, location, diffText } = target;
+    const inspected = this.selectCommit(oid);
+    const ownsSelection = this.captureHistorySelection();
+    const current = () => ownsSelection() && this.selectedCommit() === oid;
+    const fallback = (reason: string) => {
+      if (current()) this.git.error.set(`Opened commit ${oid.slice(0, 8)}, but ${reason} Look for "${diffText}" in its diff.`);
+    };
+    await inspected;
+    if (!current() || this.git.selectedCommitFile() !== null) return;
+    const details = this.git.commitDetails();
+    if (details?.oid !== oid) return;
+    const file = details.files.find(candidate => candidate.path === location.path
+      && (candidate.previousPath ?? null) === (location.previousPath ?? null));
+    if (!file) return fallback(details.filesTruncated
+      ? 'its file list was truncated before the matching file could be shown.'
+      : 'its file list does not include the matching file.');
+    this.selectedDiffLineGroups.set([]);
+    await this.git.inspectCommitFile(file);
+    const diff = this.git.commitFileDiff();
+    if (!current() || this.git.selectedCommitFile() !== file.path || diff?.oid !== oid || diff.path !== file.path) return;
+    const index = location.newLine != null
+      ? hunkIndexForChangedLine(diff.patch, 'new', location.newLine, diffText, diff.truncated)
+      : location.oldLine != null ? hunkIndexForChangedLine(diff.patch, 'old', location.oldLine, diffText, diff.truncated) : null;
+    if (index === null) fallback(diff.truncated
+      ? 'the truncated diff does not show the matching changed line.'
+      : 'the displayed diff does not contain the matching changed line.');
+    this.openDiffViewer();
+    if (index !== null) {
+      const ownsViewer = this.captureHistorySelection();
+      const request = ++this.diffScrollRequest;
+      this.activeDiffHunk.set(index);
+      this.pendingHistoryHunk.set({
+        index,
+        current: () => ownsViewer() && request === this.diffScrollRequest && this.activeDiff() === diff
+          && this.diffViewerOpen() && this.diffInsightMode() === 'diff',
+      });
     }
   }
 

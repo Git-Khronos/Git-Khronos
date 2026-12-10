@@ -574,6 +574,70 @@ def commit_preview_output(driver, fixtures, report):
     return repository, repo_id
 
 
+def changed_line_search_jumps_by_keyboard(driver, fixtures, report):
+    from native_setup_keyboard_scenarios import _chord
+    from native_worktree_scenarios import checkout_footprint
+
+    repository = fixtures.repository("history-changed-line-jump", commits=1)
+    path = "tracked [1].txt"
+    subject = "Change the later hunk"
+    needle = "unique changed-line needle [1]."
+    lines = [f"Baseline line {number:03}\n" for number in range(140)]
+    (repository / path).write_text("".join(lines), encoding="utf-8")
+    fixtures.git(repository, "add", "--", path)
+    fixtures.git(repository, "commit", "-qm", "Introduce the search fixture")
+    lines[125] = needle + "\n"
+    lines[2:2] = [f"Earlier addition {number:03}\n" for number in range(110)]
+    (repository / path).write_text("".join(lines), encoding="utf-8")
+    fixtures.git(repository, "commit", "-qam", subject)
+    expected = fixtures.git(repository, "rev-parse", "HEAD")
+
+    work_file = repository / "fixture.txt"
+    work_file.write_text("Later committed change\n", encoding="utf-8")
+    fixtures.git(repository, "commit", "-qam", "Advance past the matching commit")
+    work_file.write_text("Staged fixture contents\n", encoding="utf-8")
+    fixtures.git(repository, "add", "--", "fixture.txt")
+    work_file.write_text("Unstaged fixture contents\n", encoding="utf-8")
+    files = (path, "fixture.txt")
+    before = checkout_footprint(fixtures, repository, files)
+    repo_id = open_ui(driver, repository)
+
+    _chord(driver, "f", shift=True)
+    dialog = 'dialog[open][aria-labelledby="history-search-heading"]'
+    driver.wait(f"""return document.querySelector({json.dumps(dialog)})?.querySelector('#history-search-heading')
+      ?.textContent.trim() === 'Search repository history';""")
+    driver.activate_visible_by_key(f"{dialog} .advanced-filters > summary")
+    for name, value in (("path", path), ("scope", "HEAD"), ("diffText", needle)):
+        element = driver.request("POST", driver.path("element"), {
+            "using": "css selector", "value": f'{dialog} input[name="{name}"]',
+        })
+        identifier = next(iter(element.values()))
+        driver.request("POST", driver.path(f"element/{identifier}/value"), {"text": value})
+    driver.activate_visible_by_key(f'{dialog} button[aria-label="Search repository"]')
+    row = f'{dialog} .result-row[title="{expected}"]'
+    result = driver.wait(f"""const row = document.querySelector({json.dumps(row)});
+      return row && document.querySelectorAll({json.dumps(dialog + ' .result-row')}).length === 1
+        && row.querySelector('.result-subject')?.textContent.trim();""")
+    assert result == subject, result
+    driver.script("document.querySelector(arguments[0]).focus()", row)
+    driver.key("\ue004")  # Tab from the ordinary result to its separate jump action.
+    jump_label = "Open first matching changed line of commit " + expected[:8]
+    driver.wait(f"return document.activeElement?.getAttribute('aria-label') === {json.dumps(jump_label)}")
+    driver.key("\ue007")  # Enter: trusted WebDriver keyboard input, not a scripted click.
+
+    driver.wait(f"""const pane = document.querySelector('.diff-workspace');
+      const hunk = pane?.querySelector('.diff-primary-view [data-diff-hunk="1"].active-hunk');
+      if (document.querySelector({json.dumps(dialog)}) || !hunk
+          || pane.querySelector('.diff-file-identity')?.title !== {json.dumps(path)}
+          || pane.querySelector('.diff-source-context')?.title !== {json.dumps(subject)}) return false;
+      const bounds = hunk.getBoundingClientRect();
+      const hit = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
+      return hunk.contains(hit);""")
+    assert checkout_footprint(fixtures, repository, files) == before
+    report["scenarios"].append("native-keyboard-changed-line-result-jumps-to-later-hunk-without-git-mutation")
+    return repository, repo_id
+
+
 def file_history_tracks_renames(driver, fixtures, report):
     """A renamed path must retain its own history without neighbouring commits."""
     repository = fixtures.repository("file-history-follow-rename", commits=1)

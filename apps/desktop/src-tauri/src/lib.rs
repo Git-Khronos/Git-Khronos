@@ -3865,6 +3865,30 @@ async fn search_repository_history(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
+async fn locate_history_diff_match(
+    repo_id: String,
+    oid: String,
+    path: Option<String>,
+    diff_text: String,
+    operation_id: String,
+    app: AppHandle,
+) -> Result<Option<git_khronos_git_core::history_search::HistoryDiffLocation>, AppError> {
+    let (token, guard) = register_active_operation(&app, operation_id)?;
+    with_repository_background_read(repo_id, app, move |repository| {
+        let _guard = guard;
+        git_khronos_git_core::history_search::locate_diff_match(
+            repository,
+            &oid,
+            path.as_deref(),
+            &diff_text,
+            &token,
+        )
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
 async fn inspect_file_history_page(
     repo_id: String,
     revision: String,
@@ -5512,6 +5536,7 @@ macro_rules! desktop_commands {
             application_updates::inspect_application_update,
             inspect_file_history,
             search_repository_history,
+            locate_history_diff_match,
             inspect_file_history_page,
             inspect_blame_navigation,
             inspect_history_commit,

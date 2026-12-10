@@ -280,13 +280,23 @@ export type GitLabProjectScope = "membership" | "accessible"
 export type GitLabProjectsRequest = { connectionId: string; query: GitLabProjectQuery; operationId: string }
 export type HistoricalFileEntry = ({ oid: string; authorName: string; authorEmail: string; authoredAt: string; subject: string }) & { path: string; previousPath: string | null; status?: string | null }
 export type HistoryCursor = { query: HistoryQuery; revisions: string[]; offset: number }
+/**
+ * First added or removed line of one commit that contains a literal text.
+ * A line number is absent on the side where the line does not exist.
+ */
+export type HistoryDiffLocation = { path: string; previousPath: string | null; oldLine: number | null; newLine: number | null }
 export type HistoryDropPath = { change: string; path: string }
 export type HistoryDropPreview = { summary: string; paths: HistoryDropPath[]; pathsTruncated: boolean }
 export type HistoryQuery = { message?: string; author?: string; oid?: string; since?: string; until?: string; path?: string;
 /**
  * Empty means all refs plus HEAD; supports a single ref or an A..B range.
  */
-scope?: string }
+scope?: string;
+/**
+ * Literal, case-sensitive text that must be added or removed on a changed
+ * line of a commit diff. Requires an explicit `scope`.
+ */
+diffText?: string | null }
 export type HistorySearchPage = { entries: FileHistoryEntry[]; cursor: HistoryCursor | null; complete: boolean; scanned: number }
 export type HostedAccount = { host: string; id: string; login: string }
 export type HostedClonePlan = { account: HostedAccount; repository: HostedRepositoryIdentity; transport: HostedCloneTransport; url: string; parentPath: string; folder: string; destination: string; branch: string | null; depth: number | null; recurseSubmodules: boolean }
@@ -1005,6 +1015,7 @@ export const install_application_update: (args: { offerId: string }) => Promise<
 export const inspect_application_update: (args?: {}) => Promise<ApplicationUpdateStatus> = /* @__PURE__ */ __bindOptionalCommand__("inspect_application_update");
 export const inspect_file_history: (args: { repoId: string; revision: string; path: string }) => Promise<FileHistoryEntry[]> = /* @__PURE__ */ __bindCommand__("inspect_file_history");
 export const search_repository_history: (args: { repoId: string; query: HistoryQuery; cursor?: HistoryCursor | null; operationId: string }) => Promise<HistorySearchPage> = /* @__PURE__ */ __bindCommand__("search_repository_history");
+export const locate_history_diff_match: (args: { repoId: string; oid: string; path?: string | null; diffText: string; operationId: string }) => Promise<HistoryDiffLocation | null> = /* @__PURE__ */ __bindCommand__("locate_history_diff_match");
 export const inspect_file_history_page: (args: { repoId: string; revision: string; path: string; cursor?: FileHistoryCursor | null; operationId: string }) => Promise<FileHistoryPage> = /* @__PURE__ */ __bindCommand__("inspect_file_history_page");
 export const inspect_blame_navigation: (args: { repoId: string; oid: string; path: string }) => Promise<BlameNavigation> = /* @__PURE__ */ __bindCommand__("inspect_blame_navigation");
 export const inspect_history_commit: (args: { repoId: string; oid: string }) => Promise<CommitSummary> = /* @__PURE__ */ __bindCommand__("inspect_history_commit");
@@ -1321,6 +1332,7 @@ export type CommandMap = {
   inspect_application_update: typeof inspect_application_update;
   inspect_file_history: typeof inspect_file_history;
   search_repository_history: typeof search_repository_history;
+  locate_history_diff_match: typeof locate_history_diff_match;
   inspect_file_history_page: typeof inspect_file_history_page;
   inspect_blame_navigation: typeof inspect_blame_navigation;
   inspect_history_commit: typeof inspect_history_commit;

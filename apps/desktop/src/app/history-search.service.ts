@@ -1,6 +1,6 @@
 import { Injectable, effect, inject, signal, untracked } from '@angular/core';
 import { ipc } from '@git-khronos/contracts';
-import type { FileHistoryCursor, FileHistoryPage, HistoricalFileEntry, HistoryCursor, HistoryQuery, HistorySearchPage } from '@git-khronos/contracts';
+import type { FileHistoryCursor, HistoryDiffLocation, FileHistoryPage, HistoricalFileEntry, HistoryCursor, HistoryQuery, HistorySearchPage } from '@git-khronos/contracts';
 import { CancellableOperation } from './cancellable-operation';
 import { GitKhronosService } from './git-khronos.service';
 
@@ -19,8 +19,25 @@ interface FileHistoryTarget {
 }
 
 export const emptyHistoryQuery = (): HistoryQuery => ({
-  message: '', author: '', oid: '', since: '', until: '', path: '', scope: '',
+  message: '', author: '', oid: '', since: '', until: '', path: '', scope: '', diffText: '',
 });
+
+export type HistoryQueryProblem = { field: 'diffText' | 'scope'; message: string };
+
+// Changed-line search is literal, single-line and bounded by an explicit ref or range.
+export function validateHistoryQuery(query: HistoryQuery): HistoryQueryProblem | null {
+  const diffText = query.diffText ?? '';
+  if (!diffText.trim()) return null;
+  if (/[\r\n]/.test(diffText)) {
+    return { field: 'diffText', message: 'Changed-line text must be a single line. Search one line at a time.' };
+  }
+  if (!(query.scope ?? '').trim()) {
+    return { field: 'scope', message: 'Changed-line search needs a ref or A..B range. Enter one under "Ref or A..B range" to bound the search.' };
+  }
+  return null;
+}
+
+const requestQuery = (query: HistoryQuery): HistoryQuery => ({ ...query, diffText: query.diffText?.trim() ? query.diffText : null });
 
 const searchPrompt = 'Enter filters and search all repository refs, independently of graph visibility.';
 
@@ -35,6 +52,11 @@ export class HistorySearchService {
   readonly cancellationRequested = signal(false);
   readonly error = signal<string | null>(null);
   readonly status = signal(searchPrompt);
+  // Changed-line text of the query that produced the current results, not of the form.
+  readonly activeDiffText = signal('');
+  readonly locatingOid = signal<string | null>(null);
+  private locateRequest = 0;
+  private locateOperation: CancellableOperation | null = null;
   readonly files = signal<HistoricalFileEntry[]>([]);
   readonly fileCursor = signal<FileHistoryCursor | null>(null);
   readonly fileComplete = signal(false);
@@ -81,6 +103,8 @@ export class HistorySearchService {
   private clearSearch(): void {
     this.operation = null; this.busy.set(false); this.cancelling.set(false); this.cancellationRequested.set(false);
     this.entries.set([]); this.cursor.set(null); this.complete.set(false); this.error.set(null);
+    this.activeDiffText.set('');
+    this.cancelLocate();
   }
 
   private clearFileSearch(): void {
@@ -89,14 +113,16 @@ export class HistorySearchService {
   }
 
   async search(query: HistoryQuery): Promise<void> {
+    if (validateHistoryQuery(query)) return;
     const generation = ++this.generation;
     const scope = this.git.activeRepositoryReadScope();
-    const submitted = { ...query };
+    const submitted = requestQuery(query);
     await this.cancel();
     // A later search or repository reset owns the continuation now.
     if (generation !== this.generation || scope !== this.git.activeRepositoryReadScope()) return;
     this.clearSearch();
     this.query = submitted;
+    this.activeDiffText.set(submitted.diffText ?? '');
     await this.next();
   }
 
@@ -141,6 +167,46 @@ export class HistorySearchService {
         this.operation = null; this.busy.set(false); this.cancelling.set(false);
       }
     }
+  }
+
+  /**
+   * Resolves the first changed line of one result for the submitted search only.
+   * Returns 'stale' when a newer search, reset or repository switch took over.
+   */
+  async locateChangedLine(oid: string): Promise<HistoryDiffLocation | null | 'stale'> {
+    const repo = this.git.repository();
+    const text = this.query.diffText;
+    if (!repo || !text || this.git.browserPreview()) {
+      throw new Error('Locating a changed line requires the native desktop app and a submitted changed-line search.');
+    }
+    const generation = this.generation;
+    const scope = this.git.activeRepositoryReadScope();
+    const request = ++this.locateRequest;
+    const read = new CancellableOperation(`history-locate-${crypto.randomUUID()}`);
+    this.locateOperation = read;
+    this.locatingOid.set(oid);
+    try {
+      const location = await ipc.locate_history_diff_match({
+        repoId: repo.id, oid, path: this.query.path || null, diffText: text, operationId: read.id,
+      });
+      const current = request === this.locateRequest && generation === this.generation
+        && scope === this.git.activeRepositoryReadScope() && this.query.diffText === text;
+      return current ? location : 'stale';
+    } catch (error) {
+      if (request !== this.locateRequest || generation !== this.generation || scope !== this.git.activeRepositoryReadScope()) return 'stale';
+      throw new Error(this.message(error), { cause: error });
+    } finally {
+      read.finish();
+      if (request === this.locateRequest) { this.locatingOid.set(null); this.locateOperation = null; }
+    }
+  }
+
+  cancelLocate(): void {
+    this.locateRequest++;
+    this.locatingOid.set(null);
+    const read = this.locateOperation;
+    this.locateOperation = null;
+    if (read) void read.cancel();
   }
 
   private dismissSearchPage(): void {

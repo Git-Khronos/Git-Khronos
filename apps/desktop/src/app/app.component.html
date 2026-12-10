@@ -534,7 +534,7 @@
 
     @if (git.repository()) {
       @defer (when !!historySearchRequested()) {
-        <gk-history-search #repositoryHistorySearch [returnFocusFallback]="commitSearchToggle" (commitSelected)="selectCommit($event)" (comparisonReady)="showHistoryComparison()" />
+        <gk-history-search #repositoryHistorySearch [returnFocusFallback]="commitSearchToggle" [captureSelection]="captureHistorySelection" (commitSelected)="selectCommit($event)" (changedLineSelected)="openHistoryChangedLine($event)" (comparisonReady)="showHistoryComparison()" />
       } @loading {
         @if (historySearchRequested(); as request) {
           <div class="confirmation-backdrop">
