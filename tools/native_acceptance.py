@@ -1536,13 +1536,26 @@ def repository_file_discard_recovery(driver, fixtures, repository, repo_id, repo
     file.unlink()
     file.parent.rmdir()
     neighbor.unlink()
-    driver.click('[aria-label="Close recovery history"]')
+    local_refs = fixtures.git(repository, "for-each-ref", "refs/heads")
+    driver.click_scrolled_text(
+        ".recovery-entry:first-of-type .recovery-actions .primary",
+        "Create branch", wait_for_ready=True,
+    )
+    driver.wait('return document.activeElement?.matches("[name=recoveryBranchName]")')
+    driver.key("\ue00c")
+    driver.wait("""return !document.querySelector('.recovery-branch-form')
+      && document.activeElement?.matches('.recovery-entry .recovery-actions .primary')""")
+    driver.key("\ue00c")
+    driver.wait("""return !document.querySelector('.recovery-dialog')
+      && document.activeElement?.getAttribute('aria-label') === 'Main menu'""")
+    assert fixtures.git(repository, "for-each-ref", "refs/heads") == local_refs
     driver.wait('return !document.querySelector(\'[aria-label="Stage native-recovery-file.bin"]\')')
     assert not fixtures.git(repository, "status", "--porcelain")
     report["scenarios"].extend([
         "native-ui-repository-file-delete-and-recovery-history-roundtrip",
         "native-ui-changed-capture-refuses-reviewed-apply-and-removal",
         "native-ui-replaced-recovered-capture-blocks-discard-again",
+        "native-recovery-escape-cancels-branch-review-before-closing-history",
     ])
 
 

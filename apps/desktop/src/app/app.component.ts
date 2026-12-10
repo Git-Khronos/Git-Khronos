@@ -13436,6 +13436,7 @@ export class AppComponent implements OnInit, OnDestroy {
     viewRecoveryEntry: this.viewRecoveryEntry.bind(this),
     copyRecoveryOid: this.copyRecoveryOid.bind(this),
     beginRecoveryBranch: this.beginRecoveryBranch.bind(this),
+    cancelRecoveryBranch: this.cancelRecoveryBranch.bind(this),
     createRecoveryBranch: this.createRecoveryBranch.bind(this),
   }));
 
@@ -13505,7 +13506,9 @@ export class AppComponent implements OnInit, OnDestroy {
       if (!owner || !action || !this.isCurrentRecoveryHistory(owner) || this.recoveryCaptureAction()) return;
       const captures = [...document.querySelectorAll<HTMLElement>('.operation-capture')];
       const capture = captures.find((element) => element.dataset['captureId'] === action.record.id);
-      capture?.querySelector<HTMLElement>(`[data-capture-action="${action.kind}"]`)?.focus();
+      if (this.canRestoreFocusFrom(capture ?? null)) {
+        capture?.querySelector<HTMLElement>(`[data-capture-action="${action.kind}"]`)?.focus();
+      }
     }, { injector: this.injector });
   }
 
@@ -13540,10 +13543,19 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   protected handleRecoveryHistoryKeydown(event: KeyboardEvent): void {
+    if (event.isComposing) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      this.closeRecoveryHistory();
+      if (event.repeat) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('.recovery-capture-form')) {
+        if (!this.git.busy()) this.cancelRecoveryCaptureAction();
+      } else if (target?.closest('.recovery-branch-form')) {
+        if (!this.git.busy()) this.cancelRecoveryBranch();
+      } else {
+        this.closeRecoveryHistory();
+      }
       return;
     }
     this.cycleDialogFocus(document.querySelector<HTMLElement>('.recovery-dialog') ?? undefined, event);
@@ -13593,6 +13605,21 @@ export class AppComponent implements OnInit, OnDestroy {
       const input = document.querySelector<HTMLInputElement>('.recovery-branch-form input');
       input?.focus();
       input?.select();
+    }, { injector: this.injector });
+  }
+
+  protected cancelRecoveryBranch(): void {
+    const owner = this.recoveryHistoryOwner();
+    const form = document.querySelector<HTMLElement>('.recovery-branch-form');
+    const opener = form?.closest('.recovery-entry')?.querySelector<HTMLButtonElement>('.recovery-actions .primary');
+    this.recoveryBranchEntry.set(null);
+    this.recoveryBranchName.set('');
+    this.recoveryBranchError.set(null);
+    afterNextRender(() => {
+      if (owner && this.isCurrentRecoveryHistory(owner) && !this.recoveryBranchEntry()
+        && this.canRestoreFocusFrom(form) && opener?.isConnected && !opener.disabled) {
+        opener.focus();
+      }
     }, { injector: this.injector });
   }
 

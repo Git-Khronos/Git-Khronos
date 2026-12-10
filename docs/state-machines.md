@@ -2948,6 +2948,9 @@ the repository path and ID, capture/ref query state and focus callbacks.
 Closing invalidates pending reflog and saved-operation capture reads; a stale
 success or failure cannot populate or announce errors in a reopened history. A still-open
 review from another repository reports the mismatch and refuses mutations.
+Escape in a focused inline review cancels it and returns focus to its action
+without closing Recovery History or changing its search. Escape outside an
+inline review dismisses the history.
 The nested discarded-change history remains an independent dialog.
 `operation-recovery.spec.ts`, `discard-recovery.spec.ts`, and
 `deferred-overlay-styles.spec.ts` cover these boundaries.

@@ -297,6 +297,48 @@ test('keeps recovery controls within the dialog at compact desktop sizes', async
   await expect(close).toBeFocused();
 });
 
+test('cancels the focused recovery review before closing Recovery History', async ({ page }) => {
+  await mockRecovery(page);
+  await openRecovery(page);
+  const dialog = page.getByRole('dialog', { name: 'Recovery history' });
+  const search = dialog.getByRole('searchbox');
+  await page.evaluate(() => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    app.git.reflog.set({
+      entries: [{
+        oid: app.git.repository().headOid, selector: 'HEAD@{0}', subject: 'Before reset',
+        authorName: 'Fixture', authorEmail: 'fixture@example.invalid',
+      }], truncated: false,
+    });
+  });
+  await search.fill('Before reset');
+  const create = dialog.getByRole('button', { name: 'Create branch', exact: true });
+  await create.focus();
+  await page.keyboard.press('Enter');
+  const branchName = dialog.getByLabel('New branch name');
+  await expect(branchName).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(branchName).toHaveCount(0);
+  await expect(create).toBeFocused();
+  await expect(search).toHaveValue('Before reset');
+
+  await search.clear();
+  const remove = dialog.getByRole('button', { name: 'Remove capture...' });
+  await remove.focus();
+  await page.keyboard.press('Enter');
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(cancel).toHaveCount(0);
+  await expect(remove).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Main menu', exact: true })).toBeFocused();
+  expect(await page.evaluate(() => (window as any).__operationTest.calls.some(
+    (call: { command: string }) => ['create_branch_at', 'forget_operation_recovery', 'restore_operation_recovery']
+      .includes(call.command)))).toBe(false);
+});
+
 test('keeps reflog branch creation scoped to the reviewed repository', async ({ page }) => {
   await mockRecovery(page);
   await openRecovery(page);

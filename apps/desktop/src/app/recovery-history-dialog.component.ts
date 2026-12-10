@@ -81,7 +81,7 @@ import { TextValueDirective } from './text-value.directive';
                 @if (host.recoveryBranchEntry()?.selector === entry.selector && host.recoveryBranchEntry()?.oid === entry.oid) {
                   <form novalidate class="recovery-branch-form" (submit)="$event.preventDefault(); host.createRecoveryBranch()">
                     <label>New branch name<input name="recoveryBranchName" autocomplete="off" [disabled]="host.git.busy()" [attr.aria-invalid]="host.recoveryBranchError() ? 'true' : null" [attr.aria-describedby]="host.recoveryBranchError() ? 'recovery-branch-error' : null" [gkTextValue]="host.recoveryBranchName()" (gkTextValueChange)="host.recoveryBranchName.set($event); host.recoveryBranchError.set(null)" /></label>
-                    <button type="button" [disabled]="host.git.busy()" (click)="host.recoveryBranchEntry.set(null); host.recoveryBranchName.set(''); host.recoveryBranchError.set(null)">Cancel</button>
+                    <button type="button" [disabled]="host.git.busy()" (click)="host.cancelRecoveryBranch()">Cancel</button>
                     <button class="primary" type="submit" [disabled]="!host.recoveryBranchName().trim() || host.git.busy()">Create at {{ host.shortOid(entry.oid) }}</button>
                     @if (host.recoveryBranchError()) { <p id="recovery-branch-error" class="recovery-branch-error" role="alert">{{ host.recoveryBranchError() }}</p> }
                   </form>
