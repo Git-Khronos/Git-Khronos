@@ -2735,7 +2735,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 const root = process.env.GIT_KHRONOS_PACKAGE_FIXTURE;
 assert.equal(readFileSync(join(root, 'apt-acted'), 'utf8'), 'fixture action only');
-assert.equal(process.argv[2], ${JSON.stringify(f.artifact)});
+const aptArgs = JSON.parse(readFileSync(join(root, 'apt-args.json'), 'utf8'));
+assert.equal(process.argv[2], aptArgs.at(-1));
+assert.deepEqual(readFileSync(process.argv[2]), readFileSync(${JSON.stringify(f.artifact)}));
 if (process.env.GIT_KHRONOS_TEST_INSTALLED_MISMATCH) {
   console.error('Installed fixture payload differs');
   process.exit(1);
@@ -2743,11 +2745,18 @@ if (process.env.GIT_KHRONOS_TEST_INSTALLED_MISMATCH) {
 writeFileSync(join(root, 'installed-checked'), process.argv[2]);
 `);
   await mock('apt-get', `#!/usr/bin/env node
-import { writeFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 const root = process.env.GIT_KHRONOS_PACKAGE_FIXTURE;
 const args = process.argv.slice(2);
 writeFileSync(root + '/apt-args.json', JSON.stringify(args));
+const archive = args.at(-1);
+assert.ok(archive.startsWith('/tmp/git-khronos-apt.'));
+assert.equal(statSync(dirname(archive)).mode & 0o777, 0o711);
+assert.equal(statSync(archive).mode & 0o777, 0o644);
+assert.deepEqual(readFileSync(archive), readFileSync(${JSON.stringify(f.artifact)}));
 const option = args.find(arg => arg.startsWith('DPkg::Pre-Install-Pkgs::='));
 if (process.env.GIT_KHRONOS_TEST_LEGACY_STATUS && args.includes('--no-remove')) process.exit(100);
 if (option) {
@@ -2780,6 +2789,8 @@ writeFileSync(root + '/apt-acted', 'fixture action only');
     assert.equal(result.status === 0, accepted, `${result.error ?? ''}\n${result.stdout}\n${result.stderr}`);
     const args = JSON.parse(await readFile(join(f.root, 'apt-args.json'), 'utf8'));
     assert.equal(args.includes('--no-remove'), status === '');
+    await assert.rejects(stat(dirname(args.at(-1))), { code: 'ENOENT' },
+      'remove the staged package directory after success or refusal');
     const option = args.find(arg => arg.startsWith('DPkg::Pre-Install-Pkgs::='));
     if (status) {
       assert.ok(option);
@@ -2790,7 +2801,7 @@ writeFileSync(root + '/apt-acted', 'fixture action only');
     }
     if (accepted) {
       assert.equal(await readFile(join(f.root, 'apt-acted'), 'utf8'), 'fixture action only');
-      assert.equal(await readFile(join(f.root, 'installed-checked'), 'utf8'), f.artifact);
+      assert.equal(await readFile(join(f.root, 'installed-checked'), 'utf8'), args.at(-1));
       assert.match(result.stdout, /Restart any running instance/);
     }
     else {
@@ -2802,6 +2813,8 @@ writeFileSync(root + '/apt-acted', 'fixture action only');
   const mismatch = run('', '', true);
   assert.notEqual(mismatch.status, 0);
   assert.match(mismatch.stderr, /Installed fixture payload differs/);
+  const mismatchArgs = JSON.parse(await readFile(join(f.root, 'apt-args.json'), 'utf8'));
+  await assert.rejects(stat(dirname(mismatchArgs.at(-1))), { code: 'ENOENT' });
   assert.equal(await readFile(join(f.root, 'apt-acted'), 'utf8'), 'fixture action only');
   await assert.rejects(stat(join(f.root, 'installed-checked')), { code: 'ENOENT' });
   assert.doesNotMatch(mismatch.stdout, /Restart any running instance/);

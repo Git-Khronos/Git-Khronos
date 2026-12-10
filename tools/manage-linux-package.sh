@@ -252,7 +252,7 @@ installed_status() {
 }
 
 install_package() {
-  local mode="$1" package_file legacy_status transition_directory guard
+  local mode="$1" package_file legacy_status staged_package guard
   if [[ "$mode" == simulate && -n "${2:-}" ]]; then
     package_file="$(realpath -e -- "$2")" || fail "the selected Debian package does not exist."
     [[ -f "$package_file" && "$package_file" == *.deb ]] || fail "select a regular .deb archive."
@@ -261,12 +261,22 @@ install_package() {
     printf 'Previewing the selected archive (not verifying release provenance):\n  %s\n' "$package_file"
   else
     package_file="$(latest_package)"
-    verify_package "$package_file"
+    if [[ "$mode" == simulate ]]; then verify_package "$package_file"; fi
   fi
   require_apt
   if [[ "$mode" == simulate ]]; then
     printf 'APT dry run only; no system packages will change.\n'
   else
+    # APT reads local archives as _apt. Don't widen access to the checkout
+    # or disable the sandbox. Make only this copy readable, and verify the
+    # actual bytes APT and the post-install check will use.
+    cleanup_directory="$(mktemp -d /tmp/git-khronos-apt.XXXXXX)"
+    trap cleanup_temporary_directory EXIT
+    staged_package="${cleanup_directory}/${package_file##*/}"
+    install -m 0644 -- "$package_file" "$staged_package"
+    (verify_package "$staged_package" >/dev/null)
+    chmod 0711 -- "$cleanup_directory"
+    printf 'Verified Debian package:\n  %s\n' "$package_file"
     printf 'Installing %s system-wide from:\n  %s\n' "$package_name" "$package_file"
   fi
   legacy_status="$(dpkg-query --show --showformat='${db:Status-Status}' git-khronos-desktop 2>/dev/null || true)"
@@ -279,14 +289,8 @@ install_package() {
         apt-get install --simulate --reinstall -o 'APT::Get::Assume-Yes=false' "$package_file"
         return
       fi
-      # A unique command path prevents protocol options from changing any of
-      # the machine's existing APT hooks. /tmp gives this command a space-free
-      # path even when the checkout or TMPDIR contains spaces. The symlink's
-      # executable target remains the reviewed repository script.
-      transition_directory="$(mktemp -d /tmp/git-khronos-apt-guard.XXXXXX)"
-      cleanup_directory="$transition_directory"
-      trap cleanup_temporary_directory EXIT
-      guard="${transition_directory}/check"
+      # A unique space-free hook path does not change existing APT hooks.
+      guard="${cleanup_directory}/check"
       ln -s -- "${script_dir}/guard-linux-package-transition.sh" "$guard"
       printf 'Replacing the legacy git-khronos-desktop package. Review APT\047s transaction before confirming.\n'
       run_as_root apt-get install --reinstall \
@@ -294,19 +298,19 @@ install_package() {
         -o "DPkg::Tools::Options::${guard}::Version=2" \
         -o "DPkg::Tools::Options::${guard}::InfoFD=0" \
         -o "APT::Get::Assume-Yes=false" \
-        "$package_file"
-      trap - EXIT
-      cleanup_temporary_directory
+        "$staged_package"
       ;;
     *)
       if [[ "$mode" == simulate ]]; then
         apt-get install --simulate --reinstall --no-remove "$package_file"
         return
       fi
-      run_as_root apt-get install --reinstall --no-remove "$package_file"
+      run_as_root apt-get install --reinstall --no-remove "$staged_package"
       ;;
   esac
-  installed_status "$package_file"
+  installed_status "$staged_package"
+  cleanup_temporary_directory
+  trap - EXIT
   printf '\nStart Git Khronos from the application menu or run git-khronos. Restart any running instance to use this build.\n'
 }
 
