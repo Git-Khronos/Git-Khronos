@@ -3,7 +3,7 @@ import type { DiscardPreview, DiscardRecovery } from '@git-khronos/contracts';
 import { displayRecoveryPath } from './discard-recovery-display';
 
 export interface PendingFileAction {
-  kind: 'discard' | 'discard-bulk' | 'recover-discard' | 'forget-discard' | 'discard-hunk' | 'discard-lines' | 'ignore' | 'restore-commit';
+  kind: 'discard' | 'discard-bulk' | 'recover-discard' | 'forget-discard' | 'discard-hunk' | 'discard-lines' | 'stash-hunk' | 'ignore' | 'restore-commit';
   path: string;
   untracked: boolean;
   oid?: string;
@@ -13,6 +13,7 @@ export interface PendingFileAction {
   hunkIndex?: number;
   lineIndices?: number[];
   expectedPatch?: string;
+  stashCheckout?: { headOid: string; branch: string | null };
   preview?: DiscardPreview;
   repositoryId?: string;
   recovery?: DiscardRecovery;

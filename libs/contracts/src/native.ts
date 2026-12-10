@@ -599,7 +599,7 @@ export type SubmoduleTrackingBranchChange = { path: string; expectedTrackingBran
 export type SubmoduleTrackingBranchResult = { path: string; name: string; previousTrackingBranch: string | null; trackingBranch: string | null }
 export type SubmoduleUrlSync = { path: string; expectedDeclaredUrl: string; expectedRegisteredUrl: string }
 export type SubmoduleUrlSyncResult = { path: string; name: string; previousRegisteredUrl: string; registeredUrl: string; remoteName: string | null; previousRemoteUrl: string | null; remoteUrl: string | null }
-export type SystemInfo = { appVersion: string; gitVersion: string | null; gitSupported: boolean; minimumGitVersion: string; windowsSubsystemForLinux: boolean; windowsInteropAvailable: boolean; repositoryFileCreationAvailable: boolean; repositoryFileMoveAvailable: boolean }
+export type SystemInfo = { appVersion: string; gitVersion: string | null; gitSupported: boolean; minimumGitVersion: string; windowsSubsystemForLinux: boolean; windowsInteropAvailable: boolean; repositoryFileCreationAvailable: boolean; repositoryFileMoveAvailable: boolean; stashHunkAvailable: boolean }
 export type SystemMailDeliveryReview = { token: string; envelope: MailDeliveryEnvelope }
 export type Tag = { fullName: string; name: string; oid: string }
 export type TagDetails = { name: string; oid: string; annotated: boolean; message: string | null; taggerName: string | null; taggerEmail: string | null; taggedAt: string | null }
@@ -817,6 +817,7 @@ export const transport_reference: (args: { repoId: string; request: ReferenceTra
 export const rename_reference: (args: { repoId: string; request: ReferenceRename; operationId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("rename_reference");
 export const preview_remote_tag: (args: { repoId: string; remote: string; name: string; operationId: string }) => Promise<string> = /* @__PURE__ */ __bindCommand__("preview_remote_tag");
 export const stash_selected: (args: { repoId: string; options: StashOptions; expectedHeadOid?: string | null }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("stash_selected");
+export const stash_hunk: (args: { repoId: string; path: string; hunkIndex: number; expectedPatch: string; expectedHeadOid: string; expectedBranch?: string | null }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("stash_hunk");
 export const review_stash_overlap: (args: { repoId: string; reference: string; expectedOid: string }) => Promise<StashOverlapReview> = /* @__PURE__ */ __bindCommand__("review_stash_overlap");
 export const apply_stash_options: (args: { repoId: string; reference: string; expectedOid: string; restoreIndex: boolean }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("apply_stash_options");
 export const apply_stashed_file: (args: { repoId: string; reference: string; expectedOid: string; path: string; previousPath?: string | null }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("apply_stashed_file");
@@ -1137,6 +1138,7 @@ export type CommandMap = {
   rename_reference: typeof rename_reference;
   preview_remote_tag: typeof preview_remote_tag;
   stash_selected: typeof stash_selected;
+  stash_hunk: typeof stash_hunk;
   review_stash_overlap: typeof review_stash_overlap;
   apply_stash_options: typeof apply_stash_options;
   apply_stashed_file: typeof apply_stashed_file;

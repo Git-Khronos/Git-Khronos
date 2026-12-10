@@ -374,9 +374,13 @@ async function openOverlapReview(page: Page) {
 }
 
 async function holdOverlapReviews(page: Page) {
-  return page.evaluate(() => {
+  const args = await page.evaluate(() => {
     const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
     const repo = git.repository();
+    // Model checkout refreshes explicitly. Chromium focus and visibility events
+    // can otherwise invalidate the held response at arbitrary times.
+    (window as any).__refreshOverlapStatus = git.refreshStatusInBackground.bind(git);
+    git.refreshStatusInBackground = async () => false;
     const bridge = (window as any).__TAURI_INTERNALS__;
     const original = bridge.invoke;
     (window as any).__overlapRequests = [];
@@ -388,6 +392,11 @@ async function holdOverlapReviews(page: Page) {
     };
     return { repoId: repo.id, reference: repo.stashes[0].reference, expectedOid: repo.stashes[0].oid };
   });
+  await expect.poll(() => page.evaluate(() => {
+    const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    return git.liveRefreshes.size;
+  })).toBe(0);
+  return args;
 }
 
 async function replyOverlap(page: Page, index: number, reply: StashOverlapReview) {
@@ -464,12 +473,16 @@ test('a checkout status refresh invalidates an in-flight overlap review without 
   const { dialog, button, region } = await openOverlapReview(page);
   await button.click();
   await expect.poll(() => page.evaluate(() => (window as any).__overlapRequests.length)).toBe(1);
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
     const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
-    git.repositories.update((repos: any[]) => repos.map(repo => repo.id === git.activeRepositoryId() ? {
-      ...repo, status: { ...repo.status, unstaged: repo.status.unstaged + 1, entryCount: repo.status.entryCount + 1,
-        entries: [...repo.status.entries, { path: 'changed-during-review.txt', indexStatus: ' ', worktreeStatus: 'M', conflicted: false }] },
-    } : repo));
+    const status = git.repository().status;
+    const bridge = (window as any).__TAURI_INTERNALS__;
+    const original = bridge.invoke;
+    bridge.invoke = (command: string, args: unknown) => command === 'refresh_repository_status'
+      ? Promise.resolve({ ...status, unstaged: status.unstaged + 1, entryCount: status.entryCount + 1,
+        entries: [...status.entries, { path: 'changed-during-review.txt', indexStatus: ' ', worktreeStatus: 'M', conflicted: false }] })
+      : original(command, args);
+    await (window as any).__refreshOverlapStatus(git.activeRepositoryId(), true);
   });
   const reply = { stashOid: args.expectedOid, stagedPaths: [], untrackedPaths: [], incomplete: false };
   await replyOverlap(page, 0, { ...reply, unstagedPaths: ['obsolete result.txt'] });

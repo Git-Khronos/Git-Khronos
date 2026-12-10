@@ -80,6 +80,8 @@
       <p>{{ action.untracked ? 'Delete this untracked file from disk.' : 'Replace the working copy with the staged version.' }} A recovery capture must be saved before discarding. Use Undo or Recovery History to restore it.</p>
     } @else if (action.kind === 'discard-hunk') {
       <p>Discard only the selected hunk from the working copy. Other staged and unstaged changes remain intact, and Undo can restore it.</p>
+    } @else if (action.kind === 'stash-hunk') {
+      <p>Save hunk {{ (action.hunkIndex ?? 0) + 1 }} to Stashes before removing it from the working file. Other changes and the index are left alone.</p>
     } @else if (action.kind === 'discard-lines') {
       <p>Discard {{ action.lineIndices?.length ?? 0 }} selected changed lines from the working copy. Other changes remain intact, and Undo can restore them.</p>
     } @else if (action.kind === 'restore-commit') {

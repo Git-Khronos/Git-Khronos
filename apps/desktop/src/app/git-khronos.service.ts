@@ -544,6 +544,7 @@ export class GitKhronosService implements OnDestroy {
         windowsInteropAvailable: false,
         repositoryFileCreationAvailable: false,
         repositoryFileMoveAvailable: false,
+        stashHunkAvailable: false,
       });
       const activeWorkspace = this.activeWorkspace();
       const shouldShowPreview = activeWorkspace?.id === DEFAULT_WORKSPACE_ID
@@ -2731,6 +2732,19 @@ export class GitKhronosService implements OnDestroy {
 
   async stashSelected(options: StashOptions, expectedHeadOid: string): Promise<boolean> {
     return await this.mutate('stash_selected', 'Saving selected changes…', 'Selected changes stashed', { options, expectedHeadOid }) === 'success';
+  }
+
+  async stashHunk(path: string, hunkIndex: number, expectedPatch: string, expectedHeadOid: string, expectedBranch: string | null): Promise<boolean> {
+    const repositoryId = this.activeRepositoryId();
+    const checkout = this.activeCheckoutScope();
+    const request = this.workingTreeRequest;
+    const result = await this.mutate('stash_hunk', 'Saving hunk…', 'Hunk saved to Stashes', {
+      path, hunkIndex, expectedPatch, expectedHeadOid, expectedBranch,
+    });
+    if (result === 'success' && checkout === this.activeCheckoutScope()) {
+      await this.refreshWorkingTreeSelection(repositoryId, path, false, request + 1);
+    }
+    return result === 'success';
   }
 
   async applyStashOptions(reference: string, expectedOid: string, restoreIndex: boolean): Promise<boolean> {

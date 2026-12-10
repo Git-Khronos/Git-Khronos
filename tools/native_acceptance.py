@@ -2473,7 +2473,7 @@ def main():
                 repository, repo_id = stash_review_workflows(driver, fixtures, report)
             elif args.suite == "stash-selection":
                 from native_stash_review_scenarios import (
-                    stash_apply_collision_scope, stash_large_literal_selection, stash_selection_pagination,
+                    stash_apply_collision_scope, stash_hunk_scope, stash_large_literal_selection, stash_selection_pagination,
                     stash_selection_scope, stash_untracked_whole_checkout,
                 )
                 stash_large_literal_selection(driver, fixtures, report)
@@ -2481,9 +2481,10 @@ def main():
                 stash_selection_pagination(driver, fixtures, report)
                 stash_selection_scope(driver, fixtures, report)
                 stash_apply_collision_scope(driver, fixtures, report)
-                repository, repo_id = stash_apply_collision_scope(
+                stash_apply_collision_scope(
                     driver, fixtures, report, saved_as_tracked=True,
                 )
+                repository, repo_id = stash_hunk_scope(driver, fixtures, report)
             elif args.suite == "stash-clear":
                 from native_scenarios import clear_stash_stack_preserves_every_object
                 repository, repo_id = clear_stash_stack_preserves_every_object(driver, fixtures, report)

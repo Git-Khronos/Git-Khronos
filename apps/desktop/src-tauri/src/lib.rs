@@ -282,6 +282,7 @@ struct SystemInfo {
     windows_interop_available: bool,
     repository_file_creation_available: bool,
     repository_file_move_available: bool,
+    stash_hunk_available: bool,
 }
 
 #[derive(Serialize, specta::Type)]
@@ -313,6 +314,7 @@ fn system_info() -> SystemInfo {
         windows_interop_available: windows_launcher::interop_available(),
         repository_file_creation_available: cfg!(windows),
         repository_file_move_available: git_khronos_git_core::file_move::AVAILABLE,
+        stash_hunk_available: cfg!(all(target_os = "linux", target_arch = "x86_64")),
     }
 }
 
@@ -5371,6 +5373,7 @@ macro_rules! desktop_commands {
             reference_commands::rename_reference,
             reference_commands::preview_remote_tag,
             stash_commands::stash_selected,
+            stash_commands::stash_hunk,
             stash_commands::review_stash_overlap,
             stash_commands::apply_stash_options,
             stash_commands::apply_stashed_file,

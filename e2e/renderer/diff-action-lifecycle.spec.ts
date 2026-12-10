@@ -1,9 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 
-async function prepare(page: Page, untrackedPath?: string): Promise<void> {
+async function prepare(page: Page, untrackedPath?: string, trackedPath = 'file.txt'): Promise<void> {
   await page.goto('/');
   await expect(page.locator('.commit-row').first()).toBeVisible();
-  await page.evaluate(async untrackedPath => {
+  await page.evaluate(async ({ untrackedPath, trackedPath }) => {
     const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
     const git = app.git;
     const original = git.repository();
@@ -11,11 +11,11 @@ async function prepare(page: Page, untrackedPath?: string): Promise<void> {
       ? { ...original.status, staged: 0, unstaged: 0, untracked: 1, conflicted: 0, entryCount: 1,
           entries: [{ path: untrackedPath, indexStatus: '?', worktreeStatus: '?', conflicted: false }] }
       : { ...original.status, staged: 0, unstaged: 2, untracked: 0, conflicted: 0, entryCount: 2,
-          entries: ['file.txt', 'new.txt'].map(path => ({ path, indexStatus: ' ', worktreeStatus: 'M', conflicted: false })) };
+          entries: [trackedPath, 'new.txt'].map(path => ({ path, indexStatus: ' ', worktreeStatus: 'M', conflicted: false })) };
     const repository = { ...original, status };
     git.repositories.set([repository, { ...repository, id: 'other-diff', path: '/fixture/other-diff' }]);
-    git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer test' }));
-    const patch = 'diff --git a/file.txt b/file.txt\n--- a/file.txt\n+++ b/file.txt\n@@ -1,2 +1,2 @@\n-old\n+new\n keep\n';
+    git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer test', stashHunkAvailable: true }));
+    const patch = `diff --git a/${trackedPath} b/${trackedPath}\n--- a/${trackedPath}\n+++ b/${trackedPath}\n@@ -1,2 +1,2 @@\n-old\n+new\n keep\n`;
     const state: any = { app, git, repository, patch, calls: [], outcome: 'success' };
     (window as any).__diffAction = state;
     (window as any).__TAURI_INTERNALS__ = { invoke: (command: string, args: any) => {
@@ -60,11 +60,72 @@ async function prepare(page: Page, untrackedPath?: string): Promise<void> {
     } };
     app.selectWip();
     if (!untrackedPath) {
-      await app.inspectWorkingTreeFile('file.txt', false);
+      await app.inspectWorkingTreeFile(trackedPath, false);
       app.toggleDiffLineSelection({ hunkIndex: 0, changeIndices: [0] });
     }
-  }, untrackedPath);
+  }, { untrackedPath, trackedPath });
 }
+
+test('stash hunk keeps its captured patch and checkout and supports keyboard cancellation', async ({ page }) => {
+  await prepare(page);
+  await page.locator('[data-diff-mode="hunk"]').click();
+  const action = page.getByRole('button', { name: 'Stash Hunk 1', exact: true });
+  const dialog = page.getByRole('alertdialog', { name: 'file.txt' });
+  const state = () => page.evaluate(() => {
+    const { repository, patch, calls } = (window as any).__diffAction;
+    return {
+      expected: { repoId: repository.id, path: 'file.txt', hunkIndex: 0, expectedPatch: patch,
+        expectedHeadOid: repository.headOid, expectedBranch: repository.status.branch },
+      calls: calls.filter((call: any) => call.command === 'stash_hunk').map((call: any) => call.args),
+    };
+  });
+  await action.focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(action).toBeFocused();
+  expect((await state()).calls).toEqual([]);
+
+  await action.click();
+  await expect(dialog).toContainText('Save hunk 1 to Stashes before removing it');
+  await dialog.getByRole('button', { name: 'Save to Stashes' }).click();
+  await expect.poll(async () => (await state()).calls.length).toBe(1);
+  const { calls, expected } = await state();
+  expect(calls).toEqual([expected]);
+});
+
+test('stash hunk review cannot follow a branch change at the same commit', async ({ page }) => {
+  await prepare(page);
+  await page.locator('[data-diff-mode="hunk"]').click();
+  await page.getByRole('button', { name: 'Stash Hunk 1', exact: true }).click();
+  const result = await page.evaluate(async () => {
+    const { app, git, calls } = (window as any).__diffAction;
+    const review = app.pendingFileAction();
+    const repo = git.repository();
+    git.repositories.update((repos: any[]) => repos.map(entry => entry.id === repo.id
+      ? { ...entry, status: { ...entry.status, branch: 'another-branch-at-the-same-tip' } }
+      : entry));
+    await app.confirmFileAction(review);
+    return calls.some((call: any) => call.command === 'stash_hunk');
+  });
+  expect(result).toBe(false);
+  await expect(page.getByRole('alertdialog', { name: 'file.txt' })).toBeHidden();
+});
+
+test('a nested hunk review dispatches its literal path and patch', async ({ page }) => {
+  const path = 'packages/core/file.txt';
+  await prepare(page, undefined, path);
+  await page.locator('[data-diff-mode="hunk"]').click();
+  await page.getByRole('button', { name: 'Stash Hunk 1', exact: true }).click();
+  const dialog = page.getByRole('alertdialog', { name: path });
+  await expect(dialog).toContainText('Save hunk 1 to Stashes before removing it');
+  await dialog.getByRole('button', { name: 'Save to Stashes' }).click();
+  const dispatched = () => page.evaluate(() => (window as any).__diffAction.calls
+    .filter((call: any) => call.command === 'stash_hunk').map((call: any) => call.args));
+  await expect.poll(dispatched).toEqual([expect.objectContaining({ path, hunkIndex: 0,
+    expectedPatch: expect.stringContaining(`+++ b/${path}\n`),
+  })]);
+});
 
 for (const action of ['discard', 'ignore', 'restore-commit']) {
   test(`file confirmation ${action} stays bound to its original repository`, async ({ page }) => {

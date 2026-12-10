@@ -2101,6 +2101,10 @@ creating a stash or changing staged entries or files. The UI then selects all
 eligible files, switches to staged-only, and confirms. Independent Git reads
 check that only the staged file was saved and that the unstaged and untracked
 neighbours stayed unchanged.
+The same suite exercises **Stash Hunk** through trusted inputs. It cancels
+once with Escape, then confirms the second hunk of a nested two-hunk file and checks
+the stored Git tree, remaining hunk, untouched sibling files, index entries,
+and unchanged HEAD.
 The exact-artifact Ubuntu 24.04 CI job also runs this suite.
 
 ## Focused patch export

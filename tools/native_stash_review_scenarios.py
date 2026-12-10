@@ -7,6 +7,56 @@ from native_setup_keyboard_scenarios import _chord
 from native_worktree_scenarios import checkout_footprint
 
 
+def stash_hunk_scope(driver, fixtures, report):
+    from native_acceptance import open_ui
+
+    repository = fixtures.repository('stash-hunk-scope', commits=1)
+    relative = 'packages/core/fixture.txt'
+    edited = repository / relative
+    other = repository / 'other.txt'
+    untracked = repository / 'untracked.txt'
+    base = ''.join(f'line {number:02}\n' for number in range(1, 25))
+    sibling = base.replace('line 03', 'keep this edit')
+    edited.parent.mkdir(parents=True)
+    edited.write_text(base)
+    other.write_text('base for other file\n')
+    fixtures.git(repository, 'add', '--', relative, other.name)
+    fixtures.git(repository, 'commit', '-qm', 'Prepare granular stash')
+    edited.write_text(sibling.replace('line 22', 'save this edit'))
+    other.write_text('staged separately\n')
+    fixtures.git(repository, 'add', '--', other.name)
+    untracked.write_text('leave this file alone\n')
+    index_entries = fixtures.git(repository, 'ls-files', '--stage')
+    head = fixtures.git(repository, 'rev-parse', 'HEAD')
+    repo_id = open_ui(driver, repository)
+    driver.click_visible('.wip-nav')
+    driver.click_visible(f'[aria-label="View changes in {relative}"]')
+    driver.click_visible('[data-diff-mode="hunk"]')
+    action = '[aria-label="Stash Hunk 2"]'
+    driver.click_scrolled_text(action, 'Stash Hunk', wait_for_ready=True)
+    driver.wait("return document.activeElement?.matches('[data-file-dialog-cancel]');")
+    driver.key('\ue00c')
+    driver.wait("return !document.querySelector('#file-confirmation-operation');")
+    assert not fixtures.git(repository, 'stash', 'list')
+    assert edited.read_text() == sibling.replace('line 22', 'save this edit')
+
+    driver.click_scrolled_text(action, 'Stash Hunk', wait_for_ready=True)
+    driver.click_scrolled_text('.confirmation-dialog .confirm-action', 'Save to Stashes', wait_for_ready=True)
+    driver.wait("return document.querySelector('.activity-status')?.textContent.includes('Hunk saved to Stashes');")
+    assert edited.read_text() == sibling
+    assert other.read_text() == 'staged separately\n'
+    assert untracked.read_text() == 'leave this file alone\n'
+    assert fixtures.git(repository, 'rev-parse', 'HEAD') == head
+    assert fixtures.git(repository, 'ls-files', '--stage') == index_entries
+    assert fixtures.git(repository, 'diff', '--name-only', 'stash@{0}^1', 'stash@{0}').strip() == relative
+    assert fixtures.git(repository, 'show', f'stash@{{0}}:{relative}').splitlines() == (
+        base.replace('line 22', 'save this edit').splitlines()
+    )
+    report['scenarios'].append('native-nested-hunk-stash-keeps-other-hunks-index-and-untracked-files')
+
+    return repository, repo_id
+
+
 def stash_requires_initial_commit(driver, fixtures, report):
     from native_acceptance import restore_ui
 

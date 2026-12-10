@@ -2985,6 +2985,14 @@ export class AppComponent implements OnInit, OnDestroy {
     return diff?.previousPath ? null : diff;
   });
 
+  protected readonly stashHunkAvailable = computed(() => {
+    const diff = this.selectableWorkingTreeDiff();
+    return !!this.git.systemInfo()?.stashHunkAvailable && !!this.git.repository()?.headOid
+      && !!diff && !diff.staged && !diff.truncated
+      && this.unstagedEntries().some(entry => entry.path === diff.path
+        && entry.indexStatus === ' ' && entry.worktreeStatus === 'M');
+  });
+
   protected readonly activeDiffLabel = computed(() => {
     const workingTree = this.git.workingTreeFileDiff();
     if (this.changesOpen() && workingTree) return workingTree.staged ? 'Staged Changes' : 'Unstaged Changes';
@@ -11002,6 +11010,8 @@ export class AppComponent implements OnInit, OnDestroy {
     panelWidth: this.panelWidth.bind(this),
     reloadWorkingTreeDiff: this.reloadWorkingTreeDiff.bind(this),
     requestDiscardHunk: this.requestDiscardHunk.bind(this),
+    stashHunkAvailable: this.stashHunkAvailable,
+    requestStashHunk: this.requestStashHunk.bind(this),
     requestDiscardSelectedDiffLines: this.requestDiscardSelectedDiffLines.bind(this),
     selectDiffFile: this.selectDiffFile.bind(this),
     setDiffPreference: this.setDiffPreference.bind(this),
@@ -14912,6 +14922,20 @@ export class AppComponent implements OnInit, OnDestroy {
     });
   }
 
+  protected requestStashHunk(path: string, hunkIndex: number): void {
+    const diff = this.selectableWorkingTreeDiff();
+    const repository = this.git.repository();
+    if (!this.stashHunkAvailable() || !diff || diff.path !== path || !repository?.headOid || this.git.busy()) return;
+    this.openFileConfirmation({
+      kind: 'stash-hunk',
+      path,
+      untracked: false,
+      hunkIndex,
+      expectedPatch: diff.patch,
+      stashCheckout: { headOid: repository.headOid, branch: repository.status.branch },
+    });
+  }
+
   protected async requestIgnoreFile(patternKind: 'file' | 'extension' | 'directory'): Promise<void> {
     const menu = this.fileContextMenu();
     if (!menu || menu.staged || menu.renameSource !== undefined) return;
@@ -14988,6 +15012,10 @@ export class AppComponent implements OnInit, OnDestroy {
     } else if (action.kind === 'discard' && action.preview) {
       await this.git.discardPrepared(action.preview, action.repositoryId,
         action.untracked ? 'Discard Untracked File' : 'Discard Changes');
+      this.restoreDiscardFocus(action.checkout, generation, returnFocus);
+    } else if (action.kind === 'stash-hunk' && action.hunkIndex !== undefined && action.expectedPatch && action.stashCheckout) {
+      const { headOid, branch } = action.stashCheckout;
+      await this.applyDiffChange(() => this.git.stashHunk(action.path, action.hunkIndex!, action.expectedPatch!, headOid, branch));
       this.restoreDiscardFocus(action.checkout, generation, returnFocus);
     } else if (action.kind === 'discard-hunk' && action.hunkIndex !== undefined) {
       await this.applyDiffChange(() => this.git.applyWorkingTreeHunk(action.path, false, action.hunkIndex!, 'discard', action.expectedPatch));

@@ -1341,41 +1341,52 @@ pub fn prepare_partial_discard_with_preview(
                 "Partial discard is available only for worktree-root files. Files in subdirectories cannot be safely changed because their parent directories may move outside the worktree.",
             ));
         }
-        let mut plan = prepare_discard(path, Some(vec![file.to_owned()]))?;
-        if plan.preview.untracked > 0 {
+        prepare_guarded_text_selection(path, file, hunk_index, lines, expected_patch)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn prepare_guarded_text_selection(
+    path: &Path,
+    file: &str,
+    hunk_index: usize,
+    lines: Option<&[usize]>,
+    expected_patch: Option<&str>,
+) -> Result<DiscardPlan, AppError> {
+    let mut plan = prepare_discard(path, Some(vec![file.to_owned()]))?;
+    if plan.preview.untracked > 0 {
+        return Err(AppError::new(
+            "untrackedPartialDiscardUnsupported",
+            "An untracked file cannot be changed by individual hunk or line.",
+            None,
+        ));
+    }
+    let rooted = plan.boundary.root_path();
+    let patch = safe_selection_patch(&rooted, file, expected_patch)?;
+    let selected = if let Some(lines) = lines {
+        if lines.is_empty() || lines.len() > 10_000 {
             return Err(AppError::new(
-                "untrackedPartialDiscardUnsupported",
-                "Discard an untracked file as a whole, not as individual changes.",
+                "invalidLineSelection",
+                "Select at least one changed line.",
                 None,
             ));
         }
-        let rooted = plan.boundary.root_path();
-        let patch = safe_selection_patch(&rooted, file, expected_patch)?;
-        let selected = if let Some(lines) = lines {
-            if lines.is_empty() || lines.len() > 10_000 {
-                return Err(AppError::new(
-                    "invalidLineSelection",
-                    "Select at least one changed line.",
-                    None,
-                ));
-            }
-            select_patch_lines_with_context(&patch, hunk_index, lines, true)?
-        } else {
-            select_patch_hunk(&patch, hunk_index)?
-        };
-        let before = read_guarded_file(&plan.boundary.root, file)?;
-        let after = reverse_text_selection(&before, &selected)?;
-        plan.mutation_patch = encode_guarded_capture(
-            &[GuardedChange {
-                path: file.to_owned(),
-                before,
-                after,
-            }],
-            selected.as_bytes(),
-        )?;
-        plan.selection_preview = Some((file.to_owned(), patch));
-        Ok(plan)
-    }
+        select_patch_lines_with_context(&patch, hunk_index, lines, true)?
+    } else {
+        select_patch_hunk(&patch, hunk_index)?
+    };
+    let before = read_guarded_file(&plan.boundary.root, file)?;
+    let after = reverse_text_selection(&before, &selected)?;
+    plan.mutation_patch = encode_guarded_capture(
+        &[GuardedChange {
+            path: file.to_owned(),
+            before,
+            after,
+        }],
+        selected.as_bytes(),
+    )?;
+    plan.selection_preview = Some((file.to_owned(), patch));
+    Ok(plan)
 }
 
 #[cfg(target_os = "linux")]
@@ -2350,11 +2361,20 @@ pub fn execute_discard(path: &Path, plan: &DiscardPlan) -> Result<String, AppErr
 fn execute_discard_with_hook(
     path: &Path,
     plan: &DiscardPlan,
+    hook: impl FnMut(DiscardStep, &Path),
+) -> Result<String, AppError> {
+    execute_discard_with_publication(path, plan, hook, || Ok(()))
+}
+
+fn execute_discard_with_publication(
+    path: &Path,
+    plan: &DiscardPlan,
     mut hook: impl FnMut(DiscardStep, &Path),
+    publish: impl FnOnce() -> Result<(), AppError>,
 ) -> Result<String, AppError> {
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (path, plan, &mut hook);
+        let _ = (path, plan, &mut hook, publish);
         return Err(unsafe_discard(
             "Safe discard is not yet available on this operating system.",
         ));
@@ -2434,6 +2454,7 @@ fn execute_discard_with_hook(
         require_capture_fingerprint(&capture, &fingerprint)?;
         require_capture_fingerprint(&backup, &fingerprint)?;
         hook(DiscardStep::BeforeApply, &capture);
+        publish()?;
         apply_guarded_changes(
         &plan.boundary,
         &directory_guard,
@@ -2465,6 +2486,216 @@ fn execute_discard_with_hook(
             )
         })?;
         Ok(id)
+    }
+}
+
+pub fn stash_reviewed_hunk(
+    path: &Path,
+    file: &str,
+    hunk_index: usize,
+    expected_patch: &str,
+    expected_head: &str,
+    expected_branch: Option<&str>,
+) -> Result<(), AppError> {
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (
+            path,
+            file,
+            hunk_index,
+            expected_patch,
+            expected_head,
+            expected_branch,
+        );
+        Err(unsafe_discard(
+            "Stashing individual hunks is not available on this operating system.",
+        ))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let stale_checkout = || {
+            AppError::new(
+                "staleStashCheckout",
+                "The checkout changed after this hunk was reviewed.",
+                Some("Open a new diff in the current checkout."),
+            )
+        };
+        validate_commit_oid(expected_head)?;
+        if !guarded_leaf(file) && !cfg!(target_arch = "x86_64") {
+            return Err(unsafe_discard(
+                "Stashing a hunk in a subdirectory requires the guarded x86-64 worktree writer.",
+            ));
+        }
+        let plan =
+            prepare_guarded_text_selection(path, file, hunk_index, None, Some(expected_patch))?;
+        let branch = expected_branch
+            .map_or_else(Vec::new, |name| format!("refs/heads/{name}\n").into_bytes());
+        if plan.checkout != (branch, format!("{expected_head}\n").into_bytes()) {
+            return Err(stale_checkout());
+        }
+        let patch = select_patch_hunk(expected_patch, hunk_index)?;
+        if patch
+            .lines()
+            .take_while(|line| !line.starts_with("@@ "))
+            .any(|line| line.starts_with("old mode ") || line.starts_with("new mode "))
+        {
+            return Err(AppError::new(
+                "stashHunkModeChanged",
+                "A hunk cannot be stashed separately from a file mode change.",
+                Some("Stash the entire file instead."),
+            ));
+        }
+
+        let rooted = plan.boundary.root_path();
+        let staged = inspect_git(
+            &rooted,
+            &[
+                "--no-replace-objects",
+                "--literal-pathspecs",
+                "diff",
+                "--cached",
+                "--quiet",
+                "--no-renames",
+                "--no-ext-diff",
+                "--no-textconv",
+                expected_head,
+                "--",
+                file,
+            ],
+        )?;
+        if staged.status.code() == Some(1) {
+            return Err(AppError::new(
+                "stashHunkHasStagedChanges",
+                "This file also has staged changes.",
+                Some("Unstage the file or stash the entire file instead."),
+            ));
+        }
+        ensure_success("check the hunk against the committed file", &staged)?;
+
+        let scratch = isolated_git::IsolatedGit::new("stash-hunk").map_err(io_error)?;
+        let index = scratch.path().join("index");
+        let git_dir = descriptor_path(&plan.boundary.git_directory);
+        let git = |args: &[&str], input: &[u8], action: &str| {
+            let mut command = vec![
+                "--no-replace-objects",
+                "-c",
+                "core.splitIndex=false",
+                "-c",
+                "core.sparseCheckout=false",
+                "-c",
+                "index.sparse=false",
+                "-c",
+                "apply.ignoreWhitespace=no",
+            ];
+            command.extend_from_slice(args);
+            let output = run_git_with_input_environment(
+                &rooted,
+                &command,
+                input,
+                &[
+                    ("GIT_INDEX_FILE", index.as_os_str()),
+                    ("GIT_DIR", git_dir.as_os_str()),
+                    ("GIT_WORK_TREE", rooted.as_os_str()),
+                    ("GIT_NO_LAZY_FETCH", std::ffi::OsStr::new("1")),
+                    ("GIT_ALLOW_PROTOCOL", std::ffi::OsStr::new("")),
+                ],
+            )?;
+            ensure_success(action, &output)?;
+            Ok::<_, AppError>(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        };
+        // A stash's second parent records the staged tree, which is unchanged
+        // for this operation. The private index starts from HEAD, not the live index.
+        git(
+            &["read-tree", expected_head],
+            &[],
+            "prepare the hunk stash index",
+        )?;
+        let index_tree = git(&["write-tree"], &[], "write the hunk stash base tree")?;
+        git(
+            &["apply", "--cached", "--whitespace=nowarn", "-"],
+            patch.as_bytes(),
+            "apply the hunk to the private stash index",
+        )?;
+        let worktree = git(&["write-tree"], &[], "write the selected hunk tree")?;
+        if worktree == index_tree {
+            return Err(AppError::new(
+                "emptyStashSelection",
+                "The selected hunk has no changes to stash.",
+                None,
+            ));
+        }
+        let message = format!("Stash hunk: {file}");
+        let index_commit = git(
+            &[
+                "commit-tree",
+                &index_tree,
+                "--no-gpg-sign",
+                "-p",
+                expected_head,
+                "-m",
+                "Index unchanged",
+            ],
+            &[],
+            "create the hunk stash index commit",
+        )?;
+        let stash = git(
+            &[
+                "commit-tree",
+                &worktree,
+                "--no-gpg-sign",
+                "-p",
+                expected_head,
+                "-p",
+                &index_commit,
+                "-m",
+                &message,
+            ],
+            &[],
+            "create the hunk stash commit",
+        )?;
+        let validate = || {
+            let index = inspect_git(&rooted, &["ls-files", "--stage", "-z"])?;
+            ensure_success("recheck the index before removing the hunk", &index)?;
+            if discard_checkout(&rooted)? != plan.checkout {
+                return Err(stale_checkout());
+            }
+            if index.stdout != plan.index {
+                return Err(AppError::new(
+                    "staleStashIndex",
+                    "The index changed while saving this hunk.",
+                    None,
+                ));
+            }
+            safe_selection_patch(&rooted, file, Some(expected_patch))?;
+            Ok(())
+        };
+        let mut stored = false;
+        let result = execute_discard_with_publication(
+            path,
+            &plan,
+            |_, _| {},
+            || {
+                validate()?;
+                git(
+                    &["stash", "store", "-m", &message, &stash],
+                    &[],
+                    "store the selected hunk",
+                )?;
+                stored = true;
+                validate()
+            },
+        );
+        result.map(|_| ()).map_err(|error| {
+            if stored {
+                AppError::new(
+                    "stashHunkSavedWithWarning",
+                    format!("The hunk was saved in Stashes, but working-file cleanup could not be confirmed: {}", error.message),
+                    Some("Inspect the stash and the working file before retrying."),
+                )
+            } else {
+                error
+            }
+        })
     }
 }
 
@@ -5917,6 +6148,233 @@ mod tests {
     }
 
     #[test]
+    fn stash_hunk_preserves_index_and_unselected_changes() {
+        assert_stash_hunk_preserves_index_and_unselected_changes("tracked.txt");
+    }
+
+    #[test]
+    #[cfg(target_arch = "x86_64")]
+    fn stash_nested_hunk_preserves_index_and_unselected_changes() {
+        assert_stash_hunk_preserves_index_and_unselected_changes("packages/core/café notes.txt");
+    }
+
+    fn assert_stash_hunk_preserves_index_and_unselected_changes(file: &str) {
+        let repository = Repository::new();
+        let base = (1..=24)
+            .map(|row| format!("line {row:02}\n"))
+            .collect::<String>();
+        repository.write(file, base.as_bytes());
+        repository.write("other.txt", b"before\n");
+        stage_all(&repository.0).unwrap();
+        commit(&repository.0, "Baseline").unwrap();
+        let head = git_stdout(&repository.0, &["rev-parse", "HEAD"]).unwrap();
+        let branch = git_stdout(&repository.0, &["symbolic-ref", "--short", "HEAD"]).unwrap();
+        let sibling = base.replace("line 03", "keep this edit");
+        let reviewed = sibling.replace("line 22", "save this edit");
+        repository.write(file, reviewed.as_bytes());
+        repository.write("other.txt", b"staged elsewhere\n");
+        stage_path(&repository.0, "other.txt").unwrap();
+        repository.write("untracked.txt", b"untracked bytes\n");
+        let patch = working_tree_file_diff(&repository.0, file, false)
+            .unwrap()
+            .patch;
+        let index = fs::read(repository.0.join(".git/index")).unwrap();
+
+        stash_reviewed_hunk(
+            &repository.0,
+            file,
+            1,
+            &patch,
+            head.trim(),
+            Some(branch.trim()),
+        )
+        .unwrap();
+
+        assert_eq!(
+            fs::read_to_string(repository.0.join(file)).unwrap(),
+            sibling
+        );
+        assert_eq!(fs::read(repository.0.join(".git/index")).unwrap(), index);
+        assert_eq!(
+            git_stdout(&repository.0, &["rev-parse", "HEAD"]).unwrap(),
+            head
+        );
+        assert_eq!(
+            git_stdout(
+                &repository.0,
+                &[
+                    "-c",
+                    "core.quotepath=false",
+                    "diff",
+                    "--name-only",
+                    "stash@{0}^1",
+                    "stash@{0}"
+                ]
+            )
+            .unwrap()
+            .trim(),
+            file
+        );
+        assert_eq!(
+            git_stdout(&repository.0, &["rev-parse", "stash@{0}^2^{tree}"]).unwrap(),
+            git_stdout(&repository.0, &["rev-parse", "HEAD^{tree}"]).unwrap()
+        );
+        assert_eq!(
+            fs::read(repository.0.join("untracked.txt")).unwrap(),
+            b"untracked bytes\n"
+        );
+        let stored = git_stdout(&repository.0, &["show", &format!("stash@{{0}}:{file}")]).unwrap();
+        assert_eq!(stored, base.replace("line 22", "save this edit"));
+        let oid = git_stdout(&repository.0, &["rev-parse", "stash@{0}"]).unwrap();
+        apply_stashed_file(&repository.0, "stash@{0}", oid.trim(), file, None).unwrap();
+        assert_eq!(
+            fs::read_to_string(repository.0.join(file)).unwrap(),
+            reviewed
+        );
+    }
+
+    #[test]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    fn stash_nested_hunk_preserves_moved_parent_and_stash_after_publication() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let repository = Repository::new();
+        let outside = Repository::new();
+        let file = "nested/file";
+        repository.write(file, b"base\n");
+        stage_all(&repository.0).unwrap();
+        commit(&repository.0, "Baseline").unwrap();
+        repository.write(file, b"reviewed\n");
+        outside.write("file", b"unrelated\n");
+        let patch = working_tree_file_diff(&repository.0, file, false)
+            .unwrap()
+            .patch;
+        let index = fs::read(repository.0.join(".git/index")).unwrap();
+        let head = git_stdout(&repository.0, &["rev-parse", "HEAD"]).unwrap();
+        let outside_name = outside.0.file_name().unwrap().to_str().unwrap();
+        let hook = repository.0.join(".git/hooks/reference-transaction");
+        fs::write(&hook, format!(
+            "#!/bin/sh\nif [ \"$1\" = committed ]; then\n  mv -- nested '../{outside_name}/moved' && ln -s -- '../{outside_name}' nested\nfi\n"
+        )).unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o700)).unwrap();
+
+        let error = stash_reviewed_hunk(&repository.0, file, 0, &patch, head.trim(), Some("main"))
+            .unwrap_err();
+        assert_eq!(error.kind, "stashHunkSavedWithWarning");
+        assert_eq!(
+            git_stdout(&repository.0, &["show", "stash@{0}:nested/file"]).unwrap(),
+            "reviewed\n"
+        );
+        assert_eq!(
+            fs::read(outside.0.join("moved/file")).unwrap(),
+            b"reviewed\n"
+        );
+        assert_eq!(fs::read(outside.0.join("file")).unwrap(), b"unrelated\n");
+        assert_eq!(fs::read(repository.0.join(".git/index")).unwrap(), index);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn git_stdout(path: &Path, args: &[&str]) -> Result<String, AppError> {
+        let output = run_git(path, args)?;
+        ensure_success("inspect the fixture", &output)?;
+        Ok(String::from_utf8(output.stdout).unwrap())
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn stash_hunk_refuses_stale_checkout_patch_and_mixed_file() {
+        let repository = Repository::new();
+        repository.baseline();
+        let head = git_stdout(&repository.0, &["rev-parse", "HEAD"]).unwrap();
+        let branch = git_stdout(&repository.0, &["symbolic-ref", "--short", "HEAD"]).unwrap();
+        let save = |patch: &str| {
+            stash_reviewed_hunk(
+                &repository.0,
+                "tracked.txt",
+                0,
+                patch,
+                head.trim(),
+                Some(branch.trim()),
+            )
+        };
+        repository.write("tracked.txt", b"reviewed\n");
+        let patch = working_tree_file_diff(&repository.0, "tracked.txt", false)
+            .unwrap()
+            .patch;
+        run_mutation(
+            &repository.0,
+            &["switch", "-c", "same-tip"],
+            "switch fixture branch",
+        )
+        .unwrap();
+        assert_eq!(save(&patch).unwrap_err().kind, "staleStashCheckout");
+        run_mutation(
+            &repository.0,
+            &["switch", branch.trim()],
+            "restore fixture branch",
+        )
+        .unwrap();
+        stage_path(&repository.0, "tracked.txt").unwrap();
+        repository.write("tracked.txt", b"later edit\n");
+        let index = fs::read(repository.0.join(".git/index")).unwrap();
+        assert_eq!(save(&patch).unwrap_err().kind, "staleDiffSelection");
+        let mixed = working_tree_file_diff(&repository.0, "tracked.txt", false)
+            .unwrap()
+            .patch;
+        assert_eq!(save(&mixed).unwrap_err().kind, "stashHunkHasStagedChanges");
+        assert_eq!(fs::read(repository.0.join(".git/index")).unwrap(), index);
+        assert_eq!(
+            fs::read(repository.0.join("tracked.txt")).unwrap(),
+            b"later edit\n"
+        );
+        assert!(
+            git_stdout(&repository.0, &["stash", "list"])
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn stash_hunk_preserves_new_edit_if_worktree_changes_after_publication() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let repository = Repository::new();
+        repository.baseline();
+        let head = git_stdout(&repository.0, &["rev-parse", "HEAD"]).unwrap();
+        let branch = git_stdout(&repository.0, &["symbolic-ref", "--short", "HEAD"]).unwrap();
+        repository.write("tracked.txt", b"reviewed\n");
+        let index = fs::read(repository.0.join(".git/index")).unwrap();
+        let patch = working_tree_file_diff(&repository.0, "tracked.txt", false)
+            .unwrap()
+            .patch;
+        let hook = repository.0.join(".git/hooks/reference-transaction");
+        fs::write(&hook, b"#!/bin/sh\nif [ \"$1\" = committed ]; then\n  printf 'later edit\\n' > tracked.txt\nfi\n").unwrap();
+        fs::set_permissions(hook, fs::Permissions::from_mode(0o700)).unwrap();
+
+        let error = stash_reviewed_hunk(
+            &repository.0,
+            "tracked.txt",
+            0,
+            &patch,
+            head.trim(),
+            Some(branch.trim()),
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, "stashHunkSavedWithWarning");
+        assert_eq!(
+            git_stdout(&repository.0, &["show", "stash@{0}:tracked.txt"]).unwrap(),
+            "reviewed\n"
+        );
+        assert_eq!(
+            fs::read(repository.0.join("tracked.txt")).unwrap(),
+            b"later edit\n"
+        );
+        assert_eq!(fs::read(repository.0.join(".git/index")).unwrap(), index);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
     fn partial_discard_refuses_a_stale_review_without_capture_or_index_changes() {
         for selected_lines in [false, true] {
             for changed_index in [false, true] {

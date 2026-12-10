@@ -887,6 +887,16 @@ success. **Stash changes and checkout** is an explicit local-branch action:
 changes stay saved in the stash and are not silently applied to the destination.
 Conflicts or overlapping staged-only edits are reported rather than dropped.
 
+In the **Hunk** view of an unstaged diff, **Stash Hunk** saves one text hunk
+before removing it from the working file. Other hunks, other files, and the
+index are left alone. On Linux x86-64, eligible regular tracked text files
+can be at the worktree root or in verified subdirectories. Staged and
+file-mode changes, links, nested repositories, and unsupported mounts are
+excluded. If Git refuses to apply
+the whole stash because the file is still dirty, open the stash and use
+**Apply stashed changes for this file**; it checks the saved patch against the
+current file and leaves the stash in place.
+
 Tag menus distinguish local deletion, signature verification, selected-tag
 push, and remote deletion. A local deletion first preserves the tag object in
 `refs/git-khronos/recovery`; selected transport never automatically includes

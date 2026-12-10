@@ -361,7 +361,7 @@ pub use discard::{
     delete_discard_recovery_reviewed, discard_plan_fingerprint, discarded_change_recoveries,
     execute_discard, prepare_discard, prepare_partial_discard,
     prepare_partial_discard_with_preview, recover_discarded_changes,
-    recover_discarded_changes_reviewed,
+    recover_discarded_changes_reviewed, stash_reviewed_hunk,
 };
 
 pub const MINIMUM_GIT_VERSION: &str = "2.39.0";

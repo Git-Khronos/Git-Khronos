@@ -40,6 +40,42 @@ pub async fn stash_selected(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
+pub async fn stash_hunk(
+    repo_id: String,
+    path: String,
+    hunk_index: usize,
+    expected_patch: String,
+    expected_head_oid: String,
+    expected_branch: Option<String>,
+    app: AppHandle,
+) -> Result<RepositorySnapshot, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let session = repository_session(&repo_id, &state)?;
+        let _operation = session.operation.lock().map_err(state_error)?;
+        git_khronos_git_core::stash_reviewed_hunk(
+            &session.path,
+            &path,
+            hunk_index,
+            &expected_patch,
+            &expected_head_oid,
+            expected_branch.as_deref(),
+        )?;
+        build_snapshot(repo_id, &session).map_err(|error| AppError {
+            kind: "stashHunkRefreshFailed".into(),
+            message: format!(
+                "The hunk was stashed, but the repository view could not refresh: {}",
+                error.message
+            ),
+            hint: Some("Refresh the repository and inspect Stashes before retrying.".into()),
+        })
+    })
+    .await
+    .map_err(background_task_error)?
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
 pub async fn apply_stash_options(
     repo_id: String,
     reference: String,

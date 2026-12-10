@@ -158,6 +158,7 @@
                   @if (view.diffViewMode() === 'hunk' && line.kind === 'hunk' && line.hunkIndex !== null && view.selectableWorkingTreeDiff(); as workingDiff) {
                     <div class="focus-hunk-actions">
                       <button type="button" [disabled]="view.busy() || diff.truncated" (click)="view.applyHunk(workingDiff.path, workingDiff.staged, line.hunkIndex)">{{ workingDiff.staged ? 'Unstage Hunk' : 'Stage Hunk' }}</button>
+                      @if (view.stashHunkAvailable()) { <button type="button" [disabled]="view.busy()" [attr.aria-label]="'Stash Hunk ' + (line.hunkIndex + 1)" (click)="view.requestStashHunk(workingDiff.path, line.hunkIndex)">Stash Hunk</button> }
                       @if (!workingDiff.staged) { <button class="discard" type="button" [disabled]="view.busy() || diff.truncated || view.isUntrackedPath(workingDiff.path)" (click)="view.requestDiscardHunk(workingDiff.path, line.hunkIndex)">Discard Hunk</button> }
                     </div>
                   }
