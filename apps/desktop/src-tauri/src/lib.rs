@@ -5311,6 +5311,7 @@ macro_rules! desktop_commands {
             reference_commands::rename_reference,
             reference_commands::preview_remote_tag,
             stash_commands::stash_selected,
+            stash_commands::review_stash_overlap,
             stash_commands::apply_stash_options,
             stash_commands::apply_stashed_file,
             stash_commands::branch_from_stash,

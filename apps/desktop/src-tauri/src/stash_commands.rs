@@ -1,5 +1,19 @@
 use super::*;
-use git_khronos_git_core::StashOptions;
+use git_khronos_git_core::{StashOptions, StashOverlapReview};
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub async fn review_stash_overlap(
+    repo_id: String,
+    reference: String,
+    expected_oid: String,
+    app: AppHandle,
+) -> Result<StashOverlapReview, AppError> {
+    with_repository_background_read(repo_id, app, move |path| {
+        git_khronos_git_core::review_stash_overlap(path, &reference, &expected_oid)
+    })
+    .await
+}
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]

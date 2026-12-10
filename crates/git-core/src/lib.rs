@@ -312,11 +312,13 @@ mod reference_rename;
 pub use reference_rename::{RemoteTagLease, rename_remote_branch, rename_tag};
 mod stash_file_restore;
 mod stash_options;
+mod stash_overlap;
 pub use stash_file_restore::apply_stashed_file;
 pub use stash_options::{
     StashOptions, apply_stash_with_index, create_branch_from_stash, stash_and_checkout,
     stash_with_options, stash_with_options_reviewed,
 };
+pub use stash_overlap::{StashOverlapReview, review_stash_overlap};
 #[cfg(test)]
 mod branch_comparison_tests;
 #[cfg(all(test, unix))]
@@ -6286,11 +6288,30 @@ pub fn apply_stash_checked(
     merge_checkout_guard::ensure_stash_restore_preserves_local_files(path, expected_oid)?;
     // A concurrent push may renumber the stack after validation. Apply the
     // captured object, never resolve the mutable selector a second time.
-    run_mutation(path, &["stash", "apply", expected_oid], "apply the selected stash")
-        .map_err(|mut error| {
-            error.hint = Some("The stash was kept. Inspect the working directory for restored changes or conflicts before retrying.".to_owned());
-            error
-        })
+    run_mutation(
+        path,
+        &["stash", "apply", expected_oid],
+        "apply the selected stash",
+    )
+    .map_err(|error| stash_restore_error(path, error))
+}
+
+// A failed stash apply can still populate the index and working tree. Inspect
+// the current index rather than interpreting localized Git output or assuming
+// this particular attempt created every unresolved entry.
+fn stash_restore_error(path: &Path, mut error: AppError) -> AppError {
+    let unresolved =
+        run_git_with_stdout_limit(path, &["ls-files", "--unmerged", "-z", "--", ":/"], 512)
+            .is_ok_and(|(output, truncated)| {
+                truncated || (output.status.success() && !output.stdout.is_empty())
+            });
+    if unresolved {
+        error.kind = "stashRestoreConflicts".into();
+        error.hint = Some("The stash was kept. Open Conflicted Files and resolve the remaining paths before applying anything else. Applying a stash does not start a merge operation.".into());
+    } else {
+        error.hint = Some("The stash was kept. Inspect the working directory for restored changes before retrying.".into());
+    }
+    error
 }
 
 pub fn pop_stash_checked(path: &Path, reference: &str, expected_oid: &str) -> Result<(), AppError> {
@@ -11821,6 +11842,8 @@ mod tests {
             repository
         }
     }
+
+    include!("stash_overlap_tests.rs");
 
     #[test]
     fn backfill_downloads_missing_history_blobs_without_changing_checkout() {
@@ -22816,7 +22839,7 @@ exec "$GIT_KHRONOS_REWRITE_CHECKOUT_GIT" "$@"
     }
 
     #[test]
-    fn selected_pop_keeps_the_stash_and_conflict_stages_when_apply_conflicts() {
+    fn selected_stash_restore_refusal_does_not_report_nonexistent_conflicts() {
         let repository = TestRepository::new();
         repository.write("file.txt", "base\n");
         repository.git(&["add", "."]);
@@ -22824,23 +22847,58 @@ exec "$GIT_KHRONOS_REWRITE_CHECKOUT_GIT" "$@"
         repository.write("file.txt", "saved\n");
         stash(&repository.path).unwrap();
         let selected = reference_tip(&repository.path, "refs/stash").unwrap();
-        repository.write("file.txt", "changed upstream\n");
-        repository.git(&["add", "."]);
-        repository.git(&["commit", "-m", "Upstream"]);
-        let error = pop_stash_checked(&repository.path, "stash@{0}", &selected).unwrap_err();
-        assert_eq!(error.kind, "gitFailure");
-        assert!(error.hint.unwrap().contains("stash was kept"));
+        repository.write(".git/index.lock", "owned lock\n");
+        let error = apply_stash_checked(&repository.path, "stash@{0}", &selected).unwrap_err();
+        assert_ne!(error.kind, "stashRestoreConflicts");
         assert_eq!(
             reference_tip(&repository.path, "refs/stash"),
             Some(selected)
         );
-        assert!(
-            !run_git(&repository.path, &["ls-files", "-u"])
-                .unwrap()
-                .stdout
-                .is_empty()
+        assert_eq!(
+            fs::read_to_string(repository.path.join("file.txt")).unwrap(),
+            "base\n"
         );
-        assert!(operation_recoveries(&repository.path).unwrap().is_empty());
+    }
+
+    #[test]
+    fn selected_stash_restores_report_conflicts_without_dropping_the_stash() {
+        for mode in ["pop", "apply", "options", "options-index"] {
+            let repository = TestRepository::new();
+            repository.write("file.txt", "base\n");
+            repository.git(&["add", "."]);
+            repository.git(&["commit", "-m", "Root"]);
+            repository.write("file.txt", "saved\n");
+            stash(&repository.path).unwrap();
+            let selected = reference_tip(&repository.path, "refs/stash").unwrap();
+            repository.write("file.txt", "changed upstream\n");
+            repository.git(&["add", "."]);
+            repository.git(&["commit", "-m", "Upstream"]);
+            let error = match mode {
+                "pop" => pop_stash_checked(&repository.path, "stash@{0}", &selected),
+                "apply" => apply_stash_checked(&repository.path, "stash@{0}", &selected),
+                _ => apply_stash_with_index(
+                    &repository.path,
+                    "stash@{0}",
+                    &selected,
+                    mode == "options-index",
+                ),
+            }
+            .unwrap_err();
+            assert_eq!(error.kind, "stashRestoreConflicts");
+            assert!(error.hint.unwrap().contains("Open Conflicted Files"));
+            assert!(!repository.path.join(".git/MERGE_HEAD").exists());
+            assert_eq!(
+                reference_tip(&repository.path, "refs/stash"),
+                Some(selected)
+            );
+            assert!(
+                !run_git(&repository.path, &["ls-files", "-u"])
+                    .unwrap()
+                    .stdout
+                    .is_empty()
+            );
+            assert!(operation_recoveries(&repository.path).unwrap().is_empty());
+        }
     }
 
     #[test]

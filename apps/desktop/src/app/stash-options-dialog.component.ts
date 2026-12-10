@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, output, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import type { CommitFile, StashEntry, StashOptions } from '@git-khronos/contracts';
+import { ipc, type CommitFile, type StashEntry, type StashOptions, type StashOverlapReview, type RepositoryStatus } from '@git-khronos/contracts';
 import { GitKhronosService } from './git-khronos.service';
 import { GitHelpComponent } from './git-help.component';
 import { IconComponent } from './icon.component';
@@ -17,6 +17,17 @@ export interface StashDialogRequest {
   headOid?: string;
   returnFocus: HTMLElement | null;
 }
+
+interface OverlapCheck {
+  target: StashDialogRequest;
+  checkout: string;
+  revision: number;
+  status: RepositoryStatus;
+}
+
+type OverlapState = { check: OverlapCheck } & (
+  { phase: 'reading' } | { phase: 'failed'; message: string } | { phase: 'ready'; review: StashOverlapReview }
+);
 
 @Component({
   selector: 'gk-stash-options-dialog',
@@ -107,6 +118,43 @@ export interface StashDialogRequest {
             <code>{{ target.stash?.reference }} — {{ target.stash?.message }}</code>
             <label class="check"><input type="checkbox" name="restoreStashIndex" [disabled]="git.busy()" [ngModel]="restoreIndex()" (ngModelChange)="changeRestoreIndex($event, target)" />Restore which changes were staged</label>
             <p class="hint">The stash is kept. If applying conflicts, resolve the files before trying again.</p>
+            <div class="overlap" role="region" aria-label="Stash overlap review">
+              <strong>Local changes on stash paths</strong>
+              <p class="hint">Check for the same path or a file in the way of a directory. This read-only check excludes ignored files and cannot predict merge conflicts.</p>
+              @let result = overlapState();
+              <button type="button" [disabled]="git.busy() || git.browserPreview() || !stashMatches(target)"
+                [attr.aria-disabled]="result?.phase === 'reading' ? 'true' : null"
+                (click)="checkOverlap(target)">Check for overlapping files</button>
+              @if (git.browserPreview()) { <small class="hint">Available in the desktop app.</small> }
+              <div role="status" aria-atomic="true">
+                @if (!stashMatches(target)) {
+                  <p>The stash list changed. Reopen this review for the stash you want.</p>
+                } @else if (result?.phase === 'reading') {
+                  <p>Checking local paths…</p>
+                } @else if (result?.phase === 'failed') {
+                  <p class="error">{{ result!.message }}</p>
+                } @else if (result?.phase === 'ready') {
+                  @let review = result!.review;
+                  @if (review.incomplete) {
+                    <p>Partial review. Other paths may overlap.</p>
+                  } @else if (!review.stagedPaths.length && !review.unstagedPaths.length && !review.untrackedPaths.length) {
+                    <p>No matching paths found.</p>
+                  } @else {
+                    <p>Matching paths at the time of this check:</p>
+                  }
+                } @else if (overlapChanged(target)) {
+                  <p>Checkout information changed. Run the check again for current results.</p>
+                }
+              </div>
+              @if (result?.phase === 'ready') {
+                @for (group of overlapGroups(); track group.name) {
+                  <div class="overlap-group">
+                    <strong>{{ group.name }} · {{ group.paths.length }} shown</strong>
+                    <ul [attr.aria-label]="group.name">@for (path of group.paths; track path) { <li><code>{{ path }}</code></li> }</ul>
+                  </div>
+                }
+              }
+            </div>
           } @else if (target.action === 'apply-file') {
             <code>{{ target.stash?.reference }} — {{ target.stash?.message }}</code>
             <p><strong>File:</strong> <code>@if (target.file; as file) { @if (file.previousPath) { {{ file.previousPath }} → }{{ file.path }} }</code></p>
@@ -169,6 +217,11 @@ export interface StashDialogRequest {
     .file-selection button[aria-disabled='true'] { opacity: .45; cursor: default; filter: none; }
     .file-selection small { color: var(--muted); }
     .error { color: var(--danger); }
+    .overlap { margin-top: 14px; padding: 12px; border: 1px solid var(--inspector-divider); border-radius: 5px; }
+    .overlap p { margin: 4px 0 8px; }
+    .overlap [role=status] p, .overlap-group { margin: 8px 0 0; }
+    .overlap-group ul { margin: 3px 0 0; padding-left: 20px; }
+    .overlap code { white-space: pre-wrap; }
   `],
 })
 export class StashOptionsDialogComponent {
@@ -203,6 +256,45 @@ export class StashOptionsDialogComponent {
       && (status.unstaged > 0 || (this.includeUntracked() && status.untracked > 0))));
   });
   readonly restoreIndex = signal(true);
+  private readonly overlap = signal<OverlapState | null>(null);
+  protected readonly overlapState = computed(() => {
+    const state = this.overlap();
+    return state && this.ownsCheck(state.check) ? state : null;
+  });
+  protected readonly overlapGroups = computed(() => {
+    const result = this.overlapState();
+    if (result?.phase !== 'ready') return [];
+    return [{ name: 'Staged', paths: result.review.stagedPaths }, { name: 'Unstaged', paths: result.review.unstagedPaths },
+      { name: 'Untracked', paths: result.review.untrackedPaths }].filter(group => group.paths.length);
+  });
+  protected overlapChanged(target: StashDialogRequest): boolean {
+    return this.overlap()?.check.target === target && !this.overlapState();
+  }
+  protected stashMatches(target: StashDialogRequest): boolean {
+    return !!target.stash && !!this.git.repository()?.stashes.some(
+      stash => stash.reference === target.stash?.reference && stash.oid === target.stash.oid);
+  }
+  private ownsCheck(check: OverlapCheck): boolean {
+    return this.owns(check.target) && this.git.activeCheckoutScope() === check.checkout
+      && this.git.workingTreeContentRevision() === check.revision && this.git.repository()?.status === check.status
+      && this.stashMatches(check.target);
+  }
+  protected async checkOverlap(target: StashDialogRequest): Promise<void> {
+    const status = this.git.repository()?.status;
+    if (!this.owns(target) || target.action !== 'apply' || !target.stash || !status || !this.stashMatches(target)
+      || this.overlapState()?.phase === 'reading' || this.git.busy() || this.git.browserPreview()) return;
+    const check = { target, status, checkout: this.git.activeCheckoutScope(), revision: this.git.workingTreeContentRevision() };
+    this.overlap.set({ phase: 'reading', check });
+    const current = () => this.overlap()?.check === check && this.ownsCheck(check);
+    try {
+      const review = await ipc.review_stash_overlap({ repoId: target.repositoryId, reference: target.stash.reference, expectedOid: target.stash.oid });
+      if (!current()) return;
+      this.overlap.set(review.stashOid === target.stash.oid ? { phase: 'ready', check, review }
+        : { phase: 'failed', check, message: 'The stash changed. Reopen this review before checking again.' });
+    } catch (error) {
+      if (current()) this.overlap.set({ phase: 'failed', check, message: this.git.formatError(error) });
+    }
+  }
   readonly branchName = signal('');
   private readonly dialog = viewChild<ElementRef<HTMLElement>>('dialog');
   readonly title = computed(() => ({
@@ -247,6 +339,7 @@ export class StashOptionsDialogComponent {
   constructor() {
     effect(() => {
       const target = this.request();
+      this.overlap.set(null);
       if (!target) return;
       this.mode.set('all');
       this.preferUntracked.set(true);
@@ -342,6 +435,7 @@ export class StashOptionsDialogComponent {
         break;
       case 'apply':
         if (!target.stash) return;
+        this.overlap.set(null);
         succeeded = await this.git.applyStashOptions(target.stash.reference, target.stash.oid, this.restoreIndex());
         break;
       case 'apply-file':

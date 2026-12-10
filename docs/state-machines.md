@@ -655,6 +655,14 @@ Delete Stash and Clear All Stashes require both the active checkout visit
 and the rendered request. Native still verifies the reviewed stash object
 or stack and saves recovery captures before removing entries.
 
+The stash overlap review pins and rechecks the selected stash object. Native
+compares its saved working and index changes and optional untracked tree
+against Git's current staged, unstaged, and non-ignored untracked paths.
+It reports path intersections, including file/directory collisions, not
+content or a merge prediction. Bounded or unrepresentable listings are
+incomplete; even a complete empty intersection cannot authorize an apply
+or pop. The write retains its own identity checks and native guards.
+
 ### Remote branch rename and deletion
 
 Tag and remote-branch actions require a menu and rendered review from the
@@ -2595,7 +2603,7 @@ under review to disambiguate. Test-only modules are evidence, not owners.
 | `F22`, `N18` | — | `bundle_exchange`, `exchange_files`, `patch_exchange` |
 | `F22a`, `N18` | — | `source_zip`, `isolated_git` |
 | `F10`, `F19` | — | `fetch_options`, `fetch_refspec_scope` |
-| `F17` | `stash_commands` | `stash_file_restore`, `stash_options` |
+| `F17` | `stash_commands` | `stash_file_restore`, `stash_options`, `stash_overlap` |
 | `F27`, `F18` | `repository_file_commands` | `repository_files` |
 | `F12` | — | `ignore_rules`, `index_rename`, `unstaged_moves` |
 | `F06`, `F12` | — | `working_tree_summary` |

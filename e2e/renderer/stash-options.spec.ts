@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import type { StashOverlapReview } from '../../libs/contracts/src/index';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -361,6 +362,136 @@ test('apply options restore the index using the selected immutable stash', async
   expect(result.call).toEqual({ command: 'apply_stash_options', args: {
     repoId: expect.any(String), reference: result.stash.reference, expectedOid: result.stash.oid, restoreIndex: true,
   } });
+});
+
+async function openOverlapReview(page: Page) {
+  await page.locator('.commit-row.stash-row').first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Apply with staged-state options…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Apply stash' });
+  const button = dialog.getByRole('button', { name: 'Check for overlapping files' });
+  await expect(button).toBeVisible();
+  return { dialog, button, region: dialog.getByRole('region', { name: 'Stash overlap review' }) };
+}
+
+async function holdOverlapReviews(page: Page) {
+  return page.evaluate(() => {
+    const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const repo = git.repository();
+    const bridge = (window as any).__TAURI_INTERNALS__;
+    const original = bridge.invoke;
+    (window as any).__overlapRequests = [];
+    bridge.invoke = (command: string, args: unknown) => {
+      if (command !== 'review_stash_overlap') return original(command, args);
+      return new Promise((resolve, reject) => {
+        (window as any).__overlapRequests.push({ args, resolve, reject });
+      });
+    };
+    return { repoId: repo.id, reference: repo.stashes[0].reference, expectedOid: repo.stashes[0].oid };
+  });
+}
+
+async function replyOverlap(page: Page, index: number, reply: StashOverlapReview) {
+  await expect.poll(() => page.evaluate(() => (window as any).__overlapRequests.length)).toBe(index + 1);
+  await page.evaluate(({ index, reply }) => (window as any).__overlapRequests[index].resolve(reply), { index, reply });
+}
+
+async function expectNoStashWrites(page: Page) {
+  const commands = await page.evaluate(() => (window as any).__stashCalls.map((call: { command: string }) => call.command));
+  expect(commands.filter((command: string) =>
+    /^(apply_stash|pop_stash|stash_|drop_stash|clear_stash|rename_stash|branch_from_stash|stage_|unstage_)/.test(command))).toEqual([]);
+}
+
+test('overlap review runs only on request, classifies matching paths and never applies the stash', async ({ page }) => {
+  const args = await holdOverlapReviews(page);
+  const { dialog, button, region } = await openOverlapReview(page);
+  expect(await page.evaluate(() => (window as any).__overlapRequests.length)).toBe(0);
+  await button.focus();
+  await button.press('Enter');
+  await expect(region.getByRole('status')).toContainText('Checking local paths');
+  await expect(button).toBeFocused();
+  await page.keyboard.press('Enter'); // Repeated activation while checking must not dispatch a second read.
+  const reply = { stashOid: args.expectedOid,
+    stagedPaths: ['dual.txt', 'index only.txt'], unstagedPaths: ['dual.txt'], untrackedPaths: ['new file.txt'], incomplete: false };
+  await replyOverlap(page, 0, reply);
+  expect(await page.evaluate(() => (window as any).__overlapRequests.map((item: any) => item.args))).toEqual([args]);
+  for (const [label, paths] of [['Staged', reply.stagedPaths], ['Unstaged', reply.unstagedPaths], ['Untracked', reply.untrackedPaths]] as const) {
+    await expect(region.getByRole('list', { name: label, exact: true }).getByRole('listitem')).toHaveText(paths);
+  }
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expectNoStashWrites(page);
+});
+
+test('overlap review distinguishes a partial empty result from a complete empty result', async ({ page }) => {
+  const args = await holdOverlapReviews(page);
+  const { region, button } = await openOverlapReview(page);
+  const empty = { stashOid: args.expectedOid, stagedPaths: [], unstagedPaths: [], untrackedPaths: [] };
+  await button.click();
+  await replyOverlap(page, 0, { ...empty, incomplete: true });
+  await expect(region).toContainText('Partial review');
+  await expect(region).not.toContainText('No matching paths found.');
+  await button.click();
+  await replyOverlap(page, 1, { ...empty, incomplete: false });
+  await expect(region).toContainText('No matching paths found.');
+  await expect(region).not.toContainText('Partial review');
+  await expectNoStashWrites(page);
+});
+
+test('late overlap review cannot replace the report in a reopened apply dialog for the same stash', async ({ page }) => {
+  const args = await holdOverlapReviews(page);
+  const first = await openOverlapReview(page);
+  await first.button.click();
+  await expect.poll(() => page.evaluate(() => (window as any).__overlapRequests.length)).toBe(1);
+  await first.dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(first.dialog).toHaveCount(0);
+  const second = await openOverlapReview(page);
+  await second.button.click();
+  const empty = { stashOid: args.expectedOid, stagedPaths: [], unstagedPaths: [], untrackedPaths: [], incomplete: false };
+  await replyOverlap(page, 1, { ...empty, stagedPaths: ['current report.txt'] });
+  const list = second.region.getByRole('list', { name: 'Staged', exact: true });
+  await expect(list.getByRole('listitem')).toHaveText(['current report.txt']);
+  await page.evaluate(async stale => {
+    (window as any).__overlapRequests[0].resolve(stale);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }, { ...empty, stagedPaths: ['old report.txt'] });
+  await expect(list.getByRole('listitem')).toHaveText(['current report.txt']);
+  await expect(second.region).not.toContainText('old report.txt');
+  await expectNoStashWrites(page);
+});
+
+test('a checkout status refresh invalidates an in-flight overlap review without applying anything', async ({ page }) => {
+  const args = await holdOverlapReviews(page);
+  const { dialog, button, region } = await openOverlapReview(page);
+  await button.click();
+  await expect.poll(() => page.evaluate(() => (window as any).__overlapRequests.length)).toBe(1);
+  await page.evaluate(() => {
+    const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    git.repositories.update((repos: any[]) => repos.map(repo => repo.id === git.activeRepositoryId() ? {
+      ...repo, status: { ...repo.status, unstaged: repo.status.unstaged + 1, entryCount: repo.status.entryCount + 1,
+        entries: [...repo.status.entries, { path: 'changed-during-review.txt', indexStatus: ' ', worktreeStatus: 'M', conflicted: false }] },
+    } : repo));
+  });
+  const reply = { stashOid: args.expectedOid, stagedPaths: [], untrackedPaths: [], incomplete: false };
+  await replyOverlap(page, 0, { ...reply, unstagedPaths: ['obsolete result.txt'] });
+  await expect(dialog).toBeVisible();
+  await expect(button).toBeEnabled();
+  await expect(dialog).not.toContainText('obsolete result.txt');
+  await button.click();
+  await replyOverlap(page, 1, { ...reply, unstagedPaths: ['changed-during-review.txt'] });
+  await expect(region.getByRole('list', { name: 'Unstaged', exact: true }).getByRole('listitem'))
+    .toHaveText(['changed-during-review.txt']);
+  await expectNoStashWrites(page);
+});
+
+test('overlap review rejects a reply for another stash rather than showing its paths', async ({ page }) => {
+  await holdOverlapReviews(page);
+  const { button, region } = await openOverlapReview(page);
+  await button.click();
+  const reply = { stagedPaths: [], untrackedPaths: [], incomplete: false };
+  await replyOverlap(page, 0, { ...reply, stashOid: '0'.repeat(40), unstagedPaths: ['other stash.txt'] });
+  await expect(region.getByRole('status')).toContainText('The stash changed');
+  await expect(region.getByRole('list')).toHaveCount(0);
+  await expectNoStashWrites(page);
 });
 
 test('stash branch recovery requires a clean working directory', async ({ page }) => {

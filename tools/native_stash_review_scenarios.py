@@ -342,9 +342,71 @@ def stash_apply_collision_scope(driver, fixtures, report, *, saved_as_tracked=Fa
     return repository, repo_id
 
 
+def stash_overlap_is_read_only(driver, fixtures, report):
+    from native_acceptance import open_ui
+
+    repository = fixtures.repository('stash-overlap-review', commits=2)
+    tracked = repository / 'fixture.txt'
+    note = repository / 'saved-note.txt'
+    tracked.write_text('saved tracked change\n')
+    note.write_text('saved untracked note\n')
+    fixtures.git(repository, 'stash', 'push', '--include-untracked', '-m', 'Overlap probe')
+    tracked.write_text('local staged text\n')
+    fixtures.git(repository, 'add', '--', tracked.name)
+    tracked.write_text('local unstaged text\n')
+    note.write_text('local untracked note\n')
+    unrelated = repository / 'unrelated.txt'
+    unrelated.write_text('unrelated local text\n')
+    open_ui(driver, repository)
+    driver.context_click('.commit-row.stash-row')
+    driver.click_scrolled_text('.stash-context-menu button', 'Apply with staged-state options…', wait_for_ready=True)
+    region = 'gk-stash-options-dialog [aria-label="Stash overlap review"]'
+    driver.wait('return !!document.querySelector(' + json.dumps(region) + ')')
+    before = checkout_footprint(fixtures, repository, (tracked.name, note.name, unrelated.name))
+    driver.activate_visible_by_key(region + ' button', 'Check for overlapping files')
+    driver.wait("""return ['Staged', 'Unstaged', 'Untracked'].every((name, i) => {
+        const list = document.querySelector('gk-stash-options-dialog ul[aria-label="' + name + '"]');
+        return list?.children.length === 1 && list.firstElementChild.textContent.trim() ===
+          (i === 2 ? 'saved-note.txt' : 'fixture.txt');
+    })""")
+    driver.key('\ue00c')
+    driver.wait("return !document.querySelector('gk-stash-options-dialog [role=dialog]')")
+    assert checkout_footprint(fixtures, repository, (tracked.name, note.name, unrelated.name)) == before
+    report['scenarios'].append('native-stash-overlap-check-shows-only-shared-paths-without-applying-or-changing-index')
+
+
+def stash_pop_conflict_keeps_entry(driver, fixtures, report):
+    from native_acceptance import open_ui
+
+    repository = fixtures.repository('stash-pop-conflict', commits=2)
+    file = repository / 'fixture.txt'
+    file.write_text('saved version\n')
+    fixtures.git(repository, 'stash', 'push', '-m', 'Conflicting saved change')
+    oid = fixtures.git(repository, 'rev-parse', 'refs/stash')
+    file.write_text('later committed version\n')
+    fixtures.git(repository, 'commit', '-qam', 'Change the same line')
+    head = fixtures.git(repository, 'rev-parse', 'HEAD')
+    repo_id = open_ui(driver, repository)
+    try:
+        driver.invoke('pop_stash_entry', repoId=repo_id, reference='stash@{0}', expectedOid=oid)
+    except RuntimeError as error:
+        detail = json.loads(str(error))
+        assert detail['kind'] == 'stashRestoreConflicts', detail
+        assert 'Conflicted Files' in detail['hint'], detail
+    else:
+        raise AssertionError('Conflicting stash pop unexpectedly succeeded')
+    assert fixtures.git(repository, 'rev-parse', 'refs/stash') == oid
+    assert fixtures.git(repository, 'rev-parse', 'HEAD') == head
+    assert fixtures.git(repository, 'diff', '--name-only', '--diff-filter=U') == 'fixture.txt'
+    assert not (repository / '.git/MERGE_HEAD').exists()
+    report['scenarios'].append('native-stash-pop-conflict-keeps-object-and-unmerged-index-without-starting-a-merge')
+
+
 def stash_review_workflows(driver, fixtures, report):
     from native_acceptance import open_ui
 
+    stash_overlap_is_read_only(driver, fixtures, report)
+    stash_pop_conflict_keeps_entry(driver, fixtures, report)
     repository = fixtures.repository('stash-review-workflows', commits=2)
     file = repository / 'fixture.txt'
     note = repository / 'untracked-note.txt'

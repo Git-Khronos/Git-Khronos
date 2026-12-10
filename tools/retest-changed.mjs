@@ -411,6 +411,11 @@ for (const path of changed) {
     for (const filter of gitReportFilters.get(gitCoreModule)) gitCoreModules.add(filter);
     nativeSuites.add(nativeWorkflows);
     plan = 'focused Git report tests and optional packaged command workflows';
+  } else if (['stash_overlap', 'stash_overlap_tests'].includes(gitCoreModule) && existsSync(join(cwd, path)) && isPackagedTarget('native-stash-review')
+    && targets()['git-core-unit-test']?.options?.command === 'cargo test --locked -p git-khronos-git-core --lib --') {
+    gitCoreModules.add('stash_overlap');
+    nativeSuites.add('native-stash-review');
+    plan = 'read-only stash overlap review and optional packaged stash review';
   } else if (gitCoreModule === 'stash_options' && existsSync(join(cwd, path))
     && targets()['git-core-unit-test']?.options?.command === 'cargo test --locked -p git-khronos-git-core --lib --') {
     gitCoreModules.add('stash');

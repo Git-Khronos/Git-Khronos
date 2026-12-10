@@ -739,6 +739,7 @@ pub fn apply_stash_with_index(
     }
     args.push(expected_oid);
     run_mutation(path, &args, "apply the stash without removing it")
+        .map_err(|error| stash_restore_error(path, error))
 }
 
 pub fn create_branch_from_stash(

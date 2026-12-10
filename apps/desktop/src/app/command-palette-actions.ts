@@ -283,7 +283,7 @@ export function buildCommandActions(source: CommandPaletteActionSources, search:
       id: `stash-review-apply:${encodedReference}`,
       group: 'Stash',
       label: `Review applying ${stash.reference}…`,
-      detail: `${stash.message} · Apply with options: restore staged changes if selected; keep the stash`,
+      detail: `${stash.message} · Check for overlapping files, optionally restore staged changes, and keep the stash`,
       enabled: canReviewStash,
       icon: 'archive-restore',
       stashReview: { scope: repositoryReadScope, action: 'apply', stash },

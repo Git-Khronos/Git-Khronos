@@ -1195,6 +1195,17 @@ test('Git command scenario edits qualify both real native targets only for an ex
   assert.doesNotMatch(packaged, /"desktop:(?:check|e2e|native-harness-test)"/);
 });
 
+test('stash overlap edits select the native path-intersection tests and optional packaged review', t => {
+  const f = fixture(t);
+  const core = 'crates/git-core/src/stash_overlap.rs';
+  f.write('candidate.deb');
+  f.write(core);
+  const plan = f.run('--path', core, '--native-package', 'candidate.deb');
+  assert.match(plan, /"desktop:git-core-unit-test".*"stash_overlap"/);
+  assert.match(plan, /"desktop:native-stash-review".*"--expect-package-sha256"/);
+  assert.doesNotMatch(plan, /desktop:native-stash-selection|desktop:check/);
+});
+
 test('stash source edits select only matching Git, dialog and packaged regressions', t => {
   const f = fixture(t);
   const core = 'crates/git-core/src/stash_options.rs';

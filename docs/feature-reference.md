@@ -848,6 +848,20 @@ checkout and local changes inside it are left untouched. For a configured [exter
 These checks do not lock out external Git processes or promise transactional
 resolution against filesystem failures.
 
+Before restoring a stash, open **Apply with staged-state options…** from the stash menu
+(or **Review applying…** in the Command Palette). **Check for overlapping files** compares
+paths in the selected stash with your staged, unstaged, and untracked paths. A file can
+appear in both staged and unstaged lists. File-versus-directory collisions are included;
+ignored local files are not. A partial result can omit paths, and even a complete path
+check cannot predict whether Git will merge the contents. Checking does not apply the stash
+or change the index. You can apply without checking.
+
+If **Apply Stash** or **Pop Stash** fails, check whether Git left unresolved files.
+The app checks the index after a failed apply and points to **Conflicted Files**
+when resolutions are needed. The saved stash is not removed on this path.
+Resolve the files and review the result before deleting the stash; applying a
+stash does not itself start a merge or require a merge commit.
+
 **Working directory options → Stash with options** saves selected files,
 optionally includes untracked files, keeps staged contents in place, or saves
 only staged changes (Git 2.35+). In **Choose specific files**, load additional

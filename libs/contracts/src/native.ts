@@ -567,6 +567,7 @@ export type SparseCheckoutInfo = { enabled: boolean; coneMode: boolean; sparseIn
 export type StashContentLayer = "combined" | "index" | "workingTree" | "untracked"
 export type StashEntry = { reference: string; oid: string; message: string }
 export type StashOptions = { mode: string; includeUntracked: boolean; paths: string[] | null; message: string }
+export type StashOverlapReview = { stashOid: string; stagedPaths: string[]; unstagedPaths: string[]; untrackedPaths: string[]; incomplete: boolean }
 export type SubmissionPhase = "awaitingConfirmation" | "acceptedAwaitingInspection" | "responseRejected" | "storageUnconfirmed"
 export type SubmitForkRequest = { context: string; token: string; operationId: string }
 export type Submodule = { name: string; path: string; absolutePath: string; url: string; oid: string | null; headOid: string | null; initialized: boolean; outOfSync: boolean }
@@ -803,6 +804,7 @@ export const transport_reference: (args: { repoId: string; request: ReferenceTra
 export const rename_reference: (args: { repoId: string; request: ReferenceRename; operationId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("rename_reference");
 export const preview_remote_tag: (args: { repoId: string; remote: string; name: string; operationId: string }) => Promise<string> = /* @__PURE__ */ __bindCommand__("preview_remote_tag");
 export const stash_selected: (args: { repoId: string; options: StashOptions; expectedHeadOid?: string | null }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("stash_selected");
+export const review_stash_overlap: (args: { repoId: string; reference: string; expectedOid: string }) => Promise<StashOverlapReview> = /* @__PURE__ */ __bindCommand__("review_stash_overlap");
 export const apply_stash_options: (args: { repoId: string; reference: string; expectedOid: string; restoreIndex: boolean }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("apply_stash_options");
 export const apply_stashed_file: (args: { repoId: string; reference: string; expectedOid: string; path: string; previousPath?: string | null }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("apply_stashed_file");
 export const branch_from_stash: (args: { repoId: string; reference: string; expectedOid: string; name: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("branch_from_stash");
@@ -1118,6 +1120,7 @@ export type CommandMap = {
   rename_reference: typeof rename_reference;
   preview_remote_tag: typeof preview_remote_tag;
   stash_selected: typeof stash_selected;
+  review_stash_overlap: typeof review_stash_overlap;
   apply_stash_options: typeof apply_stash_options;
   apply_stashed_file: typeof apply_stashed_file;
   branch_from_stash: typeof branch_from_stash;
