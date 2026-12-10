@@ -1121,6 +1121,71 @@ test('changes to the shared launcher fixture retest browser and file manager han
   assert.doesNotMatch(plan, /"desktop:native-application-updates"|desktop:e2e|desktop:check/);
 });
 
+test('new Git report modules select real Rust filters without launching the renderer or requiring a package', t => {
+  const f = fixture(t);
+  f.write('candidate.deb');
+  f.commit();
+  const cases = [
+    ['content_search', ['tests::content_search_']],
+    ['porcelain_reports', ['porcelain_reports::tests::', 'tests::history_drop_']],
+    ['revision_reports', ['tests::revision_reports_']],
+  ];
+  for (const [module, filters] of cases) {
+    const path = `crates/git-core/src/${module}.rs`;
+    f.write(path);
+    const plan = f.run('--path', path);
+    const runs = plan.split('\n').filter(line => line.startsWith('pnpm nx'));
+    assert.equal(runs.length, 1);
+    assert.ok(runs[0].endsWith('"desktop:git-core-unit-test" "--output-style=static" "--" ' + filters.map(JSON.stringify).join(' ')));
+    assert.match(plan, /Add --native-package/);
+  }
+  const combined = f.run('--native-package', 'candidate.deb');
+  assert.equal(combined.match(/"desktop:git-core-unit-test"/g)?.length, 1);
+  assert.equal(combined.match(/"desktop:native-git-command-workflows"/g)?.length, 1);
+  assert.match(combined, /"desktop:native-git-command-workflows".*"--expect-package-sha256" "[0-9a-f]{64}"/);
+  assert.doesNotMatch(combined, /desktop:e2e|desktop:check|native-git-command-workflows-ui/);
+  const old = 'crates/git-core/src/content_search.rs';
+  f.commit();
+  f.git('rm', old);
+  assert.match(f.run('--path', old), /Broad fallback required by/);
+});
+
+test('Git command UX changes combine existing browser specs once and keep packaged keyboard checks opt-in', t => {
+  const f = fixture(t);
+  f.write('candidate.deb');
+  const menuSpecs = ['commit-action-menu', 'deferred-graph-actions', 'context-menu-interactions', 'context-branch-scope'];
+  for (const spec of [...menuSpecs, 'workspace-center', 'command-palette']) f.write(`e2e/renderer/${spec}.spec.ts`);
+  f.commit();
+  const prefix = 'apps/desktop/src/app/';
+  for (const ext of ['ts','html','scss']) f.write(prefix + 'graph-action-menu.component.' + ext);
+  const center = prefix + 'workspace-center.component.ts';
+  f.write(center);
+  f.write(prefix + 'command-palette-actions.ts');
+  const all = f.run().split('\n').filter(line => line.startsWith('pnpm nx'));
+  assert.equal(all.length, 1);
+  for (const spec of [...menuSpecs, 'workspace-center', 'command-palette'])
+    assert.equal(all[0].split(`e2e/renderer/${spec}[.]spec[.]ts$`).length, 2, spec);
+  const workspace = f.run('--path', center, '--native-package', 'candidate.deb');
+  assert.match(workspace, /"desktop:e2e".*workspace-center/);
+  assert.match(workspace, /"desktop:native-git-command-workflows-ui".*"--expect-package-sha256" "[0-9a-f]{64}"/);
+  assert.doesNotMatch(workspace, /commit-action-menu|desktop:check|"desktop:native-git-command-workflows"/);
+  f.git('rm', 'e2e/renderer/workspace-center.spec.ts');
+  assert.match(f.run('--path', center), /Broad fallback required by/);
+});
+
+test('Git command scenario edits qualify both real native targets only for an explicitly pinned package', t => {
+  const f = fixture(t);
+  f.write('candidate.deb'); f.commit();
+  f.write('tools/native_git_command_scenarios.py');
+  const normal = f.run();
+  assert.match(normal, /pnpm nx run "desktop:native-harness-test"/);
+  assert.doesNotMatch(normal, /pnpm nx run "desktop:native-git-command-workflows/);
+  const packaged = f.run('--native-only', '--native-package', 'candidate.deb');
+  for (const suite of ['git-command-workflows', 'git-command-workflows-ui'])
+    assert.ok(packaged.split('\n').some(line => line.includes(`"desktop:native-${suite}"`) && line.includes('"--expect-package-sha256"')), suite);
+  assert.doesNotMatch(packaged, /"desktop:(?:check|e2e|native-harness-test)"/);
+});
+
 test('stash source edits select only matching Git, dialog and packaged regressions', t => {
   const f = fixture(t);
   const core = 'crates/git-core/src/stash_options.rs';

@@ -41,7 +41,7 @@ const rendererSourceChecks = [
 const rendererFixtureSpecs = new Map([
   ['e2e/renderer/history-search-fixture.ts', ['file-action-menu', 'history-search']],
   ['e2e/renderer/preview-repository-ready.ts', [
-    'branch-rename-scope', 'branch-workflows', 'commit-edit', 'confirmation-keyboard', 'header-identity-lifecycle', 'history-review-loading', 'lfs-tracking', 'mainline-replay', 'operation-recovery',
+    'branch-rename-scope', 'branch-workflows', 'commit-action-menu', 'commit-edit', 'confirmation-keyboard', 'header-identity-lifecycle', 'history-review-loading', 'lfs-tracking', 'mainline-replay', 'operation-recovery',
     'ordered-revert', 'rebase-split', 'repository-confirmation-scope', 'stash-action-lifecycle', 'stash-delete-lifecycle', 'stash-review-scope',
     'deferred-action-scope', 'reference-action-scope', 'reference-actions', 'workspace-center', 'worktree-registration',
   ]],
@@ -57,7 +57,24 @@ const mailFixtureTargets = new Map([
   ['tools/check-send-email-smtp.py', ['send-email-smtp-test']],
   ['tools/send_email_fixture_tool.py', ['send-email-transport-test', 'send-email-smtp-test']],
 ]);
+// These core integration tests live in lib.rs::tests rather than in the production modules.
+const gitReportFilters = new Map([
+  ['content_search', ['tests::content_search_']],
+  ['porcelain_reports', ['porcelain_reports::tests::', 'tests::history_drop_']],
+  ['revision_reports', ['tests::revision_reports_']],
+]);
+const graphMenuSpecs = ['commit-action-menu', 'deferred-graph-actions', 'context-menu-interactions', 'context-branch-scope'];
+const commandWorkflowUiSpecs = new Map([
+  ['graph-action-menu.component.ts', graphMenuSpecs],
+  ['graph-action-menu.component.html', graphMenuSpecs],
+  ['graph-action-menu.component.scss', graphMenuSpecs],
+  ['workspace-center.component.ts', ['workspace-center']],
+  ['command-palette-actions.ts', ['command-palette', 'workspace-center']],
+]);
+const nativeWorkflows = 'native-git-command-workflows';
+const nativeWorkflowUi = 'native-git-command-workflows-ui';
 const packagedScenarios = new Map([
+  ['tools/native_git_command_scenarios.py', [nativeWorkflows, nativeWorkflowUi]],
   ['tools/native_authentication_scenarios.py', ['native-authentication-prompt']],
   ['tools/native_application_updates_scenarios.py', ['native-application-updates', 'native-application-update-release-link']],
   ['tools/native_clipboard_fixture.py', ['native-application-updates', 'native-kernel-submission', 'native-file-menu-copy']],
@@ -281,6 +298,11 @@ function targets() {
   return desktopTargets ??= JSON.parse(readFileSync(join(cwd, 'apps/desktop/project.json'), 'utf8')).targets;
 }
 
+function isPackagedTarget(suite) {
+  return targets()[suite]?.options?.command
+    === 'python3 tools/native_acceptance.py --suite ' + suite.slice('native-'.length) + ' --headless';
+}
+
 function isPackageTest(path) {
   if (!/^tools\/[a-z0-9-]+\.test\.mjs$/.test(path) || !existsSync(join(cwd, path))) return false;
   const command = targets()['package-test']?.options?.command ?? '';
@@ -333,6 +355,7 @@ const broadPaths = [];
 for (const path of changed) {
   let plan;
   const gitCoreModule = /^crates\/git-core\/src\/([a-z_]+)\.rs$/.exec(path)?.[1];
+  const workflowSpecs = path.startsWith(prefix) && commandWorkflowUiSpecs.get(path.slice(prefix.length));
   const sourceCheck = path.startsWith(prefix)
     ? rendererSourceChecks.find(([test]) => test.test(path.slice(prefix.length))) : undefined;
   if (/^((?:README|ROADMAP|CONTRIBUTING)\.md|docs\/.*\.md)$/.test(path)) {
@@ -382,6 +405,11 @@ for (const path of changed) {
     nativeSuites.add('native-lfs-diagnostics');
     nativeSuites.add('native-lfs-diagnostic-deadlines');
     plan = 'Git LFS core checks, including scenarios requiring Git LFS';
+  } else if (gitReportFilters.has(gitCoreModule) && existsSync(join(cwd, path)) && isPackagedTarget(nativeWorkflows)
+    && targets()['git-core-unit-test']?.options?.command === 'cargo test --locked -p git-khronos-git-core --lib --') {
+    for (const filter of gitReportFilters.get(gitCoreModule)) gitCoreModules.add(filter);
+    nativeSuites.add(nativeWorkflows);
+    plan = 'focused Git report tests and optional packaged command workflows';
   } else if (gitCoreModule === 'stash_options' && existsSync(join(cwd, path))
     && targets()['git-core-unit-test']?.options?.command === 'cargo test --locked -p git-khronos-git-core --lib --') {
     gitCoreModules.add('stash');
@@ -447,8 +475,7 @@ for (const path of changed) {
   } else if (/^tools\/native_[a-z0-9_]+\.py$/.test(path) && existsSync(join(cwd, path))) {
     nativeHarnessTests = true;
     const suites = packagedScenarios.get(path);
-    const registered = suites?.every(suite => targets()[suite]?.options?.command
-      === 'python3 tools/native_acceptance.py --suite ' + suite.slice('native-'.length) + ' --headless');
+    const registered = suites?.every(isPackagedTarget);
     if (registered) {
       for (const suite of suites) nativeSuites.add(suite);
       plan = 'native harness unit tests and packaged suites: ' + suites.join(', ');
@@ -476,6 +503,11 @@ for (const path of changed) {
     specs.add('e2e/renderer/bisect-review-scope.spec.ts');
     nativeSuites.add('native-bisect-start');
     plan = 'bisect review, stale checkout refusal and deferred dialog checks';
+  } else if (workflowSpecs && existsSync(join(cwd, path)) && isPackagedTarget(nativeWorkflowUi)
+    && workflowSpecs.every(spec => existsSync(join(cwd, 'e2e/renderer/' + spec + '.spec.ts')))) {
+    for (const spec of workflowSpecs) specs.add('e2e/renderer/' + spec + '.spec.ts');
+    nativeSuites.add(nativeWorkflowUi);
+    plan = 'focused renderer interactions and optional packaged Git command keyboard workflows';
   } else if (path === prefix + 'stash-options-dialog.component.ts' && existsSync(join(cwd, path))) {
     for (const spec of ['stash-options', 'stash-review-scope', 'stash-file-restore']) {
       specs.add(`e2e/renderer/${spec}.spec.ts`);

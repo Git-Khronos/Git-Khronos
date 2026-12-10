@@ -269,6 +269,19 @@ INTERACTION_PROBES = {
 }
 
 
+def restored_startup_records(data, context):
+    rows = data.get("startupMilestones")
+    if (context.get("coldProcessRestore") is not True or not data.get("startupGitTrace")
+            or not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows)):
+        raise ValueError("expected cold-process startup diagnostic measurements")
+    counts = [row.get("commits") for row in rows]
+    if (counts != context.get("fixtureOrder") or not all(type(count) is int for count in counts)
+            or sorted(counts) != sorted(fixture[0] for fixture in FIXTURES)):
+        raise ValueError("unexpected startup fixture order or counts")
+    return {(row["commits"],): {key: milliseconds(row.get(key)) for key in
+            ("windowMappedMs", "firstGraphFrameMs", "firstFileFrameMs")} for row in rows}
+
+
 def cohort(paths, *, large_diff=False, interaction_suite=None):
     identity = None
     fixtures = {}
@@ -305,6 +318,11 @@ def cohort(paths, *, large_diff=False, interaction_suite=None):
             fixtures.setdefault(fixture, []).append(metrics)
             if len(fixtures) != 1:
                 raise ValueError("each cohort must share the same fixture")
+            continue
+        context = data["performanceContext"]
+        if isinstance(context, dict) and context.get("startupOnly") is True:
+            for fixture, values in restored_startup_records(data, context).items():
+                fixtures.setdefault(fixture, []).append(values)
             continue
         records = {}
         if not isinstance(data.get("performance"), list):
@@ -402,7 +420,7 @@ def compare(baseline, candidate, *, large_diff=False, interaction_suite=None, gr
             metrics[name] = {"baseline": first, "candidate": second,
                              "delta": round(second["median"] - first["median"], 1)}
         keys = ((INTERACTION_PROBES[interaction_suite][0],) if interaction_suite else
-                ("patchBytes",) if large_diff else ("commits", "branches", "linkedWorktrees"))
+                ("patchBytes",) if large_diff else ("commits",) if len(fixture) == 1 else ("commits", "branches", "linkedWorktrees"))
         rows.append(dict(zip(keys, fixture)) | {"metrics": metrics})
     return ({"comparisonAxis": "WEBKIT_DISABLE_COMPOSITING_MODE"} if graphics_compatibility else {}) | {
             "unit": "ms", "baselineSha256": before[0], "candidateSha256": after[0],

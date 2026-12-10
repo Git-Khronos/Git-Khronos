@@ -59,6 +59,8 @@ class NativePerformanceRunnerTest(unittest.TestCase):
     def test_candidate_first_startup_diagnostic_keeps_cohort_labels(self):
         with TemporaryDirectory() as directory:
             def emit(command, **kwargs):
+                self.assertIn("--startup-only", command)
+                self.assertIn("--performance-cold-process", command)
                 self.assertIn("--diagnose-startup", command)
                 self.assertIn("--performance-largest-first", command)
                 self.assertEqual(command[command.index("--headless-display-size") + 1], "1600x2000")
@@ -68,7 +70,7 @@ class NativePerformanceRunnerTest(unittest.TestCase):
                 (path / "report.json").write_text("{}")
 
             _, compare = self.exercise(Path(directory), emit, "{}",
-                                       options=("--candidate-first", "--diagnose-startup", "--performance-largest-first",
+                                       options=("--candidate-first", "--startup-only", "--performance-largest-first",
                                                 "--headless-display-size", "1600x2000", "--performance-dirty-files", "1000"))
             command = compare.call_args.args[0]
             self.assertEqual([Path(path).parents[1].name for path in command[3:5]], ["02-baseline", "03-baseline"])

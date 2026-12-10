@@ -33,6 +33,25 @@ class NativePerformanceComparisonTest(unittest.TestCase):
         path.write_text(json.dumps(data))
         return path
 
+    def test_restored_startup_uses_each_fixture_and_rejects_missing_frame(self):
+        def receipt(name, ms, order=(20000, 100000)):
+            rows = [{"commits": count, "windowMappedMs": 10, "firstGraphFrameMs": ms,
+                     "firstFileFrameMs": ms + 100} for count in order]
+            return self.report(name, performance=[], startupGitTrace="trace.jsonl", startupMilestones=rows,
+                               performanceContext={"startupOnly": True, "coldProcessRestore": True,
+                                                   "fixtureOrder": list(order)})
+        first, second = receipt("a", 220), receipt("b", 200)
+        result = COMPARE([first], [second])
+        self.assertEqual([row["commits"] for row in result["fixtures"]], [20000, 100000])
+        self.assertEqual(result["fixtures"][1]["metrics"]["firstFileFrameMs"]["delta"], -20)
+        with self.assertRaisesRegex(ValueError, "fixture"):
+            COMPARE([first], [receipt("incomplete", 200, (100000,))])
+        data = json.loads(second.read_text())
+        del data["startupMilestones"][1]["firstFileFrameMs"]
+        second.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "timing"):
+            COMPARE([first], [second])
+
     def test_reports_median_range_and_candidate_minus_baseline(self):
         first = self.report("before1.json", value=20)
         second = self.report("before2.json", value=40)

@@ -33,6 +33,8 @@ def main():
     parser.add_argument("--performance-interactions", action="store_true")
     parser.add_argument("--commit-preview-additions", action="store_true")
     parser.add_argument("--performance-cold-process", action="store_true")
+    parser.add_argument("--startup-only", action="store_true",
+                        help="compare only restored window, graph and file startup milestones; enables cold diagnostics")
     parser.add_argument("--diagnose-startup", action="store_true", help="trace Git and compare first-row DOM observations")
     parser.add_argument("--performance-diff-settled-entry", action="store_true",
                         help="Use the separate settled Changed Files control in both diff cohorts")
@@ -48,6 +50,10 @@ def main():
         parser.error("--performance-dirty-files requires 2–1000")
     if not 2 <= args.samples_per_variant <= 100 or args.samples_per_variant % 2:
         parser.error("--samples-per-variant must be even and between 2 and 100")
+    if args.startup_only:
+        if args.performance_interactions or args.suite != "large-repo-performance":
+            parser.error("--startup-only requires large-repo-performance without interactions")
+        args.performance_cold_process = args.diagnose_startup = True
     diff = args.suite == "large-diff-performance"
     if args.commit_preview_additions and args.suite != "commit-preview-performance":
         parser.error("--commit-preview-additions requires commit-preview-performance")
@@ -72,6 +78,7 @@ def main():
             ("--performance-diff-settled-entry", args.performance_diff_settled_entry),
             ("--performance-interactions", args.performance_interactions),
             ("--performance-cold-process", args.performance_cold_process),
+            ("--startup-only", args.startup_only),
             ("--diagnose-startup", args.diagnose_startup),
             ("--performance-largest-first", args.performance_largest_first),
         ) if enabled
