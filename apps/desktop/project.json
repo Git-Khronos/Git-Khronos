@@ -603,8 +603,13 @@
       "executor": "nx:run-commands",
       "options": { "command": "tauri build --config apps/desktop/src-tauri/tauri.conf.json" }
     },
+    "state-machine-check": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "node --test tools/state-machine-index.test.mjs && node tools/state-machine-index.mjs" }
+    },
     "check": {
-      "dependsOn": ["generate-native-icons"],
+      "dependsOn": ["generate-native-icons", "state-machine-check"],
       "inputs": ["default", "^production", "rust", "{workspaceRoot}/rustfmt.toml", "{workspaceRoot}/angular.json", "{workspaceRoot}/tsconfig*.json", "{workspaceRoot}/pnpm-lock.yaml", "{workspaceRoot}/tools/report-renderer-css-tokens*.mjs", "{workspaceRoot}/tools/cli-entry.mjs"],
       "executor": "nx:run-commands",
       "options": {

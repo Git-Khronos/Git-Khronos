@@ -1,5 +1,128 @@
 # State machines
 
+**Find an owner:** [Renderer and cross-layer inventory](#frontend-and-cross-layer-inventory)
+· [Native authority](#native-authority-and-durable-protocols)
+· [Delivery and tooling](#delivery-and-tooling-protocols).
+
+**Audit result (2026-12-10).** The source review identified 68 renderer or
+cross-layer families, 21 native families and 6 delivery protocols. A family
+can contain multiple independent lifecycles. The checked routes cover 179
+runtime TypeScript files, 141 runtime Rust files and 302 registered IPC
+commands. The counts measure inventory coverage, not the number of bugs or a
+proof over every event ordering.
+
+**Decision:** keep state local to its owner. Make mutually exclusive phases
+explicit where it prevents a real failure; keep independent events separate.
+This pass fixed workspace retry after a failed module load, fallback display
+of operation errors, stale repository-link copy feedback, and stale identity
+edits in both the header and Workspace Center. No new runtime dependency or
+global state store was needed. See the [startup comparison](performance-benchmarks.md#renderer-workspace-creation-startup-recovery-trial).
+
+For a machine-readable lookup, run `node tools/state-machine-index.mjs --list`,
+then e.g. `node tools/state-machine-index.mjs --family F12`. The latter returns
+the documented owner, transitions, coverage and matching paths for named files;
+ambiguous basenames return all matches. Without arguments the tool checks row
+IDs, component routes and named TS, Rust, HTML and script files against the
+source tree. An unpacked source archive works too; no Git history is needed.
+Run `pnpm nx run desktop:state-machine-check` for the index tests and the live
+worktree check. It also runs under `desktop:check`; the lookup is not bundled
+into the app. Use `--component checkout-worktree-dialog` for a component or
+`--native crates/git-core/src/discard.rs` for a native module. The [native
+module crosswalk](#native-module-crosswalk) covers both crates' runtime source trees.
+For any mapped TypeScript or Rust module, pass its repository-relative path:
+`node tools/state-machine-index.mjs --source libs/contracts/src/safe-json.ts`.
+The [renderer and contract crosswalk](#renderer-and-contract-module-crosswalk)
+includes pure helpers so future files cannot silently escape review.
+A resolving path is a navigation aid, **not** proof that a test passed or
+that the inventory is exhaustive.
+
+| If the symptom is… | Start here |
+|---|---|
+| A blank or failed workspace, or the wrong tab after reopening | [Workspace bootstrap](#workspace-bootstrap), then [saved-tab restoration](#deferred-saved-tab-restoration). For a dead renderer, see [crash recovery](#what-crash-recovery-can-restore). |
+| A late reply changes the wrong view, or Cancel appears to finish too early | [View-owned cancellation](#cancelling-an-owned-read-versus-finishing-it-f08f09f27f41f42) versus [live operation ownership](#live-operations-and-background-fetch-f01-f10-f11). |
+| Staged files jump back, or a stale result overwrites a newer change | [Predicted versus confirmed status](#predicted-versus-confirmed-working-tree-status-f04f12); for revision files see [changed-file ownership](#changed-files-for-a-revision-or-comparison). |
+| An export or bundle import failed; is it safe to retry? | [Offline exchange outcomes](#offline-exchange-outcomes-f21f22f22an18) separates untouched destinations, partial output, imported objects, and a recovery reference missing only from the refreshed view. |
+| A change seems slower | [Validation](#validation-and-safe-continuation): distinguish work avoided, emitted bytes, renderer milestones and installed-app latency. |
+
+From a native command or IPC log, use the [command crosswalk](state-machine-commands.md)
+or `node tools/state-machine-index.mjs --command open_repository`. The latter
+returns the matching families, transitions and available test paths.
+
+## Desktop component crosswalk
+
+Start from a component when tracing a user report. Each name below is the stem of
+a file under `apps/desktop/src/app/` with the .component.ts suffix. Routes identify
+the first families to inspect, **not** sole ownership: a dialog can render a
+parent's state, own a local request and participate in focus management at once.
+The dash marks presentation-only files with no lifecycle to trace on their own.
+
+| Component stems | Start with |
+|---|---|
+| `startup`, `welcome-launcher` | F01, F02 |
+| `app` | F01, F02, F27a, F46 |
+| `repository-dialog` | F03, F02 |
+| `activity-log-drawer`, `background-operation-warnings`, `error-toast` | F10, F11 |
+| `application-updates-dialog` | F57 |
+| `authentication` | F36 |
+| `bisect-start-dialog` | F52 |
+| `branch-workflow-dialog` | F20 |
+| `branch-drop-menu`, `integrate-branch-dialog`, `merge-rebase-dialog` | F15, F58, F46 |
+| `bundle-exchange-panel`, `patch-exchange-panel` | F22 |
+| `checkout-worktree-dialog`, `worktree-lock-dialog`, `worktree-move-dialog`, `worktree-registration-dialog` | F23 |
+| `ci-panel`, `ci-provider-picker`, `sidebar-runs` | F28a |
+| `coauthor-picker`, `commit-policy-fields`, `commit-template-banner` | F13 |
+| `command-palette` | F46, F46a |
+| `compact-repository-actions`, `main-menu-content`, `repository-tab-menu-content`, `sidebar-item-actions`, `toolbar-options`, `keyboard-shortcuts-dialog` | F46 |
+| `commit-edit-form` | F62 |
+| `commit-reference-strip`, `revision-inspector` | F07, F19, F62 |
+| `commit-signature` | F50 |
+| `configured-tools-panel` | F43 |
+| `conflict-editor` | F16 |
+| `diff-workspace` | F07, F47 |
+| `editor-draft-recovery` | F39, F40 |
+| `fetch-options-dialog` | F10, F19 |
+| `file-action-menu` | F12, F46 |
+| `file-confirmation-details` | F18, F60 |
+| `file-blame`, `file-history` | F09 |
+| `file-content-dialog`, `file-media` | F41 |
+| `file-tools-dialog` | F42 |
+| `git-documentation-dialog`, `git-help` | F49 |
+| `gitlab-clone` | F34 |
+| `gitlab-fork-create`, `gitlab-fork-records`, `gitlab-forks` | F35 |
+| `gitlab-projects` | F33 |
+| `graph-action-menu`, `graph-settings-content` | F46, F53 |
+| `graph-row`, `graph-viewport`, `worktree-graph-row` | F47a, F53 |
+| `history-review-dialog` | F61, F18 |
+| `history-search` | F08 |
+| `hosted-fork-remote` | F32 |
+| `hosted-forks` | F31 |
+| `hosted-pager`, `hosted-repository-browser` | F28, F30 |
+| `hosted-write-panel` | F29 |
+| `hosting-panel` | F28 |
+| `incoming-links-dialog`, `repository-link-dialog` | F45 |
+| `integrity-panel` | F26 |
+| `interactive-rebase-editor` | F15 |
+| `json-preview` | F54 |
+| `lfs-prune-dialog`, `lfs-tracking-dialog` | F25 |
+| `mail-patch-panel` | F21 |
+| `markdown-preview` | F48 |
+| `merge-preview-dialog` | F58 |
+| `preferences-dialog` | F44, F46 |
+| `recovery-history-dialog`, `saved-discard-list` | F14, F18 |
+| `reference-action-dialog`, `reference-edit-dialogs` | F19 |
+| `repository-confirmations` | F19, F23, F51 |
+| `repository-setup-dialog` | F19, F23, F24 |
+| `stash-action-menu`, `stash-clear-dialog`, `stash-delete-dialog`, `stash-options-dialog` | F17 |
+| `submodule-state-review` | F24 |
+| `terminal-panel` | F37 |
+| `windows-launcher` | F55 |
+| `working-file-editor` | F38 |
+| `working-tree-summary`, `working-tree-viewport` | F06, F12, F47a |
+| `workspace-center` | F27, F27a |
+| `workspace-edit-dialogs` | F27 |
+| `workspace-clone` | F56 |
+| `icon`, `repository-form-styles`, `terminal-base-styles` | — |
+
 ## Decision and boundaries
 
 Use local discriminated unions, Angular signals, and Rust enums at native
@@ -61,6 +184,17 @@ ordinary Git commands. Explicit internal alternate indexes are applied after
 sanitization. System/global configuration and command-count policy remain user
 authority, not application-owned defaults. This is process-context isolation,
 not a lock against concurrent external configuration edits.
+
+Bare repository selection has a separate process lifetime. On a successful
+explicit bare-root probe, `resolve_repository` remembers the canonical root.
+Subsequent Git commands for that path set an explicit `GIT_DIR` **after**
+removing inherited selectors. This permits reading a user-selected bare root
+without treating arbitrary internal directories as checkouts. Closing a tab
+is not removal from the process-local bare-root registry. The registry keys
+on path, not filesystem identity: do not infer support for replacing a bare
+repository with a different repository at the same path while the application
+is running. `bare_repository_opens_read_only_with_explicit_git_dir` covers the
+read-only open, snapshot and staging refusal, not such a replacement.
 
 Coverage: `git_environment_context.rs` uses isolated child processes to verify
 selected identity reads, actual commit author, local identity writes and native
@@ -186,6 +320,19 @@ side and refuses a partial change that would concatenate final lines.
 Git can omit the prefix on blank context rows. Safe discard interprets an
 exact bare newline as unchanged context but still matches the complete
 displayed patch and the working-file bytes before writing.
+
+### Workspace bootstrap
+
+Before repository initialization (F01), `StartupComponent` owns one workspace
+import per document: **loading → ready or failed**. Ready means the workspace
+component was created, not that any repository was restored. On failure the
+shell stops announcing busy and offers Retry. Only that user action reloads
+the document: repeating an import in the same document can replay the cached
+evaluation error without running the module again. Do not apply this recovery
+to an already-running workspace with drafts or Git operations. The
+`workspace-bootstrap.spec.ts` fixture fails module evaluation, then serves
+a healthy chunk; `startup-failures.spec.ts` separately covers native startup
+and saved restoration after the workspace is created.
 
 ### Deferred saved-tab restoration
 
@@ -2008,6 +2155,267 @@ Coverage: `operation-tracker.spec.ts`, `operation-tracker-characterization.spec.
 No intentional UX change follows from a static risk alone. The goal is less
 distributed state without changing the domain's safety or observable behavior.
 
+### Share-link copy feedback (F45)
+
+Once the selected remote has a generated URI, each Copy click starts a new
+feedback lifetime. A retry clears the previous message; only its own success
+or failure may announce a result. Changing the remote, losing the source,
+regenerating the URI or leaving the dialog retires that feedback. This does
+not cancel clipboard writes or open, fetch or clone a repository.
+
+### History prefetch admission (F05)
+
+`AppComponent.prefetchOlderHistory` decides **whether to ask** for another
+page; it does not own the cursor or decide whether a reply can be appended.
+A hidden (zero-height) list, an exhausted history or an in-flight page does
+not prefetch. At the top, fill a viewport with no scroll range, but leave an
+already scrollable list alone even when its bottom is within the lookahead.
+After scrolling, proximity to the bottom can admit the next read. A successful
+load rechecks the same mounted list rather than continuing against its
+replacement. The two short-history cases in `graph-virtualization.spec.ts`
+exercise opposite admission decisions; neither measures native Git latency.
+
+### WSL display notifications (F44/N11)
+
+On WSL, `startup_window.rs::watch_wsl_display` observes GTK monitor, screen
+size and window scale changes. These events ask the main renderer to remeasure;
+they do not supply a zoom value or change the user's saved preference.
+The renderer subscribes outside browser preview, then schedules a measurement
+to catch changes during registration. Bursts share one animation frame. A
+disposed subscription cancels its frame and releases its listener, including
+a listener whose registration finishes after disposal. The GTK screen handlers
+are disconnected on window destruction. Unit zoom tests cover the calculation.
+With a simulated native event source, `wsl-display-zoom.spec.ts` checks that
+three notifications cause one screen measurement, preserve the selected
+multiplier, and cannot remeasure after the listener is retired. This does
+not exercise physical monitor changes or GTK-to-webview event delivery.
+
+### GitLab fork destination, review and submission (F35/N08)
+
+`gitlab-fork-create.component.ts` distinguishes the namespace query in the
+form from the last query actually loaded. Editing the search or owned-only
+filter clears selection; typing alone neither reads the provider nor authorizes
+a fork. Preparing binds the account, source, namespace, path and optional
+project name. Editing a reviewed destination discards its native token.
+Submission consumes that token before awaiting the result.
+
+Do not use the same stale-reply rule for a namespace read and a submission.
+Stopping a read retires its result. Stopping a submission wait can still
+yield a saved outcome for the current view; disconnecting retires the view,
+not the record. An ambiguous submission leads to inspection, never automatic
+resubmission. `gitlab-fork-creation.spec.ts` checks changed queries, mismatched
+previews, cancellation, disconnect and offline inspection independently.
+
+### Operation error presentation (F11/F46)
+
+Keep three lifetimes separate: the Git operation and its result, the current
+error message, and the component that displays it. The service records
+activity separately from `git.error`; dismissing the alert clears the message,
+not the log or the operation result. Some reviews suppress the global alert
+while they own feedback. Suppression is not acknowledgement.
+
+When the global alert is eligible, the workspace loads `ErrorToastComponent`.
+If that chunk fails, the workspace template displays the original operation
+error with **View log** and **Dismiss error**. Neither action retries Git.
+View log opens the activity drawer; dismissing the alert does not close it.
+`error-feedback.spec.ts` refuses the toast chunk while leaving the drawer
+available. The drawer's own load failure is covered separately by
+`deferred-overlay-styles.spec.ts`.
+
+### Authentication prompt delivery versus operation completion (F36/N02)
+
+The renderer registers prompt and dismissal listeners **before** reading the
+pending snapshot. A partial subscription is released; a failed snapshot does
+not tear down working listeners. Events and snapshot entries are deduplicated
+by request ID. The renderer remembers at most 256 dismissed IDs; this is not
+a durable record. Answers belong to a prompt, not to whichever repository
+is visible when IPC returns. Submitting clears the credential input before
+waiting for a reply. Neither a late failure nor a dismissal of the old prompt
+may supply an answer to its successor.
+
+In native `authentication.rs`, each interactive prompt owns a pending entry
+and a one-use reply channel. Registration precedes notification. An accepted
+reply consumes its entry. On failed delivery, cancellation, timeout or channel
+closure, the waiter cleans up, emits dismissal and cancels its token if there
+was no answer. Accepting an answer is not Git success; inability to confirm a
+cancellation is not proof Git stopped. `authentication-lifecycle.spec.ts`
+exercises partial registration, unavailable snapshots and cancellation failure;
+`authentication.spec.ts` covers queued prompts and clearing the input.
+
+### Bisect candidate, result and reset (F52)
+
+A bisect session can remain active **without a commit that may be voted on**.
+After start, native `add_bisect_progress` distinguishes four observations:
+a verified test candidate, a single found result, an inconclusive set after
+skips, or insufficient evidence to offer either a vote or a result. Found and
+inconclusive results can be inspected without casting another vote. Reset
+remains available even when native evidence is unreadable. A terminal result
+is not itself a reset.
+
+For a vote, `sameBisectCandidate` compares the OID, no-checkout mode,
+first-parent setting and both custom terms. The OID comes from `BISECT_HEAD`
+in no-checkout mode, not the unchanged checkout HEAD. A refreshed candidate
+with the same OID but different terms or mode retires the old button and
+palette intent. Preview traversal is a fixture, not a second Git sequencer.
+Native reads verify terminal log records against the current bisect refs;
+a malformed terminal block must not be interpreted as permission to vote.
+
+Coverage: `bisect-review-scope.spec.ts` exercises both start options, stale
+votes, and inspection of found and inconclusive results. Core tests include
+`unchanged_bisect_candidate_cannot_use_replaced_or_unverified_terms`.
+
+### Search caches are not interchangeable (F53/F60)
+
+| User action on an unchanged source | File filter (`incremental-query.ts`) | Loaded commit search (`graph-search.ts`) | Branch picker (`branch-picker.ts`) |
+|---|---|---|---|
+| Clear the query | Return the original rows; drop cached matches. | Return **no search hits**; do not hide the graph. | Show the unfiltered catalog, subject to the per-group display cap. |
+| Extend a partial query | Filter previous matches. | Filter previous hits; match each text field separately, and OIDs by prefix. | Narrow the complete membership of both local and remote groups, **not** just the visible rows. |
+| Change source or widen the query | Recheck the input list. | Recheck the graph rows. | Recheck the index; exact ref/name lookup is independent of cached partial results. |
+
+These caches reduce work; none authorizes a checkout or a Git read. In
+particular, the displayed row count is not the total number of branch matches.
+Unit `incremental-query.spec.ts`, `graph-search.spec.ts` and
+`branch-picker.spec.ts` exercise the three different contracts.
+
+### Cancelling an owned read versus finishing it (F08/F09/F27/F41/F42)
+
+`CancellableOperation` is used by history, file, media, workspace and
+file-tool views. It is not the foreground activity tracker. Concurrent cancel
+clicks share one pending request. A negative native reply may mean registration
+has not happened yet: try at most three times, 50 ms apart. An unanswered IPC
+has a different rule: stop after its one-second deadline and return
+`unacknowledged`; do not automatically send a duplicate. The view can
+explicitly try again. A late acknowledgement of the timed-out request
+cannot settle the replacement or make the read finished.
+
+An accepted cancellation suppresses further cancel dispatch, but the original
+work remains unsettled until its owner calls `finish()`. Finishing during a
+retry delay suppresses the next attempt. `cancellable-operation.spec.ts`
+controls the clock and counts IPC calls; `history-search-lifecycle.spec.ts`
+and `workspace-center.spec.ts` exercise the visible retry paths.
+
+### Predicted versus confirmed working-tree status (F04/F12)
+
+A stage or unstage click may update displayed rows and counters **before**
+Git answers. `working-tree-status.ts` predicts from the visible list, leaving
+conflicts and entries outside a truncated page for native inspection. The
+prediction is feedback, not a receipt for a subsequent operation.
+
+`GitKhronosService.changeWorkingTree` tracks both a pending count and a status
+generation per repository. Every completion invalidates older replies. While
+another mutation is pending, it does not install its returned status. Once the
+last finishes, it may accept that reply only for the current generation and
+matching checkout (path, HEAD and branch); otherwise it requests fresh status.
+Do not restore the pre-click snapshot on failure: it might undo newer feedback.
+A successful command and a confirmed status suitable for a follow-on action
+are distinct results. `mutation-concurrency.spec.ts` exercises both reply
+orders, a forced read during staging and closing/reopening a checkout;
+unit `working-tree-status.spec.ts` covers the prediction itself.
+
+## Renderer service lifetimes
+
+Angular's root injector lasts for the current renderer, **not** for the native
+process. Closing a panel need not clear its service; reloading the document
+does not reconstruct an in-memory draft from nothing. Use this list when
+deciding whether an event belongs to a dialog, the renderer, or native state.
+
+| Root provider | State owned here versus elsewhere |
+|---|---|
+| `GitKhronosService` | Repository/workspace selection, read generations, operation tracking and renderer projections across the families below. It does not own Git's live sequencer or durable installation outcome. |
+| `HistorySearchService` | F08/F09: history search and per-file history have separate reads, cancellation and result state. |
+| `RepositoryFormDrafts` | F03: ordinary Clone/Initialize drafts survive dialog closure. The repository-link dialog overrides this provider locally: a nested clone review cannot overwrite the user's ordinary clone draft. |
+| `MailSubmissionDrafts` | F21: the latest eight submission drafts and latest eight SMTP-setting drafts are retained separately in memory; the last export handoff is scoped separately. None is authority to send. |
+| `CONFIGURED_TOOLS` (`ConfiguredToolsService`) | F43: validated program profiles/defaults can persist to local storage; unreadable storage is not replaced until explicit clearance. A saved profile is not a running program. |
+| `FileToolActionsService` | F42: pending action and uncertain outcome each block a new start. Finishing the matching action clears pending; acknowledging uncertainty is separate and cannot occur while pending. |
+| `GitDocumentationService` | F49: topic request and opener belong to the renderer; loading, manual-opening feedback and search text belong to the documentation view. |
+| `WindowsLauncherService` | F55: shared inspection can outlive a menu opening. Persisted acknowledgement is keyed to path and fingerprint, not the current check. |
+| `ApplicationUpdatesService` | F57: shared IPC/listener/poll state and the latest accepted native status; closing the dialog is not declining an update or stopping an installer. |
+
+### Native event routing
+
+These are the seven application-defined event bindings in `native.ts`, not all
+DOM, Tauri window or plugin events. An event is evidence for its receiving
+owner, not proof of another phase. In particular, reconnecting a listener
+cannot reconstruct every missed event.
+
+| Event | Where to trace it | What the event does not establish |
+|---|---|---|
+| `repositoryChanged` | N15 watcher → F04 refresh admission/generation | A refreshed snapshot has been accepted. |
+| `applicationUpdateChanged` | F57 shared update listener and latest status | The package was installed just because an update was observed. |
+| `incomingRepositoryLinksChanged` | N16 native inbox → F45 renderer reads | User consent to open or clone. |
+| `gitAuthenticationPrompt`, `gitAuthenticationDismissed` | N02 native reply channel → F36 prompt identity | Success or cancellation of the parent Git command. |
+| `terminalOutput`, `terminalExit` | N03 session identity and output/exit ordering → F37 panel | That any particular command typed in the shell succeeded. |
+
+### State retained outside components and root services
+
+Some files export pure functions; others return an object or closure that keeps
+history. Look at **where it is instantiated**, not only at its filename:
+
+| Lifetime / owner | Examples and boundary |
+|---|---|
+| A controller instance | `async-state.ts` gates publication by request generation; `incoming-links-controller.ts` coordinates a live inbox; `operation-tracker.ts` owns foreground identities and the background fetch slot; `cancellable-operation.ts` owns one view's cancellation acknowledgements and warnings. Dropping a view is not completion of native work (F10/F11/F45). |
+| One document, editor or panel | `editor-draft-snapshots.ts` serializes draft writes (F39). `json-preview-place.ts` distinguishes history retained across commit views from transient side state (F54). `incremental-query.ts` retains one query's source and results per created filter (F60). |
+| One interaction or DOM attachment | `overlay-controller.ts` owns a menu instance (F46). `resize-pointer.ts` binds a drag to a pointer and restores the previous document cursor and selection style on finish (F47). `text-value.directive.ts` defers model updates during composition (F59); `viewport-size.directive.ts` disconnects the observer when its element is destroyed (F47a). |
+| One rendered diff layout | `diff-viewport.ts` keeps measured heights and prefix offsets. A changed batch rebuilds from its first changed row; an unchanged batch does not rebuild. The component ignores measurements belonging to replaced geometry, then preserves the source-row anchor or the document end. See [deferred diff workspace](#deferred-diff-workspace) and `diff-viewport.spec.ts`. |
+| One module, derived performance state only | `natural-name-order.ts` creates the default-locale comparator on first comparison and reuses it on later sorts. This is not a user-visible phase. Similarly a queue or set constructed *inside* a pure projection is not a persistent workflow. |
+| Across the renderer/native boundary | `safe-json.ts` checks arguments **before** dispatch and the result **after** the native promise settles. Bad input prevents dispatch; a rejected result does not prove a write never ran. `dispatch.ts` and generated bindings share this boundary. `ipc-contract.spec.ts` checks both directions; D06 covers how the bindings are produced. |
+
+### Renderer and contract module crosswalk
+
+The component table covers Angular views. This companion table covers the
+remaining runtime TypeScript modules: paths omit the .ts suffix and are
+relative to the indicated source root. An entry can implement a transition,
+derive the view of a state, or simply supply data to it. Do not turn a pure
+function into a stateful service because it appears here. Declaration files,
+specs and the compile-only contract typecheck are not runtime modules.
+
+| Start with | Renderer (`apps/desktop/src`) | Contracts (`libs/contracts/src`) |
+|---|---|---|
+| `F01` | `main`, `app/repository-preview` | — |
+| `F02`, `F04`, `F11` | `app/git-khronos.service` | — |
+| `F02` | `app/repository-favorites`, `app/repository-tabs` | — |
+| `F23` | `app/repository-location` | — |
+| `F04`, `F05` | `app/commit-history` | — |
+| `F11` | `app/async-state`, `app/cancellable-operation` | — |
+| `F11`, `F10` | `app/operation-tracker` | — |
+| `F14` | `app/operation-history` | — |
+| `N04` | `app/repository-operation` | — |
+| `F06`, `F12` | `app/working-tree-status` | — |
+| `F07` | `app/diff-rendering`, `app/diff-viewport` | — |
+| `F08`, `F09` | `app/history-search.service`, `app/history-search-focus` | — |
+| `F18` | `app/discard-recovery-display` | — |
+| `F15` | `app/rebase-autosquash` | — |
+| `F19` | `app/pull-strategy`, `app/remote-order` | — |
+| `F24` | `app/submodule-findings` | — |
+| `F25` | `app/lfs-checkout-summary` | — |
+| `F27` | `app/workspace-actions`, `app/repository-file-actions` | — |
+| `F27a` | `app/identity-profiles` | — |
+| `F28`, `F29` | `app/remote-hosting` | — |
+| `F37` | `app/terminal-tab-navigation`, `app/terminal-appearance`, `app/terminal-theme` | — |
+| `F39` | `app/editor-draft-snapshots` | — |
+| `F40` | `app/editor-draft-recovery` | — |
+| `F42` | `app/file-tool-actions.service`, `app/file-tools-dialog-request` | — |
+| `F43` | `app/configured-tools.service` | — |
+| `F44` | `app/app-theme`, `app/ui-zoom` | — |
+| `F45` | `app/incoming-links-controller` | — |
+| `F46` | `app/overlay-controller`, `app/dialog-fallback`, `app/shortcut-labels`, `app/tab-key` | — |
+| `F46`, `F46a` | `app/command-query`, `app/command-palette-actions`, `app/branch-picker`, `app/branch-order` | — |
+| `F47` | `app/resize-pointer` | — |
+| `F47a` | `app/viewport-size.directive`, `app/virtual-list` | — |
+| `F48` | `app/markdown-preview`, `app/markdown-preview.worker` | — |
+| `F49` | `app/git-documentation.service`, `app/git-documentation-topics` | — |
+| `F52` | `app/bisect-candidate` | — |
+| `F53` | `app/graph-layout`, `app/graph-scroll-markers`, `app/graph-search`, `app/reference-summary` | — |
+| `F54` | `app/json-preview-changes`, `app/json-preview-document`, `app/json-preview-editor`, `app/json-preview-place` | — |
+| `F55` | `app/windows-launcher.service` | — |
+| `F56` | `app/workspace-clone-recipe` | — |
+| `F57` | `app/application-updates.service`, `app/application-update-shortcut` | — |
+| `F59` | `app/text-value.directive` | — |
+| `F60` | `app/incremental-query` | — |
+| `F06`, `F07` | `app/file-tree`, `app/natural-name-order`, `app/search-highlight`, `app/search-highlight.pipe` | — |
+| — | `app/icon-shapes` | — |
+| `D06` | — | `index`, `native`, `dispatch`, `safe-json` |
+
 ## Frontend and cross-layer inventory
 
 The transition sketches are descriptive, not instructions to merge their
@@ -2017,34 +2425,36 @@ coverage, not proof of all transitions.
 
 | ID / family | Owner | States and transitions | Relevant coverage |
 |---|---|---|---|
-| F01 Initialization | `git-khronos.service.ts`, `app.component.ts` | Uninitialized -> system-info pending -> native ready / native failed / browser preview -> restoration. | `startup-failures.spec.ts`, `repository-open-failures.spec.ts` |
+| F01 Initialization | `startup.component.ts`, `git-khronos.service.ts`, `app.component.ts` | [Workspace bootstrap](#workspace-bootstrap) precedes service initialization. Uninitialized -> system-info pending -> native ready / native failed / browser preview -> restoration. | `startup-failures.spec.ts`, `repository-open-failures.spec.ts` |
 | F02 Workspace/tab selection | `GitKhronosService`, `AppComponent` | Saved -> switching -> cached/restored/unavailable tabs -> selected; closed -> recently closed -> reopened. | `workspace.spec.ts`, `workspace-menu-busy.spec.ts` |
 | F03 Open/init/clone | `repository-dialog.component.ts` | Closed -> local/init/provider selection -> destination -> submitting -> opened/error/cancelled; keep drafts independent. | `clone-options.spec.ts`, `welcome-launcher.spec.ts` |
 | F04 Snapshot reconciliation | `GitKhronosService`, `scheduleRepositoryRefresh` | Scheduled -> reading -> accepted/stale/failed/deferred; per-repository mutation/status/history generations. | `background-status.spec.ts`, `snapshot-concurrency.spec.ts`, `snapshot-mutation-lifecycle.spec.ts` |
-| F05 History pagination | `GitKhronosService`, native cursor registry | Idle -> barrier -> page pending -> appended/exhausted/stale/error. Closing the tab retires renderer requests, not the native session cursor (N01). A paged native cursor starts with a walk or CLI frontier. A walk that encounters a decode failure latches an incomplete result: another page request still fails, even if the object was repaired. Explicit refresh/reset may reuse a healthy same-path walk but not a failed one. A complete snapshot needs no paging cursor. | `history-pagination.spec.ts`, `history-review-loading.spec.ts`, core `incremental_history_reports_damaged_objects_until_an_explicit_refresh` |
+| F05 History pagination | `GitKhronosService`, native cursor registry | Idle -> barrier -> page pending -> appended/exhausted/stale/error. Closing the tab retires renderer requests, not the native session cursor (N01). A paged native cursor starts with a walk or CLI frontier. A walk that encounters a decode failure latches an incomplete result: another page request still fails, even if the object was repaired. Explicit refresh/reset may reuse a healthy same-path walk but not a failed one. A complete snapshot needs no paging cursor. See [prefetch admission](#history-prefetch-admission-f05). | `history-pagination.spec.ts`, `history-review-loading.spec.ts`, core `incremental_history_reports_damaged_objects_until_an_explicit_refresh` |
 | F06 Status paging/file search | `GitKhronosService`, native repository reads | Debounced query/page -> reading -> accepted/complete/stale/error; search and authoritative status differ. One page read at a time per repository; a late error does not follow the user into another checkout. Native status retains a page of rows, counts overflow, and concurrently drains bounded diagnostics. | `status-pagination.spec.ts`, `working-tree-lifecycle.spec.ts`, `bounded_status_drains_diagnostics_before_parsing_records` |
 | F07 Details/diff/comparison | `GitKhronosService` | Unselected -> details pending -> selected details -> file diff pending -> loaded/error; new identity invalidates old request. | `history-comparison-lifecycle.spec.ts`, `stash-preview-lifecycle.spec.ts`, `diff-action-lifecycle.spec.ts` |
 | F08 Whole-history search | `history-search.service.ts` | Prompt -> searching -> partial/complete/error; stopping -> acknowledgement -> incomplete; preserve prior results. | `history-search-lifecycle.spec.ts`, `history-search.spec.ts` |
 | F09 File history/blame | `GitKhronosService`, `file-blame.component.ts` | Unbound -> captured target read -> page/more/error -> source navigation; target includes revision/path/line. | `blame-pages.spec.ts`, `file-content-entry.spec.ts` |
 | F10 Auto-fetch/live status | `AppComponent`, `GitKhronosService` | Disabled/paused/hidden -> scheduled -> due/waiting-for-busy -> fetching -> timestamp/error -> scheduled. | `deferred-background-ui.spec.ts`, `fetch-result-lifecycle.spec.ts`, `background-status.spec.ts` |
-| F11 Foreground activity/cancellation | `GitKhronosService.run`, `cancellable-operation.ts` | Registered/running -> cancel requested -> accepted/unacknowledged/finished -> success/error/cancelled; operations may overlap. | `activity-log-concurrency.spec.ts`, `mutation-concurrency.spec.ts` |
+| F11 Foreground activity/cancellation | `GitKhronosService.run`, `OperationTracker` (distinct from [view-owned cancellation](#cancelling-an-owned-read-versus-finishing-it-f08f09f27f41f42)) | Registered/running -> cancel requested -> accepted/unacknowledged/finished -> success/error/cancelled; operations may overlap. [Error presentation](#operation-error-presentation-f11f46) is independent of the result. | `activity-log-concurrency.spec.ts`, `mutation-concurrency.spec.ts` |
 | F12 Working-tree mutation | `repository-file-actions.ts`, `GitKhronosService` | Dispatch -> applied/refused/unknown -> inspection -> confirmed/inspection failed; defer competing reads. | `file-operation-lifecycle.spec.ts`, `snapshot-mutation-lifecycle.spec.ts`, native `ignore_outcome_tests.rs` |
 | F13 Commit composer | `AppComponent`, `GitKhronosService`, `commit-template-banner.component.ts` | Edit/restore/template -> validation -> committing -> committed -> optional push -> pushed/push failed. Native commit/amend and snapshot refresh share the repository operation lock on a worker, without blocking other native UI commands. | `commit-template.spec.ts`, `commit-policy.spec.ts`, `push-sync.spec.ts`, native `commit-responsiveness` |
 | F14 Undo/redo | `operation-history.ts`, `GitKhronosService.replayHistory` | Undo/redo success flips only the captured per-repository entry. A HEAD move supplies expected and target OIDs; checkout uses a branch name, rename a name pair, and discard a recovery ID or toolbar recovery action. A verified checkout followed by failed fast-forward can still be undone; dismissing a generic failure does not create an entry. | Unit `operation-history.spec.ts`, `operation-history-lifecycle.spec.ts` |
 | F15 Rebase planning | `AppComponent`, rebase editor and merge-rebase dialog | Closed -> prepare -> reviewed/editing -> applying -> native running/conflicted/edit-stopped/completed; stale plan retired. | `rebase-loading.spec.ts`, `selected-rebase.spec.ts`, `merge-rebase.spec.ts` |
 | F16 Conflicts | `GitKhronosService`, `AppComponent` | Checkout-owned Show conflicted files -> focused file list (or paging when truncated); navigation issues no Git mutation. Inspect -> editable/read-only content -> resolution review -> writing/staging -> resolved/refused/reinspect. | `conflict-lifecycle.spec.ts`, `conflict-safety.spec.ts`, installed `conflict-navigation` suite |
 | F17 Stash actions | `GitKhronosService`, `stash-delete-dialog.component.ts` | Select exact ref/OID -> review -> apply/delete -> success/conflict/refusal/error; retain identity across reordering. | `stash-action-lifecycle.spec.ts`, `stash-delete-lifecycle.spec.ts`, `stash-file-restore.spec.ts` |
-| F18 Discard/reset/recovery | `AppComponent`, core `operation_recovery.rs` | Prepare -> review -> preserve -> apply -> refreshed/failed/unknown; saved capture -> restore/reverse/forget. | `discard-recovery.spec.ts`, `operation-recovery.spec.ts` |
+| F18 Discard/reset/recovery | `AppComponent`, core `operation_recovery.rs` | Prepare -> review -> preserve -> apply -> refreshed/failed/unknown; saved capture -> restore/reverse/forget. N19 distinguishes the on-disk capture and its restore marker from the current working files. | `discard-recovery.spec.ts`, `operation-recovery.spec.ts` |
 | F19 Reference/remote confirmations | `AppComponent`, `reference-action-dialog.component.ts` | Select -> inspect expected refs -> review -> applied/stale/error; dismiss retires review. Single `refs/original/*` deletion captures repository ID, full name and direct commit OID; an atomic non-dereferencing lease rejects changed or symbolic refs. | `reference-actions.spec.ts`, `push-sync.spec.ts`, `original-references.spec.ts`, native `original_reference_*` tests |
+| F19a Fetch and switch to a remote branch | `GitKhronosService.checkoutRemote`, `remote_checkout.rs` | Resolve the exact fetch mapping → verify remote branch → fetch its tracking ref → inspect local ancestry → create tracking branch or switch to existing local branch. If behind, verify the switched branch and HEAD before fast-forward; ahead or diverged is a checkout outcome, not consent to merge or reset. Cancellation after fetch cannot undo the fetched objects/ref. A failed fast-forward after the switch does not imply the old branch is still active; reconcile the observed checkout before recording Undo. | Real-Git `sync_checkout_remote_branch_handles_fresh_branch_and_divergence`, `remote_checkout_fast_forward_refuses_to_overwrite_an_ignored_file`; renderer `operation-history-lifecycle.spec.ts` |
 | F20 Branch workflows | `branch-workflow-dialog.component.ts`, core finish journal | Settings -> prepare -> review -> apply -> durable ready/conflicted/complete/aborted. Retry and acknowledgement depend on journal revision and Git evidence (N05), not phase alone. | `branch-workflows.spec.ts`, core `branch_workflow_finish.rs` tests |
 | F21 Mail patch | `mail-patch-panel.component.ts`, core `mail_patch.rs` | Choose -> import/export review -> execute -> stopped/conflict/completed; continue/skip/abort rediscovered from Git. Submission settings lead to an exact-byte review, optional trusted diagnostics and local export, or a separate one-time confirmation for Unix mail delivery. | `mail-patch.spec.ts`, native `kernel-submission`, packaged SMTP and system sendmail |
-| F22 Patch/bundle exchange | `patch-exchange-panel.component.ts`, `bundle-exchange-panel.component.ts` | Patch import and export bind consent to the checkout visit; import also rechecks full bytes and Git state (see [patch exchange](#diff-patch-export)). Bundle import binds a fingerprint; incremental bundle export binds the visit, branch tip and prerequisite commit. | `patch-exchange.spec.ts`, `bundle-exchange.spec.ts` |
+| F22 Patch/bundle exchange | `patch-exchange-panel.component.ts`, `bundle-exchange-panel.component.ts` | Patch import and export bind consent to the checkout visit; import also rechecks full bytes and Git state (see [patch exchange](#diff-patch-export)). Bundle import binds a fingerprint; incremental bundle export binds the visit, branch tip and prerequisite commit. See N18 for publication and partial failures. | `patch-exchange.spec.ts`, `bundle-exchange.spec.ts` |
 | F22a Committed source ZIP | `graph-action-menu.component.html`, `source_zip.rs` | Visit-owned picker -> offline archive of the exact commit using committed export attributes under `source-<first 12 OID characters>/`. A locally available shallow tip is eligible; promisor repositories are refused. Generation is limited to 64 MiB compressed and 30 seconds. Check ZIP signature, commit-ID comment and cancellation before exclusive write. Preserve an existing destination; once the write starts, report its actual outcome even if cancelled. | `source-zip.spec.ts` for picker ownership; real-Git fixtures in `source_zip.rs` for archive contents and refusal |
 | F23 Worktrees | Worktree move/registration/lock dialogs, `AppComponent` | Inspect location/registration -> review -> create/move/repair/prune -> actual result/error. Registration removal requires the current reviewed entry and the original checkout visit. Lock rechecks the owned request and unlocked target on confirmation; the reason is optional and an owned failure stays visible. Unlock dispatches directly for a locked target without a reason. | `worktree-move.spec.ts`, `worktree-registration.spec.ts`, `worktree-repair.spec.ts` |
 | F24 Submodules | `submodule-state-review.component.ts`, core `submodule_review.rs` | Inspect independent worktree/config facts -> confirm per-item/bulk action in the original checkout visit -> execute -> reload/partial/error. A workspace or path change retires the old review even if the repository ID is unchanged. Opening a missing checkout is review-only. Single remote update also requires explicit review and rechecks the selected checkout for local changes natively before transport. | `submodule-review.spec.ts`, `--suite submodule-initialize`, core `adds_initializes_and_updates_submodules` |
 | F25 LFS | `lfs-tracking-dialog.component.ts`, `AppComponent`, native commands | Inspect -> fetch/hydrate/lock/prune review -> execute -> result; distinct target and auth scopes. | `lfs-tracking.spec.ts`, `lfs-locks.spec.ts`, `lfs-prune.spec.ts`, `desktop:test-lfs` |
 | F26 Integrity/maintenance | `integrity-panel.component.ts`, core `integrity.rs` | Standalone inspection is cancellable. Truncation is not a pass even on exit zero; partial-clone/promisor configuration is refused. Confirmed maintenance runs a fresh inspection rather than trusting the displayed report. Only a complete pass admits metadata work (commit graph and reference packing); admitted maintenance is not cancellable and a failure may leave partial effects. | `integrity.spec.ts` |
 | F27 Workspace center | `workspace-center.component.ts`, `workspace-actions.ts`, `GitKhronosService.refreshWorkspaceOverview` | Refresh at most two checkouts concurrently, metadata then status within each. Recheck workspace visit, repository ID/path and status generation before publication; a branch mismatch reports a per-repository error, a retired workspace returns no results. Batch actions remain sequential with per-item outcomes; identity validation/persist/apply and file search/review/mutate are separate flows. | `workspace-center.spec.ts`, `file-operation-lifecycle.spec.ts`, unit `identity-profiles.spec.ts` |
+| F27a Identity profiles | `workspace-center.component.ts`, `identity-profiles.ts`, `GitKhronosService.setRepositoryIdentity` | A device profile can be drafted, validated, saved or deleted without touching Git. Publish the saved list only on storage success. Applying instead captures a profile snapshot, path and repository visit. Only the same live review can dispatch or publish the outcome: editing, replacing or dismissing it does not undo an already dispatched write. A refreshed HEAD in the same visit does not invalidate this repository configuration action. The header popover is a separate, visit-owned closed/summary/edit flow with the same repository-local write. A saved reply cannot close a replacement form or discard later edits. Neither flow rewrites past commits or global configuration. | `workspace-center.spec.ts` (confirmation, late completion and storage refusal), `header-identity-lifecycle.spec.ts`, `identity-profiles.spec.ts` |
 | F28a CI/CD runs | `ci-panel.component.ts`, `sidebar-runs.component.ts`, core `ci.rs` | One-shot launch may skip the read while Git is busy. Keyed runs/detail pending -> loaded/error/cancelled; remote, provider or branch change invalidates reads. A missing or ineligible sidebar selection stays on the list. | `hosting-center.spec.ts` |
 | F28 Hosted reads | `hosting-panel.component.ts`, core `hosting.rs` | Keyed page/review pending -> loaded/error/cancelling; context change invalidates read. | `hosting-center.spec.ts`, `hosted-writes.spec.ts` |
 | F29 Hosted writes | `hosted-write-panel.component.ts`, core `hosting_writes.rs` | Edit -> prepare -> immutable reviewed plan -> submit -> confirmed/refused/uncertain; unknown blocks replay. | `hosted-writes.spec.ts`, core hosting-write tests |
@@ -2053,8 +2463,8 @@ coverage, not proof of all transitions.
 | F32 Fork remote | `hosted-fork-remote.component.ts`, core remote implementation | Configure -> inspect -> preview -> apply -> confirmed/stale/error; local mutation identity differs from remote-read identity. | `hosted-forks.spec.ts`, core `hosted_fork_remote_tests.rs` |
 | F33 GitLab account/projects | `gitlab-projects.component.ts`, native `gitlab_commands.rs` | Disconnected -> connecting -> verified session -> listing/selected -> expired/stale/disconnecting. | `gitlab-projects.spec.ts`, native `gitlab_commands_tests.rs` |
 | F34 GitLab clone | `gitlab-clone.component.ts`, native clone commands | Inspect -> options -> prepare -> review -> clone -> actual result; close/cancel retires view, not confirmed receipt. | `gitlab-clone.spec.ts`, native clone tests |
-| F35 GitLab forks | GitLab fork/create/records components and native submission | Discover/search -> draft -> reviewed -> submit -> awaiting/accepted/rejected/storage-unconfirmed; saved record inspection/archive never restores authority. | `gitlab-forks.spec.ts`, `gitlab-fork-creation.spec.ts`, native fork tests |
-| F36 Authentication | `authentication.component.ts`, native/core `authentication.rs` | Module load; listener setup/snapshot/listening; queued prompt -> active -> sending -> dismissed/expired/error; operation cancellation is separate. | `authentication-lifecycle.spec.ts`, `authentication.spec.ts`, native transport suites |
+| F35 GitLab forks | GitLab fork/create/records components and native submission | See [destination, review and submission](#gitlab-fork-destination-review-and-submission-f35n08). Discover/search -> draft -> reviewed -> submit -> awaiting/accepted/rejected/storage-unconfirmed; saved record inspection/archive never restores authority. | `gitlab-forks.spec.ts`, `gitlab-fork-creation.spec.ts`, native fork tests |
+| F36 Authentication | `authentication.component.ts`, native/core `authentication.rs` | Module load; listener setup/snapshot/listening; queued prompt -> active -> sending -> dismissed/expired/error; operation cancellation is separate. See [prompt delivery versus completion](#authentication-prompt-delivery-versus-operation-completion-f36n02). | `authentication-lifecycle.spec.ts`, `authentication.spec.ts`, native transport suites |
 | F37 Terminal | Root terminal intent, `terminal-panel.component.ts`, native terminal registry/I/O | A loading or failed renderer chunk can be dismissed before a PTY exists. Opening, listener registration and xterm mount have separate failure paths; see [Terminal admission and I/O](#terminal-admission-and-io). | `terminal-loading.spec.ts`, `terminal-lifecycle.spec.ts`, native `terminal_lifecycle_tests.rs` |
 | F38 In-app editing | `working-file-editor.component.ts`, native working-file commands | Loading -> clean/dirty/read-only/needs-reload -> save -> confirmed/uncertain write plus independent staging outcome. Closing during a save must not replay it. If window destruction is refused, retain the draft. Browser preview guards `beforeunload` while dirty or writing; native admission is in F41. | `working-file-editor.spec.ts`, `editor-draft-recovery.spec.ts`, native editor tests |
 | F39 Draft snapshots | `editor-draft-snapshots.ts` | Idle -> pending -> saving -> saved/failed; failure pauses retry. Keep one admitted recovery write plus only the latest replaceable unsent text per generation, even across multiple 350 ms debounce windows. With A acknowledged, B admitted and A desired again, B's success must trigger a new A write without a flush; do not claim saved until the final A acknowledgement. A superseded flush cannot confirm its old request. Rebind/dispose retires unsent work and stale replies, not a write already sent. | `tools/editor-draft-snapshots.test.mjs`; the 3 MiB per-write limit and debounce are not memory or latency measurements |
@@ -2062,22 +2472,27 @@ coverage, not proof of all transitions.
 | F41 File/media loading | `file-content-dialog.component.ts`, `file-media.component.ts` | Target read -> content classification -> decode/display/error; close/context invalidates late reads/decodes. Before opening a writable native editor, wait for close-listener registration. Failure leaves editing unopened and retryable; unregister a late listener if its request was replaced. | `file-media.spec.ts`, `file-content-entry.spec.ts`, `working-file-editor.spec.ts` |
 | F42 External tools | `file-tools-dialog.component.ts`, `file-tool-actions.service.ts`, native runtime | Launch review -> launch -> running/exited/failed -> result/save/stage/cleanup reviews -> closed/cleanupFailed; pending and uncertainty can coexist. | `file-tools.spec.ts`, native/core file-tool tests |
 | F43 Configured programs | `configured-tools.service.ts`, panel | Absent/default or valid version -> decoded configuration; unreadable -> preserved/blocked; async validate -> persist -> activate. | Unit `configured-tools.spec.ts`, configured-tool renderer cases |
-| F44 Appearance | `AppComponent`, `ui-zoom.ts`, native `display_environment.rs` | Read/normalize -> DOM/webview apply -> native projection -> persist; reset selected preferences; requested/applied/persisted differ. On Linux an effective `WEBKIT_DISABLE_COMPOSITING_MODE=1` supplies the document-start font flag before Angular bootstrap (N11). | `startup-fonts.spec.ts` checks typography, not timing; `app-theme.spec.ts`, `ui-zoom.spec.ts`, `font-layout.spec.ts`, native display tests |
-| F45 Incoming links | `incoming-links-controller.ts`, link dialog, native inbox | Listener and inbox read independent; pending/overflow -> discover -> review/open/clone -> acknowledge; failures retain guard and pause fetch. | `incoming-repository-links.spec.ts`, `repository-links.spec.ts` |
+| F44 Appearance | `AppComponent`, `ui-zoom.ts`, native `display_environment.rs` | Read/normalize -> DOM/webview apply -> native projection -> persist; reset selected preferences; requested/applied/persisted differ. See [WSL display notifications](#wsl-display-notifications-f44n11). On Linux an effective `WEBKIT_DISABLE_COMPOSITING_MODE=1` supplies the document-start font flag before Angular bootstrap (N11). | `startup-fonts.spec.ts` checks typography, not timing; unit `app-theme.spec.ts` and `ui-zoom.spec.ts`, `font-layout.spec.ts`, native display tests |
+| F45 Incoming links | `incoming-links-controller.ts`, link dialog, native inbox (N16) | Listener and inbox read independent; pending/overflow -> discover -> review/open/clone -> acknowledge; failures retain guard and pause fetch. | `incoming-repository-links.spec.ts`, `repository-links.spec.ts` |
 | F46 Overlays/focus | `AppComponent`, dialogs, `OverlayController` | Closed -> open -> rendered/focused -> action/nested review -> dismiss -> opener/fallback; local scopes, not one global phase. See [toolbar dismissal and focus](#toolbar-menu-dismissal-and-focus) and [deferred menu ownership](#deferred-toolbar-menu-ownership). | Controller unit tests, characterization and context-menu/workspace/nested-review specs |
+| F46a Previous local branch lookup | `AppComponent.findPreviousLocalBranch`, `command-palette.component.ts`, `previous_branch.rs` | Open branch palette → lookup pending → exact local ref selectable / unavailable / error. The read never switches branches. Results belong to one lookup, palette visit, repository visit, branch and HEAD. Typing retires the lookup and returns to ordinary search; closing or changing checkout retires late results. Enter while pending or unavailable cannot fall through to a different branch. | `previous-branch.spec.ts`; inline real-Git tests in `previous_branch.rs` for detached checkouts, local ref identity and linked-worktree history |
 | F47 Pointer/resize/hover | `resize-pointer.ts`, `AppComponent`, viewport components | Idle -> captured gesture -> move -> finish/cancel -> restore; hover pause/timer is independent. | `graph-scrollbar.spec.ts`, `diff-keyboard-scroll.spec.ts` |
 | F47a List viewport | `ViewportSizeDirective`, reference and working-tree lists | Mount and observe -> scroll **or resize** -> update visible rows -> disconnect on unmount. Each working-tree pane retains its own scroll position. Selection, membership and native paging do not depend on mounted DOM. Check that the last row is reachable and resizing fills the viewport, not only that few rows mount. | `reference-list-virtualization.spec.ts`, `working-tree-virtualization.spec.ts` |
 | F48 Markdown worker | `markdown-preview.component.ts`, `markdown-preview.ts` | New input clears old nodes/errors and marks the preview busy. Debounce 200 ms before worker creation; its two-second watchdog starts after creation. Replacement/disposal clears timers and terminates the owned worker. Limits are 128 KiB UTF-8 input, 6,000 conversion nodes and depth 24. Refusal, failure or timeout leaves the draft unchanged; these bounds are not paint deadlines. | Unit `markdown-preview.spec.ts`, `working-file-editor.spec.ts` |
 | F49 Documentation/feedback | Documentation service/dialog, template banner | Topic selection -> manual opening -> success/error; copied/failed -> cleared; retry review -> restore focus. | `git-documentation.spec.ts`, unit topic tests, `commit-template.spec.ts` |
 | F50 Signing diagnosis | `GitKhronosService`, native signing inspection | No result -> diagnosis -> available/attention/failed. The cache belongs to the repository, not the signing authority. The active read scope guards admission and publication: a new visit may start a check before the old one finishes; stale success or failure cannot replace the active result or clear its busy state. | `desktop:test-signing`, `commit-policy.spec.ts` |
 | F51 Sparse checkout | `AppComponent`, core sparse commands | Edit -> set/disable confirmation -> apply -> refreshed/left-out-path warning/error; reapply is explicit and separate. | `sparse-left-paths.spec.ts`, core sparse tests |
-| F52 Bisect | `AppComponent`, `GitKhronosService`, core marker inspection | Inactive -> known-good/current-bad review -> active -> verdict -> next/found -> reset original context; externally mutable. | Characterization spec, core bisect tests; all verdict interleavings not established |
+| F52 Bisect | `AppComponent`, `GitKhronosService`, core marker inspection | Start review -> active with candidate, verified result, or unverifiable evidence -> reset. Candidate identity is not just HEAD. See [candidate, result and reset](#bisect-candidate-result-and-reset-f52). | `bisect-review-scope.spec.ts`, core bisect tests |
 | F53 Graph-local navigation | `AppComponent`, pure graph helpers | Search expand/filter -> derived matches -> next/previous/select; reference pin/solo/hover and viewport navigation are independent. | `history-search.spec.ts`, unit graph-scroll tests, `graph-virtualization.spec.ts` |
 | F54 JSON comparison | `json-preview.component.ts`, `json-preview-place.ts` | Mount side/mode -> restore place -> navigate/fold/search -> capture on replacement. Commit places use bounded history; transient places belong to the media object. Copy feedback is independent: latest click wins, and replacing the editor retires pending feedback, not the clipboard write. | `file-media.spec.ts`, unit `json-preview-document.spec.ts` |
 | F55 Windows shortcut inspection and repair | `windows-launcher.service.ts`, `windows-launcher.component.ts`, native `windows_launcher.rs` | Menu open -> shared inspection -> complete/partial/failed -> refresh. Acknowledgement belongs to path and fingerprint, not the menu visit. Repair is separately reviewed; neither an acknowledgement nor successful inspection authorizes a write. | `windows-launcher.spec.ts` |
 | F56 Workspace clone queue | `workspace-clone.component.ts` | Edit/import -> choose parent -> review -> running -> per-row results. Stop suppresses later dispatch; it does not cancel an admitted clone. See [Workspace clone queue](#workspace-clone-queue). | `workspace-center.spec.ts`, unit `workspace-clone-recipe.spec.ts` |
-| F57 Application updates | `application-updates.service.ts`, native `application_update_model.rs` | Dialog and poller lifetime are independent of consent, verified package and durable install outcome. See [update intent and receipts](#application-update-intent-consent-and-installation-receipts). | `application-updates.service.spec.ts`, renderer `application-updates.spec.ts` |
+| F57 Application updates | `application-updates.service.ts`, native `application_update_model.rs` | Dialog and poller lifetime are independent of consent, verified package and durable install outcome. The WSL terminal handoff (N20) cannot prove installation. See [update intent and receipts](#application-update-intent-consent-and-installation-receipts). | `application-updates.service.spec.ts`, renderer `application-updates.spec.ts` |
 | F58 Read-only merge preview | `merge-preview-dialog.component.ts`, core `merge_preview.rs` | Bind direction, ref names, tip OIDs and operation ID; revalidate tips before calculation and publication. A moved tip hides the result; cancellation suppresses late success. Only an explicit verdict means clean or conflicted. Unsupported or incomplete input yields **no verdict**, and zero conflict paths does not mean clean. No merge is applied. | `merge-preview.spec.ts`, core merge preview tests; see [dialog focus](#deferred-task-dialog-shell) |
+| F59 Text composition | `text-value.directive.ts` on bound inputs and textareas | Ordinary input publishes the DOM value. Between composition start and end, the element displays provisional text but the filter or draft retains its previous value. Composition end publishes the current DOM value. This does not by itself guard a parent's keyboard shortcut. | `form-bindings.spec.ts` observes both the displayed input and the still-unchanged results during composition |
+| F60 Incremental file filtering | `createIncrementalQuery` in `incremental-query.ts`; `AppComponent.revisionFileViews` and working-tree queries | Empty query drops the cache and returns the input rows. Same source array and query reuse the exact result; extending the query scans only prior matches. Shortening/replacing the query or changing the source array scans the full input. Requires an unchanged array and a predicate for which extending the query cannot add matches. Separate caches per view; never share matches across checkouts or staged/unstaged lists. | Unit `incremental-query.spec.ts` checks results, row visits and reference identity |
+| F61 History action review | `AppComponent.confirmHistoryAction`, `history-review-dialog.component.ts` | Open captures action and checkout visit; reset starts a mode-specific preview. A newer preview or dismissed review retires the old reply. Confirmation checks the live owner and any required parent, checkout or preview evidence. Checkout before cherry-pick is a separate step: recheck the review and receiving branch before continuing. Only the same review can close or focus an error after completion. Native sequencer state remains separate (N04). | `history-review-loading.spec.ts`, `history-replay.spec.ts`, `ordered-revert.spec.ts`, `rebase-split.spec.ts` |
+| F62 Selected commit edit | `AppComponent.submitCommitMessageEdit`, `commit-edit-form.component.ts` | Select one commit → capture review → edit → validate against target, checkout, branch and reviewed HEAD → submit once. A HEAD message-only edit uses amend; an author change or older target takes the rewrite route. After success, select the replacement only if the original review still owns the selection; the old HEAD is not required after the rewrite. Independent of the working-tree composer (F13). | `commit-edit-loading.spec.ts`, `commit-edit.spec.ts` |
 
 F58 requires Git 2.39 or newer. It refuses shallow, partial or promisor
 repositories, replacement refs, configured merge drivers or merge defaults,
@@ -2095,16 +2510,147 @@ than 5,000 conflict paths is incomplete, not a usable partial verdict.
 | N03 Terminal exit join | Native `lib.rs`: `TerminalLifecycle::claim_exit`, `announce_terminal_exit`; `terminal_io.rs` provides cancellable I/O | Reader done and child reaped can arrive in either order; announce exit once only after both. EOF alone does not release a handle needed to retry cleanup. | Native `terminal_lifecycle_tests.rs`, renderer terminal lifecycle |
 | N04 Git operation observations | Core `lib.rs`, `no_commit_replay.rs`, `rebase_split.rs` | Git markers -> independent observed operations; replay applying/conflicted/index and split preparing/active require exact OID/tree journals. | Core replay/split/revert/rebase tests; renderer characterization |
 | N05 Branch finish journal | Core `branch_workflow_finish.rs` | ready -> checkingOut -> merging -> conflicted/next target -> tagging -> cleaning -> complete. Check record ID and revision; consume the revision before advancing a nonterminal command. A verified integration advances without replay; unclear Git evidence can pause for explicit retry because hooks may have run. Abort retains completed integrations, tags and recovery refs. Acknowledge only an unchanged terminal record with no active sequence. | Inline journal tests, `branch-workflows.spec.ts` |
-| N06 Review capabilities | Native review stores and command modules | Absent -> reserved/preparing -> published -> consumed/discarded/expired; reservation drop retires failed preparation. | Native file-tool/GitLab review tests; renderer stale-token tests |
+| N06 Review capabilities | Native review stores and command modules | Published -> used or invalidated. Some owners reserve a slot during preparation or enforce a deadline; neither is universal. See [process-owned state](#native-process-owned-state). | Native file-tool/GitLab review tests; renderer stale-token tests |
 | N07 Hosted fork journal | Core `hosted_fork_request.rs` | awaitingConfirmation -> acceptedPending -> metadataAvailable -> ready/conflict; unknown remains inspectable; acknowledge/archive exact record. | `hosted_fork_request_tests.rs` |
 | N08 GitLab submission/journal | Native submission/session; core fork record/journal | Independent account lifetime, response, durable-storage confirmation, provider import and immutable successor revisions -> inspection/archive. | Native fork submission/recovery; core journal/reconcile tests |
-| N09 Editor revision/recovery | Native working-file/recovery; core recovery/write modules | Current revision -> active write -> confirmed/uncertain -> new revision; committed/pending/corrupt recovery evidence -> reconcile/retire. | Native editor/recovery tests, core recovery tests |
+| N09 Editor revision/recovery | Native working-file/recovery; core recovery/write modules | Current revision -> active write -> confirmed/uncertain -> new revision; committed/pending/corrupt recovery evidence -> reconcile/retire. See [publication and inspection](#linux-draft-recovery-publication-and-inspection-n09f39f40). | Native editor/recovery tests, core recovery tests |
 | N10 External tool resources | Native file-tool runtime/reviews; core process model | Session launching/launched/failed/cleanupFailed; independent child running/exited/cancellation; reviewed result -> save/stage/cleanup. | Native/core file-tool suites |
 | N11 Native startup/chrome | Native `lib.rs`, `display_environment.rs`, `wsl_accessibility.rs` | Before GTK, default `WEBKIT_DISABLE_COMPOSITING_MODE=1` only on WSL with no inherited value and no `GIT_KHRONOS_WEBKIT_COMPOSITING=1` opt-out (renderer effect: F44). Separately, eligible WSL/X11 startup allows 600 ms for a session-bus lookup: continue without a usable address, otherwise re-exec once with the explicit address. Capture args, construct the hidden window and install the incoming-link listener before reveal. Second instance forwards URI; refresh is coalesced and persisted chrome is a projection. | Native incoming-link/display and WSL accessibility tests |
 | N12 GitLab HTTPS | Core `gitlab_https.rs` | Validate origin -> connect -> response/refusal/timeout/cancelled; redirect refused; no automatic write replay. | `gitlab_https_tests.rs`, native GitLab fixtures |
 | N13 Renderer process recovery | Native `renderer_recovery.rs` | On Linux an API-requested stop spends no budget. A crash or memory termination reloads unless three reloads remain in the rolling 60-second window; then exit with status 1. A reload exactly 60 seconds old no longer counts. An ordinary page reload is not a new native process. | Inline `RecoveryPolicy` tests |
-| N14 External terminal handoff | Native `external_terminal.rs` | Resolve candidate -> spawn -> optional helper readiness -> hand off or try next candidate. The launched terminal is user-owned, not a managed F37 PTY. | Inline launch/ready/fallback tests |
+| N14 External terminal handoff | Native `external_terminal.rs` | Resolve candidate -> spawn -> optional helper readiness -> hand off or try next candidate. The WSL Windows Terminal helper reports launch before its best-effort attempt to raise a window; that report is not proof of focus. The launched terminal is user-owned, not a managed F37 PTY. | Inline launch/ready/fallback tests |
 | N15 Repository watch coverage | Native `repository_watcher.rs`, `lib.rs` | On open/reopen discover current metadata paths and attach missing watches. Attachment does not itself prove event delivery or renderer refresh acceptance (F04). | Native watcher tests; `watcher-worktree-reopen` checks native notification and the rendered lock state |
+| N16 Incoming link admission and automatic-fetch guard | Native `incoming_repository_links.rs`; renderer projection F45 | Receiving performs no Git or filesystem action. Ignore unrelated arguments; canonicalize valid requests, reduce invalid ones to one non-sensitive rejection payload, and deduplicate pending payloads. Queue at most eight entries. A further distinct arrival latches overflow without replacing an entry. Acknowledgement removes only the named ID; clearing overflow does not acknowledge queued requests. The guard stays set while either remains and fails closed on a poisoned lock. | Inline native tests for ordered and concurrent admission, stale acknowledgement, redaction and overflow; renderer `incoming-repository-links.spec.ts` |
+| N17 Worker-scoped Git inspection | Core `git_cancellation.rs`, `no_lazy_fetch.rs`, callers such as `working_tree_summary.rs` | Enter a synchronous scope -> run nested reads -> restore previous scope on return or unwind. `inspect_within` retains the enclosing cancellation token and earlier deadline; independent threads do not inherit thread-local state. For an explicitly parallel recap the caller captures the cancellation context and establishes fetch-free policy on the worker separately. Neither policy changes the process environment. | `nested_read_keeps_the_outer_cancellation_and_earlier_deadline`, `no_lazy_fetch_scopes_are_reentrant_and_restore_behavior_after_unwinding`, parallel recap tests |
+| N18 Offline exchange publication | Core `exchange_files.rs`, `bundle_exchange.rs`, `patch_exchange.rs`, `mail_patch.rs`, `source_zip.rs` | Generating or checking bytes does not publish an export. An exclusive file creation, successful sync, imported object, new recovery reference, scratch cleanup and renderer refresh have different outcomes. See [offline exchange outcomes](#offline-exchange-outcomes-f21f22f22an18). | Real-Git export/import and recovery-ref refusal fixtures in `bundle_exchange.rs`, selected export refusal in `patch_exchange.rs`, and renderer `bundle-exchange.spec.ts` |
+| N19 Discard recovery receipts (Linux) | Core `discard.rs`: `read_recovery_state`, `recover_discarded_changes_with_hooks`, `update_recovery_record` | No marker/binding → captured; valid bound marker → restored; old empty unbound marker → legacy restored, not proof of capture identity. Before reversing a legacy restore, preflight the working files and bind its capture fingerprint. A pending publication, orphan binding or conflicting fingerprints is not authorization. Preserve an independent copy before mutation; update and verify both records independently afterward. A receipt failure after mutation is not a request to repeat the write. | Inline tests `legacy_recovery_state_is_bound_before_discarding_again`, `recovery_marker_publication_never_overwrites_an_existing_marker`, `discard_partial_failure_keeps_both_captures_and_recovers_completed_files`; `discard-recovery.spec.ts` |
+| N20 WSL update authorization handoff | Native `update_authorization_terminal.rs`; outer installation F57 | Set up private channel → launch terminal → connect helper → dispatch package path → wait for reply. Only an X11 launch/connect failure may fall back to the configured terminal. No fallback on setup, dispatch or reply failure. Reaping a terminal launcher or hearing that the authorization agent registered is not an installer exit. Once dispatch may have occurred, inspect the package outcome instead of launching a second installer. | Inline native `application_update_terminal_fallback_cannot_replay_a_dispatched_installer`, `application_update_terminal_progress_is_not_an_installer_result` and `application_update_terminal_reply_distinguishes_agent_launch_and_exit`; these are protocol tests, not an interactive install |
+| N21 Browser and file-manager handoff | Native `await_desktop_opener`, `open_with_linux_desktop` and `open_path_in_file_manager` in `apps/desktop/src-tauri/src/lib.rs` | Select the validated URL or registered repository path → spawn its desktop launcher. A monitored launch can fail at spawn, fail or succeed on an early exit, or outlast the observation deadline. In the last case, return handoff success and reap it asynchronously; do not infer a visible window, a loaded URL or eventual success. WSL browser attempts may fall back on early refusal. Linux monitors the file-manager helper; macOS/Windows file-manager paths acknowledge spawn, not exit. This is separate from shell/terminal selection (N14). | Inline native opener tests cover missing, failed, successful and still-running children; `native_file_manager_scenarios.py` checks refusal, explicit retry, exact path and unchanged checkout |
+
+### Offline exchange outcomes (F21/F22/F22a/N18)
+
+| Observable outcome | What changed; what to do next |
+|---|---|
+| An existing export destination was refused | The file was not opened for replacement. Choose a new destination. This differs from a write or sync failure **after** exclusive creation: the new file may exist and may be incomplete. Inspect it before retrying. |
+| Separate mail-patch file export failed after creating its directory | Earlier messages may already have been saved and the current file may be incomplete. Native code does not recursively remove the directory: it cannot assume every entry still belongs to this attempt. |
+| Bundle review succeeded | Native code verified the captured bytes and advertised tips against the repository. Review alone did not import the payload or create a recovery ref. Import rechecks the fingerprint, tips and chosen branch against a fresh capture. |
+| Bundle object import or tip verification failed | Objects may already exist locally. The import does not intentionally move existing branches or update the working tree. A verified direct commit is required before publishing its new recovery ref. |
+| Recovery ref creation failed after object import | Do not describe this as “nothing changed”. The selected object was imported but no new recovery reference was confirmed. Inspect the reported obstruction and prepare a fresh review. The real-Git `recovery_namespace_failure_is_explicit_after_object_import_without_moving_existing_refs` fixture verifies the imported object and unchanged HEAD. |
+| Bundle capture cleanup failed | Cleanup happens after the operation and can fail even after success. The error reports the original outcome and capture path; inspect objects and refs rather than assuming rollback. |
+| Recovery ref returned, subsequent refresh failed | The recovery ref is the result. Refresh the view; do not reimport to make the row appear. |
+
+### Native module crosswalk
+
+Start here for a Rust source file. Each stem is relative to the column's
+crate `src/` directory, without the .rs suffix. These are navigation routes,
+not claims that every helper holds mutable state: e.g. a validator can enforce
+a transition without owning its lifetime. Both crate roots coordinate many
+families; use the [managed roots](#native-process-owned-state) and the operation
+under review to disambiguate. Test-only modules are evidence, not owners.
+
+| Start with | Desktop (`apps/desktop/src-tauri`) | Core (`crates/git-core`) |
+|---|---|---|
+| `N11`, `N20`, `F36` | `main` | — |
+| `N01`, `N02`, `N04` | `lib` | `lib` |
+| `F57` | `application_update_model`, `application_updates`, `application_updates/installer`, `application_updates/transport` | — |
+| `N20` | `update_authorization_terminal` | — |
+| `F36`, `N02` | `authentication` | `authentication`, `authentication/diagnostics`, `authentication/lfs_configuration`, `git_failure_hints` |
+| `N11`, `F44` | `startup_window`, `display_environment`, `wsl_accessibility` | — |
+| `N13` | `renderer_recovery` | — |
+| `N15` | `repository_watcher` | — |
+| `N14` | `external_terminal` | — |
+| `N03`, `F37` | `terminal_io` | — |
+| `F37`, `F43` | `terminal_profile_commands` | `configured_tools` |
+| `F55` | `windows_launcher` | — |
+| `F45`, `N16` | `incoming_repository_links`, `repository_link_commands` | `repository_link_inspection`, `repository_links` |
+| `F42`, `N06`, `N10` | `file_tool_commands`, `file_tool_reviews`, `file_tool_runtime` | `file_tools`, `file_tool_model`, `file_tool_process`, `file_tool_snapshots` |
+| `F38`, `N09` | `working_file_commands` | `working_file_bytes`, `working_file_edit`, `working_file_text` |
+| `F39`, `F40`, `N09` | `editor_draft_recovery` | `draft_recovery`, `draft_recovery_editor`, `draft_recovery_inspection`, `draft_recovery_store` |
+| `F18`, `N19` | — | `discard`, `discard_layout` |
+| `F18`, `N06` | `recovery_commands` | `operation_recovery` |
+| `N02`, `N17` | — | `git_cancellation`, `no_lazy_fetch`, `process_pipe` |
+| `N04`, `N05` | — | `operation_storage` |
+| `N04`, `F61` | — | `no_commit_replay` |
+| `F15` | — | `merge_rebase`, `rebase_split` |
+| `F20`, `N05` | `branch_workflow_commands` | `branch_workflow`, `branch_workflow_finish` |
+| `F58` | — | `merge_preview` |
+| `F07`, `F58` | — | `branch_comparison` |
+| `F19`, `F61` | `reference_commands` | `original_references`, `reference_actions`, `reference_rename` |
+| `F46a` | — | `previous_branch` |
+| `F19a` | — | `remote_checkout` |
+| `F19` | — | `push_destination` |
+| `F15`, `F19` | — | `merge_checkout_guard`, `pull_merge_guard` |
+| `F23` | — | `worktree_actions`, `worktree_diagnostics`, `worktree_prune` |
+| `F24` | — | `submodule_branch`, `submodule_checkout`, `submodule_deinit`, `submodule_remove`, `submodule_review`, `submodule_sync` |
+| `F25` | — | `lfs_checkout`, `lfs_fetch`, `lfs_locks`, `lfs_objects`, `lfs_prune`, `lfs_tracking` |
+| `F26` | — | `integrity` |
+| `F21`, `N18` | — | `mail_patch`, `mail_patch/delivery`, `mail_patch/kernel_tools` |
+| `F22`, `N18` | — | `bundle_exchange`, `exchange_files`, `patch_exchange` |
+| `F22a`, `N18` | — | `source_zip`, `isolated_git` |
+| `F10`, `F19` | — | `fetch_options`, `fetch_refspec_scope` |
+| `F17` | `stash_commands` | `stash_file_restore`, `stash_options` |
+| `F27`, `F18` | `repository_file_commands` | `repository_files` |
+| `F12` | — | `ignore_rules`, `index_rename`, `unstaged_moves` |
+| `F06`, `F12` | — | `working_tree_summary` |
+| `F05` | — | `history_walk` |
+| `F08` | — | `history_search` |
+| `F07` | — | `file_comparison`, `file_statistics`, `commit_file_moves` |
+| `F41` | — | `file_content`, `file_media` |
+| `F13` | — | `commit_template` |
+| `F28`, `F29`, `F28a` | `hosting_commands` | `hosting`, `hosting_writes`, `ci` |
+| `F30` | `hosted_repository_commands` | `hosted_repositories`, `hosted_clone` |
+| `F31`, `N07` | `fork_commands` | `hosted_forks`, `hosted_fork_request` |
+| `F32` | `fork_remote_commands` | `hosted_fork_remote` |
+| `F33`, `N12` | `gitlab_commands` | `gitlab_projects`, `gitlab_project_locator`, `gitlab_https` |
+| `F34` | `gitlab_clone_commands` | `gitlab_clone` |
+| `F35`, `N08` | `gitlab_fork_commands`, `gitlab_fork_recovery`, `gitlab_fork_reviews`, `gitlab_fork_submission` | `gitlab_forks`, `gitlab_fork_dispatch`, `gitlab_fork_https`, `gitlab_fork_journal`, `gitlab_fork_journal_io`, `gitlab_fork_plan`, `gitlab_fork_reconcile`, `gitlab_fork_record` |
+
+### Native process-owned state
+
+To audit a new IPC lifecycle, start at the Tauri builder's `.manage(...)`
+registrations in `apps/desktop/src-tauri/src/lib.rs`. State registered there
+survives a renderer reload, but **registration is not persistence**. The map
+below distinguishes the process owner from any disk record or Git fact it uses.
+
+| Managed root | Look here for the actual lifetime |
+|---|---|
+| `ApplicationUpdates` | F57: the runtime, persisted preferences, verified package and installation receipt have different retirement rules. |
+| `MailDeliveryReviewState` | F21/N06: one pending Unix mail review across repositories. Preparing another replaces it. The five-minute cleanup removes only the token that scheduled it. |
+| `AuthenticationState` | F36/N02: a request ID owns one waiting reply channel, not the Git operation outcome. |
+| `EditorState` / `RecoveryState` | F38–F40/N09: live editor contexts differ from the Linux recovery store and its persisted copies. |
+| `GitLabAccounts` | F33: connecting reservations, registered sessions and a session's current operation are distinct. Disconnecting an account is not undoing a provider write. |
+| `GitLabForkReviews` / `GitLabClonePlans` | F34/F35/N06/N08: preparatory slots and one-use reviews are not saved provider outcomes. |
+| `FileToolState` | F42/N10: Linux launch reviews and running sessions are separate; an unsupported platform's placeholder does not imply a launch is possible. |
+| `AppState` | Repository sessions, reviews, work, watchers and the incoming-link inbox are indexed below. |
+
+| Within `AppState` | Lifecycle boundary |
+|---|---|
+| `repositories`, `repository_watchers` | N01/N15: canonical-root session reuse versus metadata watch attachment; neither is the active renderer tab. |
+| `incoming_links`, `active_operations`, `terminals` | N16, F11/N01, F37/N03 respectively: pending external requests, cancellable work, and PTY sessions. |
+| `discard_plans`, `reset_plans`, `discard_recoveries` | F18/N06: a fresh preview replaces its repository's prior plan of that kind. A recovery identity is not a preview token. |
+| `hosted_write_plans`, `hosted_fork_reviews`, `hosted_fork_remote_plans`, `hosted_clone_plans` | F29–F32: prepared writes, provider fork requests, local remote changes and clone destinations have different owners. |
+| `branch_workflow_plans` | F20/N05: an in-memory preparation is distinct from an on-disk finish journal. |
+| `next_id`, `next_terminal_id` | Identity allocation, not an operation phase or completion count. |
+
+Within each `RepositorySession`, the path and operation lock identify the
+checkout and serialize protected work. Page limits and the history cursor
+have independent lifetimes: history grows its limit by the number of commits
+returned, while status increases its limit only after a successful larger
+read. Changing checkpoint visibility builds a snapshot and replacement cursor
+before installing the new setting; the failed read is not a successful toggle.
+
+Two link policies are deliberately separate. A pending inbox guard forces
+fetch-free reads **and** pauses automatic fetch across sessions. Opening a
+link also sets both flags for that repository. Once the global guard clears,
+explicit Resume clears only its automatic-fetch pause, not its fetch-free
+read policy. Ordinary manual Fetch is a separate user action.
+`checkpoint_visibility_obeys_repository_read_policy` tests both sources of
+the read guard; `repository-links.spec.ts` covers the user-visible distinction.
+
+For example, discard/reset can reject a replaced preview as stale without
+any clock expiring. In contrast, mail delivery checks an expiry and hosted
+writes consume their plan before dispatch. A single generic “expired → retry”
+handler would lose both the cause and the safe next action.
 
 ### Terminal admission and I/O
 
@@ -2129,6 +2675,27 @@ Only fresh input can resume. If native open succeeds but xterm mount fails,
 the panel retains the session ID for cleanup. A failed cleanup blocks new opens
 until **Retry closing terminal** succeeds. `terminal-lifecycle.spec.ts` exercises
 held writes, refused close and failed startup cleanup.
+
+### Linux draft recovery: publication and inspection (N09/F39/F40)
+
+`RecoveryDraftStore` writes recovery storage, **not the working file**. A
+new sequence goes into an exclusively created `.next` entry. After syncing
+it, the store rechecks the directory, original record, pending identity and
+contents before renaming it to `.json` and syncing the directory. An
+interruption can leave either or both copies. Presence of `.next` alone
+means neither “committed” nor “safe to delete.”
+
+| Evidence for one draft ID | What the store can do |
+|---|---|
+| Valid committed copy, no pending copy | Read it; an identical same-sequence save is idempotent. A different same/older sequence must not replace it. |
+| Valid pending copy alone, or a newer valid pending copy with the same binding | Load the pending copy as pending evidence. A subsequent persist refuses to overwrite an unfinished snapshot. |
+| Both valid, same binding, committed sequence newer (or equal and identical) | Prefer the committed copy when loading. That preference does not authorize removal of the pending copy. |
+| Conflicting bindings, different contents at the same sequence, or unreadable data | Do not pick a winner by filename or modification time. Preserve the evidence for inspection. |
+
+A draft ID and path alone are not discard authority: sequence-based deletion
+rechecks the reviewed sequence. Storage limits refuse further saves rather
+than evicting an unrelated draft. See the interruption, conflict, stale
+discard and limit cases in `draft_recovery_store.rs`.
 
 ### What crash recovery can restore
 

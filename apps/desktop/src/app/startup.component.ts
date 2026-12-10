@@ -17,11 +17,11 @@ import {
 @Component({
   selector: 'gk-root',
   template: `
-    @if (!loaded()) {
-      <main class="startup" [attr.aria-busy]="!loadError()" aria-live="polite">
+    @if (phase() !== 'ready') {
+      <main class="startup" [attr.aria-busy]="phase() === 'loading'" aria-live="polite">
         <span class="startup-mark" aria-hidden="true">GK</span>
         <strong>Git Khronos</strong>
-        @if (loadError()) {
+        @if (phase() === 'failed') {
           <p role="alert">The workspace could not be loaded.</p>
           <button type="button" (click)="retry()">Retry</button>
         } @else {
@@ -43,33 +43,28 @@ import {
 export class StartupComponent implements OnInit {
   private readonly outlet = viewChild.required('appOutlet', { read: ViewContainerRef });
   private readonly environmentInjector = inject(EnvironmentInjector);
-  protected readonly loaded = signal(false);
-  protected readonly loadError = signal(false);
-  private generation = 0;
+  protected readonly phase = signal<'loading' | 'ready' | 'failed'>('loading');
 
   ngOnInit(): void {
     void this.loadWorkspace();
   }
 
   protected retry(): void {
-    void this.loadWorkspace();
+    // A module evaluation failure is cached for the lifetime of the document.
+    if (this.phase() === 'failed') window.location.reload();
   }
 
   private async loadWorkspace(): Promise<void> {
-    const generation = ++this.generation;
-    this.loadError.set(false);
-    if (generation === 1) performance.mark('gk:startup:workspace-import-start');
+    performance.mark('gk:startup:workspace-import-start');
     try {
       const { AppComponent } = await import('./app.component');
-      if (generation !== this.generation) return;
-      if (generation === 1) performance.mark('gk:startup:workspace-import-ready');
-      this.outlet().clear();
+      performance.mark('gk:startup:workspace-import-ready');
       this.outlet().createComponent(AppComponent, { environmentInjector: this.environmentInjector });
-      this.loaded.set(true);
-      if (generation === 1) performance.mark('gk:startup:workspace-created');
+      this.phase.set('ready');
+      performance.mark('gk:startup:workspace-created');
     } catch (error) {
       console.error('Git Khronos workspace startup failed', error);
-      if (generation === this.generation) this.loadError.set(true);
+      this.phase.set('failed');
     }
   }
 }

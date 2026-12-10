@@ -71,6 +71,63 @@ On the separate additions control, first/next medians were 79.5/68.5 ms
 before and 81.5/73 ms after; no improvement was measured there. No paint
 or tail-latency claim follows from these samples.
 
+## Renderer workspace creation: startup recovery trial
+
+To check the bootstrap recovery change independently of Git or native window
+startup, this trial served the two production renderers from memory on local
+HTTP servers. One warm headless Chromium process (159.0.8154.6) opened a fresh
+1440×900 browser context per navigation. After two warm-up pairs, 40 measured
+pairs alternated baseline-first and candidate-first.
+
+| Renderer milestone (ms) | Baseline median / p95 | Candidate median / p95 |
+|---|---:|---:|
+| Navigation start to `gk:startup:workspace-created` | 119.9 / 197.2 | 117.5 / 176.6 |
+| Workspace import start to import ready | 53.0 / 88.9 | 52.0 / 75.0 |
+
+Baseline: `c0485a59`. The candidate adds bootstrap retry, repository-link copy
+feedback ownership and the error-notification fallback. The local receipt at
+`target/local-review/state-machine-renderer-20261210T012623Z/` retains both
+compressed renderer builds, their build logs, the runtime patch, harness,
+checksums and individual samples. To repeat locally, extract the baseline
+archive into `base/dist/apps/desktop/browser/` and the candidate into
+`candidate/` beside a copy of `compare.cjs` in a new scratch directory.
+Run `node /path/to/scratch/compare.cjs` **from the workspace root** so it
+uses the workspace Playwright dependency and writes fresh samples in scratch.
+
+A later review-ownership fix in the deferred workspace-center panel is **not**
+in that timing cohort. Compared with the archived candidate, its production
+build emits 3,770,727 vs 3,770,742 bytes across top-level JS files, and the
+workspace-center chunk is 140,897 vs 140,928 bytes (uncompressed). These are
+size comparisons, not latency measurements. The follow-up build and focused
+test logs are retained in `target/local-review/state-machine-identity-20261210/`.
+
+The subsequent header identity fix changes the application chunk too. The
+headless native smoke suite passed all 21 scenarios against the extracted
+Debian package (SHA-256 `00dc11dda239322590b3738dd96ca26ec8ca2f4f35e82b09a352eb049727aa31`).
+The package, production build and report are in
+`target/local-review/state-machine-package-6VpD9nQ5/`. This qualifies native
+startup and smoke behavior, not the identity race specifically or the startup
+timing of these later changes.
+
+A final interleaved comparison used the same baseline and harness, after the
+earlier full Chromium regression run had exited, with both identity fixes
+included. Across 40 measured pairs:
+
+| Renderer milestone (ms) | Baseline median / p95 | Final median / p95 |
+|---|---:|---:|
+| Navigation start to workspace created | 115.9 / 157.5 | 116.3 / 150.4 |
+| Workspace import start to import ready | 51.7 / 71.1 | 52.5 / 66.9 |
+
+The median differences were under one millisecond and the observed p95s were
+lower. This is broadly unchanged startup behavior on this host, not evidence
+of a general speedup or a bound on installed-app latency. Individual samples,
+the runner and the final renderer are in the package receipt's
+`final-renderer-timing/` directory.
+
+These comparisons do not support a noticeable regression at these milestones. This is not a
+claim about cold Tauri startup, first paint, restoration, Git work or installed
+WebKit latency. For those questions use the appropriate native benchmark.
+
 ## Cold app start
 
 Use the same two pinned archive arguments and a new output directory as above:

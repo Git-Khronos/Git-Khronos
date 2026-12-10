@@ -2454,3 +2454,40 @@ test('reports text preview errors and permits retry when the format is unavailab
   await content.getByRole('button', { name: 'Retry text preview' }).click();
   await expect(content).toContainText('Text could not be decoded automatically. The file remains read-only.');
 });
+
+test('late identity completion preserves a newer saved profile and its review', async ({ page }) => {
+  const dialog = await open(page, true);
+  await dialog.getByLabel('Profile label', { exact: true }).fill('Work');
+  await dialog.getByLabel('Commit author name', { exact: true }).fill('Work Author');
+  await dialog.getByLabel('Commit author email', { exact: true }).fill('work@example.test');
+  await dialog.getByRole('button', { name: 'Save profile', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Use Work…', exact: true }).click();
+  await page.evaluate(() => {
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    const write = git.setRepositoryIdentity.bind(git);
+    git.setRepositoryIdentity = async (name: string, email: string) => {
+      await write(name, email);
+      await new Promise<void>(resolve => { (window as any).__center.releaseIdentity = resolve; });
+    };
+  });
+  await dialog.getByRole('button', { name: 'Apply to this repository' }).click();
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__center.releaseIdentity)).toBe('function');
+  await dialog.getByRole('button', { name: 'New profile', exact: true }).click();
+  await dialog.getByLabel('Profile label', { exact: true }).fill('Personal');
+  await dialog.getByLabel('Commit author name', { exact: true }).fill('Other Author');
+  await dialog.getByLabel('Commit author email', { exact: true }).fill('other@example.test');
+  await dialog.getByRole('button', { name: 'Save profile', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Use Personal…', exact: true }).click();
+  await page.evaluate(() => (window as any).__center.releaseIdentity());
+  await expect(dialog.getByLabel('Confirm repository identity')).toContainText('Apply Personal?');
+  await expect(dialog).not.toContainText('Applied Work');
+  expect(await page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).git.repository().identity))
+    .toEqual({ name: 'Work Author', email: 'work@example.test' });
+  await page.evaluate(() => {
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    const original = git.activeRepositoryId();
+    git.activateRepository('clean-repo');
+    git.activateRepository(original);
+  });
+  await expect(dialog.getByRole('button', { name: 'Apply to this repository', exact: true })).toHaveCount(0);
+});

@@ -41,7 +41,7 @@ const rendererSourceChecks = [
 const rendererFixtureSpecs = new Map([
   ['e2e/renderer/history-search-fixture.ts', ['file-action-menu', 'history-search']],
   ['e2e/renderer/preview-repository-ready.ts', [
-    'branch-rename-scope', 'branch-workflows', 'commit-edit', 'confirmation-keyboard', 'history-review-loading', 'lfs-tracking', 'mainline-replay', 'operation-recovery',
+    'branch-rename-scope', 'branch-workflows', 'commit-edit', 'confirmation-keyboard', 'header-identity-lifecycle', 'history-review-loading', 'lfs-tracking', 'mainline-replay', 'operation-recovery',
     'ordered-revert', 'rebase-split', 'repository-confirmation-scope', 'stash-action-lifecycle', 'stash-delete-lifecycle', 'stash-review-scope',
     'deferred-action-scope', 'reference-action-scope', 'reference-actions', 'workspace-center', 'worktree-registration',
   ]],

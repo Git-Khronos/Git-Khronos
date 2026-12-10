@@ -18,6 +18,7 @@ type SavedStatusResult = { status: SavedCheckoutStatus; at: number } | { error: 
 
 export interface WorkspaceCenterRequest { workspaceId: string; panel: 'overview' | 'identities' | 'hosting' | 'ci' | 'files'; returnFocus: HTMLElement | null; ciLaunch?: true; ciSelection?: { provider: CiProviderId; run: string | null } }
 export interface WorkspaceTabsCloseRequest { workspaceId: string; scope: string; tabs: readonly Pick<RepositorySnapshot, 'id' | 'path'>[] }
+interface IdentityApplyReview { profile: IdentityProfile; visit: string; path: string }
 interface SavedPathsRemoval { workspaceId: string; scope: string; paths: readonly string[] }
 interface FileDeletionReview { file: RepositoryFiles['files'][number]; action: RepositoryFileDeletion; repositoryId: string; path: string; scope: string }
 interface WorkspaceActionResult { id: string; path: string; action: 'fetch' | 'pull' | 'open' | 'close' | 'remove' | 'locate'; status: 'pending' | 'running' | 'success' | 'review needed' | 'error' | 'cancelled'; detail: string | null }
@@ -182,7 +183,7 @@ interface WorkspaceActionResult { id: string; path: string; action: 'fetch' | 'p
         </form></div>
         @if (pending(); as apply) {
           <aside aria-label="Confirm repository identity"><h3>Apply {{ apply.profile.label }}?</h3><p>{{ apply.profile.name }} &lt;{{ apply.profile.email }}&gt;</p><p>Repository: <code>{{ apply.path }}</code></p><p>Future commits will use this identity. Local settings are shared by linked worktrees. Existing commits and global Git settings remain unchanged.</p>
-          <div class="tools"><button type="button" (click)="pending.set(null)">Cancel identity change</button><button type="button" [disabled]="git.busy()" (click)="applyIdentity()">Apply to this repository</button></div></aside>
+          <div class="tools"><button type="button" (click)="pending.set(null)">Cancel identity change</button><button type="button" [disabled]="git.busy()" (click)="applyIdentity(apply)">Apply to this repository</button></div></aside>
         }
         @if (notice()) { <p role="status">{{ notice() }}</p> }
       }
@@ -296,7 +297,7 @@ export class WorkspaceCenterComponent implements OnDestroy {
   readonly editingId = signal<string | null>(null);
   readonly label = signal(''); readonly name = signal(''); readonly email = signal('');
   readonly error = signal(''); readonly notice = signal('');
-  readonly pending = signal<{ profile: IdentityProfile; repositoryId: string; path: string } | null>(null);
+  readonly pending = signal<IdentityApplyReview | null>(null);
   readonly files = signal<RepositoryFiles | null>(null);
   readonly filesLoading = signal(false);
   readonly fileMutating = signal(false);
@@ -388,7 +389,7 @@ export class WorkspaceCenterComponent implements OnDestroy {
       this.savedStatusResults.update(results => [...results.keys()].every(path => unopened.has(path))
         ? results : new Map([...results].filter(([path]) => unopened.has(path))));
     });
-    effect(() => { const pending = this.pending(); if (pending && (pending.repositoryId !== this.git.activeRepositoryId() || pending.path !== this.git.repository()?.path)) this.pending.set(null); });
+    effect(() => { const pending = this.pending(); if (pending && pending.visit !== this.git.activeRepositoryReadScope()) this.pending.set(null); });
     afterNextRender(() => this.focusFirst());
     afterRenderEffect(() => {
       if (this.reviewPending()) this.focusReview();
@@ -978,12 +979,14 @@ export class WorkspaceCenterComponent implements OnDestroy {
   newProfile(): void { this.editingId.set(null); this.label.set(''); this.name.set(''); this.email.set(''); this.pending.set(null); this.notice.set(''); }
   copyCurrent(): void { const identity = this.git.repository()?.identity; if (identity) { this.name.set(identity.name ?? ''); this.email.set(identity.email ?? ''); } }
   remove(id: string): void { if (this.persist(this.profiles().filter(item => item.id !== id))) { if (this.editingId() === id) this.newProfile(); this.pending.set(null); this.notice.set('Identity profile deleted. Repository settings were not changed.'); } }
-  prepareApply(profile: IdentityProfile): void { const repo = this.git.repository(); if (repo && !this.git.busy()) { this.pending.set({ profile: { ...profile }, repositoryId: repo.id, path: repo.path }); this.error.set(''); this.notice.set(''); } }
-  async applyIdentity(): Promise<void> {
-    const apply = this.pending();
-    if (!apply || this.git.busy() || apply.repositoryId !== this.git.activeRepositoryId() || apply.path !== this.git.repository()?.path) { this.pending.set(null); return; }
+  prepareApply(profile: IdentityProfile): void { const repo = this.git.repository(); if (repo && !this.git.busy()) { this.pending.set({ profile: { ...profile }, visit: this.git.activeRepositoryReadScope(), path: repo.path }); this.error.set(''); this.notice.set(''); } }
+  private ownsIdentityReview(review: IdentityApplyReview): boolean {
+    return !this.destroyed && this.pending() === review && review.visit === this.git.activeRepositoryReadScope();
+  }
+  async applyIdentity(apply: IdentityApplyReview): Promise<void> {
+    if (!this.ownsIdentityReview(apply) || this.git.busy()) return;
     await this.git.setRepositoryIdentity(apply.profile.name, apply.profile.email);
-    if (this.destroyed) return;
+    if (!this.ownsIdentityReview(apply)) return;
     if (this.git.error()) this.error.set(this.git.error()!);
     else { this.pending.set(null); this.notice.set(`Applied ${apply.profile.label} to ${apply.path}`); }
   }

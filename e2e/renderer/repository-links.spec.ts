@@ -255,3 +255,27 @@ test('an older policy reply cannot undo explicit automatic-fetch resumption', as
   });
   await expect(page.locator('.auto-fetch-status')).not.toHaveText('Auto-fetch paused');
 });
+
+test('only the latest share-link copy reports its outcome', async ({ page }) => {
+  await prepare(page);
+  await page.evaluate(() => {
+    let count = 0;
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: () => ++count === 1 ? new Promise((_, reject) => {
+        (window as any).__links.failOldCopy = reject;
+      }) : Promise.resolve(),
+    } });
+  });
+  const dialog = await shareDialog(page);
+  await dialog.getByRole('combobox', { name: 'Link remote' }).selectOption(remote);
+  await dialog.getByRole('button', { name: 'Create share link' }).click();
+  const copy = dialog.getByRole('button', { name: 'Copy share link' });
+  await copy.click();
+  await copy.click();
+  await expect(dialog.getByRole('status')).toHaveText('Share link copied.');
+  await page.evaluate(() => (window as any).__links.failOldCopy());
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await page.evaluate(() => (window as any).__links.git.repositories.set([]));
+  await expect(copy).toHaveCount(0);
+  await expect(dialog.getByRole('status')).toHaveCount(0);
+});

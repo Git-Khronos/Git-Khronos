@@ -94,14 +94,14 @@ export class RepositoryLinkDialogComponent {
     inject(DestroyRef).onDestroy(() => { this.destroyed = true; this.stop(); });
     effect(() => {
       this.request();
-      untracked(() => { this.stop(); this.remote.set(''); this.raw.set(this.request().rawLink ?? ''); this.shareUri.set(''); this.discovery.set(null); this.validatedLink = null; this.cloneReview.set(false); this.inboxView.set(this.request().mode === 'inbox'); this.currentInboxId = this.request().inboxId ?? null; });
+      untracked(() => { this.changeRemote(''); this.raw.set(this.request().rawLink ?? ''); this.discovery.set(null); this.validatedLink = null; this.cloneReview.set(false); this.inboxView.set(this.request().mode === 'inbox'); this.currentInboxId = this.request().inboxId ?? null; });
     });
     effect(() => {
       const source = this.source();
       const request = this.request();
       if (request.mode === 'share') untracked(() => {
         if (!source || !source.remotes.some(entry => entry.fetchUrl === this.remote())) {
-          this.stop(); this.remote.set(''); this.shareUri.set('');
+          this.changeRemote('');
         }
       });
     });
@@ -147,7 +147,8 @@ export class RepositoryLinkDialogComponent {
   protected async copy(): Promise<void> {
     const uri = this.shareUri();
     if (!uri || !this.source()?.remotes.some(entry => entry.fetchUrl === this.remote())) return;
-    const generation = this.generation;
+    const generation = ++this.generation;
+    this.error.set(''); this.notice.set('');
     try { await navigator.clipboard.writeText(uri); if (this.current(generation)) this.notice.set('Share link copied.'); }
     catch { if (this.current(generation)) this.error.set('Clipboard unavailable. Select and copy the share link above.'); }
   }

@@ -17,3 +17,22 @@ it('filters only previous matches on query extension and rechecks replacement li
   expect(seen.splice(0)).toEqual(['alpha/third']);
   expect(search(rows, 'alpha')).toEqual(['alpha/one', 'alpha/three']);
 });
+
+it('reuses an exact query but restores excluded rows after backspace, replacement or clear', () => {
+  const rows = ['alpha', 'alpine', 'beta'];
+  let visits = 0;
+  const search = createIncrementalQuery<string>((row, query) => {
+    visits++;
+    return row.includes(query);
+  });
+
+  const first = search(rows, 'alph');
+  expect(search(rows, 'alph')).toBe(first);
+  expect(visits).toBe(rows.length);
+
+  expect(search(rows, 'al')).toEqual(['alpha', 'alpine']);
+  expect(search(rows, 'bet')).toEqual(['beta']);
+  expect(search(rows, '')).toBe(rows);
+  expect(search(rows, 'alpha')).toEqual(['alpha']);
+  expect(visits).toBe(4 * rows.length);
+});

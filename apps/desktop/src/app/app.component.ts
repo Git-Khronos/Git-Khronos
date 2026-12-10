@@ -265,6 +265,8 @@ interface CoAuthor {
   email: string;
 }
 
+type IdentityEditReview = { readonly visit: string };
+
 interface CommitEditReview {
   readonly checkoutScope: string;
   readonly branch: string | null;
@@ -1276,8 +1278,13 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly preferencesFocusSparseEditor = signal(false);
   protected readonly preferencesSection = signal<PreferencesSection>('general');
   protected readonly resetUiConfirmation = signal(false);
-  protected readonly identityPopoverOpen = signal(false);
-  protected readonly identityEditing = signal(false);
+  protected readonly identityPopover = linkedSignal<string, null | 'summary' | IdentityEditReview>({
+    source: this.git.activeRepositoryReadScope, computation: () => null,
+  });
+  protected readonly identityEditReview = computed(() => {
+    const state = this.identityPopover();
+    return state === 'summary' ? null : state;
+  });
   protected readonly identityName = signal('');
   protected readonly identityEmail = signal('');
   protected readonly repositoryDialog = signal<RepositoryDialogMode | null>(null);
@@ -5257,9 +5264,9 @@ export class AppComponent implements OnInit, OnDestroy {
       this.closePreferences();
       return;
     }
-    if (event.key === 'Escape' && this.identityPopoverOpen()) {
+    if (event.key === 'Escape' && this.identityPopover()) {
       event.preventDefault();
-      this.identityPopoverOpen.set(false);
+      this.identityPopover.set(null);
       return;
     }
     if (event.key === 'Escape' && this.authorFilterOpen()) {
@@ -5603,7 +5610,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.closeToolbarCheckoutMenu();
     this.repositoryTabMenuReturnFocus = null;
     this.preferencesOpen.set(false);
-    this.identityPopoverOpen.set(false);
+    this.identityPopover.set(null);
     this.authorFilterOpen.set(false);
     this.graphSettingsOpen.set(false);
     this.graphSettingsPosition.set(null);
@@ -6312,7 +6319,7 @@ export class AppComponent implements OnInit, OnDestroy {
       : returnFocus ?? null;
     if (opener?.closest('.app-menu-popover')) opener = this.appMenuToggle()?.nativeElement ?? opener;
     this.preferencesOpener = opener;
-    this.identityPopoverOpen.set(false);
+    this.identityPopover.set(null);
     this.resetUiConfirmation.set(false);
     this.preferencesSection.set(section);
     this.preferencesFocusSparseEditor.set(focusSparseEditor);
@@ -6628,31 +6635,27 @@ export class AppComponent implements OnInit, OnDestroy {
   protected toggleIdentityPopover(event: MouseEvent): void {
     event.stopPropagation();
     this.preferencesOpen.set(false);
-    const open = !this.identityPopoverOpen();
-    if (open) this.resetIdentityDraft();
-    else this.identityEditing.set(false);
-    this.identityPopoverOpen.set(open);
+    this.identityPopover.set(this.identityPopover() ? null : 'summary');
   }
 
   protected editRepositoryIdentity(): void {
+    if (this.identityPopover() !== 'summary') return;
     this.resetIdentityDraft();
-    this.identityEditing.set(true);
+    this.identityPopover.set({ visit: this.git.activeRepositoryReadScope() });
   }
 
-  protected cancelRepositoryIdentityEdit(): void {
-    this.resetIdentityDraft();
-    this.identityEditing.set(false);
+  protected cancelRepositoryIdentityEdit(review: IdentityEditReview): void {
+    if (this.identityEditReview() === review) this.identityPopover.set('summary');
   }
 
-  protected async saveRepositoryIdentity(): Promise<void> {
+  protected async saveRepositoryIdentity(review: IdentityEditReview): Promise<void> {
     const name = this.identityName().trim();
     const email = this.identityEmail().trim();
-    if (!name || !email || this.git.busy()) return;
+    if (this.identityEditReview() !== review || !name || !email || this.git.busy()) return;
     await this.git.setRepositoryIdentity(name, email);
-    if (!this.git.error()) {
-      this.identityName.set(name);
-      this.identityEmail.set(email);
-      this.identityEditing.set(false);
+    if (!this.git.error() && this.identityEditReview() === review
+      && this.identityName().trim() === name && this.identityEmail().trim() === email) {
+      this.identityPopover.set('summary');
     }
   }
 
@@ -11687,7 +11690,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.toolbarRemoteMenuOpen.set(false);
     this.closeToolbarCheckoutMenu();
     this.preferencesOpen.set(false);
-    this.identityPopoverOpen.set(false);
+    this.identityPopover.set(null);
     const open = !this.appMenuOpen();
     this.appMenuOpen.set(open);
     if (open) setTimeout(() => this.mainMenuContentReady());
@@ -11917,7 +11920,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if (this.git.busy()) return;
     const opener = returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     this.workspaceMenuOpen.set(false);
-    this.identityPopoverOpen.set(false);
+    this.identityPopover.set(null);
     this.workspaceCenterRequest.set({ workspaceId: this.git.activeWorkspaceId(), panel, returnFocus: opener?.getAttribute('role') === 'menuitem' ? this.workspaceToggle()?.nativeElement ?? null : opener, ...(ciLaunch ? { ciLaunch } : {}), ...(ciSelection ? { ciSelection } : {}) });
   }
 
@@ -16072,8 +16075,8 @@ export class AppComponent implements OnInit, OnDestroy {
     if (toolbarMenuOpen && !inside('.toolbar-menu:not(.panel-options-menu)', '.split-toggle', '.tool-button[aria-haspopup="menu"]')) {
       this.closeToolbarMenus();
     }
-    if (this.identityPopoverOpen() && !inside('.identity-popover', '.identity-chip')) {
-      this.identityPopoverOpen.set(false);
+    if (this.identityPopover() && !inside('.identity-popover', '.identity-chip')) {
+      this.identityPopover.set(null);
     }
     if (this.authorFilterOpen() && !inside('.author-filter-menu', '.author-filter-toggle')) this.authorFilterOpen.set(false);
     if (this.coAuthorPickerOpen() && !inside('.coauthor-picker', '.add-coauthor')) this.coAuthorPickerOpen.set(false);

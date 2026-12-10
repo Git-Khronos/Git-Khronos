@@ -287,19 +287,19 @@
           }
         </div>
         <div class="identity-control" (click)="$event.stopPropagation()">
-          <button class="identity-chip" type="button" title="Repository Git identity" [attr.aria-expanded]="identityPopoverOpen()" (click)="toggleIdentityPopover($event)">
+          <button class="identity-chip" type="button" title="Repository Git identity" [attr.aria-expanded]="!!identityPopover()" (click)="toggleIdentityPopover($event)">
             <span [style.--author-color]="authorColor(repo.identity.name || repo.commits[0]?.authorName || 'Git User', repo.identity.email || repo.commits[0]?.authorEmail || '')">{{ initials(repo.identity.name || repo.commits[0]?.authorName || 'Git User') }}</span><strong>{{ repo.identity.name || 'Git identity' }}</strong><gk-icon name="chevron-down" [size]="9" />
           </button>
-          @if (identityPopoverOpen()) {
+          @if (identityPopover()) {
             <section class="identity-popover" role="dialog" aria-labelledby="repository-identity-title">
               <header><span [style.--author-color]="authorColor(repo.identity.name || repo.commits[0]?.authorName || 'Git User', repo.identity.email || repo.commits[0]?.authorEmail || '')">{{ initials(repo.identity.name || repo.commits[0]?.authorName || 'Git User') }}</span><div><strong>{{ repo.identity.name || 'Identity not configured' }}</strong><small>{{ repo.identity.email || 'Set user.email in Git config' }}</small></div></header>
-              @if (identityEditing()) {
-                <form novalidate class="identity-form" (submit)="$event.preventDefault(); saveRepositoryIdentity()">
+              @if (identityEditReview(); as edit) {
+                <form novalidate class="identity-form" (submit)="$event.preventDefault(); saveRepositoryIdentity(edit)">
                   <strong id="repository-identity-title">Edit repository identity</strong>
                   <small>New commits in this repository will use these local Git settings.</small>
                   <label>Name<input name="identityName" autocomplete="name" [gkTextValue]="identityName()" (gkTextValueChange)="identityName.set($event)" /></label>
                   <label>Email<input name="identityEmail" type="email" autocomplete="email" [gkTextValue]="identityEmail()" (gkTextValueChange)="identityEmail.set($event)" /></label>
-                  <div><button type="button" (click)="cancelRepositoryIdentityEdit()">Cancel</button><button class="primary" type="submit" [disabled]="!identityName().trim() || !identityEmail().trim() || git.busy()">Save identity</button></div>
+                  <div><button type="button" (click)="cancelRepositoryIdentityEdit(edit)">Cancel</button><button class="primary" type="submit" [disabled]="!identityName().trim() || !identityEmail().trim() || git.busy()">Save identity</button></div>
                 </form>
               } @else {
                 <div class="identity-summary">
@@ -1796,7 +1796,15 @@
     }
   }
   @if (!lfsTrackingRequest() && !documentation.request() && !worktreeRegistrationRequest() && !mergeRebaseReview() && !mergePreviewRequest() && !integrationRequest() && !workspaceCenterRequest() && !branchWorkflowRequest() && !deferredActions.stash && git.error(); as error) {
-    @defer (on immediate) { <gk-error-toast [error]="error" (logRequested)="openErrorActivityLog()" /> }
+    @defer (on immediate) {
+      <gk-error-toast [error]="error" (logRequested)="openErrorActivityLog()" />
+    } @error {
+      <div class="authentication-load-error" role="alert" (keydown.escape)="git.dismissError(); $event.stopPropagation()">
+        <p>{{ error }}</p>
+        <button type="button" (click)="openErrorActivityLog()">View log</button>
+        <button type="button" (click)="git.dismissError()">Dismiss error</button>
+      </div>
+    }
   }
   @if (!workspaceCenterRequest() && !fileContentDialog() && !repositoryHistorySearch()?.opened() && !git.conflictDetails() && git.backgroundOperationWarnings().length) {
     @defer (on immediate) {
