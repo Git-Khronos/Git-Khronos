@@ -204,7 +204,12 @@ pub use hosting_writes::{
 };
 mod isolated_git;
 mod merge_checkout_guard;
+mod rerere_config;
 mod source_zip;
+pub use rerere_config::{
+    ConflictReuseChange, ConflictReuseReview, apply_conflict_reuse_change,
+    review_conflict_reuse_change,
+};
 pub use source_zip::export_source_zip;
 mod merge_preview;
 pub use merge_preview::{MergePreview, MergePreviewRequest, preview_merge};
@@ -1014,6 +1019,47 @@ pub struct ConflictDetails {
     pub current_exists: bool,
     pub incoming_exists: bool,
     pub submodule: bool,
+}
+
+#[derive(Debug, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ConflictReuseSettings {
+    pub enabled: Option<bool>,
+    pub auto_update: bool,
+}
+
+/// Read effective Git configuration without invoking rerere or opening its cache.
+pub fn conflict_reuse_settings(path: &Path) -> Result<ConflictReuseSettings, AppError> {
+    git_cancellation::inspect_within(std::time::Duration::from_secs(3), || {
+        let config_bool = |key| match run_git_with_stdout_limit(
+            path,
+            &["config", "--type=bool", "--get", key],
+            32,
+        )? {
+            (output, false) if output.status.success() && output.stdout == b"true\n" => {
+                Ok(Some(true))
+            }
+            (output, false) if output.status.success() && output.stdout == b"false\n" => {
+                Ok(Some(false))
+            }
+            (output, false)
+                if output.status.code() == Some(1)
+                    && output.stdout.is_empty()
+                    && output.stderr.is_empty() =>
+            {
+                Ok(None)
+            }
+            _ => Err(AppError::new(
+                "conflictReuseSettingsUnavailable",
+                "Git could not read the conflict reuse settings.",
+                Some("Check that rerere.enabled and rerere.autoupdate are valid Git booleans."),
+            )),
+        };
+        Ok(ConflictReuseSettings {
+            enabled: config_bool("rerere.enabled")?,
+            auto_update: config_bool("rerere.autoupdate")?.unwrap_or(false),
+        })
+    })
 }
 
 // Keep previews comfortably below the payload size that can monopolize a
@@ -15417,6 +15463,43 @@ exec "$GIT_KHRONOS_OWNED_SLOW_TRACKED_FILE_REAL_GIT" "$@"
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn conflict_reuse_settings_never_initializes_the_cache_or_changes_the_conflict() {
+        let repository = text_conflict_fixture("shared.txt");
+        let git_dir = repository.path.join(".git");
+        let automatic = conflict_reuse_settings(&repository.path).unwrap();
+        assert_eq!(automatic.enabled, None);
+        assert!(!automatic.auto_update);
+
+        repository.git(&["config", "rerere.enabled", "true"]);
+        repository.git(&["config", "rerere.autoupdate", "true"]);
+        let paths = [
+            git_dir.join("config"),
+            git_dir.join("index"),
+            git_dir.join("MERGE_HEAD"),
+            repository.path.join("shared.txt"),
+        ];
+        let before = paths.each_ref().map(|path| fs::read(path).unwrap());
+        let enabled = conflict_reuse_settings(&repository.path).unwrap();
+        assert_eq!(enabled.enabled, Some(true));
+        assert!(enabled.auto_update);
+        assert!(!git_dir.join("rr-cache").exists());
+        assert!(!git_dir.join("MERGE_RR").exists());
+        assert_eq!(paths.each_ref().map(|path| fs::read(path).unwrap()), before);
+
+        repository.git(&["config", "rerere.enabled", "false"]);
+        assert_eq!(
+            conflict_reuse_settings(&repository.path).unwrap().enabled,
+            Some(false)
+        );
+        repository.git(&["config", "rerere.enabled", "not-a-boolean"]);
+        assert_eq!(
+            conflict_reuse_settings(&repository.path).unwrap_err().kind,
+            "conflictReuseSettingsUnavailable"
+        );
+        assert!(!git_dir.join("rr-cache").exists());
     }
 
     fn text_conflict_fixture(file: &str) -> TestRepository {

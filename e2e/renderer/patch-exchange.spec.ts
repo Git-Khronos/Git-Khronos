@@ -40,6 +40,11 @@ async function setup(page: Page): Promise<void> {
         return Promise.resolve(fixture.destination);
       }
       if (command === 'export_diff_patch') return Promise.resolve(1500);
+      if (command === 'review_conflict_reuse_change') {
+        return Promise.resolve({ enabledBefore: null, autoUpdate: args.change === 'disableAutomaticStaging',
+          change: args.change, state: 'reviewed config' });
+      }
+      if (command === 'apply_conflict_reuse_change') return Promise.resolve(null);
       if (command === 'review_diff_patch') {
         if (fixture.refused) return Promise.reject({ kind: 'patchExchangeRefused',
           message: 'Patch import requires a completely clean index and working tree.',
@@ -71,6 +76,59 @@ async function setup(page: Page): Promise<void> {
   await expect(panel).toBeVisible();
   await panel.locator(':scope > details > summary').click();
 }
+
+test('repository reuse setting requires a fresh review after Escape or a checkout revisit', async ({ page }) => {
+  await setup(page);
+  const panel = page.locator('gk-conflict-reuse-preferences');
+  const enable = panel.getByRole('button', { name: 'Review enabling reuse' });
+  const disable = panel.getByRole('button', { name: 'Review disabling reuse' });
+  const review = panel.getByRole('region', { name: 'Review conflict resolution reuse' });
+  const applied = () => page.evaluate(() => (window as any).__patch.calls.filter((call: any) =>
+    call.command === 'apply_conflict_reuse_change').map((call: any) => call.args));
+
+  await enable.click();
+  await expect(review).toBeFocused();
+  await expect(review).toContainText('Automatic staging setting: Disabled (unchanged)');
+  await page.keyboard.press('Escape');
+  await expect(enable).toBeFocused();
+  await expect(review).toHaveCount(0);
+  await enable.click();
+  await expect(review).toBeFocused();
+  await page.evaluate(() => (window as any).__patch.revisit());
+  await expect(review).toHaveCount(0);
+  expect(await applied()).toEqual([]);
+
+  await disable.click();
+  await review.getByRole('button', { name: 'Apply local setting' }).click();
+  await expect(panel.getByRole('status')).toBeFocused();
+  await expect(panel.getByRole('status')).toContainText('Conflict resolution reuse disabled');
+  const repoId = await page.evaluate(() => (window as any).__patch.repository.id);
+  expect(await applied()).toEqual([{ repoId, review: {
+    enabledBefore: null, autoUpdate: false, change: 'disableReuse', state: 'reviewed config',
+  } }]);
+});
+
+test('turning off automatic staging is a separate reviewed repository setting', async ({ page }) => {
+  await setup(page);
+  const panel = page.locator('gk-conflict-reuse-preferences');
+  const action = panel.getByRole('button', { name: 'Review turning off automatic staging' });
+  const review = panel.getByRole('region', { name: 'Review conflict resolution reuse' });
+  const applied = () => page.evaluate(() => (window as any).__patch.calls.filter((call: any) =>
+    call.command === 'apply_conflict_reuse_change').map((call: any) => call.args.review));
+  await action.click();
+  await expect(review).toBeFocused();
+  await expect(review).toContainText('Automatic staging: Enabled → Disabled');
+  await expect(review).toContainText('Reuse itself stays unchanged');
+  await page.keyboard.press('Escape');
+  await expect(action).toBeFocused();
+  expect(await applied()).toEqual([]);
+  await action.click();
+  await review.getByRole('button', { name: 'Apply local setting' }).click();
+  await expect(panel.getByRole('status')).toContainText('Automatic staging for reused resolutions is off');
+  expect(await applied()).toEqual([{
+    enabledBefore: null, autoUpdate: true, change: 'disableAutomaticStaging', state: 'reviewed config',
+  }]);
+});
 
 for (const target of ['worktree', 'index', 'both']) {
   test(`patch ${target} requires a complete review before exact immutable IPC without changing drafts or refs`, async ({ page }) => {
@@ -431,7 +489,7 @@ for (const action of ['cancel', 'failure'] as const) {
     await preferences.getByRole('tab', { name: /^Git/ }).click();
     if (action === 'failure') await expect(preferences.getByRole('alert')).toContainText('Repository tools unavailable');
     else {
-      await expect(preferences.getByRole('status')).toContainText('Loading repository tools');
+      await expect(preferences.getByRole('status').filter({ hasText: 'Loading repository tools' })).toBeVisible();
       await expect.poll(() => !!release).toBe(true);
     }
     await page.getByRole('button', { name: 'Close preferences', exact: true }).click();

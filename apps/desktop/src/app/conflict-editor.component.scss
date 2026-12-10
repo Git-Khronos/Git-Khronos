@@ -42,8 +42,8 @@
 
 @keyframes palette-in { from { opacity: 0; transform: translateY(-7px) scale(.99); } }
 
-.merge-draft-copy-feedback { margin: 0; }
-.merge-draft-copy-feedback:not(:empty) { padding: 6px 12px; }
+.merge-draft-copy-feedback, .merge-reuse-feedback { margin: 0; }
+.merge-draft-copy-feedback:not(:empty), .merge-reuse-feedback:not(:empty) { padding: 6px 12px; }
 
 .merge-output header { flex: 0 0 34px; }
 .merge-output textarea { flex: 1 1 0; min-height: 0; }

@@ -12,6 +12,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { ConfiguredToolsPanelComponent } from './configured-tools-panel.component';
+import { ConflictReusePreferencesComponent } from './conflict-reuse-preferences.component';
 import { FormsModule } from '@angular/forms';
 import type { RepositorySnapshot } from '@git-khronos/contracts';
 import { APP_THEME_OPTIONS } from './app-theme';
@@ -49,6 +50,7 @@ const PREFERENCE_SEARCH_ENTRIES: readonly PreferenceSearchEntry[] = [
   { label: 'Commit signing', category: 'Git Features', section: 'git', targetId: 'preference-signing', keywords: 'gpg ssh signer verification' },
   { label: 'Sparse checkout', category: 'Git Features', section: 'git', targetId: 'preference-sparse-checkout', keywords: 'directories cone sparse index' },
   { label: 'Git LFS', category: 'Git Features', section: 'git', targetId: 'preference-lfs', keywords: 'large files tracking patterns locks' },
+  { label: 'Conflict resolution reuse', category: 'Git Features', section: 'git', targetId: 'preference-rerere', keywords: 'rerere reusable conflict resolutions configure enable disable automatic staging autoupdate' },
   { label: 'Git command reference', category: 'Git Features', section: 'git', targetId: 'preference-reference', keywords: 'help learning manuals' },
   { label: 'Diff viewer font size', category: 'Diff Viewer', section: 'editor', targetId: 'preference-diff-viewer', keywords: 'text editor readability' },
   { label: 'Diff tab width', category: 'Diff Viewer', section: 'editor', targetId: 'preference-diff-viewer', keywords: 'spaces indentation' },
@@ -59,7 +61,7 @@ const PREFERENCE_SEARCH_ENTRIES: readonly PreferenceSearchEntry[] = [
 
 @Component({
   selector: 'gk-preferences-dialog',
-  imports: [FormsModule, ConfiguredToolsPanelComponent, IconComponent, IntegrityPanelComponent, PatchExchangePanelComponent],
+  imports: [FormsModule, ConfiguredToolsPanelComponent, ConflictReusePreferencesComponent, IconComponent, IntegrityPanelComponent, PatchExchangePanelComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './preferences-dialog.component.html',
   // The stylesheet scopes its selectors to this host. Avoid changing CSS
@@ -104,7 +106,8 @@ export class PreferencesDialogComponent {
       const target = this.element.nativeElement.querySelector<HTMLElement>(`#${entry.targetId}`);
       if (!target) return;
       target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      target.querySelector<HTMLElement>('input, select, textarea, button, [tabindex]')?.focus({ preventScroll: true });
+      (target.querySelector<HTMLElement>('input, select, textarea, button')
+        ?? target.querySelector<HTMLElement>('[tabindex]') ?? target).focus({ preventScroll: true });
     });
   }
 

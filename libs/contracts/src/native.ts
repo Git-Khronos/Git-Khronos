@@ -136,6 +136,9 @@ export type CommitSignature = { status: string; signer: string | null; key: stri
 export type CommitSummary = { oid: string; parents: string[]; shallowBoundary?: boolean | null; authorName: string; authorEmail: string; authoredAt: string; subject: string; description: string; decorations: string[] }
 export type ComparedCommit = { oid: string; subject: string; author: string; timestamp: number }
 export type ConflictDetails = { path: string; ancestor: string | null; current: string | null; incoming: string | null; output: string | null; binary: boolean; truncated: boolean; state: string; editable: boolean; currentExists: boolean; incomingExists: boolean; submodule: boolean }
+export type ConflictReuseChange = "enableReuse" | "disableReuse" | "disableAutomaticStaging"
+export type ConflictReuseReview = { enabledBefore: boolean | null; autoUpdate: boolean; change: ConflictReuseChange; state: string }
+export type ConflictReuseSettings = { enabled: boolean | null; autoUpdate: boolean }
 export type ContentMatch = { path: string; line: number; text: string }
 export type ContentSearchPage = { matches: ContentMatch[]; truncated: boolean }
 export type Contributor = { name: string; commits: number }
@@ -1024,6 +1027,9 @@ export const inspect_file_blame: (args: { repoId: string; revision: string; path
 export const inspect_file_blame_page: (args: { repoId: string; revision: string; path: string; firstLine: number }) => Promise<FileBlamePage> = /* @__PURE__ */ __bindCommand__("inspect_file_blame_page");
 export const restore_files_from_commit: (args: { repoId: string; oid: string; paths: string[] }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("restore_files_from_commit");
 export const inspect_conflict: (args: { repoId: string; path: string }) => Promise<ConflictDetails> = /* @__PURE__ */ __bindCommand__("inspect_conflict");
+export const inspect_conflict_reuse_settings: (args: { repoId: string }) => Promise<ConflictReuseSettings> = /* @__PURE__ */ __bindCommand__("inspect_conflict_reuse_settings");
+export const review_conflict_reuse_change: (args: { repoId: string; change: ConflictReuseChange }) => Promise<ConflictReuseReview> = /* @__PURE__ */ __bindCommand__("review_conflict_reuse_change");
+export const apply_conflict_reuse_change: (args: { repoId: string; review: ConflictReuseReview }) => Promise<null> = /* @__PURE__ */ __bindCommand__("apply_conflict_reuse_change");
 export const resolve_conflict: (args: { repoId: string; path: string; resolution: string; output?: string | null; expectedState?: string | null }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("resolve_conflict");
 export const apply_working_tree_hunk: (args: { repoId: string; path: string; staged: boolean; hunkIndex: number; action: string; expectedPatch?: string | null }) => Promise<RepositoryStatus> = /* @__PURE__ */ __bindCommand__("apply_working_tree_hunk");
 export const apply_working_tree_lines: (args: { repoId: string; path: string; staged: boolean; hunkIndex: number; lineIndices: number[]; action: string; expectedPatch?: string | null }) => Promise<RepositoryStatus> = /* @__PURE__ */ __bindCommand__("apply_working_tree_lines");
@@ -1341,6 +1347,9 @@ export type CommandMap = {
   inspect_file_blame_page: typeof inspect_file_blame_page;
   restore_files_from_commit: typeof restore_files_from_commit;
   inspect_conflict: typeof inspect_conflict;
+  inspect_conflict_reuse_settings: typeof inspect_conflict_reuse_settings;
+  review_conflict_reuse_change: typeof review_conflict_reuse_change;
+  apply_conflict_reuse_change: typeof apply_conflict_reuse_change;
   resolve_conflict: typeof resolve_conflict;
   apply_working_tree_hunk: typeof apply_working_tree_hunk;
   apply_working_tree_lines: typeof apply_working_tree_lines;

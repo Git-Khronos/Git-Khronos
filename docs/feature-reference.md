@@ -826,6 +826,16 @@ Progress view and select **Merge Tool** beside a file. Use **Take Current**
 to keep the checked-out branch’s side, **Take Incoming** to keep the branch
 being merged, or edit the text and choose **Save Output & Mark Resolved**.
 For text with recognizable conflict markers, **Next unresolved block** selects a block in the draft. Choose **Current**, **Incoming**, or **Both (current first)** to change just that block. Open **Common ancestor** to inspect the available base. These choices do not stage the file. If markers remain, saving stages the output as written; incomplete markers can be edited manually.
+
+**Check resolution reuse settings** reads how Git is configured to reuse recorded text conflict resolutions (`rerere`) and whether it can stage a reused resolution automatically. It does not inspect the cache, tell whether Git reused a resolution for the selected file, or change any settings or files.
+
+On Linux, **Preferences → Git Features → Conflict resolution reuse** reviews an
+explicit enable or disable for the repository and its linked worktrees. If
+automatic staging is configured, first use **Review turning off automatic
+staging**. This changes only `rerere.autoupdate`; saved resolutions can still
+be reused, but you review and stage them yourself. Neither action runs `rerere`
+or changes files, the index, or the cache. Local includes, worktree-specific
+configuration and stale reviews require attention before applying.
 After a successful resolution, keyboard focus moves to a remaining visible
 conflict or to **Staged Files** if none remain. No merge is continued automatically.
 After resolving every conflicted file, open the Command Palette and choose

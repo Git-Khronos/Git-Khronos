@@ -79,5 +79,5 @@ tests, run `node tools/state-machine-index.mjs --command open_repository`.
 | `F57` | `application_update_status`, `set_automatic_application_updates`, `check_application_update`, `download_application_update`, `install_application_update`, `inspect_application_update` |
 | `F09` | `inspect_file_history`, `inspect_file_history_page`, `inspect_blame_navigation`, `inspect_file_blame`, `inspect_file_blame_page` |
 | `F08` | `search_repository_history`, `locate_history_diff_match`, `inspect_history_commit`, `compare_history_revisions` |
-| `F16` | `inspect_conflict`, `resolve_conflict` |
+| `F16` | `inspect_conflict`, `inspect_conflict_reuse_settings`, `review_conflict_reuse_change`, `apply_conflict_reuse_change`, `resolve_conflict` |
 | `F37`, `N03` | `open_terminal`, `write_terminal`, `resize_terminal`, `close_terminal` |

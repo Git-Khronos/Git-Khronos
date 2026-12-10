@@ -78,6 +78,7 @@ The dash marks presentation-only files with no lifecycle to trace on their own.
 | `commit-signature` | F50 |
 | `configured-tools-panel` | F43 |
 | `conflict-editor` | F16 |
+| `conflict-reuse-preferences` | F16 |
 | `diff-workspace` | F07, F47 |
 | `editor-draft-recovery` | F39, F40 |
 | `fetch-options-dialog` | F10, F19 |
@@ -2455,7 +2456,7 @@ coverage, not proof of all transitions.
 | F13 Commit composer | `AppComponent`, `GitKhronosService`, `commit-template-banner.component.ts` | Edit/restore/template -> validation -> committing -> committed -> optional push -> pushed/push failed. Native commit/amend and snapshot refresh share the repository operation lock on a worker, without blocking other native UI commands. | `commit-template.spec.ts`, `commit-policy.spec.ts`, `push-sync.spec.ts`, native `commit-responsiveness` |
 | F14 Undo/redo | `operation-history.ts`, `GitKhronosService.replayHistory` | Undo/redo success flips only the captured per-repository entry. A HEAD move supplies expected and target OIDs; checkout uses a branch name, rename a name pair, and discard a recovery ID or toolbar recovery action. A verified checkout followed by failed fast-forward can still be undone; dismissing a generic failure does not create an entry. | Unit `operation-history.spec.ts`, `operation-history-lifecycle.spec.ts` |
 | F15 Rebase planning | `AppComponent`, rebase editor and merge-rebase dialog | Closed -> prepare -> reviewed/editing -> applying -> native running/conflicted/edit-stopped/completed; stale plan retired. | `rebase-loading.spec.ts`, `selected-rebase.spec.ts`, `merge-rebase.spec.ts` |
-| F16 Conflicts | `GitKhronosService`, `AppComponent` | Checkout-owned Show conflicted files -> focused file list (or paging when truncated); navigation issues no Git mutation. Inspect -> editable/read-only content -> resolution review -> writing/staging -> resolved/refused/reinspect. | `conflict-lifecycle.spec.ts`, `conflict-safety.spec.ts`, installed `conflict-navigation` suite |
+| F16 Conflicts | `GitKhronosService`, `AppComponent`, `conflict-editor.component.ts`, `conflict-reuse-preferences.component.ts`, `rerere_config.rs` | Checkout-owned Show conflicted files -> focused file list (or paging when truncated); navigation issues no Git mutation. Inspect -> editable/read-only content -> reviewed resolution (write and stage) -> resolved/refused/reinspect. Merge Tool reads reuse settings without running `rerere`. Separately, a visit-owned Preferences review changes only its selected shared local key under Git's config lock: set `rerere.enabled` or turn off `rerere.autoupdate`. Stale or changed-action reviews refuse, and publication and durability failures are distinguished. | `conflict-lifecycle.spec.ts`, `conflict-safety.spec.ts`, `patch-exchange.spec.ts`, real-Git config fixtures, native `conflict-navigation` and `conflict-reuse-preferences` |
 | F17 Stash actions | `GitKhronosService`, `stash-delete-dialog.component.ts` | Select exact ref/OID -> review -> apply/delete -> success/conflict/refusal/error; retain identity across reordering. | `stash-action-lifecycle.spec.ts`, `stash-delete-lifecycle.spec.ts`, `stash-file-restore.spec.ts` |
 | F18 Discard/reset/recovery | `AppComponent`, core `operation_recovery.rs` | Prepare -> review -> preserve -> apply -> refreshed/failed/unknown; saved capture -> restore/reverse/forget. N19 distinguishes the on-disk capture and its restore marker from the current working files. | `discard-recovery.spec.ts`, `operation-recovery.spec.ts` |
 | F19 Reference/remote confirmations | `AppComponent`, `reference-action-dialog.component.ts` | Select -> inspect expected refs -> review -> applied/stale/error; dismiss retires review. Single `refs/original/*` deletion captures repository ID, full name and direct commit OID; an atomic non-dereferencing lease rejects changed or symbolic refs. | `reference-actions.spec.ts`, `push-sync.spec.ts`, `original-references.spec.ts`, native `original_reference_*` tests |
@@ -2587,6 +2588,7 @@ under review to disambiguate. Test-only modules are evidence, not owners.
 | `N04`, `N05` | — | `operation_storage` |
 | `N04`, `F61` | — | `no_commit_replay` |
 | `F15` | — | `merge_rebase`, `rebase_split` |
+| `F16` | — | `rerere_config` |
 | `F20`, `N05` | `branch_workflow_commands` | `branch_workflow`, `branch_workflow_finish` |
 | `F58` | — | `merge_preview` |
 | `F07`, `F58` | — | `branch_comparison` |

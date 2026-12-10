@@ -85,6 +85,9 @@ async function openConflict(page: Page, options: ConflictFixtureOptions = {}): P
       invoke: (command: string, args: any) => {
         fixture.calls.push({ command, args });
         if (command === 'inspect_conflict') return Promise.resolve(fixture.details);
+        if (command === 'inspect_conflict_reuse_settings') {
+          return new Promise(resolve => { (window as any).__finishConflictReuseCheck = resolve; });
+        }
         if (command === 'resolve_conflict') {
           if (fixture.stale) return Promise.reject({
             kind: 'staleConflictPreview', message: 'The working file changed. Nothing was resolved. Reload the conflict.',
@@ -103,6 +106,39 @@ async function openConflict(page: Page, options: ConflictFixtureOptions = {}): P
   await page.getByTitle('Open Merge Tool for shared.txt').click();
   await expect(page.getByRole('dialog', { name: 'Merge conflict editor' })).toBeVisible();
 }
+
+test('reads reuse settings on demand without replacing focus or applying a resolution', async ({ page }) => {
+  await openConflict(page);
+  const dialog = page.getByRole('dialog', { name: 'Merge conflict editor' });
+  const button = dialog.getByRole('button', { name: 'Check resolution reuse settings' });
+  const calls = () => page.evaluate(() => (window as any).__conflictTest.calls.filter(
+    ({ command }: { command: string }) => ['inspect_conflict_reuse_settings', 'resolve_conflict'].includes(command)));
+  expect(await calls()).toEqual([]);
+  await button.focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByRole('button', { name: 'Checking reuse settings…' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  expect(await calls()).toEqual([{ command: 'inspect_conflict_reuse_settings', args: { repoId: 'browser-preview' } }]);
+  await page.evaluate(() => (window as any).__finishConflictReuseCheck({ enabled: true, autoUpdate: false }));
+  await expect(dialog.getByRole('status', { name: 'Resolution reuse settings' })).toContainText(
+    'Git does not stage reused resolutions automatically.');
+  await expect(button).toBeFocused();
+});
+
+test('does not publish a retired reuse settings reply after reopening the conflict', async ({ page }) => {
+  await openConflict(page);
+  const dialog = page.getByRole('dialog', { name: 'Merge conflict editor' });
+  const button = dialog.getByRole('button', { name: 'Check resolution reuse settings' });
+  await button.click();
+  await expect(dialog.getByRole('button', { name: 'Checking reuse settings…' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.getByTitle('Open Merge Tool for shared.txt').click();
+  await expect(button).toBeEnabled();
+  await page.evaluate(() => (window as any).__finishConflictReuseCheck({ enabled: true, autoUpdate: true }));
+  await expect(button).toBeEnabled();
+  await expect(dialog.getByText(/Git can stage a reused resolution automatically/)).toHaveCount(0);
+});
 
 test('resolving a conflict focuses the next remaining file without continuing the merge', async ({ page }) => {
   await openConflict(page, { remaining: true });
@@ -265,7 +301,7 @@ test('a failed conflict reload preserves the draft but disables resolution until
   const copy = dialog.getByRole('button', { name: 'Copy draft', exact: true });
   await copy.focus();
   await copy.press('Enter');
-  await expect(dialog.getByRole('status')).toHaveText('Copied merge draft.');
+  await expect(dialog.getByRole('status', { name: 'Draft clipboard' })).toHaveText('Copied merge draft.');
   expect(await page.evaluate(() => (window as any).__conflictTest.copiedDraft)).toBe('draft kept after a failed read');
   expect(await page.evaluate(() => (window as any).__conflictTest.calls
     .some((call: { command: string }) => call.command === 'resolve_conflict'))).toBe(false);
@@ -285,7 +321,7 @@ test('clipboard failure leaves the merge draft editable and makes no Git change'
     });
   });
   await dialog.getByRole('button', { name: 'Copy draft', exact: true }).click();
-  await expect(dialog.getByRole('status')).toContainText('Clipboard access is unavailable.');
+  await expect(dialog.getByRole('status', { name: 'Draft clipboard' })).toContainText('Clipboard access is unavailable.');
   await expect(output).toBeEditable();
   await expect(output).toHaveValue('keep this unsaved output');
   expect(await page.evaluate(() => (window as any).__conflictTest.calls

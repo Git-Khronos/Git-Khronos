@@ -1835,7 +1835,7 @@ def main():
         "watcher-checkout", "watcher-reftable", "watcher-worktree-reopen", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "first-status", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
         "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-fork-ui", "hosted-fork-remote", "ci-runs", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history",
-        "commit-responsiveness", "history-control-responsiveness", "local-mutation-responsiveness", "ignore-responsiveness", "conflict-navigation", "conflict-draft-copy", "revision-comparison", "comparison-patch", "branch-picker-exact", "previous-branch", "tag-preview", "history-depth", "repository-file-filter", "git-command-workflows", "git-command-workflows-ui",
+        "commit-responsiveness", "history-control-responsiveness", "local-mutation-responsiveness", "ignore-responsiveness", "conflict-navigation", "conflict-draft-copy", "conflict-reuse-preferences", "revision-comparison", "comparison-patch", "branch-picker-exact", "previous-branch", "tag-preview", "history-depth", "repository-file-filter", "git-command-workflows", "git-command-workflows-ui",
     )
     forced_inherited = ("environment",)
     parser = argparse.ArgumentParser(description=__doc__)
@@ -2720,6 +2720,9 @@ def main():
             elif args.suite == "watcher-worktree-reopen":
                 from native_watcher_scenarios import watcher_worktree_reopen
                 repository, repo_id = watcher_worktree_reopen(driver, fixtures, report)
+            elif args.suite == "conflict-reuse-preferences":
+                from native_conflict_navigation_scenarios import conflict_reuse_preferences
+                repository, repo_id = conflict_reuse_preferences(driver, fixtures, report)
             elif args.suite in ("conflict-navigation", "conflict-draft-copy"):
                 from native_conflict_navigation_scenarios import conflict_navigation
                 repository, repo_id = conflict_navigation(

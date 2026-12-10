@@ -124,7 +124,19 @@
       <div id="preference-reference" class="preference-group repository-tool-preferences" [hidden]="host.preferencesSection() !== 'git'">
         <span>Repository tools</span><small>Review each tool's scope before running it. Reference pages never run commands.</small>
         <button #referenceHelp class="preference-help-action" type="button" (click)="documentation.open(null, referenceHelp)" aria-haspopup="dialog">Git command reference…</button>
-        @defer (when host.preferencesSection() === 'git') { <gk-integrity-panel [repositoryId]="repo.id" [disabled]="git.busy()" /><gk-patch-exchange-panel [repositoryId]="repo.id" [disabled]="git.busy()" /> }
+        @if (host.preferencesSection() === 'git') {
+          <div id="preference-rerere" role="group" tabindex="-1" aria-label="Conflict resolution reuse">
+            @defer (when host.preferencesSection() === 'git') {
+              <gk-conflict-reuse-preferences [repositoryId]="repo.id" [repositoryPath]="repo.path" [disabled]="git.busy()" />
+            }
+            @placeholder { <small>Conflict resolution reuse</small> }
+            @error { <p role="alert">Conflict resolution reuse settings unavailable. Restart to retry.</p> }
+          </div>
+        }
+        @defer (when host.preferencesSection() === 'git') {
+          <gk-integrity-panel [repositoryId]="repo.id" [disabled]="git.busy()" />
+          <gk-patch-exchange-panel [repositoryId]="repo.id" [disabled]="git.busy()" />
+        }
         @loading { <p role="status">Loading repository tools…</p> }
         @error { <p role="alert">Repository tools unavailable. Restart to retry.</p> }
       </div>

@@ -3,9 +3,9 @@
 use git_khronos_git_core::{
     AppError, BranchIntegrationReview, CancellationToken, CommitAuthorInput, CommitComparison,
     CommitDetails, CommitFileDiff, CommitHistoryCursor, CommitHistoryPage, ConflictDetails,
-    FetchOptions, FileBlameLine, FileHistoryEntry, InteractiveRebasePlan, InteractiveRebaseStep,
-    MINIMUM_GIT_VERSION, PullCheckout, ReflogPage, RepositoryData, RepositoryStatus,
-    SigningDiagnostic, TagDetails, TrackedFileSearch, WorkingTreeFileDiff,
+    ConflictReuseSettings, FetchOptions, FileBlameLine, FileHistoryEntry, InteractiveRebasePlan,
+    InteractiveRebaseStep, MINIMUM_GIT_VERSION, PullCheckout, ReflogPage, RepositoryData,
+    RepositoryStatus, SigningDiagnostic, TagDetails, TrackedFileSearch, WorkingTreeFileDiff,
     abort_merge as git_abort_merge, abort_rebase as git_abort_rebase, add_remote as git_add_remote,
     add_submodule as git_add_submodule, apply_stash_checked as git_apply_stash,
     apply_working_tree_hunk_with_preview as git_apply_working_tree_hunk,
@@ -21,7 +21,8 @@ use git_khronos_git_core::{
     compare_commit_file_with_working_tree as git_compare_commit_file_with_working_tree,
     compare_commit_with_working_tree as git_compare_commit_with_working_tree,
     compare_commits as git_compare_commits, conflict_details as git_conflict_details,
-    continue_merge as git_continue_merge, continue_rebase as git_continue_rebase,
+    conflict_reuse_settings as git_conflict_reuse_settings, continue_merge as git_continue_merge,
+    continue_rebase as git_continue_rebase,
     control_history_operation as git_control_history_operation, create_branch as git_create_branch,
     create_branch_at as git_create_branch_at,
     create_branch_reference as git_create_branch_reference, create_tag as git_create_tag,
@@ -4018,6 +4019,41 @@ fn inspect_conflict(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
+async fn inspect_conflict_reuse_settings(
+    repo_id: String,
+    app: AppHandle,
+) -> Result<ConflictReuseSettings, AppError> {
+    with_repository_background_read(repo_id, app, git_conflict_reuse_settings).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn review_conflict_reuse_change(
+    repo_id: String,
+    change: git_khronos_git_core::ConflictReuseChange,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::ConflictReuseReview, AppError> {
+    with_repository_background_read(repo_id, app, move |path| {
+        git_khronos_git_core::review_conflict_reuse_change(path, change)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn apply_conflict_reuse_change(
+    repo_id: String,
+    review: git_khronos_git_core::ConflictReuseReview,
+    app: AppHandle,
+) -> Result<(), AppError> {
+    with_repository_background(repo_id, app, move |path| {
+        git_khronos_git_core::apply_conflict_reuse_change(path, &review)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
 fn resolve_conflict(
     repo_id: String,
     path: String,
@@ -5545,6 +5581,9 @@ macro_rules! desktop_commands {
             inspect_file_blame_page,
             restore_files_from_commit,
             inspect_conflict,
+            inspect_conflict_reuse_settings,
+            review_conflict_reuse_change,
+            apply_conflict_reuse_change,
             resolve_conflict,
             apply_working_tree_hunk,
             apply_working_tree_lines,

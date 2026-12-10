@@ -5,6 +5,75 @@ import subprocess
 from native_worktree_scenarios import checkout_footprint
 
 
+def conflict_reuse_preferences(driver, fixtures, report):
+    from native_acceptance import open_ui
+
+    repository = fixtures.repository('owned-conflict-reuse', commits=2)
+    fixtures.git(repository, 'config', '--local', 'rerere.autoupdate', 'false')
+    (repository / 'fixture.txt').write_text('staged\n')
+    fixtures.git(repository, 'add', 'fixture.txt')
+    (repository / 'fixture.txt').write_text('unstaged\n')
+    repo_id = open_ui(driver, repository)
+    panel = 'gk-conflict-reuse-preferences'
+    review = f'{panel} [aria-label="Review conflict resolution reuse"]'
+    config = repository / '.git/config'
+    index = repository / '.git/index'
+    before_index = index.read_bytes()
+    before_head = fixtures.git(repository, 'rev-parse', 'HEAD')
+    driver.click_visible('[aria-label="Preferences"]')
+    driver.click_visible('#preferences-tab-git')
+    before_config = config.read_bytes()
+    driver.click_scrolled_text(f'{panel} button', 'Review enabling reuse', wait_for_ready=True)
+    driver.wait(f'return document.activeElement === document.querySelector({json.dumps(review)})')
+    driver.key('\ue00c')  # Escape
+    driver.wait("return document.activeElement?.textContent.trim() === 'Review enabling reuse'")
+    assert config.read_bytes() == before_config
+    report['scenarios'].append('native-rerere-cancel-restores-focus-without-writing-config')
+
+    driver.click_scrolled_text(f'{panel} button', 'Review enabling reuse', wait_for_ready=True)
+    driver.wait(f'return !!document.querySelector({json.dumps(review)})')
+    fixtures.git(repository, 'config', '--local', 'khronos.fixture', 'external change')
+    changed = config.read_bytes()
+    driver.click_scrolled_text(f'{review} button', 'Apply local setting', wait_for_ready=True)
+    driver.wait(f'''return document.querySelector('{panel} [role="alert"]')
+        ?.textContent.includes('changed after review')''')
+    assert config.read_bytes() == changed
+    report['scenarios'].append('native-rerere-rejects-stale-config-without-overwriting-external-edit')
+
+    for action, expected in [('enabling', 'true'), ('disabling', 'false')]:
+        driver.click_scrolled_text(f'{panel} button', f'Review {action} reuse', wait_for_ready=True)
+        driver.click_scrolled_text(f'{review} button', 'Apply local setting', wait_for_ready=True)
+        receipt = 'enabled' if expected == 'true' else 'disabled'
+        driver.wait(f'''return document.querySelector('{panel} [role="status"]')
+            ?.textContent.includes('Conflict resolution reuse {receipt}.')''')
+        assert fixtures.git(repository, 'config', '--local', '--get', 'rerere.enabled') == expected
+    assert fixtures.git(repository, 'config', '--local', '--get', 'rerere.autoupdate') == 'false'
+    assert fixtures.git(repository, 'config', '--local', '--get', 'khronos.fixture') == 'external change'
+    assert fixtures.git(repository, 'rev-parse', 'HEAD') == before_head
+    assert index.read_bytes() == before_index
+    assert (repository / 'fixture.txt').read_bytes() == b'unstaged\n'
+    assert not (repository / '.git/rr-cache').exists()
+    report['scenarios'].append('native-rerere-writes-only-reviewed-local-policy')
+
+    fixtures.git(repository, 'config', '--local', 'rerere.autoupdate', 'true')
+    driver.click_scrolled_text(f'{panel} button', 'Review turning off automatic staging', wait_for_ready=True)
+    driver.wait(f'return document.activeElement === document.querySelector({json.dumps(review)})')
+    assert 'Automatic staging: Enabled → Disabled' in driver.script(
+        'return document.activeElement.textContent')
+    assert fixtures.git(repository, 'config', '--local', '--get', 'rerere.autoupdate') == 'true'
+    driver.click_scrolled_text(f'{review} button', 'Apply local setting', wait_for_ready=True)
+    driver.wait(f'''return document.querySelector('{panel} [role="status"]')
+        ?.textContent.includes('Automatic staging for reused resolutions is off')''')
+    assert fixtures.git(repository, 'config', '--local', '--get', 'rerere.autoupdate') == 'false'
+    assert fixtures.git(repository, 'config', '--local', '--get', 'rerere.enabled') == 'false'
+    assert fixtures.git(repository, 'rev-parse', 'HEAD') == before_head
+    assert index.read_bytes() == before_index
+    assert (repository / 'fixture.txt').read_bytes() == b'unstaged\n'
+    assert not (repository / '.git/rr-cache').exists()
+    report['scenarios'].append('native-rerere-turns-off-autostaging-without-changing-reuse-or-git-state')
+    return repository, repo_id
+
+
 def conflict_navigation(driver, fixtures, report, *, verify_copy_draft=False):
     from native_acceptance import open_ui
 
@@ -88,6 +157,23 @@ def conflict_navigation(driver, fixtures, report, *, verify_copy_draft=False):
     # Incoming must stage exactly that side and preserve the in-progress merge.
     driver.click_scrolled_text('[title="Open Merge Tool for fixture.txt"]', 'fixture.txt', wait_for_ready=True)
     driver.wait("return document.querySelector('[aria-label=\"Merge conflict editor\"]')?.textContent.includes('side edit')")
+    fixtures.git(repository, 'config', 'rerere.enabled', 'true')
+    fixtures.git(repository, 'config', 'rerere.autoupdate', 'true')
+    config_before = (repository / '.git/config').read_bytes()
+    index_before = (repository / '.git/index').read_bytes()
+    output_before = (repository / 'fixture.txt').read_bytes()
+    driver.click_scrolled_text('gk-conflict-editor button', 'Check resolution reuse settings', wait_for_ready=True)
+    driver.wait("""return document.querySelector('gk-conflict-editor .merge-reuse-feedback')
+        ?.textContent.includes('Git can stage a reused resolution automatically.')""")
+    assert (repository / '.git/config').read_bytes() == config_before
+    assert (repository / '.git/index').read_bytes() == index_before
+    assert (repository / 'fixture.txt').read_bytes() == output_before
+    assert (repository / '.git/MERGE_HEAD').read_bytes() == merge_head
+    assert not (repository / '.git/rr-cache').exists()
+    fixtures.git(repository, 'config', '--unset', 'rerere.autoupdate')
+    fixtures.git(repository, 'config', '--unset', 'rerere.enabled')
+    report['scenarios'].append('native-merge-tool-reuse-settings-inspection-does-not-create-a-cache-or-stage')
+
     driver.click_scrolled_text('gk-conflict-editor footer button', 'Take Incoming', wait_for_ready=True)
     driver.wait("return !document.querySelector('[aria-label=\"Merge conflict editor\"]')")
     assert (repository / 'fixture.txt').read_text() == 'side edit fixture.txt\n'

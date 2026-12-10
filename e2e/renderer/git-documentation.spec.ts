@@ -70,6 +70,22 @@ test('finds the kernel guide by command and opens only its official HTTPS page o
   })]);
 });
 
+test('finds rerere guidance and opens the official manual only on request', async ({ page }) => {
+  await setup(page);
+  await openReference(page);
+  const dialog = page.getByRole('dialog', { name: 'Git command reference', exact: true });
+  await dialog.getByLabel('Find a feature or command').fill('git rerere');
+  await dialog.getByText('Merge and resolve conflicts', { exact: true }).click();
+  await expect(dialog).toContainText('The separate rerere.autoupdate setting lets Git stage that result too.');
+  const externalCalls = () => page.evaluate(() => (window as any).__documentation.calls.filter(
+    (call: { command: string }) => call.command === 'open_external_url'));
+  expect(await externalCalls()).toHaveLength(0);
+  await dialog.getByRole('button', { name: /^Official manual: git rerere/ }).click();
+  await expect.poll(externalCalls).toEqual([expect.objectContaining({
+    args: { url: 'https://git-scm.com/docs/git-rerere' },
+  })]);
+});
+
 test('contextual help selects the relevant command, contains keyboard focus and restores its opener', async ({ page }) => {
   await setup(page);
   await page.getByRole('button', { name: 'Preferences', exact: true }).click();

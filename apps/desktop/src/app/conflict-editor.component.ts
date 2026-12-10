@@ -1,5 +1,5 @@
 import { afterNextRender, ChangeDetectionStrategy, Component, computed, ElementRef, inject, input, linkedSignal, output, viewChild } from '@angular/core';
-import type { ConflictDetails } from '@git-khronos/contracts';
+import { ipc, type ConflictDetails } from '@git-khronos/contracts';
 import { BackgroundOperationWarningsComponent } from './background-operation-warnings.component';
 import { keepConflictBlock, scanConflictBlocks, type BlockSide, type ConflictBlock } from './conflict-blocks';
 import { GitKhronosService } from './git-khronos.service';
@@ -33,6 +33,12 @@ export class ConflictEditorComponent {
     computation: (): string => '',
   });
   private draftCopyRequest = 0;
+  protected readonly reuseCheck = linkedSignal({
+    source: () => [this.details(), this.git.activeRepositoryReadScope(), this.suspended(), this.git.conflictReviewCurrent()],
+    computation: (): { pending: boolean; message: string } => ({ pending: false, message: '' }),
+  });
+  protected readonly reuseCheckDisabled = computed(() => this.reuseCheck().pending
+    || this.git.busy() || this.suspended() || !this.git.conflictReviewCurrent());
   private readonly closeButton = viewChild<ElementRef<HTMLButtonElement>>('closeButton');
 
   private readonly outputField = viewChild<ElementRef<HTMLTextAreaElement>>('outputField');
@@ -86,6 +92,32 @@ export class ConflictEditorComponent {
       if (current()) this.copyFeedback.set('Copied merge draft.');
     } catch {
       if (current()) this.copyFeedback.set('Could not copy the merge draft. Clipboard access is unavailable.');
+    }
+  }
+
+  protected async checkReuseSettings(conflict: ConflictDetails): Promise<void> {
+    const repoId = this.git.activeRepositoryId();
+    if (!repoId || this.git.browserPreview() || this.reuseCheckDisabled() || !this.ownsDetails()(conflict)) return;
+    const scope = this.git.activeRepositoryReadScope();
+    const request = { pending: true, message: '' };
+    this.reuseCheck.set(request);
+    let message: string;
+    try {
+      const settings = await ipc.inspect_conflict_reuse_settings({ repoId });
+      if (settings.enabled === false) {
+        message = 'Resolution reuse is disabled in Git.';
+      } else {
+        const reuse = settings.enabled === true ? 'Resolution reuse is enabled.'
+          : 'Git enables resolution reuse only if this repository already has a rerere cache.';
+        message = `${reuse} ${settings.autoUpdate
+          ? 'Git can stage a reused resolution automatically.'
+          : 'Git does not stage reused resolutions automatically.'} This check does not tell whether Git reused a resolution for this file.`;
+      }
+    } catch {
+      message = 'Could not read the conflict reuse settings. Check the Git configuration and try again.';
+    }
+    if (this.reuseCheck() === request && scope === this.git.activeRepositoryReadScope() && this.ownsDetails()(conflict)) {
+      this.reuseCheck.set({ pending: false, message });
     }
   }
 

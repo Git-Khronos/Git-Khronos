@@ -1199,11 +1199,20 @@ with **Show conflicted files**. Independent Git reads verify that
 `MERGE_HEAD`, refs, index, config and working files do not change. The packaged
 Merge Tool is then opened for seven conflicted paths: **Take Incoming**,
 **Take Current**, edited output, a binary conflict, modify/delete and
-rename/modify conflicts, and a submodule gitlink conflict. Independent Git
+rename/modify conflicts, and a submodule gitlink conflict. On a text conflict
+with reuse and autostaging configured, **Check resolution reuse settings**
+must report the policy without creating `rr-cache`, modifying the config,
+staging anything, or writing to the working file. Independent Git
 reads verify exact staged blobs and removal; the submodule choice changes only
 the parent gitlink, not the checked-out submodule's HEAD or status. The merge
 remains active until all unmerged index entries are cleared, with `MERGE_HEAD`
 preserved for the user's next merge action.
+
+Use `--suite conflict-reuse-preferences` to verify the separate reviewed local
+setting in Preferences: Escape restores focus without saving, an external
+configuration edit prevents confirmation, and each action writes only its
+reviewed key. Turning off automatic staging preserves the reuse setting.
+All three actions preserve HEAD, index, working bytes and absent `rr-cache`.
 
 The focused `desktop:native-file-tools` target also exercises an external
 merge profile in the installed package: the tool receives exact base/current/
