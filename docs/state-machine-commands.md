@@ -63,6 +63,7 @@ tests, run `node tools/state-machine-index.mjs --command open_repository`.
 | `F32` | `prepare_hosted_fork_remote`, `execute_hosted_fork_remote`, `discard_hosted_fork_remote` |
 | `F22`, `N18` | `export_diff_patch`, `review_diff_patch`, `import_diff_patch`, `export_revision_patch`, `review_git_bundle_export_range`, `export_git_bundle`, `review_git_bundle`, `import_git_bundle` |
 | `F22a`, `N18` | `export_commit_source_zip` |
+| `F22b`, `N18` | `review_subtree_split`, `split_subtree` |
 | `F21` | `review_mail_patch_export`, `preview_mail_patch_message`, `review_mail_delivery_envelope`, `dry_run_mail_delivery`, `prepare_system_mail_delivery`, `confirm_system_mail_delivery`, `discard_mail_delivery_review`, `compare_mail_patch_revisions`, `check_mail_patch_whitespace`, `check_kernel_mail_patches`, `suggest_kernel_mail_recipients`, `export_mail_patch`, `export_mail_patch_files`, `review_mail_patch_import`, `import_mail_patch`, `control_mail_patch` |
 | `F10` | `review_backfill`, `download_promised_objects`, `fetch_repository`, `fetch_branches`, `shallow_history_state`, `sync_repository` |
 | `F19` | `pull_repository`, `push_repository` |

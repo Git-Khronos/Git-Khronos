@@ -1149,6 +1149,23 @@ unsafe-path fallback is used. Keep the original patch for recovery and inspect
 any failure before retrying: Git's usual all-hunk checks are not a filesystem
 transaction against disk failures or external concurrent writes.
 
+### Extract directory history
+
+Open **Preferences → Git Features → Extract directory history**. Enter a
+directory relative to the repository root and a new local branch name.
+Review the exact checked-out commit and destination before creating the branch.
+The branch contains that directory at its root, with the history selected by
+`git subtree split`. Uncommitted files and the index are not used; the app
+does not check out the branch, overwrite an existing ref, or push.
+
+Requires Linux, Git 2.56.1 or later with the optional `git-subtree` helper,
+and complete local history. Extraction uses original Git objects in private
+storage and is limited to 2,000 source commits, 30 seconds, and a 16 MiB pack
+of newly generated objects. Cancellation is available before object import
+starts. If publication fails after importing objects, the app reports that
+those objects may remain without a branch. Add, merge, pull, push, and rejoin
+are not part of this workflow.
+
 ### Mail patches
 
 Open **Preferences → Git Features → Patch exchange → Mail patches**. Choose how

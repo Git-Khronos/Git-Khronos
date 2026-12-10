@@ -68,6 +68,7 @@ The dash marks presentation-only files with no lifecycle to trace on their own.
 | `branch-workflow-dialog` | F20 |
 | `branch-drop-menu`, `integrate-branch-dialog`, `merge-rebase-dialog` | F15, F58, F46 |
 | `bundle-exchange-panel`, `patch-exchange-panel` | F22 |
+| `subtree-split-panel` | F22b |
 | `checkout-worktree-dialog`, `worktree-lock-dialog`, `worktree-move-dialog`, `worktree-registration-dialog` | F23 |
 | `ci-panel`, `ci-provider-picker`, `sidebar-runs` | F28a |
 | `coauthor-picker`, `commit-policy-fields`, `commit-template-banner` | F13 |
@@ -2465,6 +2466,7 @@ coverage, not proof of all transitions.
 | F21 Mail patch | `mail-patch-panel.component.ts`, core `mail_patch.rs` | Choose -> import/export review -> execute -> stopped/conflict/completed; continue/skip/abort rediscovered from Git. Submission settings lead to an exact-byte review, optional trusted diagnostics and local export, or a separate one-time confirmation for Unix mail delivery. | `mail-patch.spec.ts`, native `kernel-submission`, packaged SMTP and system sendmail |
 | F22 Patch/bundle exchange | `patch-exchange-panel.component.ts`, `bundle-exchange-panel.component.ts` | Patch import and export bind consent to the checkout visit; import also rechecks full bytes and Git state (see [patch exchange](#diff-patch-export)). Bundle import binds a fingerprint; incremental bundle export binds the visit, branch tip and prerequisite commit. See N18 for publication and partial failures. | `patch-exchange.spec.ts`, `bundle-exchange.spec.ts` |
 | F22a Committed source ZIP | `graph-action-menu.component.html`, `source_zip.rs` | Visit-owned picker -> offline archive of the exact commit using committed export attributes under `source-<first 12 OID characters>/`. A locally available shallow tip is eligible; promisor repositories are refused. Generation is limited to 64 MiB compressed and 30 seconds. Check ZIP signature, commit-ID comment and cancellation before exclusive write. Preserve an existing destination; once the write starts, report its actual outcome even if cancelled. | `source-zip.spec.ts` for picker ownership; real-Git fixtures in `source_zip.rs` for archive contents and refusal |
+| F22b Extract directory history | `subtree-split-panel.component.ts`, `subtree_split.rs` | Checkout-visit review binds source ref, commit, directory tree and new branch. Generate in private scratch storage; revalidate before import and before the create-only Git ref transaction. Cancellation ends before import. Import without publication and publication without refresh are distinct outcomes. | `patch-exchange.spec.ts`, real-Git subtree fixture, native `patch-export` |
 | F23 Worktrees | Worktree move/registration/lock dialogs, `AppComponent` | Inspect location/registration -> review -> create/move/repair/prune -> actual result/error. Registration removal requires the current reviewed entry and the original checkout visit. Lock rechecks the owned request and unlocked target on confirmation; the reason is optional and an owned failure stays visible. Unlock dispatches directly for a locked target without a reason. | `worktree-move.spec.ts`, `worktree-registration.spec.ts`, `worktree-repair.spec.ts` |
 | F24 Submodules | `submodule-state-review.component.ts`, core `submodule_review.rs` | Inspect independent worktree/config facts -> confirm per-item/bulk action in the original checkout visit -> execute -> reload/partial/error. A workspace or path change retires the old review even if the repository ID is unchanged. Opening a missing checkout is review-only. Single remote update also requires explicit review and rechecks the selected checkout for local changes natively before transport. | `submodule-review.spec.ts`, `--suite submodule-initialize`, core `adds_initializes_and_updates_submodules` |
 | F25 LFS | `lfs-tracking-dialog.component.ts`, `AppComponent`, native commands | Inspect -> fetch/hydrate/lock/prune review -> execute -> result; distinct target and auth scopes. | `lfs-tracking.spec.ts`, `lfs-locks.spec.ts`, `lfs-prune.spec.ts`, `desktop:test-lfs` |
@@ -2603,7 +2605,9 @@ under review to disambiguate. Test-only modules are evidence, not owners.
 | `F26` | — | `integrity` |
 | `F21`, `N18` | — | `mail_patch`, `mail_patch/delivery`, `mail_patch/kernel_tools` |
 | `F22`, `N18` | — | `bundle_exchange`, `exchange_files`, `patch_exchange` |
-| `F22a`, `N18` | — | `source_zip`, `isolated_git` |
+| `F22a`, `N18` | — | `source_zip` |
+| `F22a`, `F22b`, `N18` | — | `isolated_git` |
+| `F22b`, `N18` | — | `subtree_split` |
 | `F10`, `F19` | — | `fetch_options`, `fetch_refspec_scope` |
 | `F17` | `stash_commands` | `stash_file_restore`, `stash_options`, `stash_overlap` |
 | `F27`, `F18` | `repository_file_commands` | `repository_files` |

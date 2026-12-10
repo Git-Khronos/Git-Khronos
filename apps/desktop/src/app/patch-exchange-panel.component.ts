@@ -7,6 +7,7 @@ import { GitKhronosService, type ActivityReporter } from './git-khronos.service'
 import { GitHelpComponent } from './git-help.component';
 import { BundleExchangePanelComponent } from './bundle-exchange-panel.component';
 import { MailPatchPanelComponent } from './mail-patch-panel.component';
+import { SubtreeSplitPanelComponent } from './subtree-split-panel.component';
 
 interface PanelOwner {
   repositoryId: string;
@@ -18,7 +19,7 @@ type CheckedPatch = PatchReview & { owner: PanelOwner };
 
 @Component({
   selector: 'gk-patch-exchange-panel',
-  imports: [FormsModule, GitHelpComponent, BundleExchangePanelComponent, MailPatchPanelComponent],
+  imports: [FormsModule, GitHelpComponent, BundleExchangePanelComponent, MailPatchPanelComponent, SubtreeSplitPanelComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <details #panel class="form-disclosure">
@@ -102,6 +103,7 @@ type CheckedPatch = PatchReview & { owner: PanelOwner };
     </details>
     <gk-mail-patch-panel [repositoryId]="repositoryId()" [disabled]="disabled() || pending()" />
     <gk-bundle-exchange-panel [repositoryId]="repositoryId()" [disabled]="disabled() || pending()" />
+    <gk-subtree-split-panel [repositoryId]="repositoryId()" [disabled]="disabled() || pending()" />
   `,
   styles: [`
     :host { display: block; margin-top: 16px; }

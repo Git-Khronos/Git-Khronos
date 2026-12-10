@@ -1,5 +1,14 @@
 # Informational sources
 
+## Extract directory history
+
+- [Git's `git subtree` manual](https://raw.githubusercontent.com/git/git/master/contrib/subtree/git-subtree.adoc)
+- [Git reference transactions](https://git-scm.com/docs/git-update-ref)
+
+Used to define directory extraction, the immutable source selection, and
+create-only publication. The app delegates to installed Git; no source code
+was copied.
+
 ## Disposable X.509 acceptance fixture
 
 - [GnuPG batch certificate generation parameters](https://www.gnupg.org/documentation/manuals/gnupg.pdf)

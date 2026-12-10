@@ -599,6 +599,7 @@ export type SubmoduleTrackingBranchChange = { path: string; expectedTrackingBran
 export type SubmoduleTrackingBranchResult = { path: string; name: string; previousTrackingBranch: string | null; trackingBranch: string | null }
 export type SubmoduleUrlSync = { path: string; expectedDeclaredUrl: string; expectedRegisteredUrl: string }
 export type SubmoduleUrlSyncResult = { path: string; name: string; previousRegisteredUrl: string; registeredUrl: string; remoteName: string | null; previousRemoteUrl: string | null; remoteUrl: string | null }
+export type SubtreeSplitReview = { headOid: string; headRef: string; treeOid: string; prefix: string; branch: string }
 export type SystemInfo = { appVersion: string; gitVersion: string | null; gitSupported: boolean; minimumGitVersion: string; windowsSubsystemForLinux: boolean; windowsInteropAvailable: boolean; repositoryFileCreationAvailable: boolean; repositoryFileMoveAvailable: boolean; stashHunkAvailable: boolean }
 export type SystemMailDeliveryReview = { token: string; envelope: MailDeliveryEnvelope }
 export type Tag = { fullName: string; name: string; oid: string }
@@ -912,6 +913,8 @@ export const review_diff_patch: (args: { repoId: string; file: string; target: P
 export const import_diff_patch: (args: { repoId: string; request: PatchRequest }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("import_diff_patch");
 export const export_revision_patch: (args: { repoId: string; baseOid: string; targetOid: string; destination: string; operationId: string }) => Promise<number> = /* @__PURE__ */ __bindCommand__("export_revision_patch");
 export const export_commit_source_zip: (args: { repoId: string; oid: string; destination: string; operationId: string }) => Promise<number> = /* @__PURE__ */ __bindCommand__("export_commit_source_zip");
+export const review_subtree_split: (args: { repoId: string; headOid: string; headRef: string; prefix: string; branch: string }) => Promise<SubtreeSplitReview> = /* @__PURE__ */ __bindCommand__("review_subtree_split");
+export const split_subtree: (args: { repoId: string; review: SubtreeSplitReview; operationId: string }) => Promise<string> = /* @__PURE__ */ __bindCommand__("split_subtree");
 export const review_git_bundle_export_range: (args: { repoId: string; branch: string; expectedOid: string; baseOid: string }) => Promise<BundleExportRange> = /* @__PURE__ */ __bindCommand__("review_git_bundle_export_range");
 export const export_git_bundle: (args: { repoId: string; branch: string; expectedOid: string; baseOid?: string | null; destination: string }) => Promise<number> = /* @__PURE__ */ __bindCommand__("export_git_bundle");
 export const review_git_bundle: (args: { repoId: string; file: string }) => Promise<BundleReview> = /* @__PURE__ */ __bindCommand__("review_git_bundle");
@@ -1233,6 +1236,8 @@ export type CommandMap = {
   import_diff_patch: typeof import_diff_patch;
   export_revision_patch: typeof export_revision_patch;
   export_commit_source_zip: typeof export_commit_source_zip;
+  review_subtree_split: typeof review_subtree_split;
+  split_subtree: typeof split_subtree;
   review_git_bundle_export_range: typeof review_git_bundle_export_range;
   export_git_bundle: typeof export_git_bundle;
   review_git_bundle: typeof review_git_bundle;

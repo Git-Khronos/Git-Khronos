@@ -2569,8 +2569,9 @@ def main():
                 authentication_prompt_recovery(driver, repo_id, report, without_input_event=True)
                 repository, repo_id = https_prompt_fetch(driver, fixtures, report)
             elif args.suite == "patch-export":
-                from native_patch_export_scenarios import patch_export_scope
+                from native_patch_export_scenarios import patch_export_scope, subtree_split_review
                 repository, repo_id = patch_export_scope(driver, fixtures, report)
+                subtree_split_review(driver, fixtures, report)
             elif args.suite == "bundle-incremental-export":
                 from native_incremental_bundle_scenarios import incremental_bundle_export
                 repository, repo_id = incremental_bundle_export(driver, fixtures, report)

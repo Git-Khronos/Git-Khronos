@@ -1,7 +1,62 @@
 """Installed patch-export review and native file-write checks on owned fixtures."""
 import json
+import re
 
 from native_folder_picker import respond_to_owned_picker
+
+
+def subtree_split_review(driver, fixtures, report):
+    from native_acceptance import open_ui
+
+    repository = fixtures.repository('subtree-split', commits=2)
+    directory = repository / 'library'
+    directory.mkdir()
+    (directory / 'file.txt').write_text('Committed directory contents\n')
+    fixtures.git(repository, 'add', '--', 'library')
+    fixtures.git(repository, 'commit', '-qm', 'Add library')
+    head = fixtures.git(repository, 'rev-parse', 'HEAD')
+    head_ref = fixtures.git(repository, 'symbolic-ref', 'HEAD')
+    (directory / 'file.txt').write_text('Uncommitted library contents\n')
+    outside = repository / 'staged.txt'
+    outside.write_text('Staged separately\n')
+    fixtures.git(repository, 'add', '--', 'staged.txt')
+    repo_id = open_ui(driver, repository)
+    version = fixtures.git(repository, '--version')
+    parts = re.search(r'(\d+)\.(\d+)\.(\d+)', version)
+    if not parts or tuple(map(int, parts.groups())) < (2, 56, 1):
+        try:
+            driver.invoke('review_subtree_split', repoId=repo_id, headOid=head, headRef=head_ref,
+                          prefix='library', branch='extracted')
+        except RuntimeError as error:
+            assert 'requires Linux and Git 2.56.1' in str(error), error
+        else:
+            raise AssertionError('Subtree split was available on an unqualified Git version')
+        report['scenarios'].append('native-subtree-split-old-git-refuses')
+        return
+    before_index = fixtures.git(repository, 'ls-files', '--stage')
+    panel = 'gk-subtree-split-panel'
+    driver.click_visible('[aria-label="Preferences"]')
+    driver.click_visible('#preferences-tab-git')
+    driver.click_scrolled_text(panel + ' summary', 'Extract directory history', wait_for_ready=True)
+    for selector, text in [('#subtree-prefix', 'library'), ('#subtree-branch', 'extracted')]:
+        driver.click_scrolled_text(panel + ' ' + selector, wait_for_ready=True)
+        for letter in text:
+            driver.key(letter)
+    driver.click_scrolled_text(panel + ' button', 'Review directory extraction', wait_for_ready=True)
+    driver.wait(f'return document.activeElement === document.querySelector("{panel} section")')
+    assert driver.script(f'return document.querySelector("{panel} section").textContent.includes(arguments[0])', head)
+    assert not any(line.endswith(' refs/heads/extracted') for line in fixtures.git(repository, 'show-ref').splitlines())
+    driver.click_scrolled_text(panel + ' section button', 'Create subtree branch', wait_for_ready=True)
+    driver.wait(f'return document.querySelector(\'{panel} [role="status"]\')?.textContent.includes("Created extracted")')
+    assert fixtures.git(repository, 'ls-tree', '--name-only', 'extracted') == 'file.txt'
+    assert fixtures.git(repository, 'show', 'extracted:file.txt') == 'Committed directory contents'
+    assert fixtures.git(repository, 'log', '--format=%s', 'extracted') == 'Add library'
+    assert fixtures.git(repository, 'rev-parse', 'HEAD') == head
+    assert fixtures.git(repository, 'symbolic-ref', 'HEAD') == head_ref
+    assert fixtures.git(repository, 'ls-files', '--stage') == before_index
+    assert (directory / 'file.txt').read_text() == 'Uncommitted library contents\n'
+    assert not (repository / '.git/subtree-cache').exists()
+    report['scenarios'].append('native-subtree-split-reviewed-new-local-branch-preserves-checkout')
 
 
 def patch_export_scope(driver, fixtures, report):

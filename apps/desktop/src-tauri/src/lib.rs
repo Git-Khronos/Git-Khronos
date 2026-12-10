@@ -2457,6 +2457,38 @@ fn import_git_bundle(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
+async fn review_subtree_split(
+    repo_id: String,
+    head_oid: String,
+    head_ref: String,
+    prefix: String,
+    branch: String,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::SubtreeSplitReview, AppError> {
+    with_repository_background_read(repo_id, app, move |path| {
+        git_khronos_git_core::review_subtree_split(path, &head_oid, &head_ref, &prefix, &branch)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn split_subtree(
+    repo_id: String,
+    review: git_khronos_git_core::SubtreeSplitReview,
+    operation_id: String,
+    app: AppHandle,
+) -> Result<String, AppError> {
+    let (cancellation, lease) = register_active_operation(&app, operation_id)?;
+    with_repository_background(repo_id, app, move |path| {
+        let _lease = lease;
+        git_khronos_git_core::split_subtree(path, &review, &cancellation)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
 #[allow(clippy::too_many_arguments)]
 async fn review_mail_patch_export(
     repo_id: String,
@@ -5468,6 +5500,8 @@ macro_rules! desktop_commands {
             import_diff_patch,
             export_revision_patch,
             export_commit_source_zip,
+            review_subtree_split,
+            split_subtree,
             review_git_bundle_export_range,
             export_git_bundle,
             review_git_bundle,

@@ -40,6 +40,11 @@ async function setup(page: Page): Promise<void> {
         return Promise.resolve(fixture.destination);
       }
       if (command === 'export_diff_patch') return Promise.resolve(1500);
+      if (command === 'review_subtree_split') {
+        const { repoId: _, ...review } = args;
+        return Promise.resolve({ ...review, treeOid: 'b'.repeat(40) });
+      }
+      if (command === 'split_subtree') return Promise.resolve('c'.repeat(40));
       if (command === 'review_conflict_reuse_change') {
         return Promise.resolve({ enabledBefore: null, autoUpdate: args.change === 'disableAutomaticStaging',
           change: args.change, state: 'reviewed config' });
@@ -76,6 +81,37 @@ async function setup(page: Page): Promise<void> {
   await expect(panel).toBeVisible();
   await panel.locator(':scope > details > summary').click();
 }
+
+test('subtree extraction retires a review on revisit and dispatches only the newly reviewed directory', async ({ page }) => {
+  await setup(page);
+  const panel = page.locator('gk-subtree-split-panel');
+  const open = panel.getByText('Extract directory history', { exact: true });
+  const prefix = panel.getByLabel('Committed directory (required)');
+  const branch = panel.getByLabel('New local branch (required)');
+  const prepare = panel.getByRole('button', { name: 'Review directory extraction' });
+  const confirm = panel.getByRole('button', { name: 'Create subtree branch' });
+  await open.click();
+  await prefix.fill('old path');
+  await branch.fill('extract/old');
+  await prepare.click();
+  await expect(panel.getByRole('region', { name: 'Directory extraction review' })).toBeFocused();
+  await page.evaluate(() => (window as any).__patch.revisit());
+  await expect(confirm).toHaveCount(0);
+  const calls = () => page.evaluate(() => (window as any).__patch.calls as { command: string; args: any }[]);
+  expect((await calls()).some(call => call.command === 'split_subtree')).toBe(false);
+  if (!await prefix.isVisible()) await open.click();
+  await prefix.fill('packages/core module');
+  await branch.fill('extract/core');
+  await prepare.click();
+  await confirm.click();
+  await expect(panel.getByRole('status')).toContainText('Created extract/core');
+  const invocation = (await calls()).find(call => call.command === 'split_subtree')?.args;
+  const nativeReview = (await calls()).filter(call => call.command === 'review_subtree_split').at(-1)?.args;
+  expect(invocation).toEqual({ repoId: nativeReview.repoId, operationId: expect.any(String), review: {
+    headRef: nativeReview.headRef, headOid: nativeReview.headOid, treeOid: 'b'.repeat(40),
+    prefix: 'packages/core module', branch: 'extract/core',
+  } });
+});
 
 test('repository reuse setting requires a fresh review after Escape or a checkout revisit', async ({ page }) => {
   await setup(page);

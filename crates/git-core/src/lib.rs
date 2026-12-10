@@ -206,11 +206,13 @@ mod isolated_git;
 mod merge_checkout_guard;
 mod rerere_config;
 mod source_zip;
+mod subtree_split;
 pub use rerere_config::{
     ConflictReuseChange, ConflictReuseReview, apply_conflict_reuse_change,
     review_conflict_reuse_change,
 };
 pub use source_zip::export_source_zip;
+pub use subtree_split::{SubtreeSplitReview, review_subtree_split, split_subtree};
 mod merge_preview;
 pub use merge_preview::{MergePreview, MergePreviewRequest, preview_merge};
 mod merge_rebase;
