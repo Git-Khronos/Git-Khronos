@@ -430,6 +430,12 @@ to rediscover on disk. If working bytes or the index changed, native code
 refuses the stale review instead of capturing and discarding the new edit.
 The renderer keeps the checkout-visit and review-generation checks.
 
+**Repository Files → Move files between folders** is a handoff, not permission
+to mutate a path. Opening the folder and refreshing status are separate user
+actions. Only the same checkout visit and still-open disclosure can navigate
+to Working Directory after refresh. A failed refresh leaves the review open;
+neither action stages or renames a file. See `workspace-center.spec.ts`.
+
 **Repository Files → Delete with recovery** uses the same native preview.
 The confirmation requires one explicitly selected regular untracked file;
 the delete command checks the repository, token and exact path. A changed
@@ -2594,6 +2600,10 @@ under review to disambiguate. Test-only modules are evidence, not owners.
 | `F06`, `F12` | — | `working_tree_summary` |
 | `F05` | — | `history_walk` |
 | `F08` | — | `history_search` |
+| `F07` | — | `commit_notes` |
+| `F27` | — | `content_search`, `file_move` |
+| `F10` | — | `backfill` |
+| `F07`, `F27` | — | `revision_reports`, `porcelain_reports` |
 | `F07` | — | `file_comparison`, `file_statistics`, `commit_file_moves` |
 | `F41` | — | `file_content`, `file_media` |
 | `F13` | — | `commit_template` |

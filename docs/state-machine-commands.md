@@ -27,8 +27,10 @@ tests, run `node tools/state-machine-index.mjs --command open_repository`.
 | `F45` | `parse_repository_link`, `create_repository_link`, `discover_repository_link`, `open_repository_link` |
 | `F11`, `N01` | `cancel_git_operation` |
 | `F03` | `open_repository`, `clone_repository`, `initialize_repository` |
-| `F27` | `inspect_saved_checkout_status`, `list_repository_files`, `create_repository_file`, `delete_repository_file`, `delete_untracked_repository_file` |
+| `F27` | `inspect_saved_checkout_status`, `list_repository_files`, `review_repository_file_move`, `move_repository_file`, `create_repository_file`, `delete_repository_file`, `delete_untracked_repository_file` |
 | `F27`, `F41` | `read_repository_file_text` |
+| `F27` | `search_repository_content`, `summarize_contributors`, `list_scalar_registrations` |
+| `F07` | `describe_commit`, `preview_history_drop`, `review_commit_note`, `save_commit_note` |
 | `F04` | `refresh_repository`, `refresh_repository_status` |
 | `F50` | `diagnose_signing` |
 | `F05` | `load_more_commits`, `set_checkpoint_visibility` |
@@ -48,7 +50,7 @@ tests, run `node tools/state-machine-index.mjs --command open_repository`.
 | `F19a` | `sync_checkout_remote_branch` |
 | `F23` | `create_worktree`, `create_worktree_for_branch`, `set_worktree_locked`, `remove_worktree`, `move_worktree`, `repair_worktree`, `worktree_registration_review`, `prune_worktree_registration` |
 | `F24` | `submodule_state_review`, `sync_submodule_url`, `set_submodule_tracking_branch`, `checkout_recorded_submodule_commit`, `deinit_submodule`, `remove_submodule`, `add_submodule`, `initialize_submodule`, `initialize_all_submodules`, `update_submodule`, `update_all_submodules` |
-| `F26` | `inspect_repository_integrity`, `perform_repository_maintenance` |
+| `F26` | `inspect_repository_integrity`, `perform_repository_maintenance`, `collect_repository_objects` |
 | `F61` | `checkout_commit`, `cherry_pick_commits`, `revert_commit` |
 | `F15`, `N04` | `integrate_branch`, `continue_merge`, `abort_merge`, `prepare_interactive_rebase`, `execute_interactive_rebase`, `continue_rebase`, `begin_rebase_split`, `prepare_merge_rebase`, `execute_merge_rebase`, `skip_rebase`, `abort_rebase` |
 | `F58` | `preview_merge`, `compare_branches` |
@@ -62,7 +64,7 @@ tests, run `node tools/state-machine-index.mjs --command open_repository`.
 | `F22`, `N18` | `export_diff_patch`, `review_diff_patch`, `import_diff_patch`, `export_revision_patch`, `review_git_bundle_export_range`, `export_git_bundle`, `review_git_bundle`, `import_git_bundle` |
 | `F22a`, `N18` | `export_commit_source_zip` |
 | `F21` | `review_mail_patch_export`, `preview_mail_patch_message`, `review_mail_delivery_envelope`, `dry_run_mail_delivery`, `prepare_system_mail_delivery`, `confirm_system_mail_delivery`, `discard_mail_delivery_review`, `compare_mail_patch_revisions`, `check_mail_patch_whitespace`, `check_kernel_mail_patches`, `suggest_kernel_mail_recipients`, `export_mail_patch`, `export_mail_patch_files`, `review_mail_patch_import`, `import_mail_patch`, `control_mail_patch` |
-| `F10` | `fetch_repository`, `fetch_branches`, `shallow_history_state`, `sync_repository` |
+| `F10` | `review_backfill`, `download_promised_objects`, `fetch_repository`, `fetch_branches`, `shallow_history_state`, `sync_repository` |
 | `F19` | `pull_repository`, `push_repository` |
 | `F25` | `lfs_pull`, `lfs_prune`, `lfs_prune_preview`, `lfs_prune_objects`, `lfs_initialize`, `lfs_track_pattern`, `lfs_tracking_rules`, `lfs_file_attributes`, `lfs_objects`, `lfs_locks`, `lfs_lock_file`, `lfs_unlock_file`, `lfs_fetch_preview`, `lfs_fetch_object`, `lfs_checkout_preview`, `lfs_checkout_object`, `lfs_untrack_pattern` |
 | `F51` | `sparse_checkout_set`, `sparse_checkout_reapply`, `sparse_checkout_disable` |

@@ -2349,7 +2349,7 @@
 
 @if (workspaceCenterRequest(); as request) {
   @defer (on immediate) {
-    <gk-workspace-center [request]="request" [pullStrategy]="pullStrategy()" [suspended]="!!fileContentDialog()" [openRepository]="openWorkspaceRepository" [closeRepositories]="closeWorkspaceRepositories" (closed)="workspaceCenterRequest.set(null)" (repositorySelected)="selectRepositoryTab($event)" (savedRepositoryRequested)="openRepositoryPath($event)" (openFileRequested)="openWorkspaceFile($event)" />
+    <gk-workspace-center [request]="request" [pullStrategy]="pullStrategy()" [suspended]="!!fileContentDialog()" [openRepository]="openWorkspaceRepository" [closeRepositories]="closeWorkspaceRepositories" (closed)="workspaceCenterRequest.set(null)" (repositorySelected)="selectRepositoryTab($event)" (savedRepositoryRequested)="openRepositoryPath($event)" (openFileRequested)="openWorkspaceFile($event)" (workingDirectoryRequested)="openWorkingDirectory()" />
   } @placeholder {
     <ng-container [ngTemplateOutlet]="dialogFallback" [ngTemplateOutletContext]="{ kind: 'workspaceCenter', owner: request, failed: false }" />
   } @error {

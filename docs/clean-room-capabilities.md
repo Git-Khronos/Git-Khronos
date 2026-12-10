@@ -73,3 +73,38 @@ coding-agent functionality is outside the product scope.
 Public references and implementation provenance are recorded in
 [provenance/sources.md](provenance/sources.md) and
 [provenance/compatibility.md](provenance/compatibility.md).
+
+## Git command workflows
+
+See the [feature reference](feature-reference.md#search-tracked-file-contents)
+for tracked-content search (`grep`), tagged commit descriptions (`describe`),
+contributor counts (`shortlog`), reviewed collection (`gc`), partial-clone
+downloads (`backfill`), local commit annotations (`notes`), and guarded
+tracked-file moves (`mv` semantics). These are scoped workflows, not general
+CLI flag coverage. Search the command palette for **git grep** or **git
+shortlog** to open those reports without starting a scan.
+
+### How much of Git does that cover?
+
+Using the 46 entries under **Main Porcelain Commands** in the local Git
+2.56.1 `git help -a`, **43/46 (93.5%)** have at least one corresponding
+desktop workflow in this source tree. Count a command once, even if it is
+available on only one platform or the app implements its behavior without
+running that exact executable. Do not count terminal access, plumbing used
+internally, or every option of a supported command.
+
+| Main porcelain group | Commands with a corresponding UI workflow |
+| --- | --- |
+| Repository, branches and remotes | `init`, `clone`, `branch`, `checkout`, `switch`, `fetch`, `pull`, `push`, `tag`, `worktree`, `submodule`, `sparse-checkout` |
+| Files and commits | `status`, `add`, `commit`, `diff`, `show`, `restore`, `clean`, `rm`, `mv`, `stash` |
+| History and reports | `log`, `grep`, `describe`, `shortlog`, `notes`, `bisect`, `cherry-pick`, `merge`, `rebase`, `reset`, `revert`, `range-diff`, `history` |
+| Exchange and maintenance | `am`, `archive`, `bundle`, `format-patch`, `maintenance`, `backfill`, `gc`, `scalar` |
+
+Only the standalone interfaces `citool`, `gitk` and `gui` are not counted.
+The `history` entry covers a drop simulation, not an applied rewrite;
+`scalar` covers listing user registrations, not changing them.
+This is **breadth, not feature parity**:
+for example, `clean` is capture-backed removal of eligible untracked files,
+not an unrestricted bulk clean; `gc` does not prune; and `mv` is a root-file
+rename on supported Linux builds. Ancillary commands such as `blame` and
+`reflog` are useful features but are outside this denominator.

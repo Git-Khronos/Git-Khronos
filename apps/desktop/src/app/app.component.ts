@@ -66,7 +66,6 @@ import type {
   Branch,
   CommitFile,
   FileComparisonContext,
-  RepositoryFile,
   CommitPolicy,
   CommitSummary,
   DiscardRecovery,
@@ -11916,17 +11915,19 @@ export class AppComponent implements OnInit, OnDestroy {
     this.git.dismissBackgroundOperationWarning(operationId);
   }
 
-  protected openWorkspaceCenter(panel: 'overview' | 'identities' | 'hosting' | 'ci' | 'files', returnFocus: HTMLElement | null = null, ciLaunch?: true, ciSelection?: WorkspaceCenterRequest['ciSelection']): void {
+  protected openWorkspaceCenter(target: WorkspaceCenterRequest['panel'] | NonNullable<WorkspaceCenterRequest['focusTool']>, returnFocus: HTMLElement | null = null, ciLaunch?: true, ciSelection?: WorkspaceCenterRequest['ciSelection']): void {
     if (this.git.busy()) return;
     const opener = returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     this.workspaceMenuOpen.set(false);
     this.identityPopover.set(null);
-    this.workspaceCenterRequest.set({ workspaceId: this.git.activeWorkspaceId(), panel, returnFocus: opener?.getAttribute('role') === 'menuitem' ? this.workspaceToggle()?.nativeElement ?? null : opener, ...(ciLaunch ? { ciLaunch } : {}), ...(ciSelection ? { ciSelection } : {}) });
+    const panel = target === 'content-search' ? 'files' : target === 'contributors' ? 'overview' : target;
+    const focusTool = target === 'content-search' || target === 'contributors' ? target : undefined;
+    this.workspaceCenterRequest.set({ workspaceId: this.git.activeWorkspaceId(), panel, focusTool, returnFocus: opener?.getAttribute('role') === 'menuitem' ? this.workspaceToggle()?.nativeElement ?? null : opener, ...(ciLaunch ? { ciLaunch } : {}), ...(ciSelection ? { ciSelection } : {}) });
   }
 
   protected readonly hasGithubRemote = computed(() => (this.git.repository()?.remotes ?? []).some(remote => /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)/.test(remote.fetchUrl)));
 
-  protected openWorkspaceFile(file: RepositoryFile): void {
+  protected openWorkspaceFile(file: { path: string; readOnly: boolean; match?: { line: number; query: string } }): void {
     const repository = this.git.repository();
     if (!repository || repository.bare || this.git.busy() || this.fileContentDialog()) return;
     const selection = this.workingMediaSelection(file.path, false);
@@ -11935,7 +11936,8 @@ export class AppComponent implements OnInit, OnDestroy {
       selection,
       returnFocus: document.activeElement instanceof HTMLElement ? document.activeElement : null,
       editing: signal(false),
-      readOnly: file.ignored,
+      readOnly: file.readOnly,
+      match: file.match,
       showWorkingText: true,
     });
   }
@@ -12614,6 +12616,7 @@ export class AppComponent implements OnInit, OnDestroy {
       case 'branch-workflows': this.openBranchWorkflows(paletteReturnFocus); break;
       case 'workflow-runs': this.openWorkspaceCenter('ci', paletteReturnFocus, true); break;
       case 'hosting-center': this.openWorkspaceCenter('hosting', paletteReturnFocus); break;
+      case 'content-search': case 'contributors': this.openWorkspaceCenter(action.id, paletteReturnFocus); break;
       case 'workspace-overview': this.openWorkspaceCenter('overview', paletteReturnFocus); break;
       case 'identity-profiles': this.openWorkspaceCenter('identities', paletteReturnFocus); break;
       case 'workspace-create': this.openWorkspaceDialog('create', paletteReturnFocus); break;

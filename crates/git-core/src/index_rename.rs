@@ -117,7 +117,7 @@ fn require_review(
     Err(stale_rename())
 }
 
-fn require_full_checkout(path: &Path) -> Result<(), AppError> {
+pub(super) fn require_full_checkout(path: &Path) -> Result<(), AppError> {
     let sparse = run_git(path, &["config", "--bool", "--get", "core.sparseCheckout"])?;
     if sparse.status.code() != Some(1) {
         ensure_success("check sparse checkout before changing the rename", &sparse)?;

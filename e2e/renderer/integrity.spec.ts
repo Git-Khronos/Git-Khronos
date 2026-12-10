@@ -19,6 +19,9 @@ async function setup(page: Page): Promise<void> {
         if (fixture.hold) return new Promise((resolve, reject) => { fixture.finish = () => resolve(fixture.report); fixture.reject = reject; });
         return Promise.resolve(fixture.report);
       }
+      if (command === 'review_backfill') return Promise.resolve({ tip: 'a'.repeat(40), remotes: ['origin'], targetKey: 'key' });
+      if (command === 'download_promised_objects') return Promise.resolve();
+      if (command === 'collect_repository_objects') return Promise.resolve();
       if (command === 'perform_repository_maintenance') {
         if (fixture.hold) return new Promise((resolve, reject) => { fixture.finish = () => resolve(undefined); fixture.reject = reject; });
         if (fixture.fail) return Promise.reject({ kind: 'maintenanceIntegrityFailed', message: 'Maintenance was not started because integrity failed.', hint: 'No maintenance task, pruning or repair was requested.' });
@@ -142,7 +145,7 @@ test('long integrity diagnostics fit compact preferences and cannot obscure keyb
 test('non-pruning maintenance requires review, retains refusal feedback and succeeds only on explicit retry', async ({ page }) => {
   await setup(page);
   const panel = page.locator('gk-integrity-panel');
-  await panel.locator('summary').click();
+  await panel.locator('summary').filter({ hasText: 'Non-pruning maintenance' }).click();
   await expect(panel).toContainText('No garbage collection, object pruning');
   await panel.getByRole('button', { name: 'Review maintenance', exact: true }).click();
   expect(await page.evaluate(() => (window as any).__integrity.calls.some((call: any) => call.command === 'perform_repository_maintenance'))).toBe(false);
@@ -164,7 +167,7 @@ test('non-pruning maintenance requires review, retains refusal feedback and succ
 test('maintenance prevents duplicate operations and invalidates review and late feedback across repositories', async ({ page }) => {
   await setup(page);
   const panel = page.locator('gk-integrity-panel');
-  await panel.locator('summary').click();
+  await panel.locator('summary').filter({ hasText: 'Non-pruning maintenance' }).click();
   await panel.getByRole('button', { name: 'Review maintenance', exact: true }).click();
   await page.evaluate(() => {
     const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
@@ -191,4 +194,40 @@ test('maintenance prevents duplicate operations and invalidates review and late 
   const calls = await page.evaluate(() => (window as any).__integrity.calls.filter((call: any) => call.command === 'perform_repository_maintenance'));
   expect(calls).toHaveLength(1);
   expect(calls[0].args.repoId).toBe('other-maintenance');
+});
+
+test('garbage collection requires a separate path-specific review', async ({ page }) => {
+  await setup(page);
+  const panel = page.locator('gk-integrity-panel');
+  await panel.getByText('Collect and repack Git objects', { exact: true }).click();
+  const calls = () => page.evaluate(() => (window as any).__integrity.calls.filter((c: any) => c.command === 'collect_repository_objects'));
+  await panel.getByRole('button', { name: 'Review garbage collection' }).click();
+  await panel.getByRole('button', { name: 'Cancel collection review' }).click();
+  expect(await calls()).toEqual([]);
+  await panel.getByRole('button', { name: 'Review garbage collection' }).click();
+  await panel.getByRole('button', { name: 'Run garbage collection' }).click();
+  await expect(panel.getByText('Garbage collection complete.', { exact: true })).toBeVisible();
+  const expected = await page.evaluate(() => {
+    const r = (window as any).ng.getComponent(document.querySelector('gk-app')).git.repository();
+    return { repoId: r.id, reviewedPath: r.path };
+  });
+  expect(await calls()).toEqual([{ command: 'collect_repository_objects', args: expected }]);
+});
+
+test('backfill inspects locally and downloads only the exact confirmed plan', async ({ page }) => {
+  await setup(page);
+  const panel = page.locator('gk-integrity-panel');
+  await panel.getByText('Download missing partial-clone objects', { exact: true }).click();
+  const calls = () => page.evaluate(() => (window as any).__integrity.calls.filter((c: any) => c.command === 'download_promised_objects'));
+  await panel.getByRole('button', { name: 'Review object download' }).click();
+  const download = panel.getByRole('button', { name: 'Download promised objects' });
+  await expect(download).toBeVisible();
+  expect(await calls()).toEqual([]);
+  await panel.getByRole('button', { name: 'Cancel download review' }).click();
+  await panel.getByRole('button', { name: 'Review object download' }).click();
+  await download.click();
+  await expect(panel.getByText('Object download complete.', { exact: true })).toBeVisible();
+  const requests = await calls();
+  expect(requests).toHaveLength(1);
+  expect(requests[0].args.review).toEqual({ tip: 'a'.repeat(40), remotes: ['origin'], targetKey: 'key' });
 });

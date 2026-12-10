@@ -302,6 +302,7 @@ mod commit_template;
 mod git_failure_hints;
 mod history_walk;
 mod integrity;
+pub use integrity::collect_without_pruning;
 mod unstaged_moves;
 pub use integrity::{IntegrityReport, inspect_integrity};
 mod branch_comparison;
@@ -341,7 +342,13 @@ pub use reference_actions::{
     remote_tag_object, set_remote_push_url, transport_reference, verify_tag,
 };
 pub mod authentication;
+pub mod backfill;
+pub mod commit_notes;
+pub mod content_search;
+pub mod file_move;
 pub mod history_search;
+pub mod porcelain_reports;
+pub mod revision_reports;
 pub use discard::{
     DiscardPlan, DiscardPreview, DiscardRecoveryInfo, delete_discard_recovery,
     delete_discard_recovery_reviewed, discard_plan_fingerprint, discarded_change_recoveries,
@@ -705,15 +712,42 @@ impl CommitHistoryCursor {
         initial: &[CommitSummary],
         show_checkpoints: bool,
     ) -> Result<(), AppError> {
+        self.reset_with_stashes(path, initial, show_checkpoints, None)
+    }
+
+    /// The published first page and its native cursor must identify stash
+    /// commits from the same observation, even if the stash reflog changes
+    /// externally before the cursor is seeded.
+    pub fn reset_from_snapshot(
+        &mut self,
+        path: &Path,
+        data: &RepositoryData,
+        show_checkpoints: bool,
+    ) -> Result<(), AppError> {
+        self.reset_with_stashes(path, &data.commits, show_checkpoints, Some(&data.stashes))
+    }
+
+    fn reset_with_stashes(
+        &mut self,
+        path: &Path,
+        initial: &[CommitSummary],
+        show_checkpoints: bool,
+        snapshot_stashes: Option<&[StashEntry]>,
+    ) -> Result<(), AppError> {
         // Reset may clear the old frontier before a metadata read fails. An
         // empty, partially initialized cursor must never mean complete history.
         self.show_checkpoints = show_checkpoints;
-        let result = self.reset_inner(path, initial);
+        let result = self.reset_inner(path, initial, snapshot_stashes);
         self.reset_failure = result.as_ref().err().cloned();
         result
     }
 
-    fn reset_inner(&mut self, path: &Path, initial: &[CommitSummary]) -> Result<(), AppError> {
+    fn reset_inner(
+        &mut self,
+        path: &Path,
+        initial: &[CommitSummary],
+        snapshot_stashes: Option<&[StashEntry]>,
+    ) -> Result<(), AppError> {
         self.emitted = initial.iter().map(|commit| commit.oid.clone()).collect();
         self.frontier.clear();
         self.stashes.clear();
@@ -726,7 +760,10 @@ impl CommitHistoryCursor {
             add_history_format_arguments(&mut args, self.show_checkpoints);
             add_history_ref_arguments(&mut args, self.show_checkpoints);
             let tips = read_commits_with_arguments(path, &args)?;
-            self.stashes = read_stashes(path)?;
+            self.stashes = match snapshot_stashes {
+                Some(stashes) => stashes.to_vec(),
+                None => read_stashes(path)?,
+            };
             let stash_oids = self
                 .stashes
                 .iter()
@@ -11785,6 +11822,386 @@ mod tests {
         }
     }
 
+    #[test]
+    fn backfill_downloads_missing_history_blobs_without_changing_checkout() {
+        let source = TestRepository::new();
+        let help = run_git(&source.path, &["backfill", "-h"]).unwrap();
+        if ![help.stdout, help.stderr]
+            .concat()
+            .windows(b"<revision-range>".len())
+            .any(|s| s == b"<revision-range>")
+        {
+            return;
+        }
+        source.git(&["config", "uploadpack.allowFilter", "true"]);
+        source.write("tracked", "history only");
+        source.git(&["add", "."]);
+        source.git(&["commit", "-m", "old"]);
+        source.write("tracked", "current");
+        source.git(&["commit", "-am", "new"]);
+        let root = TestRepository::new();
+        let url = url::Url::from_directory_path(&source.path).unwrap();
+        root.git(&["clone", "--filter=blob:none", url.as_str(), "partial"]);
+        let path = root.path.join("partial");
+        let missing = || {
+            let out = without_lazy_fetch(|| {
+                run_git(&path, &["rev-list", "--objects", "HEAD", "--missing=print"])
+            })
+            .unwrap();
+            assert!(out.status.success());
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .filter(|l| l.starts_with('?'))
+                .count()
+        };
+        assert!(missing() > 0);
+        let review = backfill::review(&path).unwrap();
+        assert!(missing() > 0, "review must not fetch");
+        backfill::execute(&path, &review, &CancellationToken::default()).unwrap();
+        assert_eq!(missing(), 0);
+        assert_eq!(fs::read_to_string(path.join("tracked")).unwrap(), "current");
+        assert_eq!(backfill::review(&path).unwrap(), review);
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    fn file_move_preserves_different_staged_and_working_contents_and_no_clobber() {
+        let repo = TestRepository::new();
+        repo.write("before", "committed");
+        repo.write("sibling", "old");
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "-m", "base"]);
+        repo.write("before", "staged");
+        repo.write("sibling", "sibling staged");
+        repo.git(&["add", "."]);
+        repo.write("before", "worktree");
+        repo.write("sibling", "sibling not staged");
+        fs::create_dir(repo.path.join("folder")).unwrap();
+        let head = repo.git_output(&["rev-parse", "HEAD"]);
+        assert!(
+            file_move::review(
+                &repo.path,
+                "before",
+                "folder/new",
+                Some(head.trim()),
+                Some("main")
+            )
+            .is_err()
+        );
+        let dest = "new [name]";
+        let review =
+            file_move::review(&repo.path, "before", dest, Some(head.trim()), Some("main")).unwrap();
+        repo.write(dest, "occupied");
+        assert!(file_move::execute(&repo.path, &review).is_err());
+        assert_eq!(
+            fs::read_to_string(repo.path.join(dest)).unwrap(),
+            "occupied"
+        );
+        fs::remove_file(repo.path.join(dest)).unwrap();
+        repo.write(".git/index.lock", "busy");
+        assert!(file_move::execute(&repo.path, &review).is_err());
+        assert_eq!(
+            fs::read_to_string(repo.path.join(".git/index.lock")).unwrap(),
+            "busy"
+        );
+        fs::remove_file(repo.path.join(".git/index.lock")).unwrap();
+        file_move::execute(&repo.path, &review).unwrap();
+        assert_eq!(repo.git_output(&["show", ":new [name]"]), "staged");
+        assert_eq!(
+            fs::read_to_string(repo.path.join(dest)).unwrap(),
+            "worktree"
+        );
+        assert!(!repo.path.join("before").exists());
+        assert!(repo.git_output(&["ls-files", "--", "before"]).is_empty());
+        assert_eq!(repo.git_output(&["show", ":sibling"]), "sibling staged");
+        assert_eq!(
+            fs::read_to_string(repo.path.join("sibling")).unwrap(),
+            "sibling not staged"
+        );
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[test]
+    fn file_move_refuses_replaced_sources_and_symlink_parents() {
+        use std::os::unix::fs::symlink;
+        let repo = TestRepository::new();
+        repo.write("a", "first");
+        repo.git(&["add", "a"]);
+        repo.git(&["commit", "-m", "base"]);
+        let oid = repo.git_output(&["rev-parse", "HEAD"]);
+        let review =
+            file_move::review(&repo.path, "a", "b", Some(oid.trim()), Some("main")).unwrap();
+        repo.write("replacement", "unreviewed");
+        fs::rename(repo.path.join("replacement"), repo.path.join("a")).unwrap();
+        assert!(file_move::execute(&repo.path, &review).is_err());
+        assert!(!repo.path.join("b").exists());
+        assert_eq!(repo.git_output(&["show", ":a"]), "first");
+        let external = TestRepository::new();
+        symlink(&external.path, repo.path.join("link")).unwrap();
+        assert!(
+            file_move::review(&repo.path, "a", "link/out", Some(oid.trim()), Some("main")).is_err()
+        );
+        assert!(!external.path.join("out").exists());
+    }
+
+    #[test]
+    fn commit_notes_create_first_note_and_reject_symbolic_refs() {
+        let repo = TestRepository::new();
+        repo.git(&["commit", "--allow-empty", "-m", "selected"]);
+        let oid = repo.git_output(&["rev-parse", "HEAD"]).trim().to_owned();
+        let initial = commit_notes::review(&repo.path, &oid).unwrap();
+        assert_eq!(initial.notes_tip, None);
+        commit_notes::save(&repo.path, &initial, Some("first")).unwrap();
+        assert_eq!(repo.git_output(&["notes", "show", "HEAD"]), "first");
+        repo.git(&["symbolic-ref", "refs/notes/commits", "refs/heads/main"]);
+        assert!(commit_notes::review(&repo.path, &oid).is_err());
+        assert_eq!(repo.git_output(&["rev-parse", "HEAD"]).trim(), oid);
+    }
+
+    #[test]
+    fn commit_notes_interoperate_preserve_other_notes_and_refuse_stale_updates() {
+        let repo = TestRepository::new();
+        repo.git(&["commit", "--allow-empty", "-m", "old"]);
+        repo.git(&["notes", "add", "-m", "keep this", "HEAD"]);
+        repo.git(&["commit", "--allow-empty", "-m", "selected"]);
+        let oid = repo.git_output(&["rev-parse", "HEAD"]).trim().to_owned();
+        let initial = commit_notes::review(&repo.path, &oid).unwrap();
+        assert_eq!(initial.text, None);
+        commit_notes::save(&repo.path, &initial, Some("local text\n")).unwrap();
+        assert_eq!(repo.git_output(&["notes", "show", "HEAD"]), "local text\n");
+        assert!(commit_notes::save(&repo.path, &initial, Some("stale")).is_err());
+        let edit = commit_notes::review(&repo.path, &oid).unwrap();
+        commit_notes::save(&repo.path, &edit, Some("revised\n")).unwrap();
+        let delete = commit_notes::review(&repo.path, &oid).unwrap();
+        repo.git(&["notes", "add", "-f", "-m", "external", "HEAD"]);
+        assert!(commit_notes::save(&repo.path, &delete, None).is_err());
+        let fresh = commit_notes::review(&repo.path, &oid).unwrap();
+        commit_notes::save(&repo.path, &fresh, None).unwrap();
+        assert_eq!(commit_notes::review(&repo.path, &oid).unwrap().text, None);
+        assert_eq!(repo.git_output(&["notes", "show", "HEAD~1"]), "keep this\n");
+        assert_eq!(repo.git_output(&["rev-parse", "HEAD"]).trim(), oid);
+    }
+
+    #[test]
+    fn backfill_review_refuses_complete_clones_and_pins_promisor_destination() {
+        let repo = TestRepository::new();
+        repo.git(&["commit", "--allow-empty", "-m", "start"]);
+        assert!(backfill::review(&repo.path).is_err());
+        repo.git(&["remote", "add", "origin", "/missing-origin"]);
+        repo.git(&["config", "remote.origin.promisor", "true"]);
+        let help = run_git(&repo.path, &["backfill", "-h"]).unwrap();
+        if ![help.stdout, help.stderr]
+            .concat()
+            .windows(16)
+            .any(|s| s == b"<revision-range>")
+        {
+            assert!(backfill::review(&repo.path).is_err());
+            return;
+        }
+        let review = backfill::review(&repo.path).unwrap();
+        assert_eq!(review.remotes, ["origin"]);
+        repo.git(&["remote", "set-url", "origin", "/new-missing-origin"]);
+        assert!(
+            backfill::execute(&repo.path, &review, &CancellationToken::default())
+                .unwrap_err()
+                .message
+                .contains("changed")
+        );
+    }
+
+    #[test]
+    fn reviewed_gc_packs_objects_without_losing_recovery_or_working_files() {
+        let repo = TestRepository::new();
+        repo.write("file", "before");
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "-m", "first"]);
+        repo.git(&["commit", "--allow-empty", "-m", "recoverable"]);
+        let previous = repo.git_output(&["rev-parse", "HEAD"]);
+        repo.git(&["reset", "--hard", "HEAD~1"]);
+        repo.write("file", "staged");
+        repo.git(&["add", "file"]);
+        repo.write("file", "unstaged");
+        repo.git(&["config", "gc.pruneExpire", "now"]);
+        repo.git(&["config", "gc.reflogExpire", "now"]);
+        assert!(integrity::collect_without_pruning(&repo.path, Path::new("wrong")).is_err());
+        repo.git(&["config", "gc.refs/heads/*.reflogExpire", "now"]);
+        assert_eq!(
+            integrity::collect_without_pruning(&repo.path, &repo.path)
+                .unwrap_err()
+                .kind,
+            "gcRetentionPolicy"
+        );
+        repo.git(&["config", "--unset", "gc.refs/heads/*.reflogExpire"]);
+        integrity::collect_without_pruning(&repo.path, &repo.path).unwrap();
+        assert_eq!(repo.git_output(&["rev-parse", "HEAD@{1}"]), previous);
+        repo.git(&["cat-file", "-e", previous.trim()]);
+        assert_eq!(repo.git_output(&["show", ":file"]), "staged");
+        assert_eq!(
+            fs::read_to_string(repo.path.join("file")).unwrap(),
+            "unstaged"
+        );
+        assert!(
+            repo.path
+                .join(".git/objects/pack")
+                .read_dir()
+                .unwrap()
+                .flatten()
+                .any(|e| e.path().extension().is_some_and(|ext| ext == "pack"))
+        );
+    }
+
+    #[test]
+    fn history_drop_reports_impact_without_changing_refs_index_or_worktree() {
+        let repo = TestRepository::new();
+        if !repo
+            .git_output(&["--list-cmds=builtins"])
+            .lines()
+            .any(|line| line == "history")
+        {
+            return;
+        }
+        let mut ids = Vec::new();
+        for name in ["one", "two", "three"] {
+            repo.write(name, name);
+            repo.git(&["add", name]);
+            repo.git(&["commit", "-m", name]);
+            ids.push(repo.git_output(&["rev-parse", "HEAD"]).trim().to_owned());
+        }
+        repo.write("three", "staged");
+        repo.git(&["add", "three"]);
+        repo.write("three", "unstaged");
+        let refs = repo.git_output(&["show-ref"]);
+        let report = porcelain_reports::preview_history_drop(&repo.path, &ids[2], &ids[1]).unwrap();
+        assert!(report.summary.contains("1 later") && report.summary.contains("1 file changed"));
+        assert_eq!(
+            (
+                report.paths[0].change.as_str(),
+                report.paths[0].path.as_str()
+            ),
+            ("Removed", "two")
+        );
+        assert!(!report.paths_truncated);
+        let tip_report =
+            porcelain_reports::preview_history_drop(&repo.path, &ids[2], &ids[2]).unwrap();
+        assert!(
+            tip_report.summary.contains("0 later") && tip_report.summary.contains("1 file changed")
+        );
+        assert!(porcelain_reports::preview_history_drop(&repo.path, &ids[2], &ids[0]).is_err());
+        assert!(porcelain_reports::preview_history_drop(&repo.path, &ids[1], &ids[0]).is_err());
+        assert_eq!(repo.git_output(&["show-ref"]), refs);
+        assert_eq!(repo.git_output(&["show", ":three"]), "staged");
+        assert_eq!(
+            fs::read_to_string(repo.path.join("three")).unwrap(),
+            "unstaged"
+        );
+    }
+
+    #[test]
+    fn history_drop_lists_net_tree_changes_and_caps_large_previews() {
+        let repo = TestRepository::new();
+        if !repo
+            .git_output(&["--list-cmds=builtins"])
+            .lines()
+            .any(|name| name == "history")
+        {
+            return;
+        }
+        repo.write("01 restore", "gone later");
+        repo.write("02 edit", "base");
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "-m", "base"]);
+        fs::remove_file(repo.path.join("01 restore")).unwrap();
+        repo.write("02 edit", "changed");
+        for i in 0..14 {
+            repo.write(&format!("extra-{i:02}"), "created");
+        }
+        repo.git(&["add", "-A"]);
+        repo.git(&["commit", "-m", "mixed paths"]);
+        let tip = repo.git_output(&["rev-parse", "HEAD"]);
+        let report =
+            porcelain_reports::preview_history_drop(&repo.path, tip.trim(), tip.trim()).unwrap();
+        assert!(report.summary.contains("16 files changed"));
+        assert!(report.paths_truncated);
+        assert_eq!(report.paths.len(), 12);
+        assert_eq!(
+            (&*report.paths[0].change, &*report.paths[0].path),
+            ("Added", "01 restore")
+        );
+        assert_eq!(
+            (&*report.paths[1].change, &*report.paths[1].path),
+            ("Modified", "02 edit")
+        );
+        assert_eq!(
+            (&*report.paths[2].change, &*report.paths[2].path),
+            ("Removed", "extra-00")
+        );
+        assert!(repo.git_output(&["status", "--porcelain"]).is_empty());
+    }
+
+    #[test]
+    fn revision_reports_describe_tags_and_count_a_selected_range() {
+        let repo = TestRepository::new();
+        repo.git(&["commit", "--allow-empty", "-m", "first"]);
+        let oid = || {
+            String::from_utf8(run_git(&repo.path, &["rev-parse", "HEAD"]).unwrap().stdout)
+                .unwrap()
+                .trim()
+                .to_owned()
+        };
+        let base = oid();
+        assert_eq!(
+            revision_reports::version_description(&repo.path, &base).unwrap(),
+            None
+        );
+        repo.git(&["tag", "deadbeef"]);
+        repo.git(&["commit", "--allow-empty", "-m", "second"]);
+        let tip = oid();
+        assert!(
+            revision_reports::version_description(&repo.path, &tip)
+                .unwrap()
+                .unwrap()
+                .starts_with("deadbeef-1-g")
+        );
+        let summary = revision_reports::contributor_summary(&repo.path, &tip, Some(&base)).unwrap();
+        assert_eq!(
+            (
+                summary.contributors[0].name.as_str(),
+                summary.contributors[0].commits
+            ),
+            ("Khronos Tester", 1)
+        );
+        assert_eq!(
+            revision_reports::contributor_summary(&repo.path, &tip, None)
+                .unwrap()
+                .contributors[0]
+                .commits,
+            2
+        );
+        assert!(revision_reports::contributor_summary(&repo.path, &tip, Some("--all")).is_err());
+    }
+
+    #[test]
+    fn content_search_matches_literal_worktree_text_not_paths_or_untracked_files() {
+        let repo = TestRepository::new();
+        repo.write("tracked", "old");
+        repo.write("-[needle]", "not a match");
+        repo.git(&["add", "."]);
+        repo.write("tracked", "first\n-[needle] here\n");
+        repo.write("other", "-[needle]");
+        let page = content_search::search(&repo.path, "-[needle]").unwrap();
+        assert!(!page.truncated);
+        assert_eq!(page.matches.len(), 1);
+        assert_eq!(page.matches[0].path, "tracked");
+        assert_eq!(page.matches[0].line, 2);
+        assert_eq!(page.matches[0].text, "-[needle] here");
+        assert!(
+            content_search::search(&repo.path, "absent")
+                .unwrap()
+                .matches
+                .is_empty()
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn resolve_repository_preserves_literal_trailing_whitespace() {
@@ -12961,6 +13378,53 @@ exec "$GIT_KHRONOS_OWNED_SLOW_LFS_REAL_GIT" "$@"
         .expect("check deleted checkpoint");
         assert!(!missing.status.success());
         repository.git(&["cat-file", "-e", oid]);
+    }
+
+    #[test]
+    fn history_cursor_reset_reuses_snapshot_stashes_only_for_its_own_page() {
+        let repo = TestRepository::new();
+        repo.write("tracked", "base");
+        repo.git(&["add", "tracked"]);
+        repo.git(&["commit", "-m", "base"]);
+        repo.write("tracked", "stashed");
+        repo.git(&["stash", "push", "-m", "saved"]);
+        // Preserve the merge object as a normal branch after its stash is
+        // dropped, so different stash identities yield observable histories.
+        repo.git(&["branch", "keep", "refs/stash"]);
+        let sampled = snapshot_with_limits_startup(&repo.path, 0, 1).unwrap();
+        let oid = sampled.stashes[0].oid.clone();
+        let index_parent = repo.git_output(&["rev-parse", "keep^2"]).trim().to_owned();
+        repo.git(&["stash", "drop"]);
+        let mut cursor = CommitHistoryCursor::default();
+        cursor
+            .reset_from_snapshot(&repo.path, &sampled, false)
+            .unwrap();
+        let first = cursor.next_page(&repo.path, 20).unwrap();
+        assert_eq!(
+            first
+                .commits
+                .iter()
+                .find(|c| c.oid == oid)
+                .unwrap()
+                .parents
+                .len(),
+            1
+        );
+        assert!(!first.commits.iter().any(|c| c.oid == index_parent));
+
+        // Independent resets must not retain old snapshot entries.
+        cursor.reset(&repo.path, &[]).unwrap();
+        let live = cursor.next_page(&repo.path, 20).unwrap();
+        assert_eq!(
+            live.commits
+                .iter()
+                .find(|c| c.oid == oid)
+                .unwrap()
+                .parents
+                .len(),
+            2
+        );
+        assert!(live.commits.iter().any(|c| c.oid == index_parent));
     }
 
     #[test]

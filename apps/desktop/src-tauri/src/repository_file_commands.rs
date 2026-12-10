@@ -34,6 +34,45 @@ fn file_mutation_result(repo_id: String, session: &RepositorySession) -> Reposit
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
+pub(crate) async fn review_repository_file_move(
+    repo_id: String,
+    source: String,
+    destination: String,
+    head: Option<String>,
+    branch: Option<String>,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::file_move::FileMoveReview, AppError> {
+    crate::with_repository_background_read(repo_id, app, move |path| {
+        git_khronos_git_core::file_move::review(
+            path,
+            &source,
+            &destination,
+            head.as_deref(),
+            branch.as_deref(),
+        )
+    })
+    .await
+}
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub(crate) async fn move_repository_file(
+    repo_id: String,
+    review: git_khronos_git_core::file_move::FileMoveReview,
+    app: AppHandle,
+) -> Result<RepositoryFileMutation, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let session = repository_session(&repo_id, &state)?;
+        let _operation = session.operation.lock().map_err(state_error)?;
+        git_khronos_git_core::file_move::execute(&session.path, &review)?;
+        Ok(file_mutation_result(repo_id, &session))
+    })
+    .await
+    .map_err(background_task_error)?
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
 pub(crate) async fn list_repository_files(
     repo_id: String,
     query: String,

@@ -43,6 +43,69 @@
       @if (menu.kind === 'commit') {
         <button type="button" role="menuitem" [disabled]="menu.oids.length > 1" (click)="view.compareContextCommitWithWorkingTree()"><span><gk-icon name="file" [size]="13" /></span>Compare with working directory</button>
         @if (menu.oids.length === 1) {
+          <button type="button" role="menuitem" [disabled]="view.git.browserPreview()" (click)="openNote()"><span><gk-icon name="edit" [size]="13" /></span>Local commit note…</button>
+          <dialog #noteDialog class="commit-note" aria-labelledby="commit-note-title" (keydown)="$event.stopPropagation()" (cancel)="$event.preventDefault(); closeNote()">
+            <h2 id="commit-note-title">Local commit note</h2>
+            <p>Add context to <code>{{ menu.oid }}</code> without changing its SHA or pushing. Stored in <code>refs/notes/commits</code>.</p>
+            @if (noteStatus()) { <p role="status">{{ noteStatus() }}</p> }
+            @if (noteError()) { <p role="alert">{{ noteError() }}</p> }
+            @if (noteReview(); as review) {
+              <label>Annotation<textarea rows="6" maxlength="32768" [disabled]="savingNote() || removingNote()" [value]="noteDraft()" (input)="noteDraft.set($any($event.target).value)"></textarea></label>
+              @if (removingNote()) {
+                <p>Remove the reviewed annotation from this commit?</p>
+                <button type="button" [disabled]="view.git.busy() || savingNote()" (click)="saveNote(review, true)">Confirm removal</button>
+                <button type="button" [disabled]="savingNote()" (click)="removingNote.set(false)">Keep note</button>
+              } @else {
+                <button type="button" [disabled]="view.git.busy() || savingNote() || !noteDraft().trim() || noteDraft() === review.text" (click)="saveNote(review, false)">Save note</button>
+                @if (review.text !== null) { <button type="button" [disabled]="savingNote()" (click)="removingNote.set(true)">Remove note…</button> }
+              }
+            } @else if (noteError()) {
+              @if (noteDraft()) { <label>Unsaved draft<textarea readonly [value]="noteDraft()"></textarea></label> }
+              <button type="button" (click)="openNote()">Read current note</button>
+            }
+            <button type="button" (click)="closeNote()" autofocus>Close</button>
+          </dialog>
+          <button #dropAction type="button" role="menuitem" aria-haspopup="dialog" aria-controls="commit-drop-preview"
+            [disabled]="view.git.browserPreview() || !view.git.repository()?.headOid" (click)="previewDrop()"><span><gk-icon name="history" [size]="13" /></span>Preview dropping this commit</button>
+          <dialog #dropDialog id="commit-drop-preview" class="drop-preview" aria-labelledby="drop-preview-title" aria-describedby="drop-preview-description"
+            (keydown)="$event.stopPropagation()" (cancel)="$event.preventDefault(); dismissDrop()">
+            <header><h2 id="drop-preview-title">Commit drop preview</h2>
+              <p id="drop-preview-description">Simulation only. Your branch, index, and working files are unchanged.</p>
+            </header>
+            <div class="drop-results" role="region" aria-label="Simulation results" tabindex="0">
+              <p class="drop-selection"><code>{{ view.shortOid(menu.oid) }}</code> {{ menu.label }}</p>
+              @let drop = dropPreview();
+              @if (drop.state === 'loading') {
+                <p role="status">Simulating the change in a temporary repository…</p>
+              } @else if (drop.state === 'ready') {
+                <p role="status">{{ drop.report.summary }}
+                  @if (drop.report.pathsTruncated) {
+                    Partial list: showing {{ drop.report.paths.length }} {{ drop.report.paths.length === 1 ? 'path' : 'paths' }}.
+                  }
+                </p>
+                @if (drop.report.paths.length) {
+                  <h3>Affected files</h3>
+                  <ul aria-label="File changes if this commit is dropped">
+                    @for (file of drop.report.paths; track file.path) {
+                      <li><span class="drop-change">{{ file.change }}</span> <code>{{ file.path }}</code></li>
+                    }
+                  </ul>
+                }
+              } @else if (drop.state === 'error') {
+                <p role="alert">{{ drop.text }}</p>
+                <button type="button" (click)="previewDrop()">Retry preview</button>
+              }
+            </div>
+            <footer><button #dropClose type="button" (click)="dismissDrop()" autofocus>Close preview</button></footer>
+          </dialog>
+          @let description = version();
+          @if (description.state === 'ready') {
+            <button type="button" role="menuitem" (click)="view.copyContextValue(description.text)"><span><gk-icon name="copy" [size]="13" /></span>Copy version: {{ description.text }}</button>
+          } @else {
+            <button type="button" role="menuitem" [disabled]="view.git.browserPreview() || description.state === 'loading'" (click)="describe()"><span><gk-icon name="tag" [size]="13" /></span>{{ description.state === 'loading' ? 'Finding version…' : 'Find version description' }}</button>
+            @if (description.state === 'missing') { <p role="status">No tag is reachable from this commit in local history.</p> }
+            @if (description.state === 'error') { <p role="alert">{{ description.text }}</p> }
+          }
           <button type="button" role="menuitem" [disabled]="view.git.busy() || view.git.browserPreview()"
             (click)="view.compareFromContextCommit(menu)"><span><gk-icon name="merge" [size]="13" /></span>Compare from this commit…</button>
           <button type="button" role="menuitem" [disabled]="view.git.busy() || view.git.browserPreview()"

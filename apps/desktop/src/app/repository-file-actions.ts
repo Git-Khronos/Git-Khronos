@@ -1,4 +1,4 @@
-import { ipc, type RepositorySnapshot } from '@git-khronos/contracts';
+import { ipc, type FileMoveReview, type RepositorySnapshot } from '@git-khronos/contracts';
 import type { GitKhronosService } from './git-khronos.service';
 
 export interface RepositoryFileActionResult {
@@ -25,7 +25,7 @@ export interface RepositoryFileActionLifecycle {
 export async function runRepositoryFileAction(
   git: GitKhronosService,
   lifecycle: RepositoryFileActionLifecycle,
-  action: 'create' | RepositoryFileDeletion,
+  action: 'create' | RepositoryFileDeletion | { move: FileMoveReview },
   repositoryId: string,
   repositoryPath: string,
   path: string,
@@ -34,7 +34,7 @@ export async function runRepositoryFileAction(
   if (!repository || git.activeRepositoryId() !== repositoryId || git.busy()) {
     return { status: 'error', error: 'The selected repository is no longer available for this action.', refreshError: null, mayHaveChanged: false };
   }
-  const description = action === 'create' ? 'Creating file' : 'Deleting file';
+  const description = action === 'create' ? 'Creating file' : 'move' in action ? 'Moving file' : 'Deleting file';
   const finishHistoryBarrier = lifecycle.begin();
   lifecycle.bump();
   const generation = lifecycle.generation();
@@ -43,17 +43,19 @@ export async function runRepositoryFileAction(
   let mayHaveChanged = false;
   const workspaceId = git.activeWorkspaceId();
   const checkout = git.activeCheckoutScope();
+  const visit = git.activeRepositoryReadScope();
   const ownsRepository = () => git.activeWorkspaceId() === workspaceId
     && git.repositories().some(item => item.id === repositoryId && item.path === repositoryPath);
   try {
     const status = await git.run(`${description}…`, async report => {
       let result;
       try {
-        if (action !== 'create' && checkout !== git.activeCheckoutScope()) {
-          throw { kind: 'discardToken' in action ? 'staleDiscard' : 'repositoryFileRefused', message: 'The checkout changed. Review the file again before deleting it.' };
+        if (action !== 'create' && (checkout !== git.activeCheckoutScope() || ('move' in action && visit !== git.activeRepositoryReadScope()))) {
+          throw { kind: 'move' in action ? 'fileMoveRefused' : 'discardToken' in action ? 'staleDiscard' : 'repositoryFileRefused', message: 'The checkout changed. Review the file again before continuing.' };
         }
         result = action === 'create'
           ? await ipc.create_repository_file({ repoId: repositoryId, path })
+          : 'move' in action ? await ipc.move_repository_file({ repoId: repositoryId, review: action.move })
           : 'expectedHeadOid' in action
             ? await ipc.delete_repository_file({ repoId: repositoryId, path, ...action })
             : await ipc.delete_untracked_repository_file({ repoId: repositoryId, path, token: action.discardToken });
@@ -74,6 +76,10 @@ export async function runRepositoryFileAction(
           if (mayHaveChanged && !reportedByBackend) {
             failure += ' The file or index may have changed. Refresh the repository and inspect both before retrying.';
           }
+        }
+        if (action !== 'create' && 'move' in action) {
+          mayHaveChanged = !(error && typeof error === 'object' && 'kind' in error && error.kind === 'fileMoveRefused');
+          if (mayHaveChanged) failure += ' Inspect both paths and the index before retrying.';
         }
         if (mayHaveChanged && ownsRepository()) {
           lifecycle.bump();

@@ -1835,7 +1835,7 @@ def main():
         "watcher-checkout", "watcher-reftable", "watcher-worktree-reopen", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "first-status", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
         "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-fork-ui", "hosted-fork-remote", "ci-runs", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history",
-        "commit-responsiveness", "history-control-responsiveness", "local-mutation-responsiveness", "ignore-responsiveness", "conflict-navigation", "conflict-draft-copy", "revision-comparison", "comparison-patch", "branch-picker-exact", "previous-branch", "tag-preview", "history-depth", "repository-file-filter",
+        "commit-responsiveness", "history-control-responsiveness", "local-mutation-responsiveness", "ignore-responsiveness", "conflict-navigation", "conflict-draft-copy", "revision-comparison", "comparison-patch", "branch-picker-exact", "previous-branch", "tag-preview", "history-depth", "repository-file-filter", "git-command-workflows", "git-command-workflows-ui",
     )
     forced_inherited = ("environment",)
     parser = argparse.ArgumentParser(description=__doc__)
@@ -2558,6 +2558,9 @@ def main():
             elif args.suite == "bundle-incremental-export":
                 from native_incremental_bundle_scenarios import incremental_bundle_export
                 repository, repo_id = incremental_bundle_export(driver, fixtures, report)
+            elif args.suite in ("git-command-workflows", "git-command-workflows-ui"):
+                from native_git_command_scenarios import git_command_workflows
+                repository, repo_id = git_command_workflows(driver, fixtures, report, keyboard_ui=args.suite == "git-command-workflows-ui")
             elif args.suite == "commit-source-zip":
                 from native_source_zip_scenarios import source_zip
                 repository, repo_id = source_zip(driver, fixtures, report)

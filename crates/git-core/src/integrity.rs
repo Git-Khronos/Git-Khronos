@@ -151,6 +151,66 @@ fn cancelled() -> AppError {
     )
 }
 
+/// Explicit full local garbage collection, separate from the metadata-only maintenance action.
+/// Keep recoverable objects, reflogs and missing linked worktree registrations.
+pub fn collect_without_pruning(path: &Path, reviewed_path: &Path) -> Result<(), AppError> {
+    if path != reviewed_path {
+        return Err(AppError::new(
+            "gcTargetChanged",
+            "The reviewed repository path has changed.",
+            None,
+        ));
+    }
+    without_lazy_fetch(|| {
+        let report = inspect_integrity(path, &CancellationToken::default())?;
+        if !report.passed {
+            return Err(AppError::new(
+                "gcIntegrityFailed",
+                "Garbage collection was not started: the integrity check failed or was incomplete.",
+                None,
+            ));
+        }
+        // Per-ref expiry policies can override the general values; never silently
+        // change their meaning in order to run the reviewed operation.
+        let config = run_git(
+            path,
+            &[
+                "config",
+                "--name-only",
+                "--get-regexp",
+                r"^gc\..*\.reflogexpire(unreachable)?$",
+            ],
+        )?;
+        if config.status.success() {
+            return Err(AppError::new(
+                "gcRetentionPolicy",
+                "This repository has per-reference reflog expiry rules. Use Git directly to select a retention policy.",
+                None,
+            ));
+        }
+        if config.status.code() != Some(1) {
+            ensure_success("check retention policy", &config)?;
+        }
+        run_mutation(
+            path,
+            &[
+                "-c",
+                "gc.reflogExpire=never",
+                "-c",
+                "gc.reflogExpireUnreachable=never",
+                "-c",
+                "gc.worktreePruneExpire=never",
+                "-c",
+                "gc.autoDetach=false",
+                "gc",
+                "--no-prune",
+                "--quiet",
+            ],
+            "collect local Git objects without pruning",
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -37,6 +37,7 @@ export type AppError = { kind: string; message: string; hint: string | null }
 export type ApplicationUpdateChanged = { state: ApplicationUpdateStatus }
 export type ApplicationUpdateStatus = { revision: number; phase: UpdatePhase; runningVersion: string; buildInputId?: string | null; installedVersion: string | null; packageFormat: string | null; configured: boolean; automatic: boolean; offerId: string | null; offeredVersion: string | null; notes: string; verified: boolean; downloadedBytes: number; totalBytes: number | null; message: string; storageError: string | null; installBlocker?: string | null; installDiagnostic?: string | null; updateLog?: string[] | null; canCheck: boolean; canDownload: boolean; canInstall: boolean; canInspect: boolean }
 export type AppliedDiscardRecovery = { status: RepositoryStatus; affectedToolbar: boolean }
+export type BackfillReview = { tip: string; remotes: string[]; targetKey: string }
 export type BisectCandidate = { oid: string; noCheckout: boolean; firstParent?: boolean; terms?: BisectTerms | null }
 export type BisectResult = { kind: "found"; oid: string; term: string } | { kind: "ambiguous"; possibleOids: string[]; term: string }
 export type BisectStartReview = { badOid: string; goodOid: string; branch: string | null; noCheckout?: boolean; firstParent?: boolean }
@@ -128,12 +129,17 @@ export type CommitFileDiff = { oid: string; path: string; patch: string; truncat
 export type CommitFixupTarget = { oid: string; expectedHeadOid: string; expectedBranch: string | null }
 export type CommitHistoryPage = { commits: CommitSummary[]; historyTruncated: boolean }
 export type CommitIdentity = { name: string; email: string }
+export type CommitNoteReview = { oid: string; notesTip: string | null; text: string | null }
 export type CommitPolicy = { signOff: boolean; allowEmpty: boolean; author?: CommitIdentity | null; committer?: CommitIdentity | null }
 export type CommitRewriteCheckout = { headOid: string; branch: string | null }
 export type CommitSignature = { status: string; signer: string | null; key: string | null; fingerprint: string | null; trust: string | null }
 export type CommitSummary = { oid: string; parents: string[]; shallowBoundary?: boolean | null; authorName: string; authorEmail: string; authoredAt: string; subject: string; description: string; decorations: string[] }
 export type ComparedCommit = { oid: string; subject: string; author: string; timestamp: number }
 export type ConflictDetails = { path: string; ancestor: string | null; current: string | null; incoming: string | null; output: string | null; binary: boolean; truncated: boolean; state: string; editable: boolean; currentExists: boolean; incomingExists: boolean; submodule: boolean }
+export type ContentMatch = { path: string; line: number; text: string }
+export type ContentSearchPage = { matches: ContentMatch[]; truncated: boolean }
+export type Contributor = { name: string; commits: number }
+export type ContributorSummary = { contributors: Contributor[]; truncated: boolean }
 export type DiscardFileToolReviewRequest = { contextId: string; token: string; purpose: FileToolReviewPurpose }
 export type DiscardFileToolSessionRequest = { contextId: string; token: string; operationId: string; finishedUsingFiles: boolean }
 export type DiscardRecoveryActionError = ({ kind: string; message: string; hint: string | null }) & { affectedToolbar: boolean }
@@ -182,6 +188,7 @@ markdownText: string | null;
  */
 jsonText: string | null; message: string | null }
 export type FileMediaState = "absent" | "text" | "binary" | "raster" | "svg" | "invalidRaster" | "overLimit" | "symbolicLink" | "submodule" | "unmerged" | "unavailable" | "lfsPointer"
+export type FileMoveReview = { source: string; destination: string; head: string | null; branch: string | null; mode: string; stagedOid: string; fileIdentity: string }
 export type FileToolCleanupReview = { copyDirectory: string | null; sides: FileToolSideReview[]; outputBytes: number | null }
 export type FileToolLaunchReview = { profileId: string; profileName: string; role: ToolRole; executable: string; arguments: string[]; repositoryPath: string; sides: FileToolSideReview[] }
 export type FileToolMergeStageResult = { confirmed: boolean; error: AppError | null; warning: string | null }
@@ -273,6 +280,8 @@ export type GitLabProjectScope = "membership" | "accessible"
 export type GitLabProjectsRequest = { connectionId: string; query: GitLabProjectQuery; operationId: string }
 export type HistoricalFileEntry = ({ oid: string; authorName: string; authorEmail: string; authoredAt: string; subject: string }) & { path: string; previousPath: string | null; status?: string | null }
 export type HistoryCursor = { query: HistoryQuery; revisions: string[]; offset: number }
+export type HistoryDropPath = { change: string; path: string }
+export type HistoryDropPreview = { summary: string; paths: HistoryDropPath[]; pathsTruncated: boolean }
 export type HistoryQuery = { message?: string; author?: string; oid?: string; since?: string; until?: string; path?: string;
 /**
  * Empty means all refs plus HEAD; supports a single ref or an A..B range.
@@ -576,7 +585,7 @@ export type SubmoduleTrackingBranchChange = { path: string; expectedTrackingBran
 export type SubmoduleTrackingBranchResult = { path: string; name: string; previousTrackingBranch: string | null; trackingBranch: string | null }
 export type SubmoduleUrlSync = { path: string; expectedDeclaredUrl: string; expectedRegisteredUrl: string }
 export type SubmoduleUrlSyncResult = { path: string; name: string; previousRegisteredUrl: string; registeredUrl: string; remoteName: string | null; previousRemoteUrl: string | null; remoteUrl: string | null }
-export type SystemInfo = { appVersion: string; gitVersion: string | null; gitSupported: boolean; minimumGitVersion: string; windowsSubsystemForLinux: boolean; windowsInteropAvailable: boolean; repositoryFileCreationAvailable: boolean }
+export type SystemInfo = { appVersion: string; gitVersion: string | null; gitSupported: boolean; minimumGitVersion: string; windowsSubsystemForLinux: boolean; windowsInteropAvailable: boolean; repositoryFileCreationAvailable: boolean; repositoryFileMoveAvailable: boolean }
 export type SystemMailDeliveryReview = { token: string; envelope: MailDeliveryEnvelope }
 export type Tag = { fullName: string; name: string; oid: string }
 export type TagDetails = { name: string; oid: string; annotated: boolean; message: string | null; taggerName: string | null; taggerEmail: string | null; taggedAt: string | null }
@@ -760,7 +769,16 @@ export const diagnose_signing: (args: { repoId: string }) => Promise<SigningDiag
 export const load_more_commits: (args: { repoId: string }) => Promise<CommitHistoryPage> = /* @__PURE__ */ __bindCommand__("load_more_commits");
 export const set_checkpoint_visibility: (args: { repoId: string; show: boolean }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("set_checkpoint_visibility");
 export const search_tracked_files: (args: { repoId: string; query: string; limit: number; operationId?: string | null }) => Promise<TrackedFileSearch> = /* @__PURE__ */ __bindCommand__("search_tracked_files");
+export const search_repository_content: (args: { repoId: string; query: string; operationId: string }) => Promise<ContentSearchPage> = /* @__PURE__ */ __bindCommand__("search_repository_content");
+export const describe_commit: (args: { repoId: string; oid: string }) => Promise<string | null> = /* @__PURE__ */ __bindCommand__("describe_commit");
+export const preview_history_drop: (args: { repoId: string; tip: string; oid: string }) => Promise<HistoryDropPreview> = /* @__PURE__ */ __bindCommand__("preview_history_drop");
+export const list_scalar_registrations: (args?: {}) => Promise<string[]> = /* @__PURE__ */ __bindOptionalCommand__("list_scalar_registrations");
+export const review_commit_note: (args: { repoId: string; oid: string }) => Promise<CommitNoteReview> = /* @__PURE__ */ __bindCommand__("review_commit_note");
+export const save_commit_note: (args: { repoId: string; review: CommitNoteReview; text?: string | null }) => Promise<null> = /* @__PURE__ */ __bindCommand__("save_commit_note");
+export const summarize_contributors: (args: { repoId: string; tip: string; base?: string | null }) => Promise<ContributorSummary> = /* @__PURE__ */ __bindCommand__("summarize_contributors");
 export const list_repository_files: (args: { repoId: string; query: string; cursor?: string | null }) => Promise<RepositoryFiles> = /* @__PURE__ */ __bindCommand__("list_repository_files");
+export const review_repository_file_move: (args: { repoId: string; source: string; destination: string; head?: string | null; branch?: string | null }) => Promise<FileMoveReview> = /* @__PURE__ */ __bindCommand__("review_repository_file_move");
+export const move_repository_file: (args: { repoId: string; review: FileMoveReview }) => Promise<RepositoryFileMutation> = /* @__PURE__ */ __bindCommand__("move_repository_file");
 export const create_repository_file: (args: { repoId: string; path: string }) => Promise<RepositoryFileMutation> = /* @__PURE__ */ __bindCommand__("create_repository_file");
 export const delete_repository_file: (args: { repoId: string; path: string; expectedHeadOid: string; expectedBranch?: string | null }) => Promise<RepositoryFileMutation> = /* @__PURE__ */ __bindCommand__("delete_repository_file");
 export const delete_untracked_repository_file: (args: { repoId: string; path: string; token: string }) => Promise<RepositoryFileMutation> = /* @__PURE__ */ __bindCommand__("delete_untracked_repository_file");
@@ -904,6 +922,9 @@ export const fetch_repository: (args: { repoId: string; remote?: string | null; 
 export const fetch_branches: (args: { repoId: string; options: FetchOptions; operationId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("fetch_branches");
 export const shallow_history_state: (args: { repoId: string }) => Promise<ShallowHistoryState> = /* @__PURE__ */ __bindCommand__("shallow_history_state");
 export const perform_repository_maintenance: (args: { repoId: string }) => Promise<null> = /* @__PURE__ */ __bindCommand__("perform_repository_maintenance");
+export const collect_repository_objects: (args: { repoId: string; reviewedPath: string }) => Promise<null> = /* @__PURE__ */ __bindCommand__("collect_repository_objects");
+export const review_backfill: (args: { repoId: string }) => Promise<BackfillReview> = /* @__PURE__ */ __bindCommand__("review_backfill");
+export const download_promised_objects: (args: { repoId: string; review: BackfillReview; operationId: string }) => Promise<null> = /* @__PURE__ */ __bindCommand__("download_promised_objects");
 export const sync_repository: (args: { repoId: string }) => Promise<RepositorySnapshot | null> = /* @__PURE__ */ __bindCommand__("sync_repository");
 export const lfs_pull: (args: { repoId: string; operationId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("lfs_pull");
 export const lfs_prune: (args: { repoId: string; operationId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("lfs_prune");
@@ -1063,7 +1084,16 @@ export type CommandMap = {
   load_more_commits: typeof load_more_commits;
   set_checkpoint_visibility: typeof set_checkpoint_visibility;
   search_tracked_files: typeof search_tracked_files;
+  search_repository_content: typeof search_repository_content;
+  describe_commit: typeof describe_commit;
+  preview_history_drop: typeof preview_history_drop;
+  list_scalar_registrations: typeof list_scalar_registrations;
+  review_commit_note: typeof review_commit_note;
+  save_commit_note: typeof save_commit_note;
+  summarize_contributors: typeof summarize_contributors;
   list_repository_files: typeof list_repository_files;
+  review_repository_file_move: typeof review_repository_file_move;
+  move_repository_file: typeof move_repository_file;
   create_repository_file: typeof create_repository_file;
   delete_repository_file: typeof delete_repository_file;
   delete_untracked_repository_file: typeof delete_untracked_repository_file;
@@ -1207,6 +1237,9 @@ export type CommandMap = {
   fetch_branches: typeof fetch_branches;
   shallow_history_state: typeof shallow_history_state;
   perform_repository_maintenance: typeof perform_repository_maintenance;
+  collect_repository_objects: typeof collect_repository_objects;
+  review_backfill: typeof review_backfill;
+  download_promised_objects: typeof download_promised_objects;
   sync_repository: typeof sync_repository;
   lfs_pull: typeof lfs_pull;
   lfs_prune: typeof lfs_prune;

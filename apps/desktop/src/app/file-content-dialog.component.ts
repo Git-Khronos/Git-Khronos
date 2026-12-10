@@ -1,4 +1,4 @@
-import { afterNextRender, afterRenderEffect, ChangeDetectionStrategy, Component, ElementRef, HostListener, inject, Injector, input, type OnDestroy, output, signal, type WritableSignal, viewChild } from '@angular/core';
+import { afterNextRender, afterRenderEffect, computed, ChangeDetectionStrategy, Component, ElementRef, HostListener, inject, Injector, input, type OnDestroy, output, signal, type WritableSignal, viewChild } from '@angular/core';
 import { ipc } from '@git-khronos/contracts';
 import { GitKhronosService } from './git-khronos.service';
 import { FileMediaComponent, type FileMediaSelection } from './file-media.component';
@@ -16,6 +16,7 @@ export interface FileContentDialogRequest {
   editing: WritableSignal<boolean>;
   recovery?: EditorDraftReference;
   readOnly?: boolean;
+  match?: { line: number; query: string };
   showWorkingText?: boolean;
 }
 
@@ -35,7 +36,8 @@ export interface FileContentDialogRequest {
         } @else {
         <header>
           <div><p>File content · {{ contextLabel() }}</p><h2 id="standalone-content-title" [title]="request().selection.request.path">{{ request().selection.request.path }}</h2></div>
-          @if (request().readOnly) { <p>Ignored file · read-only</p> }
+          @if (request().match; as match) { <p>Search result · line {{ match.line }} · read-only</p> }
+          @else if (request().readOnly) { <p>Ignored file · read-only</p> }
           @else {
             <button type="button" [disabled]="preparingEditor()" (click)="editWorkingCopy()">{{ preparingEditor() ? 'Preparing editor…' : 'Edit working copy' }}</button>
             <button type="button" [disabled]="git.browserPreview() || git.busy()" (click)="reviewExternalEditor({ repoId: request().selection.repoId, path: request().selection.request.path, line: 1 })">Review external editor for working file</button>
@@ -53,7 +55,11 @@ export interface FileContentDialogRequest {
               @else if (textUnavailable()) {
                 <p>{{ request().readOnly ? 'Text could not be decoded automatically. The file remains read-only.' : 'Text preview is unavailable for this file.' }}</p>
               }
-              @else { <pre tabindex="0">{{ readOnlyText() }}</pre> }
+              @else if (matchedLine(); as hit) { <pre tabindex="0">{{ hit.before }}<mark #matchLine>{{ hit.line }}</mark>{{ hit.after }}</pre> }
+              @else {
+                @if (request().match) { <p role="status">The text at the matched line has changed. Search again to locate it.</p> }
+                <pre tabindex="0">{{ readOnlyText() }}</pre>
+              }
             </section>
           }
           <gk-file-media [selection]="request().selection" [showWorkingText]="showWorkingText()" (reloadRequested)="refreshWorkingText()" />
@@ -86,6 +92,22 @@ export class FileContentDialogComponent implements OnDestroy {
   readonly git = inject(GitKhronosService);
   readonly preparingEditor = signal(false);
   readonly readOnlyText = signal('');
+  private readonly matchLine = viewChild<ElementRef<HTMLElement>>('matchLine');
+  readonly matchedLine = computed(() => {
+    const match = this.request().match;
+    if (!match) return null;
+    const text = this.readOnlyText();
+    let start = 0;
+    for (let n = 1; n < match.line; n++) {
+      const end = text.indexOf('\n', start);
+      if (end < 0) return null;
+      start = end + 1;
+    }
+    const newline = text.indexOf('\n', start);
+    const end = newline < 0 ? text.length : newline;
+    const line = text.slice(start, end);
+    return line.includes(match.query) ? { before: text.slice(0, start), line, after: text.slice(end) } : null;
+  });
   readonly textLoading = signal(false);
   readonly textUnavailable = signal(false);
   readonly textError = signal('');
@@ -145,6 +167,7 @@ export class FileContentDialogComponent implements OnDestroy {
 
   constructor() {
     afterRenderEffect(() => { if (!this.toolRequest()) this.closeButton()?.nativeElement.focus({ preventScroll: true }); });
+    afterRenderEffect(() => this.matchLine()?.nativeElement.scrollIntoView({ block: 'nearest' }));
     afterRenderEffect(() => this.toolLoaderClose()?.nativeElement.focus());
     afterNextRender(() => {
       if (this.request().recovery) void this.editWorkingCopy();

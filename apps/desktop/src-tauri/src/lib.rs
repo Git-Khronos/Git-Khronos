@@ -280,6 +280,7 @@ struct SystemInfo {
     windows_subsystem_for_linux: bool,
     windows_interop_available: bool,
     repository_file_creation_available: bool,
+    repository_file_move_available: bool,
 }
 
 #[derive(Serialize, specta::Type)]
@@ -310,6 +311,7 @@ fn system_info() -> SystemInfo {
         windows_subsystem_for_linux: display_environment::running_under_wsl(),
         windows_interop_available: windows_launcher::interop_available(),
         repository_file_creation_available: cfg!(windows),
+        repository_file_move_available: git_khronos_git_core::file_move::AVAILABLE,
     }
 }
 
@@ -650,7 +652,7 @@ fn reset_snapshot_cursor(
     show_checkpoints: bool,
 ) -> Result<(), AppError> {
     if data.history_truncated {
-        cursor.reset_with_checkpoint_visibility(path, &data.commits, show_checkpoints)?;
+        cursor.reset_from_snapshot(path, data, show_checkpoints)?;
     } else {
         // The snapshot already proved there is no older page. A new ref
         // becomes visible through the next snapshot, not an exhausted cursor.
@@ -704,6 +706,105 @@ async fn load_more_commits(repo_id: String, app: AppHandle) -> Result<CommitHist
             .history_limit
             .store(limit.saturating_add(page.commits.len()), Ordering::Relaxed);
         Ok(page)
+    })
+    .await
+    .map_err(background_task_error)?
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn review_commit_note(
+    repo_id: String,
+    oid: String,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::commit_notes::CommitNoteReview, AppError> {
+    with_repository_background_read(repo_id, app, move |path| {
+        git_khronos_git_core::commit_notes::review(path, &oid)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn save_commit_note(
+    repo_id: String,
+    review: git_khronos_git_core::commit_notes::CommitNoteReview,
+    text: Option<String>,
+    app: AppHandle,
+) -> Result<(), AppError> {
+    with_repository_background(repo_id, app, move |path| {
+        git_khronos_git_core::commit_notes::save(path, &review, text.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn list_scalar_registrations() -> Result<Vec<String>, AppError> {
+    tauri::async_runtime::spawn_blocking(
+        git_khronos_git_core::porcelain_reports::scalar_registrations,
+    )
+    .await
+    .map_err(background_task_error)?
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn preview_history_drop(
+    repo_id: String,
+    tip: String,
+    oid: String,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::porcelain_reports::HistoryDropPreview, AppError> {
+    with_repository_background_read(repo_id, app, move |path| {
+        git_khronos_git_core::porcelain_reports::preview_history_drop(path, &tip, &oid)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn describe_commit(
+    repo_id: String,
+    oid: String,
+    app: AppHandle,
+) -> Result<Option<String>, AppError> {
+    with_repository_background_read(repo_id, app, move |path| {
+        git_khronos_git_core::revision_reports::version_description(path, &oid)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn summarize_contributors(
+    repo_id: String,
+    tip: String,
+    base: Option<String>,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::revision_reports::ContributorSummary, AppError> {
+    with_repository_background_read(repo_id, app, move |path| {
+        git_khronos_git_core::revision_reports::contributor_summary(path, &tip, base.as_deref())
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn search_repository_content(
+    repo_id: String,
+    query: String,
+    operation_id: String,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::content_search::ContentSearchPage, AppError> {
+    let (cancel, lease) = register_active_operation(&app, operation_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _lease = lease;
+        let state = app.state::<AppState>();
+        let session = repository_session(&repo_id, &state)?;
+        git_khronos_git_core::without_lazy_fetch_cancellable(&cancel, || {
+            git_khronos_git_core::content_search::search(&session.path, &query)
+        })
     })
     .await
     .map_err(background_task_error)?
@@ -2805,6 +2906,55 @@ async fn shallow_history_state(
     app: AppHandle,
 ) -> Result<git_khronos_git_core::ShallowHistoryState, AppError> {
     with_repository_background(repo_id, app, git_khronos_git_core::shallow_history_state).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn review_backfill(
+    repo_id: String,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::backfill::BackfillReview, AppError> {
+    with_repository_background_read(repo_id, app, git_khronos_git_core::backfill::review).await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn download_promised_objects(
+    repo_id: String,
+    review: git_khronos_git_core::backfill::BackfillReview,
+    operation_id: String,
+    app: AppHandle,
+) -> Result<(), AppError> {
+    let (cancellation, lease) = register_active_operation(&app, operation_id.clone())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _lease = lease;
+        let state = app.state::<AppState>();
+        let session = repository_session(&repo_id, &state)?;
+        let _operation = session.operation.lock().map_err(state_error)?;
+        authentication::run(
+            &app,
+            &operation_id,
+            Some(&repo_id),
+            &cancellation,
+            true,
+            || git_khronos_git_core::backfill::execute(&session.path, &review, &cancellation),
+        )
+    })
+    .await
+    .map_err(background_task_error)?
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn collect_repository_objects(
+    repo_id: String,
+    reviewed_path: String,
+    app: AppHandle,
+) -> Result<(), AppError> {
+    with_repository_background(repo_id, app, move |path| {
+        git_khronos_git_core::collect_without_pruning(path, Path::new(&reviewed_path))
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -5127,7 +5277,16 @@ macro_rules! desktop_commands {
             load_more_commits,
             set_checkpoint_visibility,
             search_tracked_files,
+            search_repository_content,
+            describe_commit,
+            preview_history_drop,
+            list_scalar_registrations,
+            review_commit_note,
+            save_commit_note,
+            summarize_contributors,
             repository_file_commands::list_repository_files,
+            repository_file_commands::review_repository_file_move,
+            repository_file_commands::move_repository_file,
             repository_file_commands::create_repository_file,
             repository_file_commands::delete_repository_file,
             repository_file_commands::delete_untracked_repository_file,
@@ -5271,6 +5430,9 @@ macro_rules! desktop_commands {
             fetch_branches,
             shallow_history_state,
             perform_repository_maintenance,
+            collect_repository_objects,
+            review_backfill,
+            download_promised_objects,
             sync_repository,
             lfs_pull,
             lfs_prune,

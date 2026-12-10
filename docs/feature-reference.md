@@ -1294,3 +1294,97 @@ terminal profiles; migration does not start them or set them as defaults.
 
 See [the capability inventory](clean-room-capabilities.md) for remaining
 Git, provider, account-context and collaboration workflow scope.
+
+### Search tracked file contents
+
+In **Workspace center → Repository files**, **Filter files** matches filenames;
+**Find text in tracked files** searches the current contents of tracked files.
+Press Enter or **Find text** to start a case-sensitive literal search. Results
+show the number of matching lines and files displayed. Each snippet highlights
+the first visible literal match. Results are grouped by filename. **Show matches from**
+filters the existing results without another scan; choose **All matching files**
+to see every group again. Select a line to preview the file read-only.
+**Cancel search** keeps your text; **Clear search** removes it. Both return
+keyboard focus to the search box. Changing the query retires the previous search. Results
+exclude binary files and submodule contents, and are limited to 100 lines
+and a bounded Git output size; the panel marks incomplete results.
+
+### Identify a version or summarize contributors
+
+Open a single commit's graph menu and choose **Find version description**.
+A reachable annotated or lightweight tag yields a copyable Git description:
+tag name, number of commits since the tag, and abbreviated commit ID.
+Without a reachable tag, use the separate **Copy commit SHA** action instead.
+
+In **Workspace center → Repository overview**, expand **Contributors to…**.
+Leave the starting SHA empty for the selected checkout's reachable history,
+or enter a full commit SHA to exclude that commit and its ancestors. Press
+**Count commits by author** for descending counts, grouped by Git's author
+identity rules. Only local history is inspected; shallow checkouts may have
+less history. Reports are requested explicitly, not during startup.
+
+### Explicit object database operations
+
+**Preferences → Git → Collect and repack Git objects** is separate from
+non-pruning metadata maintenance. Review the checkout path before confirming:
+linked worktrees share the object database. This runs a complete integrity
+check and then foreground Git garbage collection with object pruning disabled
+and reflog/worktree expiry set to never. Per-reference reflog expiry rules
+are refused. Git can tidy other metadata, including recorded conflict
+resolutions. Allow temporary disk space. This is not a repair or backup.
+
+**Download missing partial-clone objects** first inspects only local settings.
+For a supported partial clone it shows the local tip and configured promisor
+remote names. Confirmation downloads missing blobs throughout that commit's
+history, including paths outside sparse checkout. Changed tips or destinations
+invalidate the review. The download uses normal authentication and can be
+cancelled; completed batches remain available. It does not update branches or
+check out files. Git must advertise revision-scoped backfill.
+
+### Local commit notes
+
+Open a single commit's graph menu and choose **Local commit note…**. You can
+read, add, edit or explicitly remove a UTF-8 annotation up to 32 KiB. Saving
+updates the local `refs/notes/commits` reference, not the annotated commit,
+branch, working files or staging area. Notes are not automatically pushed.
+If another tool changed the notes reference during review, the app refuses
+the stale write. Copy any unsaved draft before reading the current note again.
+
+### Move or rename a tracked file
+
+In **Repository files**, choose **Move or rename…**, enter a new filename in the checkout root, then **Review move → Move and stage rename**.
+Only files directly in the checkout root are eligible. For a nested move or on another platform, expand **Move files between folders → Open repository folder**, move the file there, then choose **Review moved files**. This refreshes Git status and opens Working Directory; review both paths before staging. Opening the folder does not stage or move anything. The working file moves without
+overwriting anything; the previous *staged* blob is staged at the new path,
+so unstaged edits stay unstaged and other index entries are preserved.
+
+This guarded action is exposed on Linux x86-64, where protected directory
+handles, a confined no-replace rename and Git's index lock are available.
+It refuses sparse checkouts, index conflicts or special flags, symbolic links,
+ignored destinations, nested Git repositories and cross-mount moves. If the
+file moves but index publication cannot be confirmed, inspect both paths
+before retrying. On other platforms move in your editor and review the
+resulting change in the staging view.
+
+
+### Preview dropping a commit
+
+From a single commit's graph menu, choose **Preview dropping this commit**.
+Git simulates the drop against the displayed checkout tip in a private bare
+repository. The result gives the number of later first-parent commits and the
+net file changes at the tip. It lists up to 12 affected paths with their
+status relative to the current tip: **Added**, **Removed**, **Modified**, or
+**Type changed**. A move appears as a removal and an addition; the preview
+does not guess rename pairs. Git quotes unusual filenames, and incomplete
+lists are labeled. Escape closes the preview and returns to the commit menu;
+a second Escape closes the menu. A failed preview can be retried. None of
+these actions applies a rewrite. A conflict or missing
+Git capability is an error, not a successful preview. This requires built-in
+`git history`, complete local objects, and a target among the latest 128
+first-parent commits. The preview uses no user-defined merge drivers.
+
+### Inspect Scalar registrations
+
+In **Workspace overview → Scalar registrations on this device**, choose **List
+Scalar registrations**. This lists unique paths recorded in the user Git
+configuration, including unconditional includes. A listed path need not still
+exist. Nothing is opened, contacted, registered, unregistered or deleted.

@@ -36,7 +36,7 @@ struct GuardedChange {
 mod layout;
 
 #[cfg(target_os = "linux")]
-struct DiscardBoundary {
+pub(super) struct DiscardBoundary {
     root: fs::File,
     git_directory: fs::File,
     external: bool,
@@ -196,7 +196,7 @@ pub(super) fn guarded_leaf(file: &str) -> bool {
 
 #[cfg(target_os = "linux")]
 impl DiscardBoundary {
-    fn open(path: &Path) -> Result<Self, AppError> {
+    pub(super) fn open(path: &Path) -> Result<Self, AppError> {
         use rustix::fs::{Mode, OFlags, openat};
 
         let canonical = fs::canonicalize(path)
@@ -223,6 +223,20 @@ impl DiscardBoundary {
             git_directory,
             external,
         })
+    }
+
+    pub(super) fn move_directories(&self) -> (&fs::File, &fs::File) {
+        (&self.root, &self.git_directory)
+    }
+
+    pub(super) fn move_without_replacing(
+        &self,
+        source: (&fs::File, &str),
+        destination: (&fs::File, &str),
+    ) -> std::io::Result<()> {
+        // Both parents are working-tree directories. Never grant the additional
+        // access to external recovery storage used by discard.
+        confined_rename(&self.root, None, source, destination)
     }
 
     fn root_path(&self) -> PathBuf {
@@ -278,7 +292,7 @@ impl DiscardBoundary {
 }
 
 #[cfg(target_os = "linux")]
-fn descriptor_path(file: &fs::File) -> PathBuf {
+pub(super) fn descriptor_path(file: &fs::File) -> PathBuf {
     use std::os::fd::AsRawFd;
     PathBuf::from(format!(
         "/proc/{}/fd/{}",
@@ -652,7 +666,10 @@ fn discard_checkout(path: &Path) -> Result<(Vec<u8>, Vec<u8>), AppError> {
 }
 
 #[cfg(target_os = "linux")]
-fn discard_parent<'a>(root: &fs::File, path: &'a str) -> Result<(fs::File, &'a str), AppError> {
+pub(super) fn discard_parent<'a>(
+    root: &fs::File,
+    path: &'a str,
+) -> Result<(fs::File, &'a str), AppError> {
     if path.split('/').any(|part| !guarded_leaf(part)) {
         return Err(unsafe_discard(
             "The selected file is not a valid worktree-relative path.",
@@ -2030,15 +2047,36 @@ enum DiscardMove {
 
 // Only the dedicated rename thread receives the narrower filesystem policy.
 #[cfg(target_os = "linux")]
-#[cfg_attr(
-    target_arch = "x86_64",
-    expect(unsafe_code, reason = "confine the rename thread with Landlock")
-)]
 fn confined_discard_rename(
     boundary: &DiscardBoundary,
     working: (&fs::File, &str),
     saved: (&fs::File, &str),
     direction: DiscardMove,
+) -> std::io::Result<()> {
+    let (from, to) = match direction {
+        DiscardMove::Retain => (working, saved),
+        DiscardMove::Publish => (saved, working),
+    };
+    confined_rename(
+        &boundary.root,
+        boundary
+            .external
+            .then_some((saved.0, &boundary.git_directory)),
+        from,
+        to,
+    )
+}
+
+#[cfg(target_os = "linux")]
+#[cfg_attr(
+    target_arch = "x86_64",
+    expect(unsafe_code, reason = "confine the rename thread with Landlock")
+)]
+fn confined_rename(
+    root: &fs::File,
+    external: Option<(&fs::File, &fs::File)>,
+    from: (&fs::File, &str),
+    to: (&fs::File, &str),
 ) -> std::io::Result<()> {
     use rustix::fs::{RenameFlags, renameat_with};
     #[cfg(target_arch = "x86_64")]
@@ -2069,7 +2107,7 @@ fn confined_discard_rename(
                             return Err(std::io::Error::last_os_error());
                         }
                         let ruleset = unsafe { OwnedFd::from_raw_fd(raw as i32) };
-                        for directory in std::iter::once(&boundary.root).chain(extra) {
+                        for directory in std::iter::once(root).chain(extra) {
                             let rule = PathBeneath {
                                 allowed_access: RENAME,
                                 parent_fd: directory.as_raw_fd(),
@@ -2094,15 +2132,11 @@ fn confined_discard_rename(
                     };
                     // The intersection permits external renames only in the held
                     // recovery directory while it remains under the owning Git dir.
-                    restrict(boundary.external.then_some(saved.0))?;
-                    if boundary.external {
-                        restrict(Some(&boundary.git_directory))?;
+                    restrict(external.map(|v| v.0))?;
+                    if let Some((_, git_dir)) = external {
+                        restrict(Some(git_dir))?;
                     }
-                    let ((from, source), (to, destination)) = match direction {
-                        DiscardMove::Retain => (working, saved),
-                        DiscardMove::Publish => (saved, working),
-                    };
-                    renameat_with(from, source, to, destination, RenameFlags::NOREPLACE)
+                    renameat_with(from.0, from.1, to.0, to.1, RenameFlags::NOREPLACE)
                         .map_err(Into::into)
                 })?
                 .join()
@@ -2111,7 +2145,7 @@ fn confined_discard_rename(
     }
     #[cfg(not(target_arch = "x86_64"))]
     {
-        let _ = (boundary, working, saved, direction);
+        let _ = (root, external, from, to);
         Err(std::io::Error::new(
             std::io::ErrorKind::Unsupported,
             "Confined discard is unavailable on this architecture.",

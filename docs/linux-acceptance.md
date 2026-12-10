@@ -6014,3 +6014,22 @@ For a build with **Copy draft** in the Merge Tool, use
 resolution and Continue checks and adds a system-clipboard round trip
 with an independent Git check that copying left the conflict untouched.
 The original profile remains available for historical packages.
+
+### Packaged Git command workflows
+
+Use `python3 tools/native_acceptance.py --suite git-command-workflows --headless
+--package "$PACKAGE" --expect-package-sha256 "$SHA256"` with an exact locally
+built Debian archive. The suite calls real packaged IPC in disposable full
+and partial clones and checks results independently using Git and working-file
+reads. It covers content search, tag descriptions, author counts, notes, file
+renames, collection, backfill, Scalar registration listing, and a drop preview
+including its affected paths. Requires Linux x86-64, a kernel supporting
+confined no-replace renames, and Git with built-in history and revision-scoped
+backfill. This profile tests packaged command behavior, not interactive input.
+
+For the keyboard flows, use the same command with `--suite git-command-workflows-ui`.
+In addition to the command checks, it opens a single commit's drop preview,
+checks the two separate Escape/focus transitions, and opens content search
+from the palette. It verifies that typing alone does not display a hit, Enter
+submits the query, the literal match is marked, and clearing restores input
+focus. Both flows leave the repository's HEAD and staging status unchanged.

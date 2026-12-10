@@ -38,7 +38,7 @@ fn refused(message: &str) -> AppError {
     )
 }
 
-fn validate_file_name(file: &str) -> Result<&Path, AppError> {
+pub(super) fn validate_file_name(file: &str) -> Result<&Path, AppError> {
     let path = Path::new(file);
     if file.is_empty()
         || file.len() > MAX_FILE_PATH_BYTES

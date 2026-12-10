@@ -131,6 +131,24 @@ fn compare_delete(path: &Path, reference: &str, oid: gix::ObjectId) -> Result<()
             ),
         )
     };
+    compare_direct(path, reference, Some(oid), None, uncertain)
+}
+
+/// Native Git holds the reference lock during the direct-target check and runs
+/// transaction hooks. An absent, dangling symbolic, and direct ref are distinct.
+pub(crate) fn compare_direct(
+    path: &Path,
+    reference: &str,
+    expected: Option<gix::ObjectId>,
+    new: Option<gix::ObjectId>,
+    uncertain: impl Fn(String) -> AppError,
+) -> Result<(), AppError> {
+    let edit = match (expected, new) {
+        (Some(old), None) => format!("delete {reference} {old}"),
+        (None, Some(new)) => format!("create {reference} {new}"),
+        (Some(old), Some(new)) => format!("update {reference} {new} {old}"),
+        (None, None) => return Err(uncertain("No reference edit requested.".into())),
+    };
     let mut child = crate::git_in(path)
         .args(["update-ref", "--stdin"])
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -149,33 +167,35 @@ fn compare_delete(path: &Path, reference: &str, oid: gix::ObjectId) -> Result<()
             error.read_to_end(&mut bytes).map(|_| bytes)
         });
         let result = (|| {
-            write!(
-                input,
-                "start\noption no-deref\ndelete {reference} {oid}\nprepare\n"
-            )
-            .and_then(|_| input.flush())
-            .map_err(|error| uncertain(error.to_string()))?;
-            expect_reply(&mut output, "start: ok").map_err(uncertain)?;
-            expect_reply(&mut output, "prepare: ok").map_err(uncertain)?;
+            write!(input, "start\noption no-deref\n{edit}\nprepare\n")
+                .and_then(|_| input.flush())
+                .map_err(|error| uncertain(error.to_string()))?;
+            expect_reply(&mut output, "start: ok").map_err(&uncertain)?;
+            expect_reply(&mut output, "prepare: ok").map_err(&uncertain)?;
             // Git now holds the ref lock and has run the prepared hook. Older
             // Git versions compare OIDs through symrefs even with no-deref;
             // inspect the direct target under this lock before permitting commit.
             let repository = gix::discover(path).map_err(|error| {
                 refused(format!("Could not inspect the locked reference: {error}"))
             })?;
-            let current = repository.find_reference(reference).map_err(|error| {
-                refused(format!("Could not inspect the locked reference: {error}"))
+            let current = repository.try_find_reference(reference).map_err(|error| {
+                uncertain(format!("Could not inspect the locked reference: {error}"))
             })?;
-            if current.target() != Target::Object(oid).to_ref() {
-                return Err(refused(
-                    "The original reference changed or became symbolic. No deletion was committed.",
+            let matches = match (current, expected) {
+                (Some(current), Some(old)) => current.target() == Target::Object(old).to_ref(),
+                (None, None) => true,
+                _ => false,
+            };
+            if !matches {
+                return Err(uncertain(
+                    "The reference changed or became symbolic. No update was committed.".into(),
                 ));
             }
             input
                 .write_all(b"commit\n")
                 .and_then(|_| input.flush())
                 .map_err(|error| uncertain(error.to_string()))?;
-            expect_reply(&mut output, "commit: ok").map_err(uncertain)
+            expect_reply(&mut output, "commit: ok").map_err(&uncertain)
         })();
         // EOF aborts a prepared but uncommitted transaction, including all
         // refusal/error paths above. Always reap Git and drain hook diagnostics.

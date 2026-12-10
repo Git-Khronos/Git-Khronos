@@ -1,8 +1,8 @@
 import { CiPanelComponent } from './ci-panel.component';
 import { HostingPanelComponent } from './hosting-panel.component';
-import { ChangeDetectionStrategy, Component, ElementRef, HostListener, Injector, OnDestroy, afterNextRender, afterRenderEffect, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, HostListener, Injector, OnDestroy, afterNextRender, afterRenderEffect, computed, effect, inject, input, linkedSignal, output, signal, untracked, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { ipc, type CiProviderId, type RepositoryFiles, type RepositorySnapshot, type SavedCheckoutStatus } from '@git-khronos/contracts';
+import { ipc, type ContributorSummary, type ContentSearchPage, type FileMoveReview, type CiProviderId, type RepositoryFiles, type RepositorySnapshot, type SavedCheckoutStatus } from '@git-khronos/contracts';
 import { open } from '@tauri-apps/plugin-dialog';
 import { GitKhronosService, type OpenRepositoryResult, type SavedRepositoryReplacement } from './git-khronos.service';
 import { IDENTITY_PROFILES_KEY, parseIdentityProfiles, validIdentityProfile, type IdentityProfile } from './identity-profiles';
@@ -16,8 +16,9 @@ import { WorkspaceCloneComponent } from './workspace-clone.component';
 const SAVED_STATUS_LIMIT = 32;
 type SavedStatusResult = { status: SavedCheckoutStatus; at: number } | { error: string };
 
-export interface WorkspaceCenterRequest { workspaceId: string; panel: 'overview' | 'identities' | 'hosting' | 'ci' | 'files'; returnFocus: HTMLElement | null; ciLaunch?: true; ciSelection?: { provider: CiProviderId; run: string | null } }
+export interface WorkspaceCenterRequest { workspaceId: string; panel: 'overview' | 'identities' | 'hosting' | 'ci' | 'files'; returnFocus: HTMLElement | null; focusTool?: 'content-search' | 'contributors'; ciLaunch?: true; ciSelection?: { provider: CiProviderId; run: string | null } }
 export interface WorkspaceTabsCloseRequest { workspaceId: string; scope: string; tabs: readonly Pick<RepositorySnapshot, 'id' | 'path'>[] }
+type MoveDraft = { source: string; destination: string; scope: string; visit: string; phase: 'edit' | 'reading' | 'ready'; review?: FileMoveReview };
 interface IdentityApplyReview { profile: IdentityProfile; visit: string; path: string }
 interface SavedPathsRemoval { workspaceId: string; scope: string; paths: readonly string[] }
 interface FileDeletionReview { file: RepositoryFiles['files'][number]; action: RepositoryFileDeletion; repositoryId: string; path: string; scope: string }
@@ -30,9 +31,12 @@ interface WorkspaceActionResult { id: string; path: string; action: 'fetch' | 'p
   template: `
     <div class="backdrop" [inert]="suspended()" (click)="close()"><section #dialog role="dialog" aria-modal="true" aria-label="Workspace center" (click)="$event.stopPropagation()" (keydown)="handleKey($event)">
       <div [inert]="reviewPending()">
-      <header><div><h2 id="workspace-center-title">Workspace center</h2><p>{{ git.activeWorkspace().name }}</p></div><button type="button" (click)="close()">Close</button></header>
+      <header><div><h2 id="workspace-center-title">{{ focusedContentSearch() ? 'Search tracked files' : 'Workspace center' }}</h2><p>{{ focusedContentSearch() && git.repository() ? git.repository()!.name : git.activeWorkspace().name }}</p></div>
+        <div class="tools">@if (focusedContentSearch()) { <button type="button" (click)="browseFromContentSearch()">Browse repository files</button> }<button type="button" (click)="close()">Close</button></div></header>
       @if (!suspended() && git.backgroundOperationWarnings().length) { <gk-background-operation-warnings /> }
-      <nav aria-label="Workspace center sections"><button type="button" [disabled]="!!locatingPath()" [attr.aria-pressed]="panel() === 'overview'" (click)="panel.set('overview')">Repository overview</button><button type="button" [disabled]="!!locatingPath()" [attr.aria-pressed]="panel() === 'files'" (click)="panel.set('files')">Repository files</button><button type="button" [disabled]="!!locatingPath()" [attr.aria-pressed]="panel() === 'identities'" (click)="panel.set('identities')">Identity profiles</button><button type="button" [disabled]="!!locatingPath()" [attr.aria-pressed]="panel() === 'hosting'" (click)="panel.set('hosting')">Reviews and checks</button><button type="button" [disabled]="!!locatingPath()" [attr.aria-pressed]="panel() === 'ci'" (click)="panel.set('ci')">CI/CD</button></nav>
+      @if (!focusedContentSearch()) {
+        <nav aria-label="Workspace center sections"><button type="button" [disabled]="!!locatingPath()" [attr.aria-pressed]="panel() === 'overview'" (click)="panel.set('overview')">Repository overview</button><button type="button" [disabled]="!!locatingPath()" [attr.aria-pressed]="panel() === 'files'" (click)="panel.set('files')">Repository files</button><button type="button" [disabled]="!!locatingPath()" [attr.aria-pressed]="panel() === 'identities'" (click)="panel.set('identities')">Identity profiles</button><button type="button" [disabled]="!!locatingPath()" [attr.aria-pressed]="panel() === 'hosting'" (click)="panel.set('hosting')">Reviews and checks</button><button type="button" [disabled]="!!locatingPath()" [attr.aria-pressed]="panel() === 'ci'" (click)="panel.set('ci')">CI/CD</button></nav>
+      }
       @if (panel() === 'overview') {
         <p>Local repository state. Ahead and behind counts use tracking references already fetched.</p>
         <div class="tools"><label>Filter repositories<input #filter type="search" [value]="query()" (input)="query.set($any($event.target).value)" /></label>
@@ -44,6 +48,34 @@ interface WorkspaceActionResult { id: string; path: string; action: 'fetch' | 'p
           <button type="button" [disabled]="git.busy() || openingRepositories() || bulkRunning() || git.browserPreview() || !selectedRepositoryIds().length" (click)="runBulk('fetch')">Fetch selected ({{ selectedRepositoryIds().length }})</button>
           <button type="button" aria-describedby="workspace-pull-strategy" [disabled]="git.busy() || openingRepositories() || bulkRunning() || git.browserPreview() || !selectedRepositoryIds().length" (click)="runBulk('pull')">Pull selected ({{ selectedRepositoryIds().length }})</button>
           <button type="button" [disabled]="overviewBusy() || !selectedOpenTabs().length" (click)="reviewTabClose($event)">Close selected ({{ selectedOpenTabs().length }})…</button></div>
+        <details><summary>Scalar registrations on this device</summary>
+          <p>List paths in your user Git configuration. This does not open, register, or scan repositories.</p>
+          <button type="button" [disabled]="git.browserPreview() || scalarReport().state === 'loading'" (click)="listScalar()">{{ scalarReport().state === 'loading' ? 'Reading registrations…' : 'List Scalar registrations' }}</button>
+          @if (scalarReport().state === 'ready') {
+            <p role="status">{{ scalarReport().paths.length }} registered paths.</p>
+            <ul aria-label="Registered Scalar paths">@for (path of scalarReport().paths; track path) { <li><code>{{ path }}</code></li> }</ul>
+          }
+          @if (scalarReport().state === 'error') { <p role="alert">{{ scalarReport().error }}</p> }
+        </details>
+        @if (git.repository(); as repo) {
+          @if (repo.headOid; as tip) {
+            <details [open]="request().focusTool === 'contributors'"><summary>Contributors to {{ repo.status.branch || 'current revision' }}</summary>
+              <form class="tools" aria-label="Contributor summary" (submit)="$event.preventDefault(); summarize()">
+                <label>Since commit (optional full SHA)<input #contributorInput [value]="summaryBase()" (input)="changeSummaryBase($any($event.target).value)" maxlength="64" /></label>
+                <button type="submit" [disabled]="git.browserPreview() || summaryLoading()">Count commits by author</button>
+              </form>
+              <small>Counts commits reachable from {{ tip.slice(0, 10) }}, excluding the starting commit and its ancestors if supplied.</small>
+              @if (summaryLoading()) { <p role="status">Counting local commits…</p> }
+              @if (summaryError()) { <p role="alert">{{ summaryError() }}</p> }
+              @if (summaryPage(); as report) {
+                @if (report.truncated) { <p role="status">Showing a partial list of contributors.</p> }
+                <ol aria-label="Commits by author">@for (author of report.contributors; track $index) {
+                  <li>{{ author.name }} — {{ author.commits }} {{ author.commits === 1 ? 'commit' : 'commits' }}</li>
+                } @empty { <li>No commits in this range.</li> }</ol>
+              }
+            </details>
+          }
+        }
         @for (visit of [request()]; track visit) {
           <gk-workspace-clone [owner]="cloneOwner" [disabled]="overviewBusy()" />
         }
@@ -121,42 +153,113 @@ interface WorkspaceActionResult { id: string; path: string; action: 'fetch' | 'p
           </section>
         }
       } @else if (panel() === 'files') {
-        <p>Browse repository files, including ignored files. Git metadata, nested repositories and symbolic-link targets are excluded. Deleting ignored files is disabled because they are not covered by Git recovery. Tracked deletion requires a clean committed file without index flags that hide changes. On Linux x86-64, eligible regular untracked files can be deleted with recovery, including files in subdirectories.</p>
-        @if (fileError()) { <p role="alert">{{ fileError() }}</p> }
-        @if (fileNotice()) { <p role="status">{{ fileNotice() }}</p> }
-        @if (preparingDelete(); as path) { <p role="status">Preparing deletion review for {{ path }}…</p> }
-        @if (git.systemInfo()?.repositoryFileCreationAvailable === false && hasFileCheckout()) {
-          <p>Create files in your file manager or editor, then refresh this list.</p>
-        }
-        <div class="tools file-tools">
-          <label>Filter files<input type="search" [value]="fileQuery()" (input)="changeFileQuery($any($event.target).value)" /></label>
-          @if (canCreateFile()) {
-            <form (submit)="$event.preventDefault(); createFile()">
-              <label>Create an empty file<input aria-label="New repository-relative file path" aria-describedby="root-file-help" [attr.aria-invalid]="fileNameIncludesFolder() ? 'true' : null" maxlength="16384" [value]="newFilePath()" (input)="newFilePath.set($any($event.target).value)" placeholder="notes.txt" />
-                <small id="root-file-help">{{ fileNameIncludesFolder() ? 'Enter a file name without folders.' : 'Files are created in the repository’s top-level folder.' }}</small>
-              </label>
-              <button type="submit" [disabled]="git.busy() || fileMutating() || filesLoading() || !newFilePath() || fileNameIncludesFolder()">Create file</button>
-            </form>
+        @if (!focusedContentSearch()) {
+          <p>Browse repository files, including ignored files. Git metadata, nested repositories and symbolic-link targets are excluded. Deleting ignored files is disabled because they are not covered by Git recovery. Tracked deletion requires a clean committed file without index flags that hide changes. On Linux x86-64, eligible regular untracked files can be deleted with recovery, including files in subdirectories.</p>
+          @if (fileError()) { <p role="alert">{{ fileError() }}</p> }
+          @if (fileNotice()) { <p role="status">{{ fileNotice() }}</p> }
+          @if (preparingDelete(); as path) { <p role="status">Preparing deletion review for {{ path }}…</p> }
+          @if (git.systemInfo()?.repositoryFileCreationAvailable === false && hasFileCheckout()) {
+            <p>Create files in your file manager or editor, then refresh this list.</p>
           }
-          <button type="button" [disabled]="git.busy() || fileMutating() || filesLoading()" (click)="loadFiles()">{{ filesLoading() ? 'Loading…' : 'Refresh files' }}</button>
-        </div>
-        @if (filesLoading()) { <p role="status">Reading repository files…</p> }
-        @if (files(); as fileList) {
-          <p role="status">Showing {{ fileList.files.length }} files · page {{ filePage() + 1 }}</p>
-          @if (fileList.incomplete) { <p role="alert">Some matching paths could not be displayed safely. Check file permissions or excluded repository boundaries and refresh.</p> }
-          <div class="file-list" aria-label="Repository files">
-            @for (file of fileList.files; track file.path) {
-              <article class="file-entry"><code>{{ file.path }}</code><span>{{ file.symbolicLink ? 'Symbolic link' : file.ignored ? 'Ignored · read-only' : file.tracked ? (file.deletable ? 'Tracked' : 'Tracked · deletion unavailable') : (file.deletableWithRecovery ? 'Untracked' : 'Untracked · deletion unavailable') }}</span>
-                <div class="tools"><button type="button" [disabled]="file.symbolicLink || git.busy() || fileMutating()" (click)="openFileRequested.emit(file)">Open</button>
-                  @if (file.tracked && file.deletable && !file.symbolicLink) { <button type="button" class="danger" [disabled]="git.busy() || fileMutating()" (click)="confirmDelete(file)">Delete and stage</button> }
-                  @else if (!file.tracked && !file.ignored && !file.symbolicLink && file.deletableWithRecovery) { <button type="button" class="danger" [disabled]="git.busy() || fileMutating()" (click)="confirmDelete(file)">Delete with recovery</button> }
-                </div>
-              </article>
-            } @empty { <p>{{ fileList.incomplete ? 'No files could be displayed safely on this page.' : filePage() > 0 ? 'No files remain on this page. Use Previous to review earlier results.' : fileQuery().trim() ? 'No files match this filter.' : 'No Git-visible files in this repository.' }}</p> }
+          <div class="tools file-tools">
+            <label>Filter files<input type="search" [value]="fileQuery()" (input)="changeFileQuery($any($event.target).value)" /></label>
+            @if (canCreateFile()) {
+              <form (submit)="$event.preventDefault(); createFile()">
+                <label>Create an empty file<input aria-label="New repository-relative file path" aria-describedby="root-file-help" [attr.aria-invalid]="fileNameIncludesFolder() ? 'true' : null" maxlength="16384" [value]="newFilePath()" (input)="newFilePath.set($any($event.target).value)" placeholder="notes.txt" />
+                  <small id="root-file-help">{{ fileNameIncludesFolder() ? 'Enter a file name without folders.' : 'Files are created in the repository’s top-level folder.' }}</small>
+                </label>
+                <button type="submit" [disabled]="git.busy() || fileMutating() || filesLoading() || !newFilePath() || fileNameIncludesFolder()">Create file</button>
+              </form>
+            }
+            <button type="button" [disabled]="git.busy() || fileMutating() || filesLoading()" (click)="loadFiles()">{{ filesLoading() ? 'Loading…' : 'Refresh files' }}</button>
           </div>
+          @if (hasFileCheckout()) {
+            <details #externalMove>
+              <summary (click)="moveDisclosureVisit = moveDisclosureVisit + 1">Move files between folders</summary>
+              <p>Open the repository folder and move the file yourself. Then review both paths in Working Directory. Nothing is staged automatically.</p>
+              <div class="tools">
+                <button type="button" [disabled]="git.busy() || fileMutating() || checkingMove()" (click)="externalMoveAction('folder', externalMove)">Open repository folder</button>
+                <button type="button" [disabled]="git.busy() || fileMutating() || checkingMove()" (click)="externalMoveAction('review', externalMove)">{{ checkingMove() ? 'Refreshing status…' : 'Review moved files' }}</button>
+              </div>
+            </details>
+          }
         }
-        @if (filePage() > 0 || files()?.nextCursor) {
-          <div class="tools"><button type="button" [disabled]="filePage() === 0 || filesLoading()" (click)="previousFilePage()">Previous</button><span>Page {{ filePage() + 1 }}</span><button type="button" [disabled]="!files()?.nextCursor || filesLoading()" (click)="nextFilePage()">Next</button></div>
+        @if (hasFileCheckout()) {
+          <form class="tools content-search" role="search" aria-label="Repository contents" (submit)="$event.preventDefault(); searchContent()">
+            <label>Find text in tracked files<input #contentInput type="search" aria-describedby="content-search-help" maxlength="200" [value]="contentQuery()" (input)="changeContentQuery($any($event.target).value)" /></label>
+            <button type="submit" [disabled]="!contentQuery() || !!contentOperation()">Find text</button>
+            @if (contentOperation()) { <button type="button" (click)="dismissContent()">Cancel search</button> }
+            @else if (contentQuery()) { <button type="button" (click)="clearContent()">Clear search</button> }
+            <small id="content-search-help">Press Enter to find exact, case-sensitive text in tracked files.</small>
+          </form>
+          <p class="content-search-status" role="status">{{ contentStatus() }}</p>
+          @if (contentError()) { <p role="alert">{{ contentError() }}</p> }
+          @if (contentGroups().length > 1) {
+            <label class="content-group-filter">Show matches from
+              <select [value]="contentFileFilter()" (change)="contentFileFilter.set($any($event.target).value)">
+                <option value="">All matching files</option>
+                @for (group of contentGroups(); track group.path) { <option [value]="group.path">{{ group.path }}</option> }
+              </select>
+            </label>
+          }
+          @if (visibleContentGroups().length) {
+            <ol class="content-groups" aria-label="Matching lines">
+              @for (group of visibleContentGroups(); track group.path) {
+                <li>
+                  <h3>{{ group.path }}</h3>
+                  <ul class="content-hits">
+                    @for (hit of group.hits; track hit.line) {
+                      <li><button type="button" [disabled]="git.busy()" (click)="openFileRequested.emit({ path: group.path, readOnly: true, match: { line: hit.line, query: contentQuery() } })" [attr.aria-label]="'Preview ' + group.path + ', match at line ' + hit.line">Line {{ hit.line }}</button>
+                        <code>{{ hit.before }}@if (hit.match) {<mark>{{ hit.match }}</mark>}{{ hit.after }}</code>
+                      </li>
+                    }
+                  </ul>
+                </li>
+              }
+            </ol>
+          }
+        }
+        @else if (focusedContentSearch()) { <p role="status">Open a working repository to search tracked files.</p> }
+        @if (!focusedContentSearch()) {
+          @if (filesLoading()) { <p role="status">Reading repository files…</p> }
+          @if (files(); as fileList) {
+            <p role="status">Showing {{ fileList.files.length }} files · page {{ filePage() + 1 }}</p>
+            @if (fileList.incomplete) { <p role="alert">Some matching paths could not be displayed safely. Check file permissions or excluded repository boundaries and refresh.</p> }
+            <div class="file-list" aria-label="Repository files">
+              @for (file of fileList.files; track file.path) {
+                <article class="file-entry"><code>{{ file.path }}</code><span>{{ file.symbolicLink ? 'Symbolic link' : file.ignored ? 'Ignored · read-only' : file.tracked ? (file.deletable ? 'Tracked' : 'Tracked · deletion unavailable') : (file.deletableWithRecovery ? 'Untracked' : 'Untracked · deletion unavailable') }}</span>
+                  <div class="tools"><button type="button" [disabled]="file.symbolicLink || git.busy() || fileMutating()" (click)="openFileRequested.emit({ path: file.path, readOnly: file.ignored })">Open</button>
+                    @if (git.systemInfo()?.repositoryFileMoveAvailable && !file.path.includes('/') && file.tracked && !file.ignored && !file.symbolicLink) {
+                      <button type="button" [disabled]="git.busy() || fileMutating()" (click)="startMove(file)">Move or rename…</button>
+                    }
+                    @if (file.tracked && file.deletable && !file.symbolicLink) { <button type="button" class="danger" [disabled]="git.busy() || fileMutating()" (click)="confirmDelete(file)">Delete and stage</button> }
+                    @else if (!file.tracked && !file.ignored && !file.symbolicLink && file.deletableWithRecovery) { <button type="button" class="danger" [disabled]="git.busy() || fileMutating()" (click)="confirmDelete(file)">Delete with recovery</button> }
+                  </div>
+                  @if (moveDraft(); as draft) {
+                    @if (draft.source === file.path) {
+                      <div class="move-review">
+                        @if (draft.review; as reviewed) {
+                          <p>Move <code>{{ reviewed.source }}</code> to <code>{{ reviewed.destination }}</code> and stage the rename? Unstaged content stays unstaged. Existing files are not replaced.</p>
+                          <button type="button" [disabled]="git.busy() || fileMutating()" (click)="applyMove(draft, reviewed)">Move and stage rename</button>
+                        } @else {
+                          <form (submit)="$event.preventDefault(); reviewMove(draft)">
+                            <label>New name in the checkout root<input #moveInput [value]="draft.destination" maxlength="16384" (input)="changeMovePath(draft, $any($event.target).value)" /></label>
+                            @if (draft.destination.includes('/')) { <p>For a move between folders, move the file in your editor and review it in staging.</p> }
+                            <button type="submit" [disabled]="git.busy() || !draft.destination || draft.destination.includes('/') || draft.destination === draft.source || draft.phase === 'reading'">Review move</button>
+                          </form>
+                          @if (draft.phase === 'reading') { <p role="status">Checking source and destination…</p> }
+                        }
+                        <button type="button" [disabled]="fileMutating()" (click)="moveDraft.set(null)">Cancel move</button>
+                      </div>
+                    }
+                  }
+                </article>
+              } @empty { <p>{{ fileList.incomplete ? 'No files could be displayed safely on this page.' : filePage() > 0 ? 'No files remain on this page. Use Previous to review earlier results.' : fileQuery().trim() ? 'No files match this filter.' : 'No Git-visible files in this repository.' }}</p> }
+            </div>
+          }
+          @if (filePage() > 0 || files()?.nextCursor) {
+            <div class="tools"><button type="button" [disabled]="filePage() === 0 || filesLoading()" (click)="previousFilePage()">Previous</button><span>Page {{ filePage() + 1 }}</span><button type="button" [disabled]="!files()?.nextCursor || filesLoading()" (click)="nextFilePage()">Next</button></div>
+          }
         }
       } @else if (panel() === 'hosting') {
         <gk-hosting-panel />
@@ -231,6 +334,17 @@ interface WorkspaceActionResult { id: string; path: string; action: 'fetch' | 'p
     .saved-path { display: flex; align-items: baseline; gap: 8px; }
     .close-paths code { white-space: break-spaces; }
     .file-tools { align-items: end; } .file-tools > label, .file-tools form { flex: 1 1 220px; min-width: 180px; } .file-tools form { display: flex; align-items: end; gap: 8px; } .file-tools form label { flex: 1; }
+    .content-search label { min-width: 0; flex: 1 1 220px; margin: 0; } .content-search input[type=search] { margin-bottom: 0; }
+    .content-search small { flex: 1 0 100%; color: var(--muted); } .content-search-status:empty { margin: 0; }
+    .content-group-filter select { display: block; box-sizing: border-box; max-width: 100%; min-height: 32px; padding: 4px 8px; margin-block: 4px 12px; color: var(--text); background: var(--inspector-row); border: 1px solid var(--inspector-divider); }
+    .content-group-filter select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .content-groups, .content-hits { padding: 0; list-style: none; }
+    .content-groups > li { border-inline-start: 2px solid var(--inspector-divider); padding-inline-start: .75rem; }
+    .content-groups > li + li { margin-block-start: 1rem; }
+    .content-groups h3 { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .content-hits li + li { margin-block-start: .65rem; }
+    .content-hits button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+    .content-hits code { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
     .file-list { max-height: 45vh; overflow: auto; } .file-entry { display: grid; grid-template-columns: minmax(0,1fr) max-content max-content; align-items: center; gap: 10px; } .file-entry code { white-space: break-spaces; overflow-wrap: anywhere; } .danger { color: var(--danger); }
     @media(max-width:650px) {
       .profile-layout, dl, .file-entry { grid-template-columns: 1fr; }
@@ -254,8 +368,11 @@ export class WorkspaceCenterComponent implements OnDestroy {
   readonly closed = output<void>();
   readonly repositorySelected = output<string>();
   readonly savedRepositoryRequested = output<string>();
-  readonly openFileRequested = output<RepositoryFiles['files'][number]>();
+  readonly workingDirectoryRequested = output<void>();
+  readonly openFileRequested = output<{ path: string; readOnly: boolean; match?: { line: number; query: string } }>();
   readonly panel = signal<'overview' | 'identities' | 'hosting' | 'ci' | 'files'>('overview');
+  readonly focusedContentSearch = linkedSignal(() => this.request().focusTool === 'content-search');
+  readonly browsingFiles = computed(() => this.panel() === 'files' && !this.focusedContentSearch());
   readonly query = signal('');
   readonly attentionOnly = signal(false);
   readonly refreshing = signal(false);
@@ -304,6 +421,131 @@ export class WorkspaceCenterComponent implements OnDestroy {
   readonly preparingDelete = signal<string | null>(null);
   readonly fileError = signal('');
   readonly fileNotice = signal('');
+  readonly scalarReport = linkedSignal(() => {
+    this.panel(); this.request();
+    return { state: 'idle' as 'idle' | 'loading' | 'ready' | 'error', paths: [] as string[], error: '' };
+  });
+  async listScalar(): Promise<void> {
+    if (this.destroyed || this.panel() !== 'overview' || this.git.browserPreview() || this.scalarReport().state === 'loading') return;
+    const pending = { state: 'loading' as const, paths: [], error: '' };
+    this.scalarReport.set(pending);
+    try {
+      const paths = await ipc.list_scalar_registrations();
+      if (!this.destroyed && this.scalarReport() === pending) this.scalarReport.set({ state: 'ready', paths, error: '' });
+    } catch (error) {
+      if (!this.destroyed && this.scalarReport() === pending) this.scalarReport.set({ state: 'error', paths: [], error: this.git.formatError(error) });
+    }
+  }
+  private readonly summaryTip = computed(() => this.git.repository()?.headOid);
+  readonly summaryBase = signal('');
+  readonly summaryPage = signal<ContributorSummary | null>(null);
+  readonly summaryError = signal('');
+  readonly summaryLoading = signal(false);
+  private summaryGeneration = 0;
+  changeSummaryBase(base: string): void {
+    this.summaryGeneration++;
+    this.summaryBase.set(base); this.summaryPage.set(null); this.summaryError.set(''); this.summaryLoading.set(false);
+  }
+  async summarize(): Promise<void> {
+    const repo = this.git.repository();
+    if (!repo?.headOid || this.summaryLoading()) return;
+    const tip = repo.headOid;
+    const visit = this.git.activeRepositoryReadScope();
+    const base = this.summaryBase().trim() || null;
+    this.changeSummaryBase(this.summaryBase());
+    if (base && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(base)) {
+      this.summaryError.set('Enter a full commit SHA, or leave it empty for all reachable commits.'); return;
+    }
+    const generation = this.summaryGeneration;
+    const current = () => !this.destroyed && generation === this.summaryGeneration && this.panel() === 'overview'
+      && visit === this.git.activeRepositoryReadScope() && tip === this.git.repository()?.headOid;
+    this.summaryLoading.set(true);
+    try {
+      const report = await ipc.summarize_contributors({ repoId: repo.id, base, tip });
+      if (current()) this.summaryPage.set(report);
+    } catch (error) {
+      if (current()) this.summaryError.set(this.git.formatError(error));
+    } finally { if (current()) this.summaryLoading.set(false); }
+  }
+  readonly contentQuery = signal('');
+  readonly contentOperation = signal<CancellableOperation | null>(null);
+  readonly contentPage = signal<ContentSearchPage | null>(null);
+  readonly contentError = signal('');
+  private readonly contentDismissed = signal(false);
+  readonly contentFileFilter = linkedSignal({ source: this.contentPage, computation: () => '' });
+  readonly contentStatus = computed(() => {
+    if (this.contentOperation()) return 'Searching tracked file contents…';
+    if (this.contentDismissed()) return 'Search dismissed. Your search text was kept.';
+    const result = this.contentPage();
+    if (!result) return '';
+    if (!result.matches.length) return result.truncated
+      ? 'No matching lines could be shown. Results are incomplete. Refine your search.'
+      : 'No matching lines in tracked files. Try different text or check capitalization.';
+    const lines = result.matches.length, files = this.contentGroups().length;
+    const selected = this.contentFileFilter() && this.visibleContentGroups()[0];
+    const totals = selected
+      ? `Showing ${selected.hits.length} of ${lines} matching lines across ${files} files.`
+      : `${lines} matching ${lines === 1 ? 'line' : 'lines'} shown in ${files} ${files === 1 ? 'file' : 'files'}.`;
+    return totals + (result.truncated ? ' Results are incomplete. Refine your search.' : '');
+  });
+  readonly contentGroups = computed(() => {
+    const query = this.contentQuery();
+    const groups = new Map<string, { line: number; before: string; match: string; after: string }[]>();
+    for (const { path, line, text } of this.contentPage()?.matches ?? []) {
+      const index = query ? text.indexOf(query) : -1;
+      const hits = groups.get(path) ?? [];
+      hits.push(index < 0 ? { line, before: text, match: '', after: '' }
+        : { line, before: text.slice(0, index), match: query, after: text.slice(index + query.length) });
+      groups.set(path, hits);
+    }
+    return Array.from(groups, ([path, hits]) => ({ path, hits }));
+  });
+  readonly visibleContentGroups = computed(() => {
+    const selected = this.contentFileFilter();
+    return selected ? this.contentGroups().filter(group => group.path === selected) : this.contentGroups();
+  });
+  clearContent(): void {
+    this.contentInput()?.nativeElement.focus();
+    this.changeContentQuery('');
+  }
+  dismissContent(): void {
+    this.contentInput()?.nativeElement.focus();
+    this.stopContent();
+    this.contentDismissed.set(true);
+  }
+  stopContent(): void {
+    const operation = this.contentOperation();
+    this.contentOperation.set(null);
+    if (operation) void operation.cancel();
+  }
+  changeContentQuery(query: string): void {
+    this.stopContent();
+    this.contentDismissed.set(false);
+    this.contentQuery.set(query);
+    this.contentPage.set(null);
+    this.contentError.set('');
+  }
+  async searchContent(): Promise<void> {
+    const repo = this.git.repository();
+    const query = this.contentQuery();
+    if (!repo || repo.bare || !query || this.contentOperation()) return;
+    const visit = this.git.activeRepositoryReadScope();
+    const operation = new CancellableOperation(crypto.randomUUID());
+    this.contentOperation.set(operation);
+    this.contentDismissed.set(false);
+    this.contentPage.set(null);
+    this.contentError.set('');
+    const current = () => this.contentOperation() === operation && visit === this.git.activeRepositoryReadScope() && this.panel() === 'files';
+    try {
+      const result = await ipc.search_repository_content({ repoId: repo.id, query, operationId: operation.id });
+      if (current()) this.contentPage.set(result);
+    } catch (error) {
+      if (current()) this.contentError.set(this.git.formatError(error));
+    } finally {
+      operation.finish();
+      if (this.contentOperation() === operation) this.contentOperation.set(null);
+    }
+  }
   readonly fileQuery = signal('');
   readonly newFilePath = signal('');
   readonly hasFileCheckout = computed(() => {
@@ -357,10 +599,10 @@ export class WorkspaceCenterComponent implements OnDestroy {
       });
     });
     effect(() => {
-      const panel = this.panel();
+      const browsing = this.browsingFiles();
       const scope = this.git.activeCheckoutScope();
       untracked(() => {
-        if (panel !== 'files') {
+        if (!browsing) {
           this.retireFileDelete();
           this.filePanelActive = false;
           this.newFilePath.set('');
@@ -390,7 +632,19 @@ export class WorkspaceCenterComponent implements OnDestroy {
         ? results : new Map([...results].filter(([path]) => unopened.has(path))));
     });
     effect(() => { const pending = this.pending(); if (pending && pending.visit !== this.git.activeRepositoryReadScope()) this.pending.set(null); });
-    afterNextRender(() => this.focusFirst());
+    effect(() => {
+      this.panel(); this.git.activeRepositoryReadScope();
+      untracked(() => { this.changeContentQuery(''); this.moveDraft.set(null); });
+    });
+    effect(() => {
+      this.panel(); this.git.activeRepositoryReadScope(); this.summaryTip();
+      untracked(() => this.changeSummaryBase(''));
+    });
+    afterNextRender(() => {
+      const tool = this.request().focusTool;
+      const input = tool === 'content-search' ? this.contentInput() : tool === 'contributors' ? this.contributorInput() : null;
+      if (input) input.nativeElement.focus(); else this.focusFirst();
+    });
     afterRenderEffect(() => {
       if (this.reviewPending()) this.focusReview();
     });
@@ -405,6 +659,7 @@ export class WorkspaceCenterComponent implements OnDestroy {
     finally { this.refreshing.set(false); }
   }
   private invalidateFileRequest(): void {
+    this.moveDraft.set(null);
     this.fileRequest += 1;
     if (this.fileQueryTimer !== null) clearTimeout(this.fileQueryTimer);
     this.fileQueryTimer = null;
@@ -435,7 +690,17 @@ export class WorkspaceCenterComponent implements OnDestroy {
     this.filePage.update(page => page + 1);
     void this.loadFiles();
   }
+  browseFromContentSearch(): void {
+    if (this.destroyed || this.suspended() || !this.focusedContentSearch() || this.panel() !== 'files') return;
+    this.focusedContentSearch.set(false);
+    afterNextRender(() => {
+      if (!this.destroyed && !this.suspended() && this.browsingFiles() && !this.reviewPending()) this.focusFirst();
+    }, { injector: this.injector });
+  }
+
   async loadFiles(): Promise<boolean> {
+    if (!this.browsingFiles()) return false;
+    this.moveDraft.set(null);
     const request = ++this.fileRequest;
     const scope = this.git.activeCheckoutScope();
     const repository = this.git.repository();
@@ -470,6 +735,87 @@ export class WorkspaceCenterComponent implements OnDestroy {
       if (!this.destroyed && request === this.fileRequest) this.filesLoading.set(false);
     }
     return false;
+  }
+  private readonly contentInput = viewChild<ElementRef<HTMLInputElement>>('contentInput');
+  private readonly contributorInput = viewChild<ElementRef<HTMLInputElement>>('contributorInput');
+  private readonly moveInput = viewChild<ElementRef<HTMLInputElement>>('moveInput');
+  readonly moveDraft = signal<MoveDraft | null>(null);
+  protected moveDisclosureVisit = 0;
+  readonly checkingMove = signal(false);
+  async externalMoveAction(action: 'folder' | 'review', disclosure: HTMLDetailsElement): Promise<void> {
+    const repo = this.git.repository();
+    const visit = this.git.activeRepositoryReadScope();
+    const scope = this.git.activeCheckoutScope();
+    const opened = this.moveDisclosureVisit;
+    const current = () => opened === this.moveDisclosureVisit && !this.destroyed && disclosure.isConnected && disclosure.open && this.panel() === 'files'
+      && !this.suspended() && !this.reviewPending() && this.git.activeRepositoryReadScope() === visit
+      && this.git.activeCheckoutScope() === scope && this.request().workspaceId === this.git.activeWorkspaceId();
+    if (!repo || repo.bare || !current() || this.checkingMove() || this.fileMutating() || this.git.busy()) return;
+    this.fileError.set('');
+    this.checkingMove.set(true);
+    try {
+      if (action === 'folder') {
+        await this.git.openRepositoryInFileManager(repo.id);
+        if (current() && this.git.error()) this.fileError.set(this.git.error()!);
+      } else {
+        const refreshed = await this.git.refreshStatusInBackground(repo.id, true);
+        if (!current() || this.fileMutating() || this.git.busy()) return;
+        if (!refreshed) { this.fileError.set('Could not refresh the working directory. Retry to review the moved files.'); return; }
+        this.close(false);
+        this.workingDirectoryRequested.emit();
+      }
+    } catch (error: unknown) {
+      if (current()) this.fileError.set(this.git.formatError(error));
+    } finally { this.checkingMove.set(false); }
+  }
+  startMove(file: RepositoryFiles['files'][number]): void {
+    if (!this.git.systemInfo()?.repositoryFileMoveAvailable || file.path.includes('/') || !file.tracked || file.symbolicLink || file.ignored
+      || !this.files()?.files.includes(file) || this.fileMutating() || this.git.busy()) return;
+    this.fileError.set(''); this.fileNotice.set('');
+    const draft: MoveDraft = { source: file.path, destination: file.path, scope: this.git.activeCheckoutScope(), visit: this.git.activeRepositoryReadScope(), phase: 'edit' };
+    this.moveDraft.set(draft);
+    afterNextRender(() => {
+      if (!this.ownsMove(draft)) return;
+      const input = this.moveInput()?.nativeElement;
+      input?.focus(); input?.select();
+    }, { injector: this.injector });
+  }
+  private ownsMove(draft: MoveDraft): boolean {
+    return !this.destroyed && !this.suspended() && !this.reviewPending() && this.moveDraft() === draft && this.panel() === 'files'
+      && this.git.activeCheckoutScope() === draft.scope && this.git.activeRepositoryReadScope() === draft.visit;
+  }
+  changeMovePath(draft: MoveDraft, destination: string): void {
+    if (this.ownsMove(draft)) { this.fileError.set(''); this.moveDraft.set({ ...draft, destination, phase: 'edit', review: undefined }); }
+  }
+  async reviewMove(draft: MoveDraft): Promise<void> {
+    const repo = this.git.repository();
+    if (!repo || !this.ownsMove(draft) || draft.phase !== 'edit' || !draft.destination || draft.source === draft.destination || this.git.busy()) return;
+    const pending = { ...draft, phase: 'reading' } as const;
+    this.moveDraft.set(pending); this.fileError.set('');
+    try {
+      const review = await ipc.review_repository_file_move({ repoId: repo.id, source: draft.source, destination: draft.destination, head: repo.headOid, branch: repo.status.branch });
+      if (this.ownsMove(pending)) {
+        if (review.source !== draft.source || review.destination !== draft.destination || review.head !== repo.headOid || review.branch !== repo.status.branch) throw new Error('Review target changed.');
+        this.moveDraft.set({ ...draft, phase: 'ready', review });
+      }
+    } catch (error) {
+      if (this.ownsMove(pending)) { this.moveDraft.set({ ...draft, phase: 'edit' }); this.fileError.set(this.git.formatError(error)); }
+    }
+  }
+  async applyMove(draft: MoveDraft, move: FileMoveReview): Promise<void> {
+    const repo = this.git.repository();
+    if (!repo || !this.ownsMove(draft) || draft.phase !== 'ready' || draft.review !== move || this.fileMutating() || this.git.busy()) return;
+    const current = () => !this.destroyed && this.panel() === 'files' && draft.scope === this.git.activeCheckoutScope() && draft.visit === this.git.activeRepositoryReadScope();
+    this.moveDraft.set(null); this.fileMutating.set(true); this.fileError.set(''); this.fileNotice.set('');
+    try {
+      const result = await runRepositoryFileAction(this.git, this.git.repositoryFileActionLifecycle(repo.id), { move }, repo.id, repo.path, move.source);
+      if (!current()) return;
+      await this.loadFiles();
+      if (!current()) return;
+      if (result.status === 'success') this.fileNotice.set(`Moved ${move.source} to ${move.destination} and staged the rename.`);
+      this.fileError.set([result.error, result.refreshError, this.fileError()].filter(Boolean).join(' '));
+    } catch (error) { if (current()) this.fileError.set(this.git.formatError(error)); }
+    finally { if (!this.destroyed) this.fileMutating.set(false); }
   }
   async createFile(): Promise<void> {
     const repository = this.git.repository();
@@ -990,7 +1336,7 @@ export class WorkspaceCenterComponent implements OnDestroy {
     if (this.git.error()) this.error.set(this.git.error()!);
     else { this.pending.set(null); this.notice.set(`Applied ${apply.profile.label} to ${apply.path}`); }
   }
-  ngOnDestroy(): void { this.destroyed = true; this.retireFileDelete(); this.stopSavedStatus(); this.invalidateFileRequest(); }
+  ngOnDestroy(): void { this.destroyed = true; this.stopContent(); this.retireFileDelete(); this.stopSavedStatus(); this.invalidateFileRequest(); }
   close(restoreFocus = true): void {
     if (this.destroyed) return;
     const deletion = this.pendingFileDelete();

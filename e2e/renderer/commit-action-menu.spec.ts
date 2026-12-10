@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openPreviewRepository } from './preview-repository-ready';
 
 const commitSubject = 'Polish repository activity drawer';
 
@@ -11,8 +12,7 @@ async function openCommitMenu(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/');
-  await expect(page.locator('.commit-row[data-commit-oid]').first()).toBeVisible();
+  await openPreviewRepository(page, page.locator('.commit-row[data-commit-oid]').first());
 });
 
 test('groups commit actions and restores the row action trigger after keyboard dismissal', async ({ page }) => {
@@ -150,4 +150,185 @@ test('a late clipboard result does not dismiss a reopened commit menu', async ({
     await new Promise(resolve => setTimeout(resolve, 0));
   });
   await expect(menu).toBeVisible();
+});
+
+test('version description distinguishes an untagged commit from a copyable release label', async ({ page }) => {
+  await page.evaluate(() => {
+    const host = window as any;
+    const git = host.ng.getComponent(document.querySelector('gk-app')).git;
+    git.systemInfo.update((v: any) => ({ ...v, appVersion: 'renderer test' }));
+    let calls = 0;
+    host.__TAURI_INTERNALS__ = { invoke: (cmd: string) => Promise.resolve(cmd === 'describe_commit' && ++calls > 1 ? 'v2-4-gabcd123' : null) };
+  });
+  const { menu } = await openCommitMenu(page);
+  const describe = menu.getByRole('menuitem', { name: 'Find version description' });
+  await describe.click();
+  await expect(menu.getByText('No tag is reachable', { exact: false })).toBeVisible();
+  await describe.click();
+  await expect(menu.getByRole('menuitem', { name: 'Copy version: v2-4-gabcd123' })).toBeVisible();
+});
+
+test('local commit note is reviewed, saved and removed without editing the commit', async ({ page }) => {
+  await page.evaluate(() => {
+    const host = window as any;
+    const git = host.ng.getComponent(document.querySelector('gk-app')).git;
+    git.systemInfo.update((v: any) => ({ ...v, appVersion: 'renderer test' }));
+    let text: string | null = null;
+    host.__noteWrites = [];
+    host.__TAURI_INTERNALS__ = { invoke: (cmd: string, args: any) => {
+      if (cmd === 'review_commit_note') return Promise.resolve({ oid: args.oid, notesTip: text ? 'b'.repeat(40) : null, text });
+      if (cmd === 'save_commit_note') { host.__noteWrites.push(args); text = args.text; }
+      return Promise.resolve(null);
+    } };
+  });
+  const { menu } = await openCommitMenu(page);
+  const action = menu.getByRole('menuitem', { name: 'Local commit note…' });
+  await action.click();
+  const dialog = page.getByRole('dialog', { name: 'Local commit note' });
+  await expect(dialog.getByText('No local note yet.')).toBeVisible();
+  await dialog.getByLabel('Annotation').fill('Release checklist');
+  await dialog.getByRole('button', { name: 'Save note' }).click();
+  await expect(dialog.getByText('Local note saved.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await action.click();
+  await expect(dialog.getByLabel('Annotation')).toHaveValue('Release checklist');
+  await dialog.getByRole('button', { name: 'Remove note…' }).click();
+  await dialog.getByRole('button', { name: 'Keep note' }).click();
+  expect(await page.evaluate(() => (window as any).__noteWrites.length)).toBe(1);
+  await dialog.getByRole('button', { name: 'Remove note…' }).click();
+  await dialog.getByRole('button', { name: 'Confirm removal' }).click();
+  await expect(dialog.getByText('Local note removed.')).toBeVisible();
+  const writes = await page.evaluate(() => (window as any).__noteWrites);
+  expect(writes[1].review.oid).toBe(writes[0].review.oid);
+  expect(writes[1].review.text).toBe('Release checklist');
+  expect(writes[1].text).toBeNull();
+});
+
+test('drop preview pins the selected commit and checkout tip and offers no apply step', async ({ page }) => {
+  await page.evaluate(() => {
+    const host = window as any, git = host.ng.getComponent(document.querySelector('gk-app')).git;
+    git.systemInfo.update((v: any) => ({ ...v, appVersion: 'renderer test' }));
+    host.__dropReads = [];
+    host.__TAURI_INTERNALS__ = { invoke: (cmd: string, args: any) => {
+      if (cmd !== 'preview_history_drop') return Promise.resolve(null);
+      host.__dropReads.push(args);
+      return Promise.resolve({ summary: '18 files changed', paths: [{ path: 'src/removed guide.md', change: 'Removed' }], pathsTruncated: true });
+    } };
+  });
+  const { menu } = await openCommitMenu(page);
+  const action = menu.getByRole('menuitem', { name: 'Preview dropping this commit' });
+  await action.focus(); await action.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Commit drop preview' });
+  await expect(dialog.getByRole('button', { name: 'Close preview' })).toBeFocused();
+  await expect(dialog.getByRole('status')).toContainText('18 files changed');
+  await expect(dialog.getByRole('status')).toContainText('Partial list: showing 1 path.');
+  await expect(dialog.getByRole('listitem')).toContainText('src/removed guide.md');
+  await expect(dialog.getByText('Removed', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(action).toBeFocused();
+  expect(await page.evaluate(() => {
+    const host = window as any, app = host.ng.getComponent(document.querySelector('gk-app'));
+    return host.__dropReads.length === 1 && host.__dropReads[0].tip === app.git.repository().headOid
+      && host.__dropReads[0].repoId === app.git.activeRepositoryId() && host.__dropReads[0].oid === app.git.repository().commits.find((c: any) => c.subject === 'Polish repository activity drawer').oid;
+  })).toBe(true);
+});
+
+test('late history simulation never fills a reopened commit menu', async ({ page }) => {
+  await page.evaluate(() => {
+    const host = window as any, git = host.ng.getComponent(document.querySelector('gk-app')).git;
+    git.systemInfo.update((v: any) => ({ ...v, appVersion: 'renderer test' }));
+    host.__TAURI_INTERNALS__ = { invoke: (cmd: string) => {
+      if (cmd !== 'preview_history_drop') return Promise.resolve(null);
+      return new Promise(resolve => { host.__finishDrop = () => resolve({ summary: 'stale preview', paths: [], pathsTruncated: false }); });
+    } };
+  });
+  const { menu, trigger } = await openCommitMenu(page);
+  const action = menu.getByRole('menuitem', { name: 'Preview dropping this commit' });
+  await action.click();
+  const dialog = page.getByRole('dialog', { name: 'Commit drop preview' });
+  await expect(dialog.getByRole('status')).toContainText('Simulating');
+  await dialog.getByRole('button', { name: 'Close preview' }).press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(action).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await expect(menu).toBeVisible();
+  await page.evaluate(async () => { (window as any).__finishDrop(); await new Promise(resolve => setTimeout(resolve, 0)); });
+  await expect(action).toBeEnabled();
+  await expect(dialog).toHaveCount(0);
+  await expect(menu.getByText('stale preview', { exact: false })).toHaveCount(0);
+});
+
+test('drop preview scrolls long filenames on a compact viewport without losing its close button', async ({ page }) => {
+  await page.evaluate(() => {
+    const host = window as any, git = host.ng.getComponent(document.querySelector('gk-app')).git;
+    git.systemInfo.update((v: any) => ({ ...v, appVersion: 'renderer test' }));
+    host.__TAURI_INTERNALS__ = { invoke: (cmd: string) => Promise.resolve(cmd === 'preview_history_drop'
+      ? { summary: '12 files changed', paths: Array.from({ length: 12 }, (_, i) => ({ change: 'Type changed', path: '"' + 'longfilename'.repeat(16) + '-' + i + '"' })), pathsTruncated: false }
+      : null) };
+  });
+  const { menu } = await openCommitMenu(page);
+  await menu.getByRole('menuitem', { name: 'Preview dropping this commit' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Commit drop preview' });
+  await expect(dialog.getByRole('listitem')).toHaveCount(12);
+  await page.setViewportSize({ width: 480, height: 400 });
+  const results = dialog.getByRole('region', { name: 'Simulation results' });
+  await expect.poll(() => results.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight > el.clientHeight)).toBe(true);
+  await results.focus(); await page.keyboard.press('End');
+  await expect.poll(() => results.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await expect(dialog.getByRole('button', { name: 'Close preview' })).toBeInViewport({ ratio: 1 });
+  await expect(dialog).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('button', { name: 'Close preview' })).toBeFocused();
+});
+
+test('drop preview distinguishes a failed simulation from a successful empty result and can retry', async ({ page }) => {
+  await page.evaluate(() => {
+    const host = window as any, git = host.ng.getComponent(document.querySelector('gk-app')).git;
+    git.systemInfo.update((v: any) => ({ ...v, appVersion: 'renderer test' }));
+    let fail = true;
+    host.__TAURI_INTERNALS__ = { invoke: (cmd: string) => {
+      if (cmd !== 'preview_history_drop') return Promise.resolve(null);
+      if (fail) { fail = false; return Promise.reject(Error('Simulation unavailable')); }
+      return Promise.resolve({ summary: 'No net file changes.', paths: [], pathsTruncated: false });
+    } };
+  });
+  const { menu } = await openCommitMenu(page);
+  const action = menu.getByRole('menuitem', { name: 'Preview dropping this commit' });
+  await action.click();
+  const dialog = page.getByRole('dialog', { name: 'Commit drop preview' });
+  await expect(dialog.getByRole('alert')).toContainText('Simulation unavailable');
+  await expect(dialog.getByRole('list')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Retry preview' }).click();
+  await expect(dialog.getByRole('status')).toContainText('No net file changes.');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Close preview' })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Close preview' }).click();
+  await expect(action).toBeFocused();
+});
+
+test('a checkout switch retires a pending drop dialog even at the same tip', async ({ page }) => {
+  await page.evaluate(() => {
+    const host = window as any, git = host.ng.getComponent(document.querySelector('gk-app')).git;
+    git.systemInfo.update((v: any) => ({ ...v, appVersion: 'renderer test' }));
+    host.__TAURI_INTERNALS__ = { invoke: (cmd: string) => cmd === 'preview_history_drop'
+      ? new Promise(resolve => { host.__finishDrop = () => resolve({ summary: 'stale checkout', paths: [], pathsTruncated: false }); })
+      : Promise.resolve(null) };
+  });
+  const { menu } = await openCommitMenu(page);
+  await menu.getByRole('menuitem', { name: 'Preview dropping this commit' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Commit drop preview' });
+  await expect(dialog.getByRole('status')).toContainText('Simulating');
+  await page.evaluate(() => {
+    const host = window as any, git = host.ng.getComponent(document.querySelector('gk-app')).git;
+    git.repositories.update((repos: any[]) => repos.map(r => r.id === git.activeRepositoryId()
+      ? { ...r, status: { ...r.status, branch: 'another-branch-at-same-tip' } } : r));
+    host.__finishDrop();
+  });
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('stale checkout', { exact: true })).toHaveCount(0);
 });

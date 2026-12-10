@@ -543,6 +543,7 @@ export class GitKhronosService implements OnDestroy {
         windowsSubsystemForLinux: false,
         windowsInteropAvailable: false,
         repositoryFileCreationAvailable: false,
+        repositoryFileMoveAvailable: false,
       });
       const activeWorkspace = this.activeWorkspace();
       const shouldShowPreview = activeWorkspace?.id === DEFAULT_WORKSPACE_ID

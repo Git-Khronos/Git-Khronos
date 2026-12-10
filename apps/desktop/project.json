@@ -182,6 +182,16 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite lfs-lock-actions --headless" }
     },
+    "native-git-command-workflows": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite git-command-workflows --headless" }
+    },
+    "native-git-command-workflows-ui": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite git-command-workflows-ui --headless" }
+    },
     "native-tracked-file-search": {
       "executor": "nx:run-commands",
       "cache": false,

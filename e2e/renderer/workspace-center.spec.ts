@@ -22,6 +22,11 @@ async function installFileBrowser(page: Page, repositoryFileCreationAvailable = 
     ];
     (window as any).__TAURI_INTERNALS__ = { invoke: (command: string, args: any) => {
       fixture.calls.push({ command, args });
+      if (command === 'search_repository_content') {
+        return new Promise(resolve => { fixture.finishContent = () => resolve({
+          matches: [{ path: 'a.txt', line: 7, text: args.query }], truncated: true, ...fixture.contentOverride,
+        }); });
+      }
       if (command === 'list_repository_files') {
         if (fixture.listError) return Promise.reject(fixture.listError);
         if (fixture.holdQuery === args.query) return new Promise(resolve => {
@@ -2490,4 +2495,307 @@ test('late identity completion preserves a newer saved profile and its review', 
     git.activateRepository(original);
   });
   await expect(dialog.getByRole('button', { name: 'Apply to this repository', exact: true })).toHaveCount(0);
+});
+
+test('content search runs on submit and ignores a cancelled response', async ({ page }) => {
+  await installFileBrowser(page);
+  const dialog = await open(page, 'files');
+  const box = dialog.getByLabel('Find text in tracked files');
+  await box.fill('-[literal]');
+  await expect(dialog.getByText('Searching tracked file contents…')).toHaveCount(0);
+  await box.press('Enter');
+  await dialog.getByRole('button', { name: 'Cancel search' }).press('Enter');
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue('-[literal]');
+  await expect(dialog.getByText('Search dismissed.', { exact: false })).toBeVisible();
+  await page.evaluate(() => (window as any).__center.finishContent());
+  await expect(dialog.getByRole('list', { name: 'Matching lines' })).toHaveCount(0);
+  await box.press('Enter');
+  await expect(dialog.getByText('Searching tracked file contents…')).toBeVisible();
+  await page.evaluate(() => (window as any).__center.finishContent());
+  await expect(dialog.getByText('Results are incomplete.', { exact: false })).toBeVisible();
+  await page.evaluate(() => (window as any).__center.textResponse = '\n'.repeat(6) + '-[literal] here');
+  await dialog.getByRole('button', { name: 'Preview a.txt, match at line 7' }).click();
+  const content = page.getByRole('dialog', { name: 'a.txt', exact: true });
+  await expect(content.locator('mark')).toHaveText('-[literal] here');
+  await expect(content.getByText('Ignored file · read-only')).toHaveCount(0);
+});
+
+test('content search highlights literal text safely and clears with keyboard focus', async ({ page }) => {
+  await installFileBrowser(page);
+  const dialog = await open(page, 'files');
+  const box = dialog.getByRole('searchbox', { name: 'Find text in tracked files' });
+  await expect(box).toHaveAccessibleDescription(/exact, case-sensitive/);
+  const literal = '<b>.+?</b>';
+  const path = 'folder/' + 'long-name'.repeat(35) + '.txt';
+  await page.evaluate(({ literal, path }) => { (window as any).__center.contentOverride = {
+    matches: [{ path, line: 2, text: 'prefix ' + literal + ' suffix' }], truncated: false,
+  }; }, { literal, path });
+  await box.fill(literal);
+  await box.press('Enter');
+  await expect(dialog.getByText('Searching tracked file contents…')).toBeVisible();
+  await page.evaluate(() => (window as any).__center.finishContent());
+  const hits = dialog.getByRole('list', { name: 'Matching lines' });
+  await expect(hits.locator('mark')).toHaveText(literal);
+  await expect(hits.locator('code')).toHaveText('prefix ' + literal + ' suffix');
+  await expect(hits.locator('b')).toHaveCount(0);
+  await expect(dialog.getByText('1 matching line shown in 1 file.')).toBeVisible();
+  await page.setViewportSize({ width: 440, height: 780 });
+  const heading = hits.getByRole('heading', { name: path, exact: true });
+  expect(await heading.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await expect(dialog.getByRole('combobox', { name: 'Show matches from' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Clear search' }).press('Enter');
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue('');
+  await expect(hits).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Find text' })).toBeDisabled();
+  expect(await page.evaluate(() => (window as any).__center.calls.filter((c: any) => c.command === 'search_repository_content').length)).toBe(1);
+});
+
+test('content search groups files once and switches between them without rescanning', async ({ page }) => {
+  await installFileBrowser(page);
+  await page.evaluate(() => {
+    (window as any).__center.contentOverride = {
+      matches: [{ path: 'docs/runbook.md', line: 2, text: 'open the guide' },
+        { path: 'src/reader.ts', line: 7, text: 'read the guide' },
+        { path: 'docs/runbook.md', line: 12, text: 'close the guide' }], truncated: true,
+    };
+  });
+  const dialog = await open(page, 'files');
+  const box = dialog.getByRole('searchbox', { name: 'Find text in tracked files' });
+  await box.fill('guide'); await box.press('Enter');
+  await expect(dialog.getByText('Searching tracked file contents…')).toBeVisible();
+  await page.evaluate(() => (window as any).__center.finishContent());
+  const results = dialog.getByRole('list', { name: 'Matching lines', exact: true });
+  const headings = results.getByRole('heading');
+  const picker = dialog.getByRole('combobox', { name: 'Show matches from' });
+  await expect(picker).toHaveValue('');
+  await expect(headings).toHaveText(['docs/runbook.md', 'src/reader.ts']);
+  const firstFile = results.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'docs/runbook.md' }) });
+  await expect(firstFile.getByRole('button')).toHaveText(['Line 2', 'Line 12']);
+  await picker.focus();
+  await picker.press('End');
+  await expect(picker).toBeFocused();
+  await expect(picker).toHaveValue('src/reader.ts');
+  await expect(headings).toHaveText(['src/reader.ts']);
+  await expect(dialog.getByRole('status').filter({ hasText: 'Showing 1 of 3 matching lines across 2 files.' })).toContainText('Results are incomplete.');
+  await picker.press('Home');
+  await expect(headings).toHaveText(['docs/runbook.md', 'src/reader.ts']);
+  await picker.selectOption('src/reader.ts');
+  await page.evaluate(() => (window as any).__center.textResponse = '\n'.repeat(6) + 'read the guide');
+  const jump = results.getByRole('button', { name: 'Preview src/reader.ts, match at line 7' });
+  await jump.press('Enter');
+  const file = page.getByRole('dialog', { name: 'src/reader.ts', exact: true });
+  await expect(file.locator('mark')).toHaveText('read the guide');
+  await file.getByRole('button', { name: 'Close file content' }).click();
+  await expect(jump).toBeFocused();
+  await box.press('Enter');
+  await expect(dialog.getByText('Searching tracked file contents…')).toBeVisible();
+  await page.evaluate(() => (window as any).__center.finishContent());
+  await expect(picker).toHaveValue('');
+  expect(await page.evaluate(() => (window as any).__center.calls.filter((c: any) => c.command === 'search_repository_content').length)).toBe(2);
+});
+
+test('content search distinguishes empty complete and partial scans', async ({ page }) => {
+  await installFileBrowser(page);
+  const dialog = await open(page, 'files');
+  const box = dialog.getByRole('searchbox', { name: 'Find text in tracked files' });
+  for (const truncated of [false, true]) {
+    await page.evaluate(cut => { (window as any).__center.contentOverride = { matches: [], truncated: cut }; }, truncated);
+    await box.fill('   ');
+    await box.press('Enter');
+    await expect(dialog.getByText('Searching tracked file contents…')).toBeVisible();
+    await page.evaluate(() => (window as any).__center.finishContent());
+    await expect(dialog.getByText(truncated ? 'No matching lines could be shown.' : 'No matching lines in tracked files.', { exact: false })).toBeVisible();
+    await expect(dialog.getByRole('list', { name: 'Matching lines' })).toHaveCount(0);
+  }
+  expect(await page.evaluate(() => (window as any).__center.calls.filter((c: any) => c.command === 'search_repository_content').map((c: any) => c.args.query))).toEqual(['   ', '   ']);
+});
+
+test('contributor summary validates a range before counting local commits', async ({ page }) => {
+  await installFileBrowser(page);
+  await page.evaluate(() => {
+    const host = window as any;
+    const invoke = host.__TAURI_INTERNALS__.invoke;
+    host.__TAURI_INTERNALS__.invoke = (command: string, args: any) => {
+      if (command !== 'summarize_contributors') return invoke(command, args);
+      host.__center.summaryArgs = args;
+      return Promise.resolve({ contributors: [{ name: 'Ada', commits: 3 }], truncated: false });
+    };
+  });
+  const dialog = await open(page);
+  await dialog.getByText('Contributors to main', { exact: true }).click();
+  const base = dialog.getByLabel('Since commit (optional full SHA)');
+  await base.fill('--all');
+  await base.press('Enter');
+  await expect(dialog.getByRole('alert')).toContainText('Enter a full commit SHA');
+  await base.fill('b'.repeat(40));
+  await base.press('Enter');
+  await expect(dialog.getByRole('list', { name: 'Commits by author' })).toContainText('Ada — 3 commits');
+  expect(await page.evaluate(() => (window as any).__center.summaryArgs.base)).toBe('b'.repeat(40));
+});
+
+test('moving a tracked file previews the exact destination before staging', async ({ page }) => {
+  await installFileBrowser(page);
+  await page.evaluate(() => {
+    const host = window as any, git = host.ng.getComponent(document.querySelector('gk-app')).git;
+    git.systemInfo.update((v: any) => ({ ...v, repositoryFileMoveAvailable: true }));
+    const previous = host.__TAURI_INTERNALS__.invoke;
+    host.__moveWrites = [];
+    host.__TAURI_INTERNALS__.invoke = (command: string, args: any) => {
+      if (command === 'review_repository_file_move') {
+        return Promise.resolve({ source: args.source, destination: args.destination, branch: args.branch, head: args.head, mode: '100644', stagedOid: 'c'.repeat(40), fileIdentity: 'reviewed' });
+      }
+      if (command === 'move_repository_file') {
+        host.__moveWrites.push(args);
+        host.__center.files[0] = { ...host.__center.files[0], path: args.review.destination };
+        return Promise.resolve({ snapshot: git.repository(), refreshError: null });
+      }
+      return previous(command, args);
+    };
+  });
+  const dialog = await open(page, 'files');
+  await dialog.getByRole('button', { name: 'Move or rename…' }).click();
+  const destination = dialog.getByLabel('New name in the checkout root');
+  await expect(destination).toBeFocused();
+  await destination.fill('folder/after.txt');
+  await expect(dialog.getByRole('button', { name: 'Review move' })).toBeDisabled();
+  await destination.fill('after.txt');
+  await destination.press('Enter');
+  const confirm = dialog.getByRole('button', { name: 'Move and stage rename' });
+  await expect(confirm).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__moveWrites)).toEqual([]);
+  await confirm.click();
+  await expect(dialog.getByText('Moved a.txt to after.txt and staged the rename.')).toBeVisible();
+  const writes = await page.evaluate(() => (window as any).__moveWrites);
+  expect(writes).toHaveLength(1);
+  expect(writes[0].review).toMatchObject({source: 'a.txt', destination: 'after.txt', fileIdentity: 'reviewed'});
+});
+
+test('command palette opens focused content search and lists files only on explicit browse', async ({ page }) => {
+  await installFileBrowser(page);
+  await page.setViewportSize({ width: 440, height: 720 });
+  await page.getByRole('button', { name: 'Command palette', exact: true }).click();
+  const palette = page.getByRole('dialog', { name: 'Command palette' });
+  await palette.getByLabel('Search commands').fill('git grep');
+  await palette.getByLabel('Search commands').press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Workspace center', exact: true });
+  const box = dialog.getByLabel('Find text in tracked files');
+  const reads = () => page.evaluate(() => (window as any).__center.calls
+    .map((call: { command: string }) => call.command)
+    .filter((name: string) => ['list_repository_files', 'search_repository_content'].includes(name)));
+  await expect(box).toBeFocused();
+  await expect(dialog.getByRole('heading', { name: 'Search tracked files' })).toBeVisible();
+  await expect(dialog.getByLabel('Filter files', { exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole('navigation', { name: 'Workspace center sections' })).toHaveCount(0);
+  await box.fill('test');
+  expect(await reads()).toEqual([]);
+  await box.press('Enter');
+  await expect(dialog.getByText('Searching tracked file contents…')).toBeVisible();
+  await page.evaluate(() => (window as any).__center.finishContent());
+  await expect(dialog.getByRole('button', { name: 'Preview a.txt, match at line 7' })).toBeVisible();
+  expect(await reads()).toEqual(['search_repository_content']);
+  await dialog.getByRole('button', { name: 'Browse repository files', exact: true }).press('Enter');
+  await expect(dialog.getByLabel('Filter files', { exact: true })).toBeFocused();
+  await expect(dialog.getByText('Showing 2 files', { exact: false })).toBeVisible();
+  await expect(dialog.getByRole('navigation', { name: 'Workspace center sections' })).toBeVisible();
+  await expect(dialog.getByLabel('Find text in tracked files')).toHaveValue('test');
+  await expect(dialog.getByRole('button', { name: 'Preview a.txt, match at line 7' })).toBeVisible();
+  expect(await reads()).toEqual(['search_repository_content', 'list_repository_files']);
+});
+
+test('direct Repository files still browses immediately without starting content search', async ({ page }) => {
+  await installFileBrowser(page);
+  const dialog = await open(page, 'files');
+  await expect(dialog.getByText('Showing 2 files', { exact: false })).toBeVisible();
+  await expect(dialog.getByLabel('Filter files', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Browse repository files' })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__center.calls.filter((call: any) => call.command === 'search_repository_content'))).toEqual([]);
+});
+
+test('external move handoff opens only the active folder and reviews fresh status without staging', async ({ page }) => {
+  await installFileBrowser(page, false);
+  await page.evaluate(() => {
+    const host = window as any, original = host.__TAURI_INTERNALS__.invoke;
+    host.__TAURI_INTERNALS__.invoke = (command: string, args: any) => {
+      if (command === 'open_repository_in_file_manager') {
+        host.__center.folder = args.repoId;
+        return Promise.resolve();
+      }
+      return original(command, args);
+    };
+  });
+  const dialog = await open(page, 'files');
+  await dialog.getByText('Move files between folders', { exact: true }).click();
+  await dialog.getByRole('button', { name: 'Open repository folder', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (window as any).__center.folder === (window as any).__center.first.id)).toBe(true);
+  await dialog.getByRole('button', { name: 'Review moved files' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await page.evaluate(() => {
+    const host = window as any, calls = host.__center.calls;
+    return host.ng.getComponent(document.querySelector('gk-app')).changesOpen()
+      && calls.some((c: any) => c.command === 'refresh_repository_status' && c.args.repoId === host.__center.first.id)
+      && !calls.some((c: any) => /^(move_repository_file|stage_|unstage_)/.test(c.command));
+  })).toBe(true);
+});
+
+test('closing external move review while refreshing does not navigate away', async ({ page }) => {
+  await installFileBrowser(page, false);
+  const dialog = await open(page, 'files');
+  await page.evaluate(() => {
+    const host = window as any, original = host.__TAURI_INTERNALS__.invoke;
+    host.__TAURI_INTERNALS__.invoke = (cmd: string, args: unknown) => cmd === 'refresh_repository_status'
+      ? new Promise(resolve => { host.__center.finishMoveRead = () => resolve(host.__center.first.status); })
+      : original(cmd, args);
+  });
+  const summary = dialog.getByText('Move files between folders', { exact: true });
+  await summary.click();
+  await dialog.getByRole('button', { name: 'Review moved files' }).click();
+  await expect(dialog.getByRole('button', { name: 'Refreshing status…' })).toBeDisabled();
+  await summary.click();
+  await summary.click();
+  await page.evaluate(() => (window as any).__center.finishMoveRead());
+  await expect(dialog.getByRole('button', { name: 'Review moved files' })).toBeEnabled();
+});
+
+test('external move status failure leaves the review open for retry', async ({ page }) => {
+  await installFileBrowser(page, false);
+  const dialog = await open(page, 'files');
+  await dialog.getByText('Move files between folders', { exact: true }).click();
+  await page.evaluate(() => {
+    const host = window as any, original = host.__TAURI_INTERNALS__.invoke;
+    let fail = true;
+    host.__TAURI_INTERNALS__.invoke = (command: string, args: unknown) => {
+      if (command === 'refresh_repository_status' && fail) { fail = false; return Promise.reject(Error('Status unavailable')); }
+      return original(command, args);
+    };
+  });
+  const review = dialog.getByRole('button', { name: 'Review moved files' });
+  await review.click();
+  await expect(dialog.getByRole('alert')).toContainText('Could not refresh the working directory');
+  await review.click();
+  await expect(dialog).toHaveCount(0);
+});
+
+test('Scalar list is opt-in and distinguishes empty results from read failure', async ({ page }) => {
+  await installFileBrowser(page);
+  await page.evaluate(() => {
+    const host = window as any, original = host.__TAURI_INTERNALS__.invoke;
+    host.__scalarReads = 0;
+    host.__TAURI_INTERNALS__.invoke = (cmd: string, args: unknown) => {
+      if (cmd !== 'list_scalar_registrations') return original(cmd, args);
+      switch (++host.__scalarReads) {
+        case 1: return Promise.resolve([]);
+        case 2: return Promise.reject(Error('Registration list unavailable'));
+        default: return Promise.resolve(['/owned/large repo']);
+      }
+    };
+  });
+  const dialog = await open(page);
+  await dialog.getByText('Scalar registrations on this device').click();
+  expect(await page.evaluate(() => (window as any).__scalarReads)).toBe(0);
+  const read = dialog.getByRole('button', { name: 'List Scalar registrations' });
+  await read.click(); await expect(dialog.getByText('0 registered paths.')).toBeVisible();
+  await read.click(); await expect(dialog.getByRole('alert')).toContainText('Registration list unavailable');
+  await read.click(); await expect(dialog.getByRole('list', { name: 'Registered Scalar paths' })).toContainText('/owned/large repo');
 });

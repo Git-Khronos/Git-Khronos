@@ -2515,3 +2515,31 @@ The [freedesktop.org desktop entry specification](https://specifications.freedes
 defines optional launcher actions. It informed the separate, process-scoped
 graphics action in the Debian desktop entry. The regular launcher and URI
 registration are unchanged. No external implementation or assets were copied.
+
+## Local text search and revision reports
+
+Git's [grep](https://git-scm.com/docs/git-grep),
+[describe](https://git-scm.com/docs/git-describe), and
+[shortlog](https://git-scm.com/docs/git-shortlog) interfaces define the
+literal text, tagged revision and author-count workflows. UI, validation,
+output handling and fixtures were independently implemented; no code copied.
+
+Git's [garbage collection](https://git-scm.com/docs/git-gc) and
+[backfill](https://git-scm.com/docs/git-backfill) manuals define the
+non-pruning collection options and reachable promised-blob download scope.
+
+The [Git notes manual](https://git-scm.com/docs/git-notes) defines the
+notes reference and fanout object layout used for local annotations. Tests
+read independently created annotations with Git and edit Git-created notes.
+
+The [Git mv manual](https://git-scm.com/docs/git-mv) defines working-file
+movement plus staging. Khronos independently preserves the prior index blob,
+moves without replacement, and refuses unverifiable targets.
+
+
+## History simulation and Scalar inspection
+
+The [Git history manual](https://git-scm.com/docs/git-history) defines
+dry-run and ref-update modes. The [Scalar manual](https://git-scm.com/docs/scalar)
+describes the local enlistment list. A disposable global Git config and
+`scalar list` verified registration lookup behavior. No upstream code copied.
