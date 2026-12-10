@@ -32,7 +32,13 @@ export interface MergePreviewDialogRequest {
             <option [value]="branch.reference" [selected]="target() === branch.reference">{{ branch.label }}</option>
           }
         </select>
-        <p>Requires Git 2.39 or newer. Uses default Git merge settings and committed attributes. Custom merge drivers, shallow histories and partial clones require a separate review.</p>
+        <div class="direction">
+          <p aria-live="polite">@if (source() === target() && source()) { Choose two different branches. }
+            @else if (canPreview()) { Preview changes from <strong>{{ sourceLabel() }}</strong> into <strong>{{ targetLabel() }}</strong>. }
+            @else { Choose a source and a target to preview the merge. }</p>
+          <button type="button" [disabled]="!canPreview() || busy()" (click)="swapDirection()">Swap branches</button>
+        </div>
+        <details><summary>Preview limits and Git requirements</summary><p>Requires Git 2.39 or newer. Uses default Git merge settings and committed attributes. Custom merge drivers, shallow histories and partial clones require a separate review.</p></details>
         @if (error()) { <p role="alert" tabindex="-1">{{ error() }}</p> }
         @if (stale()) { <p role="status">References changed; this preview is invalid. Refresh the repository and request a new preview.</p> }
         @if (visibleResult(); as result) {
@@ -40,7 +46,7 @@ export interface MergePreviewDialogRequest {
           <dl><dt>Source: {{ result.request.source }}</dt><dd>{{ result.request.sourceOid }}</dd>
             <dt>Target: {{ result.request.target }}</dt><dd>{{ result.request.targetOid }}</dd></dl>
           @if (result.conflictedPaths.length) {
-            <p>{{ result.conflictedPaths.length }} conflicted paths</p>
+            <p>{{ result.conflictedPaths.length }} conflicted {{ result.conflictedPaths.length === 1 ? 'path' : 'paths' }}</p>
             <ul aria-label="Predicted conflicted paths">@for (path of result.conflictedPaths; track path) { <li><code>{{ path }}</code></li> }</ul>
           } @else if (!result.clean) { <p>Git reported a conflict without individual conflicted path records.</p> }
           <p>This result applies to the displayed commits. A clean preview does not guarantee that a later merge, custom strategy or uncommitted work will succeed.</p>
@@ -63,6 +69,9 @@ export interface MergePreviewDialogRequest {
     footer { margin-top: 18px; } h2 { font-size: 18px; margin: 0; }
     p, li, dt, dd { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
     dd { margin: 4px 0 12px; font-family: monospace; } li { white-space: pre-wrap; }
+    .direction { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 12px 0; }
+    .direction p { margin: 0; min-width: 0; } summary { cursor: pointer; font-size: 13px; }
+    summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     label { display: block; margin: 12px 0 6px; } select { box-sizing: border-box; width: 100%; min-height: 32px; }
     button, select { color: var(--text); background: var(--inspector-row); border: 1px solid var(--inspector-divider); padding: 6px 10px; }
     button { min-height: 28px; cursor: pointer; } button:disabled { opacity: .5; cursor: default; }
@@ -92,6 +101,8 @@ export class MergePreviewDialogComponent implements OnDestroy {
     }
     return branches;
   });
+  readonly sourceLabel = computed(() => this.branches().find(branch => branch.reference === this.source())?.label);
+  readonly targetLabel = computed(() => this.branches().find(branch => branch.reference === this.target())?.label);
   readonly canPreview = computed(() => this.source() !== this.target() && !!this.selectedOid(this.source()) && !!this.selectedOid(this.target()));
   readonly stale = computed(() => {
     const request = this.result()?.request;
@@ -117,6 +128,12 @@ export class MergePreviewDialogComponent implements OnDestroy {
   selectedOid(reference: string): string | null { return this.branches().find(branch => branch.reference === reference)?.oid ?? null; }
   choose(which: 'source' | 'target', reference: string): void {
     this[which].set(reference); this.result.set(null); this.error.set('');
+  }
+  swapDirection(): void {
+    if (this.busy() || !this.canPreview()) return;
+    const source = this.source();
+    this.choose('source', this.target());
+    this.choose('target', source);
   }
   async preview(): Promise<void> {
     if (!this.canPreview() || this.busy() || this.git.busy()) return;
@@ -181,7 +198,7 @@ export class MergePreviewDialogComponent implements OnDestroy {
   handleKey(event: KeyboardEvent): void {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); this.close(); return; }
     if (event.key !== 'Tab') return;
-    const controls = [...this.dialog()!.nativeElement.querySelectorAll<HTMLElement>('button:not(:disabled), select:not(:disabled)')];
+    const controls = [...this.dialog()!.nativeElement.querySelectorAll<HTMLElement>('button:not(:disabled), select:not(:disabled), summary')];
     const index = controls.indexOf(document.activeElement as HTMLElement);
     event.preventDefault(); event.stopPropagation();
     controls[event.shiftKey ? (index <= 0 ? controls.length - 1 : index - 1) : (index + 1) % controls.length]?.focus();

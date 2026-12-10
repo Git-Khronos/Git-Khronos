@@ -32,6 +32,7 @@ async function installBackend(page: Page, comparison: Comparison | 'error' | 'de
           };
         }
         if (command === 'preview_merge') {
+          if (host.__failPreviewOnce) { host.__failPreviewOnce = false; throw new Error('Temporary preview failure'); }
           return { clean: false, conflictedPaths: ['src/app.ts'], files: [], messages: [] };
         }
         if (command === 'checkout_branch') {
@@ -142,12 +143,26 @@ test('recommends merge for diverged branches and warns before rebasing pushed co
   expect(await calls(page, 'preview_merge')).toHaveLength(1);
 
   await dialog.getByRole('radio', { name: /Rebase main onto release/ }).check();
+  await expect(dialog.getByRole('list', { name: 'Files expected to conflict' })).toHaveCount(0);
+  await expect(dialog).toContainText('A merge preview cannot predict every replay conflict');
   await expect(dialog.getByRole('note')).toContainText('1 of the commits being replayed is already pushed');
   await expect(dialog.getByRole('button', { name: 'Pick, reorder or squash commits first…' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Rebase main onto release', exact: true }).click();
   await expect.poll(() => calls(page, 'integrate_branch')).toEqual([
     { command: 'integrate_branch', args: expect.objectContaining({ name: 'release', strategy: 'rebase' }) },
   ]);
+});
+
+test('a failed conflict check can retry without starting the integration', async ({ page }) => {
+  await installBackend(page, { incomingCount: 2, outgoingCount: 1, outgoingPublished: 0 });
+  await page.evaluate(() => (window as any).__failPreviewOnce = true);
+  const dialog = await openFromBranchMenu(page, 'release');
+  await dialog.getByRole('button', { name: 'Check for conflicts' }).click();
+  await expect(dialog).toContainText('Temporary preview failure');
+  await dialog.getByRole('button', { name: 'Retry conflict check' }).click();
+  await expect(dialog.getByRole('list', { name: 'Files expected to conflict' })).toContainText('src/app.ts');
+  expect(await calls(page, 'preview_merge')).toHaveLength(2);
+  expect(await calls(page, 'integrate_branch')).toEqual([]);
 });
 
 test('says when there is nothing to bring in and offers only Close', async ({ page }) => {

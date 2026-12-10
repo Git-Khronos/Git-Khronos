@@ -805,7 +805,7 @@ currently cover reset; broader destructive-operation capture is still in progres
 from the Command Palette. Choose the source branch and the target it would merge
 into, then request the preview explicitly. The branch context menu defaults to
 merging the selected branch into the current checkout, matching the merge action.
-The command palette defaults to the current branch as source. The result lists the exact commit IDs
+The command palette defaults to the current branch as source. **Swap branches** reverses the direction and clears the old result without running Git. The result lists the exact commit IDs
 and conflicted paths; Git can also report conflicts without individual path
 records. Changed or deleted references invalidate the visible result.
 HEAD, index, references, working files and the repository's object database stay
@@ -813,7 +813,7 @@ unchanged: merge objects are generated in a private temporary bare repository
 and removed afterward. Cancellation or closing the dialog discards pending
 results. Switching repositories closes and cancels the preview.
 
-This feature requires Git 2.43 or newer for explicit committed-attribute lookup.
+This feature requires Git 2.39 or newer. From Git 2.43 it uses explicit committed-attribute lookup; earlier supported versions read bounded copies of the target’s committed attribute files in isolated storage.
 It compares committed local or remote-tracking tips, without fetching. It
 excludes uncommitted edits and uses default Git merge settings with committed
 attributes, without copying repository-specific merge options or external
@@ -825,6 +825,7 @@ If a merge stops with conflicts, open **Conflicted Files** in the Work in
 Progress view and select **Merge Tool** beside a file. Use **Take Current**
 to keep the checked-out branch’s side, **Take Incoming** to keep the branch
 being merged, or edit the text and choose **Save Output & Mark Resolved**.
+For text with recognizable conflict markers, **Next unresolved block** selects a block in the draft. Choose **Current**, **Incoming**, or **Both (current first)** to change just that block. Open **Common ancestor** to inspect the available base. These choices do not stage the file. If markers remain, saving stages the output as written; incomplete markers can be edited manually.
 After a successful resolution, keyboard focus moves to a remaining visible
 conflict or to **Staged Files** if none remain. No merge is continued automatically.
 After resolving every conflicted file, open the Command Palette and choose
@@ -843,8 +844,7 @@ file; a staging failure explicitly reports that the file was saved but remains
 unresolved. Complete-side actions preserve binary bytes and symlink types.
 Submodule gitlink conflicts can be resolved by selecting the reviewed Current or
 Incoming commit. Only the parent repository's gitlink is staged; the submodule
-checkout and local changes inside it are left untouched. Configured external-tool
-handoff remains unfinished.
+checkout and local changes inside it are left untouched. For a configured [external merge program](specifications/external-file-tools.md), choose **Review external merge program**. It receives private copies, not the live conflict files. Review and save its output, then explicitly stage the resolution.
 These checks do not lock out external Git processes or promise transactional
 resolution against filesystem failures.
 

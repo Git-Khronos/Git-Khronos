@@ -117,13 +117,15 @@ interface StrategyOption {
             @if (conflictResult(); as result) {
               <p role="status" [class.warning]="!result.clean">
                 @if (result.clean) { No conflicts expected for the committed changes. }
-                @else { Conflicts expected in {{ result.conflictedPaths.length || 'some' }} {{ result.conflictedPaths.length === 1 ? 'file' : 'files' }}. You will resolve them before the result is saved. }
+                @else if (result.conflictedPaths.length) { Conflicts expected in {{ result.conflictedPaths.length }} {{ result.conflictedPaths.length === 1 ? 'file' : 'files' }}. }
+                @else { Git predicts a conflict but did not identify specific files. }
               </p>
               @if (result.conflictedPaths.length) {
                 <ul aria-label="Files expected to conflict">@for (path of result.conflictedPaths; track path) { <li><code>{{ path }}</code></li> }</ul>
               }
             } @else if (conflictError(); as message) {
-              <p class="note">Conflict check unavailable: {{ message }}</p>
+              <p class="note" role="status">Conflict check unavailable: {{ message }}</p>
+              <button type="button" [disabled]="checkingConflicts() || git.busy()" (click)="checkConflicts()">Retry conflict check</button>
             } @else {
               <button type="button" [disabled]="checkingConflicts() || git.busy()" (click)="checkConflicts()">{{ checkingConflicts() ? 'Checking…' : 'Check for conflicts' }}</button>
             }
@@ -284,14 +286,16 @@ export class IntegrateBranchDialogComponent implements OnDestroy {
   });
   readonly recoveryNote = computed(() => {
     switch (this.strategy()) {
-      case 'merge': case 'rebase':
-        return 'If Git stops on a conflict, resolve the files in Changes and continue, or abort to return exactly to where you started.';
+      case 'merge':
+        return 'If the merge stops, open Conflicted Files and use Merge Tool for each file. Review the staged result, then choose Continue to create the merge commit.';
+      case 'rebase':
+        return 'Rebase replays commits one at a time. If Git stops, resolve the files for that commit and continue. A merge preview cannot predict every replay conflict.';
       case 'squash':
         return 'Nothing is committed automatically: review the staged result, then commit it or discard it.';
       default: return null;
     }
   });
-  readonly canCheckConflicts = computed(() => !this.request().workflowRebase && this.relationship() === 'diverged' && !!this.comparison()?.mergeBase && this.strategy() !== 'ff-only');
+  readonly canCheckConflicts = computed(() => !this.request().workflowRebase && this.relationship() === 'diverged' && !!this.comparison()?.mergeBase && (this.strategy() === 'merge' || this.strategy() === 'squash'));
   readonly workflowOption = computed(() => this.options().find(option => option.strategy === this.strategy()) ?? null);
   readonly workflowRebaseProblem = computed(() => {
     const request = this.request();
@@ -380,7 +384,7 @@ export class IntegrateBranchDialogComponent implements OnDestroy {
 
   async checkConflicts(): Promise<void> {
     const comparison = this.comparison();
-    if (!comparison || this.checkingConflicts()) return;
+    if (!comparison || !this.canCheckConflicts() || this.checkingConflicts() || this.git.busy()) return;
     const token = this.comparisonToken;
     const repositoryId = this.request().repositoryId;
     this.checkingConflicts.set(true);

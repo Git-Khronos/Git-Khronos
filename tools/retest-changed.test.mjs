@@ -154,6 +154,15 @@ test('release staging example edits run the Rust example tests without browser t
   assert.doesNotMatch(plan, /desktop:check|desktop:e2e|"desktop:test"|publish-signed-debian/);
 });
 
+test('conflict block parsing changes select its unit and resolution UI tests', t => {
+  const f = fixture(t);
+  f.write('apps/desktop/src/app/conflict-blocks.ts');
+  f.write('apps/desktop/src/app/conflict-blocks.spec.ts');
+  const plan = f.run();
+  assert.match(plan, /"desktop:renderer-unit-test:focused".*conflict-blocks[.]spec[.]ts/);
+  assert.match(plan, /"desktop:e2e:merge-conflicts"/);
+});
+
 test('update shortcut edits select the presenter unit test and updater browser profile', t => {
   const f = fixture(t);
   f.write('apps/desktop/src/app/application-update-shortcut.ts');

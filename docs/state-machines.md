@@ -2391,6 +2391,7 @@ specs and the compile-only contract typecheck are not runtime modules.
 | `F08`, `F09` | `app/history-search.service`, `app/history-search-focus` | — |
 | `F18` | `app/discard-recovery-display` | — |
 | `F15` | `app/rebase-autosquash` | — |
+| `F16` | `app/conflict-blocks` | — |
 | `F19` | `app/pull-strategy`, `app/remote-order` | — |
 | `F24` | `app/submodule-findings` | — |
 | `F25` | `app/lfs-checkout-summary` | — |

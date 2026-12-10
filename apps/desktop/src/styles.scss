@@ -830,9 +830,9 @@ code, kbd { font-family: var(--font-mono); }
 .rebase-progress button { padding: 4px 7px; border: 1px solid #65504a; border-radius: 3px; background: #493637; color: #d7c2b8; font-size: 12px; }
 .rebase-progress button.continue { border-color: #4e8e7d; background: #397463; color: white; }
 .rebase-progress button:disabled { opacity: .4; }
-.merge-progress { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 35px; padding: 4px 8px; border-bottom: 1px solid #446779; background: #243440; }
+.merge-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 35px; padding: 4px 8px; border-bottom: 1px solid #446779; background: #243440; }
 .merge-progress > span { display: flex; align-items: center; gap: 6px; color: #73c4e6; font-size: 12px; letter-spacing: .04em; }
-.merge-progress > small { overflow: hidden; color: #a7bfca; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.merge-progress > small { flex: 1 1 16ch; min-width: 0; overflow-wrap: anywhere; color: #a7bfca; font-size: 12px; }
 .merge-progress > div { display: flex; gap: 5px; }
 .merge-progress button { padding: 4px 8px; border: 1px solid #506774; border-radius: 3px; background: #304653; color: #c6d8df; font-size: 12px; }
 .merge-progress button.continue { border-color: #4e8e7d; background: #397463; color: white; }

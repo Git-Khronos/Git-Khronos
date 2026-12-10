@@ -1,6 +1,7 @@
-import { afterNextRender, ChangeDetectionStrategy, Component, ElementRef, inject, input, linkedSignal, output, viewChild } from '@angular/core';
+import { afterNextRender, ChangeDetectionStrategy, Component, computed, ElementRef, inject, input, linkedSignal, output, viewChild } from '@angular/core';
 import type { ConflictDetails } from '@git-khronos/contracts';
 import { BackgroundOperationWarningsComponent } from './background-operation-warnings.component';
+import { keepConflictBlock, scanConflictBlocks, type BlockSide, type ConflictBlock } from './conflict-blocks';
 import { GitKhronosService } from './git-khronos.service';
 import { IconComponent } from './icon.component';
 import { TextValueDirective } from './text-value.directive';
@@ -33,6 +34,38 @@ export class ConflictEditorComponent {
   });
   private draftCopyRequest = 0;
   private readonly closeButton = viewChild<ElementRef<HTMLButtonElement>>('closeButton');
+
+  private readonly outputField = viewChild<ElementRef<HTMLTextAreaElement>>('outputField');
+  protected readonly baseExpanded = linkedSignal({ source: this.details, computation: () => false });
+  private readonly blockIndex = linkedSignal({ source: this.details, computation: () => 0 });
+  protected readonly scanned = computed(() => scanConflictBlocks(this.draft()));
+  protected readonly activeIndex = computed(() => Math.min(this.blockIndex(), this.scanned().blocks.length - 1));
+  protected readonly activeBlock = computed(() => this.scanned().blocks[this.activeIndex()]);
+  protected readonly blockDisabled = computed(() => this.git.busy() || !this.git.conflictReviewCurrent() || this.suspended());
+
+  protected nextBlock(): void {
+    const blocks = this.scanned().blocks;
+    if (!blocks.length || this.blockDisabled() || !this.ownsDetails()(this.details())) return;
+    const index = (this.activeIndex() + 1) % blocks.length;
+    this.blockIndex.set(index);
+    const field = this.outputField()?.nativeElement;
+    if (!field) return;
+    const { start, end } = blocks[index];
+    const draft = this.draft();
+    // Textarea selection offsets normalize CRLF to LF, unlike the stored draft.
+    const normalized = (offset: number) => draft.slice(0, offset).replace(/\r\n/g, '\n').length;
+    field.focus();
+    field.setSelectionRange(normalized(start), normalized(end));
+  }
+
+  protected keepBlock(conflict: ConflictDetails, block: ConflictBlock, side: BlockSide): void {
+    if (this.blockDisabled() || !this.ownsDetails()(conflict) || !conflict.editable || conflict.truncated ||
+        conflict.submodule || conflict.binary || block !== this.activeBlock()) return;
+    const next = keepConflictBlock(this.draft(), block, side);
+    this.blockIndex.set(this.activeIndex() % Math.max(1, this.scanned().blocks.length - 1));
+    this.act(conflict, { kind: 'edit', value: next });
+    this.outputField()?.nativeElement.focus();
+  }
 
   constructor() {
     afterNextRender(() => {

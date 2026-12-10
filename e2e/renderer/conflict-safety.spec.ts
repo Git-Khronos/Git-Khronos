@@ -42,7 +42,18 @@ test('conflicts block bulk index actions without blocking staging a different fi
   expect(await indexCalls()).toEqual([{ command: 'stage_path', args: { repoId: 'browser-preview', path: 'working.txt' } }]);
 });
 
-async function openConflict(page: Page, options: { stale?: boolean; rebase?: boolean; truncated?: boolean; deleted?: boolean; submodule?: boolean; remaining?: boolean } = {}): Promise<void> {
+interface ConflictFixtureOptions {
+  stale?: boolean;
+  rebase?: boolean;
+  truncated?: boolean;
+  deleted?: boolean;
+  submodule?: boolean;
+  remaining?: boolean;
+  ancestor?: string | null;
+  output?: string;
+}
+
+async function openConflict(page: Page, options: ConflictFixtureOptions = {}): Promise<void> {
   await page.goto('/');
   await expect(page.locator('#unstaged-files-list')).toBeVisible();
   await page.evaluate((options) => {
@@ -56,10 +67,11 @@ async function openConflict(page: Page, options: { stale?: boolean; rebase?: boo
       entries: [{ path: 'shared.txt', originalPath: null, indexStatus: 'U', worktreeStatus: 'U', conflicted: true }, ...remaining],
     };
     const details: ConflictDetails = {
-      path: 'shared.txt', ancestor: options.submodule ? 'Submodule commit aaaaaaaaaa\n' : 'base\n',
+      path: 'shared.txt', ancestor: options.submodule ? 'Submodule commit aaaaaaaaaa\n'
+        : options.ancestor === undefined ? 'base\n' : options.ancestor,
       current: options.submodule ? 'Submodule commit bbbbbbbbbb\n' : 'current\n',
       incoming: options.deleted ? null : options.submodule ? 'Submodule commit cccccccccc\n' : 'incoming\n',
-      output: options.submodule ? null : 'working conflict\n',
+      output: options.submodule ? null : options.output ?? 'working conflict\n',
       binary: false, truncated: !!options.truncated, editable: !options.truncated && !options.submodule,
       state: 'native-reviewed-state', currentExists: true, incomingExists: !options.deleted,
       submodule: !!options.submodule,
@@ -300,4 +312,95 @@ test('keeps pending reload visible and never reopens a dismissed conflict', asyn
   await page.evaluate(() => (window as any).__conflictTest.release());
   await expect.poll(() => page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).git.busy())).toBe(false);
   await expect(dialog).toHaveCount(0);
+});
+
+const firstBlock = '<<<<<<< HEAD\nours A\n=======\ntheirs A\n>>>>>>> topic\n';
+const secondBlock = '<<<<<<< HEAD\nours B\n||||||| common\nbase B\n=======\ntheirs B\n>>>>>>> topic\n';
+const twoBlockDraft = 'preamble\n' + firstBlock + 'between\n' + secondBlock + 'epilogue\n';
+
+const resolveCalls = (page: Page) => page.evaluate(() => (window as any).__conflictTest.calls.filter(
+  (call: { command: string }) => call.command === 'resolve_conflict'));
+
+test('navigates unresolved blocks and combines only the selected block without staging', async ({ page }) => {
+  await openConflict(page, { output: twoBlockDraft });
+  const dialog = page.getByRole('dialog', { name: 'Merge conflict editor' });
+  const output = dialog.getByRole('textbox', { name: 'Resolved output for shared.txt' });
+  const next = dialog.getByRole('button', { name: 'Next unresolved block' });
+  await expect(dialog).toContainText('Block 1 of 2');
+  await next.focus();
+  await next.press('Enter');
+  await expect(output).toBeFocused();
+  await expect(dialog).toContainText('Block 2 of 2');
+  const selected = await output.evaluate((element: HTMLTextAreaElement) =>
+    element.value.slice(element.selectionStart, element.selectionEnd));
+  expect(selected).toContain('ours B');
+  expect(selected).not.toContain('ours A');
+  const both = dialog.getByRole('button', { name: 'Keep both for this block' });
+  await both.focus();
+  await both.press('Enter');
+  await expect(output).toBeFocused();
+  await expect(output).toHaveValue('preamble\n' + firstBlock + 'between\nours B\ntheirs B\nepilogue\n');
+  await expect(dialog).toContainText('Block 1 of 1');
+  await dialog.getByRole('button', { name: 'Keep incoming block' }).click();
+  const resolved = 'preamble\ntheirs A\nbetween\nours B\ntheirs B\nepilogue\n';
+  await expect(output).toHaveValue(resolved);
+  expect(await resolveCalls(page)).toEqual([]);
+  await dialog.getByRole('button', { name: 'Save Output & Mark Resolved' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await resolveCalls(page)).toEqual([{ command: 'resolve_conflict', args: {
+    repoId: 'browser-preview', path: 'shared.txt', resolution: 'output', output: resolved, expectedState: 'native-reviewed-state',
+  } }]);
+});
+
+test('common ancestor is a keyboard-accessible read-only reference distinct from the draft', async ({ page }) => {
+  await openConflict(page, { ancestor: 'ancestor only\n', output: firstBlock });
+  const dialog = page.getByRole('dialog', { name: 'Merge conflict editor' });
+  const base = dialog.getByRole('button', { name: 'Common ancestor' });
+  const text = dialog.getByText('ancestor only', { exact: true });
+  await expect(base).toHaveAttribute('aria-expanded', 'false');
+  await expect(text).toBeHidden();
+  // Traverse the dialog trap rather than tabbing from a programmatically focused disclosure.
+  for (let i = 0; i < 20 && !await base.evaluate(el => el === document.activeElement); i++) {
+    await page.keyboard.press('Tab');
+  }
+  await expect(base).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(base).toHaveAttribute('aria-expanded', 'true');
+  await expect(text).toBeVisible();
+  await expect(dialog.getByRole('textbox')).toHaveValue(firstBlock);
+  await page.keyboard.press('Space');
+  await expect(text).toBeHidden();
+  await dialog.getByRole('button', { name: 'Keep current block' }).click();
+  await expect(dialog.getByRole('textbox')).toHaveValue('ours A\n');
+  expect(await resolveCalls(page)).toEqual([]);
+});
+
+for (const ancestor of ['', null]) {
+  test(`distinguishes an ${ancestor === null ? 'absent' : 'empty'} ancestor from an editable draft`, async ({ page }) => {
+    await openConflict(page, { ancestor });
+    const dialog = page.getByRole('dialog', { name: 'Merge conflict editor' });
+    const base = dialog.getByRole('button', { name: 'Common ancestor' });
+    if (ancestor === null) {
+      await expect(base).toHaveCount(0);
+    } else {
+      await base.click();
+      await expect(dialog.getByText('Empty base file', { exact: true })).toBeVisible();
+    }
+    await expect(dialog.getByRole('textbox')).toHaveValue('working conflict\n');
+    expect(await resolveCalls(page)).toEqual([]);
+  });
+}
+
+test('manual draft edits invalidate old block choices without changing the file', async ({ page }) => {
+  await openConflict(page, { output: twoBlockDraft });
+  const dialog = page.getByRole('dialog', { name: 'Merge conflict editor' });
+  const output = dialog.getByRole('textbox');
+  const current = dialog.getByRole('button', { name: 'Keep current block' });
+  await expect(current).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Next unresolved block' }).click();
+  await output.fill('prefix\n<<<<<<< HEAD\nthis block is unfinished\n');
+  await expect(current.filter({ visible: true }).and(dialog.locator(':enabled'))).toHaveCount(0);
+  await expect(output).toHaveValue('prefix\n<<<<<<< HEAD\nthis block is unfinished\n');
+  await expect(output).toBeEditable();
+  expect(await resolveCalls(page)).toEqual([]);
 });

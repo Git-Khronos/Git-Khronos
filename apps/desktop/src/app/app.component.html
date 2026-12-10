@@ -984,8 +984,8 @@
         }
         @if (operationState.mergeInProgress) {
           <div class="merge-progress" role="status" aria-label="Git merge in progress">
-            <span><gk-icon name="merge" [size]="13" /><strong>MERGE IN PROGRESS</strong></span>
-            <small>{{ repo.status.conflicted ? repo.status.conflicted + ' conflicted file(s) need resolution' : 'Review the staged changes, then continue to commit the merge' }}</small>
+            <span><gk-icon name="merge" [size]="13" /><strong>Merge in progress</strong></span>
+            <small>@if (repo.status.branch) { Into <b>{{ repo.status.branch }}</b> · }{{ repo.status.conflicted ? 'Resolve ' + repo.status.conflicted + (repo.status.conflicted === 1 ? ' file' : ' files') + ' before continuing.' : 'Review staged changes, then continue to create the merge commit.' }}</small>
             <div><button type="button" aria-label="Abort Merge" title="Stop the merge. Conflict resolutions made during it may be lost." [disabled]="git.busy()" (click)="controlMerge('abort')">Abort</button><button class="continue" type="button" [disabled]="git.busy() || !!repo.status.conflicted" (click)="controlMerge('continue')">Continue</button></div>
           </div>
         }

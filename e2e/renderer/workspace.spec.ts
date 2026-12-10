@@ -4549,7 +4549,7 @@ test('keeps conflicted merge recovery visible until it is completed or aborted',
   await expect(page.locator('.commit-row').first()).toBeVisible();
 
   const progress = page.getByRole('status', { name: 'Git merge in progress' });
-  await expect(progress).toContainText('1 conflicted file(s) need resolution');
+  await expect(progress).toContainText('Resolve 1 file before continuing.');
   await expect(progress.getByRole('button', { name: 'Continue' })).toBeDisabled();
   await expect(page.getByText('Conflicted Files (1)')).toBeVisible();
   await expect(page.locator('.wip-nav > b')).toHaveText('4');

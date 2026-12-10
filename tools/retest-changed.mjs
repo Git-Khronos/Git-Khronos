@@ -32,6 +32,7 @@ const profiles = [
 ];
 const prefix = 'apps/desktop/src/app/';
 const rendererSourceChecks = [
+  [/^conflict-blocks\.ts$/, 'merge-conflicts', 'conflict-blocks.spec.ts'],
   [/^markdown-preview(?:\.component|\.worker)?\.ts$/, 'editor', 'markdown-preview.spec.ts'],
   [/^application-updates\.service\.ts$/, 'updates', 'application-updates.service.spec.ts'],
   [/^application-update-shortcut\.ts$/, 'updates', 'application-update-shortcut.spec.ts'],
@@ -41,7 +42,7 @@ const rendererSourceChecks = [
 const rendererFixtureSpecs = new Map([
   ['e2e/renderer/history-search-fixture.ts', ['file-action-menu', 'history-search']],
   ['e2e/renderer/preview-repository-ready.ts', [
-    'branch-rename-scope', 'branch-workflows', 'commit-action-menu', 'commit-edit', 'confirmation-keyboard', 'header-identity-lifecycle', 'history-review-loading', 'lfs-tracking', 'mainline-replay', 'operation-recovery',
+    'branch-rename-scope', 'branch-workflows', 'commit-action-menu', 'commit-edit', 'confirmation-keyboard', 'header-identity-lifecycle', 'history-review-loading', 'lfs-tracking', 'mainline-replay', 'merge-preview', 'operation-recovery',
     'ordered-revert', 'rebase-split', 'repository-confirmation-scope', 'stash-action-lifecycle', 'stash-delete-lifecycle', 'stash-review-scope',
     'deferred-action-scope', 'reference-action-scope', 'reference-actions', 'workspace-center', 'worktree-registration',
   ]],

@@ -33,6 +33,12 @@
     } @else if (!git.conflictReviewCurrent() && !git.busy()) {
       <p class="merge-warning">Reload this conflict before applying a resolution. Your draft is still here.</p>
     }
+    @if (!conflict.binary && !conflict.submodule && conflict.ancestor !== null) {
+      <button type="button" class="base-toggle" [attr.aria-expanded]="baseExpanded()" (click)="baseExpanded.set(!baseExpanded())">Common ancestor</button>
+      @if (baseExpanded()) {
+        <pre class="base-preview" aria-label="Common ancestor contents">{{ conflict.ancestor || 'Empty base file' }}</pre>
+      }
+    }
     <p class="merge-draft-copy-feedback" role="status" aria-atomic="true">{{ copyFeedback() }}</p>
     @if (git.error()) { <p class="merge-warning" role="alert" tabindex="-1">{{ git.error() }}</p> }
     @if (conflict.submodule) { <p class="merge-warning">Choose which recorded submodule commit the parent repository should keep. The checked-out submodule directory and any local changes inside it stay untouched.</p> }
@@ -63,18 +69,35 @@
         <header><span>OUTPUT</span><small>{{ conflict.editable ? 'Edit the final file' : 'Read-only preview' }}</small>
           @if (conflict.editable) { <button type="button" (click)="copyDraft(conflict)">Copy draft</button> }
         </header>
-        <textarea aria-label="Resolved output for {{ conflict.path }}" spellcheck="false" [readOnly]="!conflict.editable || git.busy()" [gkTextValue]="draft()" (gkTextValueChange)="act(conflict, { kind: 'edit', value: $event })"></textarea>
+        @if (conflict.editable && !conflict.truncated) {
+          @if (activeBlock(); as block) {
+            <div class="block-tools" role="group" aria-label="Edit one conflict block in the draft">
+              <strong role="status">Block {{ activeIndex() + 1 }} of {{ scanned().blocks.length }} · lines {{ block.firstLine }}–{{ block.lastLine }}</strong>
+              <button type="button" [disabled]="blockDisabled()" (click)="nextBlock()">Next unresolved block</button>
+              <button type="button" aria-label="Keep current block" [disabled]="blockDisabled()" (click)="keepBlock(conflict, block, 'current')">Current</button>
+              <button type="button" aria-label="Keep incoming block" [disabled]="blockDisabled()" (click)="keepBlock(conflict, block, 'incoming')">Incoming</button>
+              <button type="button" aria-label="Keep both for this block" [disabled]="blockDisabled()" title="Keep current text followed by incoming text" (click)="keepBlock(conflict, block, 'both')">Both (current first)</button>
+            </div>
+          } @else if (scanned().incomplete) {
+            <small class="block-hint">Incomplete or ambiguous conflict markers. Edit the draft manually.</small>
+          }
+        }
+        <textarea #outputField aria-label="Resolved output for {{ conflict.path }}" spellcheck="false" [readOnly]="!conflict.editable || git.busy()" [gkTextValue]="draft()" (gkTextValueChange)="act(conflict, { kind: 'edit', value: $event })"></textarea>
       </section>
       @if (conflict.truncated) { <div class="merge-warning">This preview was truncated at 256 KB. Text saving is disabled to prevent data loss.</div> }
       @if (!conflict.editable && !conflict.truncated) { <div class="merge-warning">This file type cannot be saved as text. Choose a complete side, or resolve it with Git.</div> }
     }
     </div>
     <footer>
-      <span>{{ conflict.submodule ? 'Only the selected gitlink is staged' : !conflict.editable ? 'Choose the version to keep' : 'Saving stages the file as resolved' }}</span>
+      @if (conflict.editable && (scanned().blocks.length || scanned().incomplete)) {
+        <span id="merge-save-note" class="marker-warning">Conflict markers remain. Saving will stage them as written.</span>
+      } @else {
+      <span id="merge-save-note">{{ conflict.submodule ? 'Only the selected gitlink is staged' : !conflict.editable ? 'Choose the version to keep' : 'Saving stages the file as resolved' }}</span>
+      }
       <button type="button" title="Reload the latest conflict; replace unsaved editor output" (click)="act(conflict, { kind: 'reload' })" [disabled]="git.busy()">Reload conflict</button>
       <button type="button" (click)="act(conflict, { kind: 'resolve', side: 'current' })" [disabled]="git.busy() || !git.conflictReviewCurrent()">{{ !conflict.currentExists ? 'Accept current deletion' : conflict.submodule ? 'Keep Current Commit' : 'Take Current' }}</button>
       <button type="button" (click)="act(conflict, { kind: 'resolve', side: 'incoming' })" [disabled]="git.busy() || !git.conflictReviewCurrent()">{{ !conflict.incomingExists ? 'Accept incoming deletion' : conflict.submodule ? 'Keep Incoming Commit' : 'Take Incoming' }}</button>
-      @if (conflict.editable) { <button class="primary" type="button" (click)="act(conflict, { kind: 'resolve', side: 'output' })" [disabled]="git.busy() || !git.conflictReviewCurrent()">Save Output &amp; Mark Resolved</button> }
+      @if (conflict.editable) { <button class="primary" type="button" aria-describedby="merge-save-note" (click)="act(conflict, { kind: 'resolve', side: 'output' })" [disabled]="git.busy() || !git.conflictReviewCurrent()">Save Output &amp; Mark Resolved</button> }
     </footer>
   </section>
 </div>

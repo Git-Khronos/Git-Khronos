@@ -119,6 +119,14 @@ def conflict_navigation(driver, fixtures, report, *, verify_copy_draft=False):
 
     driver.click_scrolled_text('[title="Open Merge Tool for output.txt"]', 'output.txt', wait_for_ready=True)
     driver.wait("return document.querySelector('gk-conflict-editor textarea[aria-label=\"Resolved output for output.txt\"]')?.value.includes('side edit output.txt')")
+    draft_before = checkout_footprint(fixtures, repository, ('output.txt',))
+    driver.click_scrolled_text('gk-conflict-editor button', 'Common ancestor', wait_for_ready=True)
+    driver.wait("""return document.querySelector('gk-conflict-editor .base-preview')?.textContent === 'base output.txt\\n'""")
+    driver.activate_visible_by_key('gk-conflict-editor button[aria-label="Keep both for this block"]')
+    driver.wait("""return document.querySelector('gk-conflict-editor textarea')?.value === 'main edit output.txt\\nside edit output.txt\\n'""")
+    assert checkout_footprint(fixtures, repository, ('output.txt',)) == draft_before
+    assert (repository / '.git/MERGE_HEAD').read_bytes() == merge_head
+    report['scenarios'].append('native-common-ancestor-and-both-block-choice-edit-only-the-draft')
     driver.script("const textarea=document.querySelector('gk-conflict-editor textarea[aria-label=\"Resolved output for output.txt\"]'); if(!textarea || textarea.readOnly) throw Error('Conflict output is not editable'); textarea.value='manually reconciled output\\n'; textarea.dispatchEvent(new Event('input',{bubbles:true}));")
     if verify_copy_draft:
         copy_before = checkout_footprint(fixtures, repository, ('output.txt',))

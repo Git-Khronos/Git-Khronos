@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openPreviewRepository } from './preview-repository-ready';
 
 async function open(page: Page, keyboard = false): Promise<void> {
   const branch = page.locator('.branch-item').filter({ hasText: 'preview-target' }).first();
@@ -9,8 +10,7 @@ async function open(page: Page, keyboard = false): Promise<void> {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/');
-  await expect(page.locator('.branch-item').first()).toBeVisible();
+  await openPreviewRepository(page, page.locator('.branch-item').first());
   await page.evaluate(() => {
     const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
     const git = app.git;
@@ -50,7 +50,8 @@ test.beforeEach(async ({ page }) => {
 test('explicit preview sends exact direction and commit IDs without starting a merge', async ({ page }) => {
   await open(page);
   const dialog = page.getByRole('dialog', { name: 'Preview merge conflicts', exact: true });
-  await expect(dialog).toContainText('Requires Git 2.39 or newer');
+  await dialog.getByText('Preview limits and Git requirements').click();
+  await expect(dialog.getByText(/Requires Git 2.39 or newer/)).toBeVisible();
   await expect(dialog.getByLabel('Merge source branch')).toHaveValue('refs/heads/preview-target');
   await expect(dialog.getByLabel('Into target branch')).toHaveValue('refs/heads/preview-source');
   expect(await page.evaluate(() => (window as any).__mergePreview.calls.filter((x: any) => x.command === 'preview_merge'))).toHaveLength(0);
@@ -66,6 +67,28 @@ test('explicit preview sends exact direction and commit IDs without starting a m
   expect(calls.every((x: any) => ['preview_merge', 'refresh_repository_status', 'refresh_repository_metadata', 'working_tree_change_summary'].includes(x.command))).toBe(true);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.getByLabel('Commit summary', { exact: true })).toHaveValue('Retained draft');
+});
+
+test('swapping direction discards the old report and waits for explicit preview', async ({ page }) => {
+  await open(page);
+  const dialog = page.getByRole('dialog', { name: 'Preview merge conflicts' });
+  const preview = dialog.getByRole('button', { name: 'Preview conflicts' });
+  const swap = dialog.getByRole('button', { name: 'Swap branches' });
+  await preview.click();
+  await expect(dialog).toContainText('No conflicts reported');
+  await swap.focus(); await swap.press('Enter');
+  await expect(dialog).not.toContainText('No conflicts reported');
+  await expect(dialog.getByLabel('Merge source branch')).toHaveValue('refs/heads/preview-source');
+  await expect(dialog.getByLabel('Into target branch')).toHaveValue('refs/heads/preview-target');
+  const requests = () => page.evaluate(() => (window as any).__mergePreview.calls.filter((x: any) => x.command === 'preview_merge').map((x: any) => x.args.request));
+  expect(await requests()).toHaveLength(1);
+  await preview.click();
+  await expect.poll(requests).toHaveLength(2);
+  expect((await requests())[1]).toEqual({ source: 'refs/heads/preview-source', target: 'refs/heads/preview-target', sourceOid: 'a'.repeat(40), targetOid: 'b'.repeat(40) });
+  await dialog.getByLabel('Into target branch').selectOption('refs/heads/preview-source');
+  await expect(dialog).toContainText('Choose two different branches');
+  await expect(preview).toBeDisabled();
+  await expect(swap).toBeDisabled();
 });
 
 test('conflicted paths and pathless conflicts remain distinct from a clean preview', async ({ page }) => {
