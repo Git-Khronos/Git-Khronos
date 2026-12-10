@@ -34,4 +34,53 @@ def milestones(phases, driver_log):
             raise ValueError(f"First {key} frame was not observed for restored PID {pid}")
         result[phase] = navigation + stamp
     result["renderer"] = observation
+    if phases.get("rendererDomCosts"):
+        result["rendererDispatchWindows"] = dispatch_windows(observation, phases["rendererDomCosts"])
     return result
+
+
+def dispatch_windows(observation, costs):
+    """Correlate optional diagnostic measurements on the renderer's own clock.
+
+    Union overlaps separately per source: nested geometry reads must not double
+    count, and a geometry read may itself occur inside a long timer gap.
+    The metrics describe recorded overlap (bounded samples), not JS/CPU time.
+    """
+    ticks = costs.get("timerDispatch")
+    if not ticks:
+        return {}
+
+    def overlap(start, end, intervals):
+        covered, cursor = 0, start
+        for left, right in sorted(intervals):
+            if left >= end:
+                break
+            left, right = max(cursor, left), min(end, right)
+            if right > left:
+                covered += right - left
+                cursor = right
+        return covered
+
+    # Marks may be missing, e.g. if another status read wins the race.
+    marks = {entry["phase"]: entry["ms"] for entry in observation["marks"]}
+    dom = None if observation["graphPresentAtInstall"] else observation.get("graphDomMs")
+    frame = None if dom is None else observation.get("graphAnimationFrameMs")
+    windows = {
+        "activationToGraphDom": (marks.get("repository-active"), dom),
+        "graphDomToFrameCallback": (dom, frame),
+        "graphFrameCallbackToStatusDispatch": (frame, marks.get("status-ipc-dispatch")),
+        "statusDispatchToReply": (marks.get("status-ipc-dispatch"), marks.get("status-ipc-ready")),
+    }
+    gaps = [(row["start"], row["end"]) for row in ticks["gaps"]]
+    reads = [(row["started"], row["started"] + row["elapsed"]) for row in costs["slow"]]
+    results = {}
+    for name, (start, end) in windows.items():
+        # No zero-duration conclusion for missing or reversed phases. Do not
+        # attribute a window when a probe was installed late or removed early.
+        if start is None or end is None or not costs["installedMs"] <= start <= end <= costs["recordedMs"]:
+            continue
+        row = {"elapsedMs": end - start, "recordedSlowReadOverlapMs": overlap(start, end, reads)}
+        if end <= ticks["lastTickMs"]:
+            row["recordedLongTimerGapOverlapMs"] = overlap(start, end, gaps)
+        results[name] = row
+    return results

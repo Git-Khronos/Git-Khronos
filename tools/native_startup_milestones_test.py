@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from native_startup_milestones import milestones
+from native_startup_milestones import dispatch_windows, milestones
 
 
 class StartupMilestonesTests(unittest.TestCase):
@@ -33,3 +33,22 @@ class StartupMilestonesTests(unittest.TestCase):
             phases = self.phases | {"rendererGraphObservation": self.phases["rendererGraphObservation"] | delta}
             with self.assertRaisesRegex(ValueError, "not observed"):
                 milestones(phases, self.log)
+
+    def test_dom_cost_windows_clip_and_union_overlapping_reads(self):
+        observation = {"marks": [{"phase": "repository-active", "ms": 100},
+                                 {"phase": "status-ipc-dispatch", "ms": 195},
+                                 {"phase": "status-ipc-ready", "ms": 250}],
+                       "graphPresentAtInstall": False, "graphDomMs": 150, "graphAnimationFrameMs": 200}
+        costs = {"installedMs": 50, "recordedMs": 300,
+                 "timerDispatch": {"lastTickMs": 240, "gaps": [{"start": 60, "end": 160}]},
+                 "slow": [{"started": 95, "elapsed": 20}, {"started": 105, "elapsed": 50}]}
+        result = dispatch_windows(observation, costs)
+        self.assertEqual(result["activationToGraphDom"], {"elapsedMs": 50, "recordedSlowReadOverlapMs": 50,
+                                                         "recordedLongTimerGapOverlapMs": 50})
+        self.assertEqual(result["graphDomToFrameCallback"]["recordedLongTimerGapOverlapMs"], 10)
+        self.assertEqual(result["graphDomToFrameCallback"]["recordedSlowReadOverlapMs"], 5)
+        self.assertNotIn("graphFrameCallbackToStatusDispatch", result)
+        self.assertNotIn("recordedLongTimerGapOverlapMs", result["statusDispatchToReply"])
+        self.assertEqual(dispatch_windows(observation, costs | {"installedMs": 260}), {})
+        self.assertEqual(dispatch_windows(observation, {}), {})
+        self.assertNotIn("activationToGraphDom", dispatch_windows(observation | {"graphPresentAtInstall": True}, costs))

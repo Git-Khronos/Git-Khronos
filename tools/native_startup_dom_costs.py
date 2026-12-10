@@ -6,6 +6,22 @@ const events = [];
 const restore = [];
 const now = performance.now.bind(performance);
 const installedMs = now();
+// Diagnostic only: a long gap between callbacks shows a missed timer
+// opportunity, not how much CPU JavaScript used or what the compositor did.
+const ticks = {periodMs: 25, thresholdMs: 50, callbackCount: 0, dropped: 0,
+  maxGapMs: 0, gaps: []};
+let lastTick = installedMs;
+const timer = setInterval(() => {
+  const end = now();
+  const elapsed = end - lastTick;
+  ticks.callbackCount++;
+  ticks.maxGapMs = Math.max(ticks.maxGapMs, elapsed);
+  if (elapsed >= ticks.thresholdMs) {
+    if (ticks.gaps.length < 64) ticks.gaps.push({start: lastTick, end});
+    else ticks.dropped++;
+  }
+  lastTick = end;
+}, ticks.periodMs);
 function measured(api, original, receiver, args) {
   const started = now();
   try { return Reflect.apply(original, receiver, args); }
@@ -60,10 +76,13 @@ document.fonts?.ready.then(onFonts);
 recordEvent('install');
 window.__ownedStartupDomCosts = () => {
   const recordedMs = now();
+  clearInterval(timer);
+  // Do not turn a partial interval after the last callback into a sample.
+  ticks.lastTickMs = lastTick;
   for (const undo of restore) undo();
   window.removeEventListener('resize', onResize);
   delete window.__ownedStartupDomCosts;
-  return {installedMs, recordedMs, entries, slow, events: events.slice()};
+  return {installedMs, recordedMs, entries, slow, events: events.slice(), timerDispatch: ticks};
 };"""
 
 FINISH = "return window.__ownedStartupDomCosts?.() ?? null;"
