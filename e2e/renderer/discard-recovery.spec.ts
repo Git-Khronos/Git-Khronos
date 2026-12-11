@@ -69,6 +69,24 @@ test('unstaged header trash previews all files even when filtered and Cancel ret
   await expect(trash).toBeFocused();
 });
 
+test('moving an individual file between lists keeps keyboard focus on its action', async ({ page }) => {
+  const stage = page.getByRole('button', { name: `Stage ${path}`, exact: true });
+  const unstage = page.getByRole('button', { name: `Unstage ${path}`, exact: true });
+  await stage.press('Enter');
+  await expect(unstage).toBeFocused();
+  await unstage.press('Enter');
+  await expect(stage).toBeFocused();
+});
+
+test('staging into a collapsed list focuses its heading without opening it', async ({ page }) => {
+  const staged = page.getByRole('button', { name: /^Staged Files/ });
+  await staged.press('Enter');
+  await expect(staged).toHaveAttribute('aria-expanded', 'false');
+  await page.getByRole('button', { name: `Stage ${path}`, exact: true }).press('Enter');
+  await expect(staged).toBeFocused();
+  await expect(staged).toHaveAttribute('aria-expanded', 'false');
+});
+
 test('the row discard action remains focused but announces when Git is busy', { tag: '@daily-driver-smoke' }, async ({ page }) => {
   const trash = page.getByRole('button', { name: `Discard changes in ${path}`, exact: true });
   const review = page.getByRole('alertdialog');

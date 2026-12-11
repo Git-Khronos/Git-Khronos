@@ -126,6 +126,19 @@ for (const order of ['discard-first', 'stage-first']) {
   });
 }
 
+test('a late staging result does not take focus back from a different control', async ({ page }) => {
+  await prepare(page);
+  await page.evaluate(() => (window as any).__fileOperation.app.closeDiffViewer());
+  await page.getByRole('button', { name: 'Stage second.txt', exact: true }).press('Enter');
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__fileOperation.finishStage)).toBe('function');
+  const filter = page.getByRole('searchbox', { name: 'Filter changed files' });
+  await filter.focus();
+  await page.evaluate(() => (window as any).__fileOperation.finishStage());
+  await expect(page.getByRole('button', { name: 'Open Activity Logs: File staged', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Unstage second.txt', exact: true })).toBeVisible();
+  await expect(filter).toBeFocused();
+});
+
 test('bulk discard reconciles a reply from a closed and reopened session', async ({ page }) => {
   await prepare(page);
   const result = await page.evaluate(async () => {

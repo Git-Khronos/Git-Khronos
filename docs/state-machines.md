@@ -472,6 +472,17 @@ the token to the native mutation. For **Delete and stage** on Windows, the
 native command also rechecks the reviewed branch (or detached state) and HEAD
 before `git rm`; two branches at the same commit are not interchangeable.
 
+### Focus after staging or unstaging one file
+
+A focused file action can disappear when the file moves between sections.
+After the existing Git operation settles, the renderer returns focus to
+that file's action if the original section restored it, or to the
+matching inverse action in the destination. If that action is not visible,
+focus goes to the destination section heading without expanding the list.
+A newer focus event or a different checkout visit cancels the handoff.
+This changes focus only; it does not initiate a second Git operation or
+turn a predicted status into an authoritative result.
+
 ### Blocked discard subset review
 
 The root owns file-action identity, preview requests and confirmation; the

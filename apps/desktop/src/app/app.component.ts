@@ -905,6 +905,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly workingTreeOptionsToggle = viewChild<ElementRef<HTMLButtonElement>>('workingTreeOptionsToggle');
   private readonly unstagedFilesList = viewChild<ElementRef<HTMLElement>>('unstagedFilesList');
   private readonly unstagedSectionHeading = viewChild<ElementRef<HTMLButtonElement>>('unstagedSectionHeading');
+  private readonly stagedSectionHeading = viewChild<ElementRef<HTMLButtonElement>>('stagedSectionHeading');
   private readonly stagedFilesList = viewChild<ElementRef<HTMLElement>>('stagedFilesList');
   private readonly unstagedFilesViewport = viewChild<WorkingTreeViewportComponent>('unstagedFilesViewport');
   private readonly stagedFilesViewport = viewChild<WorkingTreeViewportComponent>('stagedFilesViewport');
@@ -8676,11 +8677,41 @@ export class AppComponent implements OnInit, OnDestroy {
 
   protected readonly workingTreeStatusBadge = workingTreeStatusBadge;
 
-  protected toggleWorkingTreeEntryStaged(entry: WorkingTreeEntry, staged: boolean, repositoryPath: string): void {
+  protected async toggleWorkingTreeEntryStaged(entry: WorkingTreeEntry, staged: boolean, repositoryPath: string, opener: HTMLButtonElement): Promise<void> {
     const status = staged ? entry.indexStatus : entry.worktreeStatus;
     const scope = { repositoryPath, renameSource: status === 'R' ? entry.previousPath ?? null : undefined };
-    if (staged) void this.git.unstagePath(entry.path, scope);
-    else void this.git.stagePath(entry.path, scope);
+    const checkout = this.git.activeCheckoutScope();
+    const focus = document.activeElement === opener ? new AbortController() : null;
+    if (focus) document.addEventListener('focusin', () => focus.abort(), { signal: focus.signal, once: true });
+    try {
+      if (staged) await this.git.unstagePath(entry.path, scope);
+      else await this.git.stagePath(entry.path, scope);
+    } catch (error) {
+      focus?.abort();
+      throw error;
+    }
+    if (!focus || focus.signal.aborted) return;
+    afterNextRender(() => {
+      const restore = !focus.signal.aborted && !opener.isConnected && document.activeElement === document.body
+        && checkout === this.git.activeCheckoutScope();
+      focus.abort();
+      if (!restore) return;
+      const source = staged ? 'staged' : 'unstaged';
+      const destination = staged ? 'unstaged' : 'staged';
+      const find = (section: string): HTMLButtonElement | null => {
+        const list = document.getElementById(`${section}-files-list`);
+        if (!list) return null;
+        const target = list.querySelector<HTMLButtonElement>(`.stage-box[data-stage-path="${CSS.escape(entry.path)}"]`);
+        if (!target || target.disabled || target.closest('[inert]') || !target.getClientRects().length) return null;
+        const bounds = list.getBoundingClientRect();
+        const row = target.getBoundingClientRect();
+        return row.top >= bounds.top && row.bottom <= bounds.bottom ? target : null;
+      };
+      const heading = (staged ? this.unstagedSectionHeading() : this.stagedSectionHeading())?.nativeElement;
+      const fallback = heading?.getClientRects().length && !heading.closest('[inert]') ? heading : null;
+      // Prefer the original action if a refused optimistic update restored it.
+      (find(source) ?? find(destination) ?? fallback)?.focus({ preventScroll: true });
+    }, { injector: this.injector });
   }
 
   protected isUntrackedDirectory(entry: WorkingTreeEntry): boolean {
