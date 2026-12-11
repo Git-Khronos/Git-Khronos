@@ -4991,3 +4991,37 @@ evidence, not a complete native linkage or source-availability review.
 
 Exact local package, source patch, renderer output and receipts:
 `target/local-review/frontend-package-inventory-jK37Di/`.
+
+#### Positive native link origins for the same Debian candidate
+
+The local release link was replayed with
+[LLD's map and archive extraction reports](https://github.com/llvm/llvm-project/blob/main/lld/docs/ld.lld.1),
+leaving optimization and the pinned Rust toolchain unchanged. The replayed
+launcher matched the original build receipt exactly. Comparing it to the
+extracted candidate executable found one difference: the three-character
+Tauri bundle marker changed from `UNK` to `DEB`. Applying only that
+marker to a comparison copy reproduced the packaged bytes; neither the
+package nor its verified receipt was changed. The package checksum
+remained `0b57e543338727d4e6d18906262d02947640efd09428d44cdf7b8a77e95eead4`.
+
+Positive, attributable linker-map ranges resolve through Cargo dep-info
+to **165 distinct registry name/version pairs**. Every pair occurs in the
+extracted 463-package Rust notice catalog and all 165 cached crate
+archives match the release lockfile checksums. Another 298 catalog
+entries have no positive attribution in this map: keep their notices.
+ThinLTO can inline code across crates or fold identical code, and
+archive extraction alone is not proof of retained bytes. This is a
+positive cross-check, not an exhaustive linked SBOM.
+
+The same map identifies 15 Rust toolchain origins, including `std`,
+`alloc`, `compiler_builtins` and `proc_macro`. Those toolchain origins
+are outside the Cargo registry catalog. The package does not embed the
+pinned toolchain's `COPYRIGHT-library.html`; its notice coverage is a
+separate review item, along with vendored native components and
+distribution-dependent providers for the 17 ELF dynamic requirements.
+Cached archive checks establish local source identity, not public
+availability or approval of corresponding-source arrangements. Keep
+[#8](https://github.com/Git-Khronos/Git-Khronos/issues/8) open.
+
+Exact replay, compressed map, extraction trace, independent reconciliation
+and checksums: `target/local-review/native-link-inventory-OKSBLl/`.
