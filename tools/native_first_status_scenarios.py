@@ -11,6 +11,7 @@ from native_working_tree_recaps import wait_for_line_recaps
 CHECKOUT = 'first-status-checkout'
 GATE = 'first-status-gate'
 RACE_CHECKOUT = 'first-status-head-race'
+ANCHORED_RACE_CHECKOUT = 'first-status-anchored-head-race'
 
 
 def first_status_environment(fixtures):
@@ -28,6 +29,7 @@ gate={shlex.quote(str(gate))}
 case "${{2:-}}" in
   {shlex.quote(str(fixtures.root / CHECKOUT))}) ;;
   {shlex.quote(str(fixtures.root / RACE_CHECKOUT))}) gate="$gate/head-race" ;;
+  {shlex.quote(str(fixtures.root / ANCHORED_RACE_CHECKOUT))}) gate="$gate/anchored-head-race" ;;
   *) gate= ;;
 esac
 if [ "${{1:-}}" = -C ] && [ -n "$gate" ]; then
@@ -131,26 +133,30 @@ def first_status(driver, fixtures, report):
     assert not (gate / 'history-cursor-primed').exists(), 'Complete history unnecessarily primed pagination'
     report['scenarios'].append('native-complete-startup-history-does-not-prime-pagination')
     same_branch_head_race(driver, fixtures, report)
+    same_branch_head_race(driver, fixtures, report, anchored=True)
     return repo, repo_id
 
 
-def same_branch_head_race(driver, fixtures, report):
+def same_branch_head_race(driver, fixtures, report, *, anchored=False):
     # This repository is not a tab, so a watcher event cannot start a competing
     # renderer refresh. Only the explicit initial hydration owns this scan.
-    repo = fixtures.repository(RACE_CHECKOUT, commits=2)
+    repo = fixtures.repository(ANCHORED_RACE_CHECKOUT if anchored else RACE_CHECKOUT, commits=2)
     (repo / 'untracked.txt').write_text('owned untracked file\n')
     snapshot = driver.invoke('open_repository', path=str(repo))
     original = fixtures.git(repo, 'rev-parse', 'HEAD')
     assert snapshot['headOid'] == original and snapshot['status']['filesUnscanned'] is True
     branch = fixtures.git(repo, 'symbolic-ref', 'HEAD')
     tree = fixtures.git(repo, 'rev-parse', 'HEAD^{tree}')
-    gate = fixtures.root / GATE / 'head-race'
+    gate = fixtures.root / GATE / ('anchored-head-race' if anchored else 'head-race')
     gate.mkdir()
+    request = ({"repoId": snapshot["id"], "startupCheckout": {
+        "headOid": original, "branch": snapshot["status"]["branch"],
+    }} if anchored else {"repoId": snapshot["id"], "includeInitialFileStatus": True})
+    command = 'refresh_repository_status' if anchored else 'refresh_repository'
     driver.script("""window.__ownedInitialStatusRace = null;
-      window.__TAURI_INTERNALS__.invoke('refresh_repository', {
-        repoId: arguments[0], includeInitialFileStatus: true
-      }).then(value => { window.__ownedInitialStatusRace = {value}; },
-        error => { window.__ownedInitialStatusRace = {error}; });""", snapshot['id'])
+      window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1])
+        .then(value => { window.__ownedInitialStatusRace = {value}; },
+        error => { window.__ownedInitialStatusRace = {error}; });""", command, request)
     try:
         deadline = time.monotonic() + 10
         while not (gate / 'entered').is_file() and time.monotonic() < deadline:
@@ -163,11 +169,21 @@ def same_branch_head_race(driver, fixtures, report):
     finally:
         (gate / 'release').touch()
     result = driver.wait('return window.__ownedInitialStatusRace', timeout=15)
-    assert 'value' in result, result
-    value = result['value']
+    if anchored:
+        error = result.get('error')
+        assert 'value' not in result and isinstance(error, dict) and error.get('kind') == 'checkoutChangedDuringRead', result
+        assert (gate / 'scans').read_text().splitlines() == ['started'], 'Anchored read must not retry on a new HEAD'
+        assert checkout_footprint(fixtures, repo, ('untracked.txt',)) == before
+        value = driver.invoke('refresh_repository', repoId=snapshot['id'], includeInitialFileStatus=True)
+    else:
+        assert 'value' in result, result
+        value = result['value']
     assert value['headOid'] == moved and value['commits'][0]['oid'] == moved, value
     assert value['status']['branch'] == snapshot['status']['branch'], value['status']
     assert value['status']['untracked'] == 1 and not value['status'].get('filesUnscanned'), value['status']
-    assert (gate / 'scans').read_text().splitlines() == ['started', 'started'], 'Expected exactly one retry'
+    assert (gate / 'scans').read_text().splitlines() == ['started', 'started'], 'Expected exactly two complete scans'
     assert checkout_footprint(fixtures, repo, ('untracked.txt',)) == before
-    report['scenarios'].append('native-first-file-scan-retries-on-external-head-change-without-switching-branches')
+    if anchored:
+        report['scenarios'].append('native-anchored-first-status-refuses-in-flight-head-change-then-unanchored-snapshot-can-recover')
+    else:
+        report['scenarios'].append('native-first-file-scan-retries-on-external-head-change-without-switching-branches')

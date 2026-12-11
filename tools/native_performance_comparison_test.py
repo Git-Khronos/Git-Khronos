@@ -52,7 +52,7 @@ class NativePerformanceComparisonTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "timing"):
             COMPARE([first], [second])
 
-    def early_status_cohorts(self):
+    def early_status_cohorts(self, *, same_archive=False):
         cohorts = {"baseline": [], "candidate": []}
         for index, side in enumerate(("baseline", "candidate", "candidate", "baseline") * 15, 1):
             candidate = side == "candidate"
@@ -76,12 +76,12 @@ class NativePerformanceComparisonTest(unittest.TestCase):
                     trace.append(json.dumps({"event": "exit", "code": 0, "sid": sid}))
             (parent / "startup-git-trace.jsonl").write_text("\n".join(trace))
             cohorts[side].append(self.report(
-                parent / "report.json", digest=("b" if candidate else "a") * 64, performance=[],
+                parent / "report.json", digest=("b" if candidate and not same_archive else "a") * 64, performance=[],
                 platform="Linux-fixture-microsoft-WSL2", startupMilestones=rows, installedExecutable=False,
                 sessionBus={"private": True}, startupGitTrace="startup-git-trace.jsonl",
                 performanceContext={"startupOnly": True, "coldProcessRestore": True, "fixtureOrder": counts,
                                     "display": "existing-session", "backend": "wayland",
-                                    "earlyStatusExperimentRequested": True},
+                                    "earlyStatusExperimentRequested": candidate or not same_archive},
             ))
         return cohorts
 
@@ -130,6 +130,67 @@ class NativePerformanceComparisonTest(unittest.TestCase):
         trace.write_text("\n".join(trace.read_text().splitlines()[:6]))
         with self.assertRaisesRegex(ValueError, "bracket the first status"):
             COMPARE(**cohorts, qualify_early_status_wslg=True)
+
+    def test_same_archive_wslg_measures_p95_without_claiming_qualification(self):
+        cohorts = self.early_status_cohorts(same_archive=True)
+        result = COMPARE(**cohorts, compare_early_status_wslg=True)
+        self.assertEqual(result["comparisonAxis"], "GIT_KHRONOS_EXPERIMENT_EARLY_STATUS")
+        self.assertEqual(result["baselineSha256"], result["candidateSha256"])
+        self.assertNotIn("qualification", result)
+        self.assertEqual([row["commits"] for row in result["fixtures"]], [20000, 100000])
+        for row in result["fixtures"]:
+            metric = row["metrics"]["firstFileFrameMs"]
+            self.assertEqual(metric["baseline"]["p95"], 200)
+            self.assertEqual(metric["candidate"]["p95"], 150)
+            self.assertNotIn("p95Gate", metric)
+        with self.assertRaisesRegex(ValueError, "separate modes"):
+            COMPARE(**cohorts, qualify_early_status_wslg=True, compare_early_status_wslg=True)
+        with self.assertRaisesRegex(ValueError, "experiment requested"):
+            COMPARE(**cohorts, qualify_early_status_wslg=True)
+
+    def test_same_archive_wslg_rejects_mixed_modes_checksums_and_context(self):
+        cohorts = self.early_status_cohorts(same_archive=True)
+        with self.assertRaisesRegex(ValueError, "balanced"):
+            COMPARE(cohorts["baseline"][:28], cohorts["candidate"][:28], compare_early_status_wslg=True)
+        receipt = cohorts["baseline"][0]
+        original = receipt.read_text()
+        data = json.loads(original)
+        data["performanceContext"]["earlyStatusExperimentRequested"] = True
+        receipt.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "experiment not requested"):
+            COMPARE(**cohorts, compare_early_status_wslg=True)
+        receipt.write_text(original)
+
+        def verify_candidate_rewrite(change, message):
+            for path in cohorts["candidate"]:
+                data = json.loads(path.read_text())
+                change(data)
+                path.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, message):
+                COMPARE(**cohorts, compare_early_status_wslg=True)
+
+        verify_candidate_rewrite(
+            lambda data: data["performanceContext"].update(webkitCompositingDisabled="1"),
+            "same platform, Git, display or diagnostic context",
+        )
+        verify_candidate_rewrite(
+            lambda data: data.update(packageSha256="b" * 64, expectedPackageSha256="b" * 64),
+            "same package checksum",
+        )
+
+    def test_same_archive_wslg_requires_native_trace_to_match_each_requested_mode(self):
+        cohorts = self.early_status_cohorts(same_archive=True)
+        trace = "startup-git-trace.jsonl"
+        baseline = cohorts["baseline"][0].with_name(trace)
+        candidate = cohorts["candidate"][0].with_name(trace)
+        unanchored, anchored = baseline.read_text(), candidate.read_text()
+        baseline.write_text(anchored)
+        with self.assertRaisesRegex(ValueError, "unexpectedly used a checkout anchor"):
+            COMPARE(**cohorts, compare_early_status_wslg=True)
+        baseline.write_text(unanchored)
+        candidate.write_text(unanchored)
+        with self.assertRaisesRegex(ValueError, "bracket the first status"):
+            COMPARE(**cohorts, compare_early_status_wslg=True)
 
     def test_reports_median_range_and_candidate_minus_baseline(self):
         first = self.report("before1.json", value=20)

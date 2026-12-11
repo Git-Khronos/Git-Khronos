@@ -275,6 +275,16 @@ and all run receipts are retained. Invalid evidence is not a performance
 result. These callbacks are not compositor paint. Private Xvfb comparisons
 can reject weak candidates but cannot qualify WSLg.
 
+To isolate the flag after comparing two distinct packages, use the same
+isolated WSLg setup with `--compare-early-status-wslg` in place of
+`--qualify-early-status-wslg`, and pass the **same reviewed archive and
+SHA-256** for both arms. The runner explicitly removes the flag from the
+baseline and sets it only for the candidate. Keep 30 or more launches per
+arm. The comparator checks the same interleaving, cold launches, measured
+viewport and native Trace2 evidence (an anchor only in the candidate).
+This diagnostic reports comparable p95s without issuing a rollout verdict
+or replacing the original two-package qualification.
+
 With four interleaved runs per archive in private Xvfb (2496 × 1664,
 1,000 dirty files), Git traces confirmed the anchored path was exercised.
 The first comparison did not forward the opt-in variable and is not
@@ -939,6 +949,37 @@ the passing gate without changing the early-status default.
 
 Comparison, exact archived inputs, raw runs, and independent gate
 and phase replay: `target/local-review/wslg-welcome-gradient-package-fXsKuD/`.
+
+#### Isolating early status on the same archive
+
+A separate unprofiled WSLg comparison used `38c4990b…` in both arms
+and varied only early status (off/on). The runner completed all 60
+interleaved launches, 30 per arm at each size, with the same fixtures
+and viewport. The comparator and the independent replay confirmed
+that only the on arm issued the native anchored read.
+
+| Commits | First graph frame p95: off → on | First changed-file frame p95: off → on |
+|---:|---:|---:|
+| 20,000 | 1,493 → 1,685 ms (+12.9%) | 1,927 → 2,272 ms (+17.9%) |
+| 100,000 | 1,370 → 1,694 ms (+23.7%) | 1,896 → 2,115 ms (+11.6%) |
+
+First-file medians improved by 34 ms at 20k and 69 ms at 100k.
+At 100k, native status command p95 fell from 211 to 69 ms, but its
+median post-native interval grew from 4 to 68 ms. These are separate
+phase distributions, not additive. The two slowest 100k opt-in
+launches were already late at the graph callback, before dispatching
+status. This does not support tuning Git status or attributing the
+package qualification win to the flag. **Keep early status off by
+default.**
+
+The separate packaged first-status suite also held the anchored
+native read while an external Git command changed HEAD on the same
+branch. The read returned `checkoutChangedDuringRead` without retrying
+on the new HEAD; a fresh unanchored snapshot recovered the correct
+HEAD and untracked file without further Git changes.
+
+Exact archive, replay and acceptance evidence:
+`target/local-review/wslg-early-status-off-on-pfVRia/`.
 
 ### Deferred graph viewport measurement trial
 

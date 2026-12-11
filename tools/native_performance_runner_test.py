@@ -159,6 +159,49 @@ class NativePerformanceRunnerTest(unittest.TestCase):
                 self.assertEqual(exit.exception.code, code)
                 self.assertFalse((root / "result").exists())
 
+    def test_wslg_same_archive_toggles_only_the_candidate_environment(self):
+        display = "/mnt/wslg/owned-test/wayland-0"
+        flag = "GIT_KHRONOS_EXPERIMENT_EARLY_STATUS"
+        with TemporaryDirectory() as directory, \
+             patch.object(runner.platform, "release", return_value="fixture-microsoft-WSL2"), \
+             patch.object(Path, "is_socket", return_value=True), \
+             patch.object(Path, "resolve", autospec=True, side_effect=lambda path, **kwargs: path), \
+             patch.dict(runner.os.environ, {flag: "inherited", "DISPLAY": ":0"}):
+            root = Path(directory)
+            samples = []
+
+            def emit(command, **kwargs):
+                output = Path(command[command.index("--output") + 1])
+                self.assertEqual(command[command.index("--expect-package-sha256") + 1], "b" * 64)
+                self.assertTrue({"--startup-only", "--diagnose-startup",
+                                 "--performance-cold-process"} <= set(command))
+                samples.append((output.name.split("-")[1], kwargs["env"]))
+                artifact = output / "large-repo-performance-test"
+                artifact.mkdir()
+                (artifact / "report.json").write_text("{}")
+
+            _, compare = self.exercise(root, emit, '{"comparisonAxis":"GIT_KHRONOS_EXPERIMENT_EARLY_STATUS"}',
+                                      baseline_sha="b" * 64, options=("--compare-early-status-wslg", display,
+                                                                     "--samples-per-variant", "30",
+                                                                     "--candidate-first"))
+            self.assertEqual([side for side, _ in samples], ["candidate", "baseline", "baseline", "candidate"] * 15)
+            self.assertEqual([env.get(flag) for _, env in samples], ["1", None, None, "1"] * 15)
+            self.assertTrue(all({k: v for k, v in env.items() if k != flag} == samples[1][1] for _, env in samples))
+            self.assertEqual(samples[1][1]["WAYLAND_DISPLAY"], display)
+            self.assertNotIn("DISPLAY", samples[1][1])
+            self.assertIn("--compare-early-status-wslg", compare.call_args.args[0])
+            self.assertNotIn("--qualify-early-status-wslg", compare.call_args.args[0])
+
+    def test_wslg_same_archive_refuses_different_checksums(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaises(SystemExit) as exit:
+                self.exercise(root, lambda *_args, **_kwargs: self.fail("unexpected launch"), "{}",
+                              options=("--compare-early-status-wslg", "/mnt/wslg/owned-test/wayland-0",
+                                       "--samples-per-variant", "30"))
+            self.assertEqual(exit.exception.code, 2)
+            self.assertFalse((root / "result").exists())
+
     def test_failed_suite_retains_log_and_does_not_run_later_suites(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

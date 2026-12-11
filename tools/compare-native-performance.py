@@ -304,15 +304,17 @@ def startup_viewport(value):
     return tuple(value)
 
 
-def verify_early_status_receipt(path, data, candidate):
+def verify_early_status_receipt(path, data, candidate, *, experiment_requested):
     context = data.get("performanceContext", {})
     if (not isinstance(context, dict) or data.get("passed") is not True
             or data.get("suite") != "large-repo-performance" or data.get("installedExecutable") is not False
             or not isinstance(data.get("platform"), str) or "microsoft" not in data["platform"].casefold()
             or context.get("startupOnly") is not True or context.get("display") != "existing-session"
-            or context.get("backend") != "wayland" or context.get("earlyStatusExperimentRequested") is not True
+            or context.get("backend") != "wayland"
+            or context.get("earlyStatusExperimentRequested") is not experiment_requested
             or not isinstance(data.get("sessionBus"), dict) or data["sessionBus"].get("private") is not True):
-        raise ValueError("expected an extracted-archive WSLg Wayland startup receipt with the experiment requested")
+        raise ValueError("expected an extracted-archive WSLg Wayland startup receipt"
+                         f" with the experiment {'requested' if experiment_requested else 'not requested'}")
     restored_startup_records(data, context)
     viewports = set()
     for row in data["startupMilestones"]:
@@ -390,7 +392,7 @@ def verify_interleaving(baseline, candidate):
     raise ValueError("qualification requires the interleaved ABBA or BAAB runner order")
 
 
-def cohort(paths, *, large_diff=False, interaction_suite=None, qualification_candidate=None):
+def cohort(paths, *, large_diff=False, interaction_suite=None, wslg_candidate=None, experiment_requested=True):
     identity = None
     fixtures = {}
     if len(set(path.resolve() for path in paths)) != len(paths):
@@ -408,8 +410,8 @@ def cohort(paths, *, large_diff=False, interaction_suite=None, qualification_can
         context = tuple(data.get(key) for key in ("platform", "linuxDistribution", "git", "performanceContext"))
         if any(value is None for value in context):
             raise ValueError("receipt lacks a complete performance context")
-        viewport = () if qualification_candidate is None else (
-            verify_early_status_receipt(path, data, qualification_candidate),
+        viewport = () if wslg_candidate is None else (
+            verify_early_status_receipt(path, data, wslg_candidate, experiment_requested=experiment_requested),
         )
         current = (digest, (*context, "startupGitTrace" in data, *viewport))
         if identity is None:
@@ -488,20 +490,31 @@ def nearest_p95(values):
 
 
 def compare(baseline, candidate, *, large_diff=False, interaction_suite=None, graphics_compatibility=False,
-            qualify_early_status_wslg=False):
-    if qualify_early_status_wslg:
+            qualify_early_status_wslg=False, compare_early_status_wslg=False):
+    if qualify_early_status_wslg and compare_early_status_wslg:
+        raise ValueError("WSLg startup qualification and the same-archive comparison are separate modes")
+    wslg = qualify_early_status_wslg or compare_early_status_wslg
+    if wslg:
         if large_diff or interaction_suite or graphics_compatibility:
-            raise ValueError("WSLg startup qualification cannot be combined with another comparison mode")
+            raise ValueError("WSLg startup comparisons cannot be combined with another comparison mode")
         verify_interleaving(baseline, candidate)
     before, before_rows = cohort(baseline, large_diff=large_diff, interaction_suite=interaction_suite,
-                                 qualification_candidate=False if qualify_early_status_wslg else None)
+                                 wslg_candidate=False if wslg else None,
+                                 experiment_requested=not compare_early_status_wslg)
     after, after_rows = cohort(candidate, large_diff=large_diff, interaction_suite=interaction_suite,
-                               qualification_candidate=True if qualify_early_status_wslg else None)
+                               wslg_candidate=True if wslg else None)
     if qualify_early_status_wslg and before[0] == after[0]:
         raise ValueError("WSLg startup qualification requires distinct package checksums")
+    if compare_early_status_wslg and before[0] != after[0]:
+        raise ValueError("WSLg early-status comparison requires the same package checksum")
     if set(path.resolve() for path in baseline) & set(path.resolve() for path in candidate):
         raise ValueError("baseline and candidate must use distinct receipts")
     before_context, after_context = before[1], after[1]
+    comparison_axis = {}
+
+    def without_context_key(context, key):
+        return (*context[:3], {k: v for k, v in context[3].items() if k != key}, *context[4:])
+
     if graphics_compatibility:
         control, changed = before_context[3], after_context[3]
         if (before[0] != after[0] or not isinstance(control, dict) or not isinstance(changed, dict)
@@ -509,13 +522,16 @@ def compare(baseline, candidate, *, large_diff=False, interaction_suite=None, gr
                 or control.get("webkitCompositingDisabled") is not None
                 or changed.get("webkitCompositingDisabled") != "1"):
             raise ValueError("graphics comparison requires one package, private Xvfb and only the candidate override")
-        def without_compositing(context):
-            result = {key: value for key, value in context[3].items() if key != "webkitCompositingDisabled"}
-            return (*context[:3], result, *context[4:])
-        before_context, after_context = map(without_compositing, (before_context, after_context))
+        before_context = without_context_key(before_context, "webkitCompositingDisabled")
+        after_context = without_context_key(after_context, "webkitCompositingDisabled")
+        comparison_axis = {"comparisonAxis": "WEBKIT_DISABLE_COMPOSITING_MODE"}
+    if compare_early_status_wslg:
+        before_context = without_context_key(before_context, "earlyStatusExperimentRequested")
+        after_context = without_context_key(after_context, "earlyStatusExperimentRequested")
+        comparison_axis = {"comparisonAxis": "GIT_KHRONOS_EXPERIMENT_EARLY_STATUS"}
     if before_context != after_context:
         raise ValueError("cohorts do not share the same platform, Git, display or diagnostic context"
-                         + (" (including measured viewport)" if qualify_early_status_wslg else ""))
+                         + (" (including measured viewport)" if wslg else ""))
     if before_rows.keys() != after_rows.keys():
         raise ValueError("cohorts do not share the same fixture")
     def summarize(values):
@@ -558,7 +574,7 @@ def compare(baseline, candidate, *, large_diff=False, interaction_suite=None, gr
             "kind": "early-status-wslg", "frameViewport": before_context[-1],
             "passed": all(row["metrics"][key]["p95Gate"]["passed"] for row in rows for key in EARLY_STATUS_LIMITS),
         }
-    return qualification | ({"comparisonAxis": "WEBKIT_DISABLE_COMPOSITING_MODE"} if graphics_compatibility else {}) | {
+    return qualification | comparison_axis | {
             "unit": "ms", "baselineSha256": before[0], "candidateSha256": after[0],
             "baselineSamples": len(baseline), "candidateSamples": len(candidate), "fixtures": rows}
 
@@ -570,15 +586,19 @@ def main():
     suites.add_argument("--interaction-suite", choices=tuple(INTERACTION_PROBES))
     parser.add_argument("--compare-graphics-compatibility", action="store_true",
                         help="permit only the candidate compositing override with the same package and context")
-    parser.add_argument("--qualify-early-status-wslg", action="store_true",
-                        help="evaluate the interleaved WSLg p95 gates and verify measured viewports and Git Trace2")
+    startup = parser.add_mutually_exclusive_group()
+    startup.add_argument("--qualify-early-status-wslg", action="store_true",
+                         help="evaluate the interleaved WSLg p95 gates and verify measured viewports and Git Trace2")
+    startup.add_argument("--compare-early-status-wslg", action="store_true",
+                         help="compare early status off/on on the same extracted WSLg archive without qualification")
     parser.add_argument("--baseline", type=Path, nargs="+", required=True)
     parser.add_argument("--candidate", type=Path, nargs="+", required=True)
     args = parser.parse_args()
     try:
         result = compare(args.baseline, args.candidate, large_diff=args.large_diff, interaction_suite=args.interaction_suite,
                          graphics_compatibility=args.compare_graphics_compatibility,
-                         qualify_early_status_wslg=args.qualify_early_status_wslg)
+                         qualify_early_status_wslg=args.qualify_early_status_wslg,
+                         compare_early_status_wslg=args.compare_early_status_wslg)
     except (OSError, ValueError) as error:
         parser.exit(2, f"Cannot compare performance: {error}\n")
     print(json.dumps(result, indent=2))

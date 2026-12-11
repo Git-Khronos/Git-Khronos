@@ -3529,6 +3529,12 @@ unknown, then releases the read and verifies the exact staged and unstaged
 line recaps without changing either the index or the files. To run it, use
 the command above with `--suite first-status`.
 
+The same suite moves HEAD on the same branch during a held native scan.
+An ordinary snapshot retries; an anchored first-status read instead
+refuses the stale checkout. A separate unanchored snapshot can then
+recover the new HEAD and file counts. The fixture checks that the app did
+not modify Git state or the worktree.
+
 Read-only completion observations are not mutation retries. In particular,
 partial-discard refusal acceptance waits for the confirmation to close and the
 exact native refusal to render before checking file/index/recovery invariants;
