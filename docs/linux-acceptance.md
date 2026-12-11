@@ -6193,3 +6193,13 @@ it does not change confirmation or the native mutation.
 Evidence, including the archive, exact guest install receipt, focus and
 speech reports, and the discarded accessibility-preflight attempts:
 `target/local-review/orca-installed-issue-12-wrm7Ej/`.
+
+The rebuilt archive from `535e08e1` (SHA-256
+`78df3104efa903101ec1e54241851775651693ab332068b2e5832488413c0706`) was
+installed and compared byte for byte with its extracted executable in
+the same guest. Orca announced “Discard changes beta-keep.txt” and
+“Cancel”; AT-SPI confirmed focus on Cancel and its return to the exact
+file's discard button after Escape. The same index, working bytes, HEAD,
+and absence of recovery captures held again. The focused renderer check
+passed too. The guest was shut down. This verifies the single-file dialog
+label fix, not staging focus recovery or other assistive technologies.
