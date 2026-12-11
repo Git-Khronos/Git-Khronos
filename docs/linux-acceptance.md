@@ -6288,3 +6288,22 @@ an app restart, not a process interruption inside Git's reset or a power loss.
 It does not extend reset capture to untracked, ignored or submodule contents.
 The package, receipt and reports are in
 `target/local-review/hard-reset-recovery-17-Nhizry/`.
+
+## Keyboard tab lifecycle across workspaces
+
+For [#18](https://github.com/Git-Khronos/Git-Khronos/issues/18), the
+`workspace-reopen` suite first reproduced loss of tab focus after Ctrl+W in
+the previous archive, even though reorder and saved order already passed.
+The extracted archive from the focus fix `627fca65` (SHA-256
+`c4ccd67331c8432b83c7710619f12da1933bc7203f224f8f4c5746a71f07b684`)
+passed all five native scenarios on private Xvfb with WebKitGTK.
+
+Without a pointer, Ctrl+Shift+PageUp reordered the selected tab without
+losing focus or dropping the unavailable saved path. Ctrl+W moved focus to
+the new selected tab. After keyboard-switching to another workspace and
+back, Ctrl+Shift+T restored the closed tab in its reordered slot and
+focused it. A new process restored the same order and active checkout,
+and the Git baselines were unchanged. Four focused Chromium checks also
+passed, including a delayed reopen that must not take focus from an input
+the user has since selected. Source receipts, baseline repro, archive and
+reports: `target/local-review/workspace-keyboard-18-xQYQ0N/`.

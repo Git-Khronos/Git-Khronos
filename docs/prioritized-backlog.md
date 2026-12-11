@@ -285,7 +285,7 @@ Persisted tab grouping and individual keyboard actions do not establish the whol
 
 **Acceptance:** Reorder tabs without a mouse, close and reopen in the originating workspace after visiting another, and check focus plus saved order.
 
-**Evidence:** [git-feature-parity.md · G02](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L253) · **Dependencies:** None.
+**Evidence:** [Packaged keyboard tab lifecycle](linux-acceptance.md#keyboard-tab-lifecycle-across-workspaces) · [git-feature-parity.md · G02](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L253) · **Dependencies:** None.
 
 ### GK-B017
 
