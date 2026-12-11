@@ -1402,6 +1402,23 @@ qualification. See [the restore feedback issue](https://github.com/Git-Khronos/G
 Pinned archive, source receipt, held-reply replay and DOM results:
 `target/local-review/wslg-restore-feedback-abtkHi/`.
 
+The exact feedback build (`34ec8da3…`) also exposed the expected
+checkout name and status region in all eight packaged WebKitGTK
+restores, including four deliberately held replies. A separate
+unheld, interleaved diagnostic (six launches per archive and size)
+compared it with `b6bd139c…`, early status off. At 100k the median
+window-map-to-placeholder DOM time was 337 → 341 ms. Graph callback
+medians were 1,108 → 1,155 ms at 20k and 1,121 → 1,161 ms at 100k.
+The graph callback was later in every balanced block at both sizes;
+the first-file block medians were also later at 20k. These are small
+diagnostic cohorts, not p95 qualification. The graph result warrants
+attribution with a single-archive control before calling the feedback
+change performance-neutral. It is not a startup improvement claim.
+
+Exact archives, held checks and interleaved timing replay:
+`target/local-review/wslg-restore-feedback-fixed-fRBf39/` and
+`target/local-review/wslg-restore-feedback-interleaved-UCAsaG/`.
+
 #### Timing the native system-info command
 
 Eight unprofiled cold launches per fixture size used a checksum-pinned
