@@ -4927,3 +4927,41 @@ the same problem while the chunk was still loading, and a focus return that
 overrode another control. After `cc233bd`, all 63 history-search/lifecycle
 tests and the complete smallest-toolbar journey passed. The exact older
 renderer cannot be reclassified using those newer UI results.
+
+### Published 0.2.0 Debian dependency inventory scope
+
+The public [0.2.0 Debian release](https://github.com/Git-Khronos/Git-Khronos/releases/tag/v0.2.0)
+at source `6bf54407d8d463118763c16e141b0471dec37fbd` was verified
+against the published SHA-256 manifest, GitHub asset digests, and the
+checked-in publisher verification key. The archive SHA-256 is
+`a821c7bc502501005eaddb8b2cb0aa56d2fc563665504be483490258c9ab433c`.
+The archive was extracted without installing or running it.
+
+- The digest-bound package CycloneDX scan lists two components: the
+  Debian package record and the archive itself. It does not enumerate
+  embedded Rust or frontend dependencies. ELF inspection identifies
+  17 dynamic requirements; the archive ships no separate shared libraries.
+- The package contains a conservative Rust normal/build notice catalog:
+  all 463 name/version pairs have a matching source-inventory component
+  and all 820 notice-text hashes match. This catalog includes build
+  dependencies and does not prove which crates were linked.
+- The frontend notice contains 24 package names, all found in the
+  source inventory. The notice omits per-package versions, and the
+  source inventory lists two versions of `tslib`; name matching alone
+  cannot resolve the shipped version. The `selectors` 0.38.0 source
+  archive was retrieved and matched the release lockfile digest and the
+  referenced source-file digest.
+
+The qualification workflow now marks the exact Debian archive assembly
+as incomplete, using
+[CycloneDX composition coverage](https://www.cyclonedx.org/docs/1.7/json/).
+It checks the scanned identity against the actual bytes and does not
+reclassify the source scan or change components. The annotation was
+replayed successfully on a copy of the publisher SBOM; the published
+assets were unchanged. This is a scope correction, not proof of complete
+release notice coverage. Exact embedded component membership, the
+frontend version ambiguity, and independent source-availability review
+remain open in [#8](https://github.com/Git-Khronos/Git-Khronos/issues/8).
+
+Local checksums, verification logs, archive, and replay:
+`target/local-review/p0-publisher-payload-1tionN/`.

@@ -159,6 +159,8 @@ jobs:
             > release-assets/candidate.json
           syft scan "file:$PWD/release-assets/$asset" \
             -o "cyclonedx-json=$PWD/release-assets/${asset%.deb}.cdx.json"
+          node tools/scope-debian-artifact-inventory.mjs \
+            "release-assets/${asset%.deb}.cdx.json" "release-assets/$asset"
           syft scan "dir:$GITHUB_WORKSPACE" \
             --source-name "Git Khronos source dependencies" \
             --source-version "$version" \
