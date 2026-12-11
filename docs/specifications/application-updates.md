@@ -633,6 +633,37 @@ used and no VM or package database was changed. A root-launched app, a polkit
 exception, or an extracted download test would not qualify either case.
 Local receipt: `target/local-review/public-upgrade-preflight-20261203T231020Z/preflight.json`.
 
+**2026-12-11 control (signed 0.1.11 → 0.2.0).** A fresh owned
+Ubuntu 26.04 XFCE VM used a private framebuffer, a separate package
+database, and an owned dirty Git checkout. Both releases matched their
+SHA-256 digests and publisher signatures. The prepared update in the
+guest matched the public 0.2.0 archive
+(`a821c7bc502501005eaddb8b2cb0aa56d2fc563665504be483490258c9ab433c`)
+before authorization.
+
+An initial app launch in an SSH session could display the window but
+could not obtain desktop authorization. The app reported the installer
+had not started and kept automatic retry paused on relaunch. Relaunching
+the desktop entry from the active guest XFCE seat and using the app's
+explicit manual retry displayed the normal polkit prompt. After that
+authorization, dpkg configured 0.2.0. The installed and relaunched
+executable matched the archive and the app restored the checkout
+without reopening it by hand; HEAD, status, and the changed-file hash
+all matched. This was a **manual retry control**, not a successful
+automatic upgrade or a power cut.
+
+During the uninterrupted control dpkg logged `half-configured` for the
+old version at the start of upgrade, and again for the new version
+after its `configure` event. Both are in the same one-second log
+timestamp as the rest of the transaction. An interruption trigger
+must distinguish the old-version transition from the new configurator
+and prove the selected boundary before counting a run. The two
+interruption cases remain open in
+[#7](https://github.com/Git-Khronos/Git-Khronos/issues/7).
+The powered-off baseline and separate control overlay, archive
+checksums, guest screenshots, and package/fixture receipts are retained
+in `target/local-review/p0-upgrade-vm-DlgbYL/`.
+
 1. Prepare a **new, exclusively owned** supported desktop VM with its own
    disk, display, and system bus; do not attach a host home or package database.
    Verify both signed releases as above. Install **only the older** archive
