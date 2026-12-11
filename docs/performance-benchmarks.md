@@ -849,6 +849,16 @@ and 25/30 baseline launches. The pattern is compatible with late
 renderer timer delivery rather than a status-specific guard, but
 does not identify CPU work, off-CPU time, or timer policy as the cause.
 
+In a separate 12-launch WSLg diagnostic on the same extracted
+candidate, the 20k first schedule-to-fire spans were 321–404 ms
+and the independent graph timers took 148–212 ms. Neither qualified
+outlier recurred. The WebKit main thread was active for approximately
+one core over the covered pre-timer intervals, but conditional perf
+recording yielded just one usable stack before the app timer and
+cannot attribute the previous slowdowns. No change to scheduling was
+made. Exact archive, disjoint socket proof, counters, raw profiles
+and clock review: `target/local-review/wslg-20k-timer-qjMx7y/`.
+
 The full comparison, all raw launch receipts, independent gate
 replay, phase analysis, and package/source digests are retained in
 `target/local-review/wslg-lfs-deferred-eDC5Y7/`.
