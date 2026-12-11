@@ -461,6 +461,52 @@ Evidence and capture scripts:
 needs a naturally slow restore in an owned session, not a faster run
 with filters removed. No production styling or rollout decision changed.
 
+#### A second stall after the file rows already exist
+
+A read-only replay of `qualification-repeat` aligned the renderer
+marks with the retained native ready timestamps. At 100k, there were
+**two intervals** worth capturing, not just the native reply wait:
+
+| 100k qualification archive | Native ready → continuation ≥1 s | File DOM → first file frame callback ≥1 s | Both on the same restore |
+| --- | ---: | ---: | ---: |
+| Baseline (30 restores) | 15 | 9 | 7 |
+| Candidate (30 restores) | 12 | 5 | 1 |
+
+In four candidate restores, the native reply reached the renderer after
+117–315 ms but the first file frame callback lagged the file DOM by
+1,916–3,139 ms. Eleven of the twelve slow candidate IPC intervals
+started after the first graph frame callback. The first graph callback
+and native continuation alone therefore do not establish that the
+renderer is responsive. The 24 later no-input candidate restores
+also had no second stall: their file DOM → frame interval ranged
+35–120 ms. These are frame callbacks, not compositor paint.
+
+There is one separately profiled example of the second interval in
+`sampled-wslg-14` from the existing diagnostics. On the exact
+`fa723a28…` archive, native-ready → renderer continuation was 247 ms,
+and file DOM → frame callback was 2,885 ms. The WebKit main thread
+accumulated 2,832 ms of CPU in 2,848 ms between counter samples wholly
+inside that gap. Offline symbolization with matching WebKit build ID
+`e94c7901…` found `CSSFilterRenderer::apply` in 26 of 46 usable
+stacks in the gap (49 timestamped samples), including Skia
+color-matrix work. This profile was already running before the stall
+and is not new qualification evidence. It does not show which element
+or pseudo-element the renderer was painting, or establish that the
+same layer owned both intervals.
+
+The next isolated capture should keep the existing sustained-CPU arm,
+then classify its samples against **both** measured windows. The
+existing arm would have triggered during the file-DOM-to-frame gap of
+`sampled-wslg-14`; extending its post-native eligibility yielded no
+additional pre-frame triggers in the 48 CPU-probed WSLg receipts
+replayed from the diagnostics. Do not select or stop profiling runs
+solely on native-to-renderer wait: that criterion skipped symbolizing
+this retained sample. The next fresh run still requires a genuine,
+distinct owned WSLg socket. No display was used for this replay.
+
+Offline clock joins, profile and symbol checksums, and summaries:
+`target/local-review/wslg-tail-replay-JAmupZ/`.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
