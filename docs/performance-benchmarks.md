@@ -1520,6 +1520,36 @@ performance comparison or rollout qualification. Exact archive, receipt,
 probes, replay and sampled frames:
 `target/local-review/cold-feedback-issue-5-TvVUqG/`.
 
+The candidate (`67d86a928132256af8c679fb95ad867342851ae6f722636236d01fb88cfd1a0f`,
+source `c9582576`) passed all eight corresponding extracted-WebKit
+scenarios. On both actual missing-path failures, the new text was
+visible on Welcome. The review button opened Repository overview on the
+unavailable entry; Escape returned focus to the button. In each normal
+run, a separate trusted Arrow Down after readiness selected the exact
+next Git commit (41–42 ms to the selection callback). This confirms
+the graph was usable at that point, not the earliest instant it could
+handle input. The six packaged first-status checks and 22 renderer
+startup checks passed. The candidate's archive, build receipt, focus
+checks and failed-restore screenshots are in the `candidate/` subdirectory.
+
+A separate unheld comparison reused the same probes on both archives.
+For each size it ran ABBA then BAAB, four launches per archive at that
+size, with early status off. Times are from the relaunch request:
+
+| Fixture | Graph callback: baseline → candidate median (ranges) | First-file callback: baseline → candidate median (ranges) |
+| --- | ---: | ---: |
+| 20k | 671 → 634 ms (625–797 / 631–649) | 818 → 769 ms (761–939 / 763–802) |
+| 100k | 712 → 779 ms (669–750 / 692–796) | 869 → 940 ms (812–914 / 871–1,014) |
+
+At 100k the graph callback was later in both blocks (+65 and +36 ms);
+the first-file callback was also later (+71 and +79 ms). Subtracting
+window map did not change those directions. This small, instrumented
+comparison does not attribute the delay or establish a WSLg regression,
+but it does not clear the timing concern. A fresh comparison without
+the pixel sampler and, separately, original-protocol testing on owned
+WSLg are still needed before closing #5. See `normal-comparison.json`
+and `replay-normal-comparison.sh` in the same evidence directory.
+
 #### Timing the native system-info command
 
 Eight unprofiled cold launches per fixture size used a checksum-pinned
