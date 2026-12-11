@@ -428,6 +428,39 @@ Evidence and scripts:
 `target/local-review/wslg-layer-attribution-ezknUc/`. No production
 optimization was made and the qualification result is unchanged.
 
+#### Unmodified recurrence check
+
+The next diagnostic returned to the exact candidate archive, with no
+synthetic input or style overrides, on a fresh owned WSL2 distro with a
+different WSLg socket from the live display. It kept the 20k then 100k
+fixture order and 1,000 dirty files. The armed capture was restricted to
+100k and would take a short perf profile before attempting a read-only
+layer inspection, only if renderer CPU stayed busy. A debugger pause
+would exclude that run from the timing comparisons.
+
+| Diagnostic at 100k | Restores | Native ready → renderer continuation |
+| --- | ---: | ---: |
+| Unmodified, existing DOM and CPU probes | 8 | 4–48 ms |
+| Same probes plus read-only graph hover observation | 8 | 2–31 ms |
+| Existing clock and CPU probes without the DOM-cost hooks | 8 | 8–43 ms |
+
+No run armed the profiler or reproduced the seconds-long stall. Removing
+the DOM-cost hooks did not change that result in this cohort.
+
+The read-only observer saw neither graph mouse enter/leave events nor
+any highlighted/dimmed rows during its eight startup observation
+windows. It starts when the driver installs the diagnostic, not before
+navigation. The earlier, valid qualification cohort had twelve of
+thirty 100k candidate restores with post-native waits of at least one
+second; both the fast and slow runs recorded the same initial focus
+and graph viewport. Those retained reports do not record graph-hover
+state, so its absence here does not explain the earlier outliers.
+
+Evidence and capture scripts:
+`target/local-review/wslg-natural-owner-XDnkaT/`. The next attribution
+needs a naturally slow restore in an owned session, not a faster run
+with filters removed. No production styling or rollout decision changed.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
