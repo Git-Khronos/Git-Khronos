@@ -533,3 +533,48 @@ cleared the highlight. The exact extracted Debian archive
 (`0d0ac593…`), source patch, and results are in
 `target/local-review/graph-hover-paint-HEDzwK/`. This is a behavioral
 check, not a new WSLg speed measurement or startup qualification.
+
+## Rapid wheel scrolling in a large history
+
+The extracted Debian archive from `890ce2ed` (`0d0ac593…`) ran in
+packaged WebKitGTK on private Xvfb. The 100,000-commit fixture used the
+normal native cursor with the early-status experiment off. A separate
+trusted wheel check grew the loaded graph and selected a commit outside
+the first 40 using a trusted click. The timed bursts stayed within
+already loaded history: 20 XTEST wheel notches at 22 ms spacing, all
+trusted, with 2,500 CSS pixels of travel per burst. Both hit targets were
+in the same scroller: a commit row and the list edge outside the rows.
+The positions were interleaved and the order reversed on the second
+app launch.
+
+| Owned-profile setting | Pointer | Bursts | Median of worst frame gaps (range) |
+| --- | --- | ---: | ---: |
+| Highlight related commits on | Over a row | 8 | 66 ms (37–75) |
+| Highlight related commits on | At the list edge | 8 | 36 ms (29–44) |
+| Highlight related commits off | Over a row | 8 | 36 ms (31–42) |
+| Highlight related commits off | At the list edge | 8 | 33 ms (31–51) |
+
+These are renderer frame-callback gaps, not compositor paint. The main
+renderer thread used a median 98% of one core over the rows with
+highlighting on and 94% at the edge. In a separate sampled run the
+row-hit stacks showed more style/DOM and layout work; paint/raster work
+was common in both positions. Only one sampled stack showed the
+software CSS-filter path from the previous hover investigation. A
+separate diagnostic recorded at most 1 ms total for the instrumented
+geometry getters in any burst; this does not exclude other layout work.
+
+Turning off the existing highlight setting implicates the highlight
+path as a contributor; it does not identify a single expensive style
+or calculation. Same-archive CSSOM trials with verified computed
+values did not help reliably: disabling row transitions produced
+row-hit median peaks of 44 → 46 ms, and suppressing dimmed-row opacity
+produced 44 → 66 ms (eight row-hit bursts per arm in each trial).
+The timing cohorts were not mixed with the profiled runs. No production
+styling, scroll handling, or pagination changed.
+
+Next, prototype suspending only the pointer-driven ancestry visuals
+during active scrolling while retaining the stored hover identity,
+keyboard-focused references, and the existing resume behavior. Repeat
+the trusted-wheel and selection checks before adopting it. The exact
+package, receipts, input traces, and CPU profiles are in
+`target/local-review/graph-wheel-QqD7Xv/`.
