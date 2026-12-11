@@ -81,7 +81,16 @@
     } @else if (action.kind === 'discard-hunk') {
       <p>Discard only hunk {{ (action.hunkIndex ?? 0) + 1 }} from the working copy. Other staged and unstaged changes remain intact. Use Undo or Recovery History to restore it.</p>
     } @else if (action.kind === 'stash-hunk') {
-      <p>Save hunk {{ (action.hunkIndex ?? 0) + 1 }} to Stashes before removing it from the working file. Other changes and the index are left alone.</p>
+      @if (action.stashSelections; as selections) {
+        <p>Save the listed hunks in one stash before removing them from working files. The index and unselected changes stay unchanged. A changed diff requires a fresh selection.</p>
+        <ul class="discard-preview-paths">
+          @for (selection of selections; track selection.path) {
+            <li><strong>{{ selection.path }}</strong>: Hunks {{ displayHunkNumbers(selection.hunkIndices) }}</li>
+          }
+        </ul>
+      } @else {
+        <p>Save hunk {{ (action.hunkIndex ?? 0) + 1 }} to Stashes before removing it from the working file. Other changes and the index are left alone.</p>
+      }
     } @else if (action.kind === 'discard-lines') {
       <p>Discard {{ action.lineIndices?.length ?? 0 }} selected changed lines from the working copy. Other changes remain intact, and Undo can restore them.</p>
     } @else if (action.kind === 'restore-commit') {

@@ -24,7 +24,8 @@ async function prepare(page: Page, untrackedPath?: string, trackedPath = 'file.t
         token: 'owned-review', paths: args.paths, skippedPaths: [], blockedPaths: [], untracked: 0,
       });
       if (command === 'inspect_working_tree_file') return Promise.resolve({ path: args.path, staged: args.staged,
-        patch: state.patch, truncated: false });
+        patch: state.patches?.[args.path] ?? state.patch, truncated: false });
+      if (command === 'stash_hunks' && state.stashBatchError) return Promise.reject(state.stashBatchError);
       if (command === 'apply_working_tree_hunk' || command === 'apply_working_tree_lines') return new Promise((resolve, reject) => {
         state.finish = () => state.outcome === 'dismissed-error' || (state.rejectStale && args.expectedPatch !== state.patch)
           ? reject({ kind: 'staleDiff', message: 'Reviewed patch changed; nothing applied' }) : resolve(status);
@@ -92,6 +93,62 @@ test('stash hunk keeps its captured patch and checkout and supports keyboard can
   await expect.poll(async () => (await state()).calls.length).toBe(1);
   const { calls, expected } = await state();
   expect(calls).toEqual([expected]);
+});
+
+async function queueTwoFiles(page: Page): Promise<void> {
+  await prepare(page);
+  await page.evaluate(() => {
+    const state = (window as any).__diffAction;
+    state.patches = { 'file.txt': state.patch, 'new.txt': state.patch.replaceAll('file.txt', 'new.txt') };
+  });
+  await page.locator('[data-diff-mode="hunk"]').click();
+  const choice = page.getByRole('button', { name: 'Include hunk 1 in stash selection' });
+  await choice.click();
+  await expect(choice).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Next changed file' }).click();
+  await expect(page.getByRole('button', { name: 'Copy path for new.txt' })).toBeVisible();
+  await expect(choice).toHaveAttribute('aria-pressed', 'false');
+  await choice.click();
+  await expect(choice).toHaveAttribute('aria-pressed', 'true');
+}
+
+test('reviews queued hunks across files and dispatches one exact stash request', async ({ page }) => {
+  await queueTwoFiles(page);
+  const review = page.getByRole('button', { name: 'Review 2 stash hunks' });
+  const dialog = page.getByRole('alertdialog', { name: 'Stash selected hunks' });
+  await review.press('Enter');
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(dialog).toContainText('file.txt: Hunks 1');
+  await expect(dialog).toContainText('new.txt: Hunks 1');
+  await page.keyboard.press('Escape');
+  await expect(review).toBeFocused();
+  await review.click();
+  await dialog.getByRole('button', { name: 'Save to Stashes' }).click();
+  await expect(review).toHaveCount(0);
+  const result = await page.evaluate(() => {
+    const { repository, patches, calls } = (window as any).__diffAction;
+    return {
+      pushes: calls.filter((call: any) => call.command === 'stash_hunks').map((call: any) => call.args),
+      expected: { repoId: repository.id, expectedHeadOid: repository.headOid, expectedBranch: repository.status.branch,
+        selections: Object.keys(patches).map(path => ({ path, hunkIndices: [0], expectedPatch: patches[path] })) },
+    };
+  });
+  expect(result.pushes).toEqual([result.expected]);
+});
+
+test('rejects a stale batch without retrying and does not carry the queue into another checkout', async ({ page }) => {
+  await queueTwoFiles(page);
+  await page.getByRole('button', { name: 'Review 2 stash hunks' }).click();
+  await page.evaluate(() => {
+    const state = (window as any).__diffAction;
+    state.stashBatchError = { kind: 'staleDiffSelection', message: 'A reviewed file changed.' };
+  });
+  await page.getByRole('alertdialog', { name: 'Stash selected hunks' }).getByRole('button', { name: 'Save to Stashes' }).click();
+  await expect(page.locator('.error-toast')).toContainText('A reviewed file changed.');
+  expect(await page.evaluate(() => (window as any).__diffAction.calls.filter(
+    (call: any) => call.command === 'stash_hunks' || call.command === 'stash_hunk').length)).toBe(1);
+  await page.evaluate(() => (window as any).__diffAction.git.activateRepository('other-diff'));
+  await expect(page.getByRole('button', { name: 'Review 2 stash hunks' })).toHaveCount(0);
 });
 
 test('stash hunk review cannot follow a branch change at the same commit', async ({ page }) => {

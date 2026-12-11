@@ -1,4 +1,4 @@
-import type { PushDestinationReview } from '@git-khronos/contracts';
+import type { PushDestinationReview, StashHunkBatchEntry } from '@git-khronos/contracts';
 import { bisectPreviewHistory, sameBisectCandidate } from './bisect-candidate';
 import { PREPARED_MERGE_LABEL, repositoryOperationState } from './repository-operation';
 import { AsyncStateController } from './async-state';
@@ -2837,6 +2837,21 @@ export class GitKhronosService implements OnDestroy {
       path, hunkIndex, expectedPatch, expectedHeadOid, expectedBranch,
     });
     if (result === 'success' && checkout === this.activeCheckoutScope()) {
+      await this.refreshWorkingTreeSelection(repositoryId, path, false, request + 1);
+    }
+    return result === 'success';
+  }
+
+  async stashHunks(selections: StashHunkBatchEntry[], expectedHeadOid: string, expectedBranch: string | null): Promise<boolean> {
+    const repositoryId = this.activeRepositoryId();
+    const checkout = this.activeCheckoutScope();
+    const path = this.workingTreeFileDiff()?.path;
+    const request = this.workingTreeRequest;
+    const result = await this.mutate('stash_hunks', 'Saving selected hunks…', 'Selected hunks saved in one stash', {
+      selections, expectedHeadOid, expectedBranch,
+    });
+    if (result === 'success' && checkout === this.activeCheckoutScope() && path
+      && selections.some(selection => selection.path === path)) {
       await this.refreshWorkingTreeSelection(repositoryId, path, false, request + 1);
     }
     return result === 'success';

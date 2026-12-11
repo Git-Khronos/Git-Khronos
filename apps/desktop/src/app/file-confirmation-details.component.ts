@@ -1,5 +1,5 @@
 import { afterRenderEffect, ChangeDetectionStrategy, Component, computed, input, output, signal, untracked } from '@angular/core';
-import type { DiscardPreview, DiscardRecovery } from '@git-khronos/contracts';
+import type { DiscardPreview, DiscardRecovery, StashHunkBatchEntry } from '@git-khronos/contracts';
 import { displayRecoveryPath } from './discard-recovery-display';
 
 export interface PendingFileAction {
@@ -13,6 +13,7 @@ export interface PendingFileAction {
   hunkIndex?: number;
   lineIndices?: number[];
   expectedPatch?: string;
+  stashSelections?: StashHunkBatchEntry[];
   stashCheckout?: { headOid: string; branch: string | null };
   preview?: DiscardPreview;
   repositoryId?: string;
@@ -36,6 +37,7 @@ export class FileConfirmationDetailsComponent {
   readonly togglePath = output<string>();
   readonly selectAllChanged = output<boolean>();
   readonly selectShownRequested = output<readonly string[]>();
+  protected readonly displayHunkNumbers = (indices: readonly number[]) => indices.map(index => index + 1).join(', ');
   protected readonly displayRecoveryPath = displayRecoveryPath;
   protected readonly oversizedPaths = computed(() => new Set(this.action().preview?.oversizedPaths ?? []));
   protected readonly pathQuery = signal('');

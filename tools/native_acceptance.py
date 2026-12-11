@@ -1912,7 +1912,7 @@ def main():
         "workspace-batch", "workspace-overview-parallel", "workspace-clone", "workspace-clone-recipe", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
         "workspace-locate-nearby", "workspace-reopen", "feature-rebase", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-hunk", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "sparse-checkout",
-        "stash-review", "stash-selection", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "windowed-diff-keyboard", "large-diff-performance",
+        "stash-review", "stash-selection", "stash-hunk-batch", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "windowed-diff-keyboard", "large-diff-performance",
         "commit-preview-performance", "wrapped-diff-performance", "cold-start-performance",
         "watcher-checkout", "watcher-reftable", "watcher-worktree-reopen", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "first-status", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
@@ -2587,6 +2587,9 @@ def main():
                 stash_requires_initial_commit(driver, fixtures, report)
                 stash_refuses_external_head_change(driver, fixtures, report)
                 repository, repo_id = stash_review_workflows(driver, fixtures, report)
+            elif args.suite == "stash-hunk-batch":
+                from native_stash_hunk_batch_scenarios import stash_hunk_batch
+                repository, repo_id = stash_hunk_batch(driver, fixtures, report)
             elif args.suite == "stash-selection":
                 from native_stash_review_scenarios import (
                     stash_apply_collision_scope, stash_hunk_scope, stash_large_literal_selection, stash_selection_pagination,

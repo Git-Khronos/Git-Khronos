@@ -5,7 +5,7 @@ import { WorkspaceEditDialogsComponent } from './workspace-edit-dialogs.componen
 import { BranchDropMenuComponent, type BranchDropAdvice, type BranchDropStrategy } from './branch-drop-menu.component';
 import { ConflictEditorComponent, type ConflictEditorAction } from './conflict-editor.component';
 import type { BisectCandidate, ConflictDetails, CommitFixupTarget, HistoryDiffLocation } from '@git-khronos/contracts';
-import type { PushDestinationReview } from '@git-khronos/contracts';
+import type { PushDestinationReview, StashHunkBatchEntry } from '@git-khronos/contracts';
 import { ToolbarOptionsComponent, type ToolbarOptionsAction, type ToolbarOptionsKind, type ToolbarOptionsView } from './toolbar-options.component';
 import { lfsCheckoutSummary } from './lfs-checkout-summary';
 import { MainMenuContentComponent } from './main-menu-content.component';
@@ -2996,6 +2996,20 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly selectableWorkingTreeDiff = computed(() => {
     const diff = this.activeWorkingTreeDiff();
     return diff?.previousPath ? null : diff;
+  });
+
+  private readonly stashHunkQueue = signal<{ checkout: string; selections: StashHunkBatchEntry[] } | null>(null);
+  protected readonly reviewedStashHunks = computed(() => {
+    const queue = this.stashHunkQueue();
+    return queue && queue.checkout === this.fileActionCheckout() ? queue.selections : [];
+  });
+  protected readonly queuedStashHunkCount = computed(() =>
+    this.reviewedStashHunks().reduce((total, entry) => total + entry.hunkIndices.length, 0));
+  private readonly queuedStashDiffHunkSet = computed(() => {
+    const diff = this.selectableWorkingTreeDiff();
+    const entry = this.reviewedStashHunks().find(selection =>
+      selection.path === diff?.path && selection.expectedPatch === diff.patch);
+    return new Set(entry?.hunkIndices);
   });
 
   protected readonly stashHunkAvailable = computed(() => {
@@ -10606,6 +10620,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   protected selectWip(): void {
+    this.clearStashHunkQueue();
     this.beginHistoryNavigation();
     if (this.commitMessageEditing()) this.cancelCommitMessageEdit();
     this.clearPanelFileSelection();
@@ -11069,6 +11084,11 @@ export class AppComponent implements OnInit, OnDestroy {
     reloadWorkingTreeDiff: this.reloadWorkingTreeDiff.bind(this),
     requestDiscardHunk: this.requestDiscardHunk.bind(this),
     stashHunkAvailable: this.stashHunkAvailable,
+    queuedStashHunkCount: this.queuedStashHunkCount,
+    isStashHunkQueued: (index: number) => this.queuedStashDiffHunkSet().has(index),
+    toggleStashHunk: this.toggleStashHunk.bind(this),
+    clearStashHunkQueue: this.clearStashHunkQueue.bind(this),
+    requestStashHunkBatch: this.requestStashHunkBatch.bind(this),
     requestStashHunk: this.requestStashHunk.bind(this),
     requestDiscardSelectedDiffLines: this.requestDiscardSelectedDiffLines.bind(this),
     selectDiffFile: this.selectDiffFile.bind(this),
@@ -11104,6 +11124,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   protected closeDiffViewer(): void {
+    this.clearStashHunkQueue();
     const generation = ++this.diffViewerGeneration;
     const repoId = this.git.activeRepositoryId();
     const previousFocus = document.activeElement;
@@ -15018,6 +15039,55 @@ export class AppComponent implements OnInit, OnDestroy {
     });
   }
 
+  protected clearStashHunkQueue(): void {
+    this.stashHunkQueue.set(null);
+  }
+
+  protected toggleStashHunk(path: string, hunkIndex: number): void {
+    const diff = this.selectableWorkingTreeDiff();
+    if (!this.stashHunkAvailable() || !diff || diff.path !== path || this.git.busy()) return;
+    const checkout = this.fileActionCheckout();
+    const selections = this.reviewedStashHunks();
+    const entry = selections.find(selection => selection.path === path);
+    if (entry && entry.expectedPatch !== diff.patch) {
+      this.git.error.set('This file changed after it was selected. Clear the hunk selection and review its new diff.');
+      return;
+    }
+    const selected = entry?.hunkIndices.includes(hunkIndex);
+    if (!selected && (this.queuedStashHunkCount() >= 128 || (!entry && selections.length >= 32))) {
+      this.git.error.set('Select up to 128 hunks from 32 files in one stash.');
+      return;
+    }
+    if (!entry) {
+      const encoder = new TextEncoder();
+      const bytes = selections.reduce((total, item) => total + encoder.encode(item.expectedPatch).length,
+        encoder.encode(diff.patch).length);
+      if (bytes > 16 * 1024 * 1024) {
+        this.git.error.set('The selected diffs are too large for one stash. Clear the selection and choose fewer files.');
+        return;
+      }
+    }
+    const hunkIndices = selected ? entry!.hunkIndices.filter(index => index !== hunkIndex)
+      : [...(entry?.hunkIndices ?? []), hunkIndex].sort((a, b) => a - b);
+    const next = entry
+      ? selections.flatMap(item => item !== entry ? [item] : hunkIndices.length ? [{ ...item, hunkIndices }] : [])
+      : [...selections, { path, expectedPatch: diff.patch, hunkIndices }];
+    this.stashHunkQueue.set({ checkout, selections: next });
+  }
+
+  protected requestStashHunkBatch(): void {
+    const selections = this.reviewedStashHunks();
+    const repository = this.git.repository();
+    if (!selections.length || !repository?.headOid || this.git.busy() || !this.diffViewerOpen()) return;
+    this.openFileConfirmation({
+      kind: 'stash-hunk',
+      path: selections[0].path,
+      untracked: false,
+      stashSelections: selections,
+      stashCheckout: { headOid: repository.headOid, branch: repository.status.branch },
+    });
+  }
+
   protected requestStashHunk(path: string, hunkIndex: number): void {
     const diff = this.selectableWorkingTreeDiff();
     const repository = this.git.repository();
@@ -15108,6 +15178,17 @@ export class AppComponent implements OnInit, OnDestroy {
     } else if (action.kind === 'discard' && action.preview) {
       await this.git.discardPrepared(action.preview, action.repositoryId,
         action.untracked ? 'Discard Untracked File' : 'Discard Changes');
+      this.restoreDiscardFocus(action.checkout, generation, returnFocus);
+    } else if (action.kind === 'stash-hunk' && action.stashSelections?.length && action.stashCheckout) {
+      const { headOid, branch } = action.stashCheckout;
+      const selection = action.stashSelections;
+      await this.applyDiffChange(async () => {
+        const saved = await this.git.stashHunks(selection, headOid, branch);
+        if (saved && action.checkout === this.fileActionCheckout() && selection === this.reviewedStashHunks()) {
+          this.clearStashHunkQueue();
+        }
+        return saved;
+      });
       this.restoreDiscardFocus(action.checkout, generation, returnFocus);
     } else if (action.kind === 'stash-hunk' && action.hunkIndex !== undefined && action.expectedPatch && action.stashCheckout) {
       const { headOid, branch } = action.stashCheckout;

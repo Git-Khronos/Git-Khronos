@@ -5599,6 +5599,7 @@ macro_rules! desktop_commands {
             reference_commands::preview_remote_tag,
             stash_commands::stash_selected,
             stash_commands::stash_hunk,
+            stash_commands::stash_hunks,
             stash_commands::review_stash_overlap,
             stash_commands::apply_stash_options,
             stash_commands::apply_stashed_file,

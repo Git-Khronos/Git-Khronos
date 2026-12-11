@@ -74,6 +74,54 @@ pub async fn stash_hunk(
     .map_err(background_task_error)?
 }
 
+#[derive(serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StashHunkBatchEntry {
+    path: String,
+    hunk_indices: Vec<usize>,
+    expected_patch: String,
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub async fn stash_hunks(
+    repo_id: String,
+    selections: Vec<StashHunkBatchEntry>,
+    expected_head_oid: String,
+    expected_branch: Option<String>,
+    app: AppHandle,
+) -> Result<RepositorySnapshot, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let session = repository_session(&repo_id, &state)?;
+        let _operation = session.operation.lock().map_err(state_error)?;
+        let selections = selections
+            .iter()
+            .map(|entry| git_khronos_git_core::StashHunkSelection {
+                file: &entry.path,
+                hunk_indices: &entry.hunk_indices,
+                expected_patch: &entry.expected_patch,
+            })
+            .collect::<Vec<_>>();
+        git_khronos_git_core::stash_reviewed_hunks(
+            &session.path,
+            &selections,
+            &expected_head_oid,
+            expected_branch.as_deref(),
+        )?;
+        build_snapshot(repo_id, &session).map_err(|error| AppError {
+            kind: "stashHunkRefreshFailed".into(),
+            message: format!(
+                "The selected hunks were stashed, but the repository view could not refresh: {}",
+                error.message
+            ),
+            hint: Some("Refresh the repository and inspect Stashes before retrying.".into()),
+        })
+    })
+    .await
+    .map_err(background_task_error)?
+}
+
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 pub async fn apply_stash_options(
