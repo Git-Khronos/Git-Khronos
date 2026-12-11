@@ -260,7 +260,9 @@ for (const strategy of ['merge', 'rebase'] as const) {
     }).click();
     await expect(page.locator('.error-toast')).toContainText('integrating local and remote changes');
     const progress = page.getByRole('status', { name: `Git ${strategy} in progress` });
-    await expect(progress).toContainText('1 conflicted file');
+    await expect(progress).toContainText(strategy === 'merge'
+      ? 'Resolve 1 file before continuing.'
+      : '1 conflicted file');
     await expect(progress.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
     const abortButton = progress.getByRole('button', { name: strategy === 'merge' ? 'Abort Merge' : 'Abort', exact: true });
     await expect(abortButton).toBeEnabled();
