@@ -1153,6 +1153,23 @@ Exact archives, computed values, input receipts and phase replay:
 `target/local-review/wslg-inspector-backdrop-ADEu4g/` and
 `target/local-review/wslg-tab-layout-probe-Xai5U0/`.
 
+#### Graph callback versus ordinary frame delivery
+
+The same graph observer and a separate continuous animation-frame
+callback ran together in 12 interleaved WSLg launches of `782de013…`
+and `057abf8a…` (six per archive and size). In all 24 restores the
+graph observer and the first ordinary callback after graph DOM
+reported the **same animation-frame timestamp**. No earlier ordinary
+frame callback was observed in the intervening 105–174 ms windows.
+In both cohorts the WebKit web-process main thread accumulated
+roughly one core's worth of CPU during the portions covered by
+process samples. This does not support a graph-only callback delay or
+an idle web-process wait in these runs; it does not identify which
+work occupied the thread or when the compositor presented a frame.
+
+Exact archives, callback timestamps and process counter replay:
+`target/local-review/wslg-first-graph-frame-clock-zreUmq/`.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
