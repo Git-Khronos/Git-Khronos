@@ -528,6 +528,41 @@ match. The reported wall intervals can still include a debugger pause;
 they are diagnostic only. This reviewer does not identify a painted node
 or change the rollout harness.
 
+#### Painted owner captured on a no-input restore
+
+A new owned WSL2 distro used a genuine WSLg socket with device/inode
+`235:12`, distinct from the live display's `40:12`. It ran the original
+extracted candidate (`fa723a28…`) with no CSS override or synthetic
+input, and used the existing CPU arm only on the second (100k) fixture.
+The first two restores showed long intervals both before IPC
+continuation and after the file rows were in the DOM. These were
+profiled diagnostics, not qualification samples.
+
+In the fifth restore, the WebKit-build-matched read-only debugger
+captured a **`span.graph-cell.multi-lane` under a
+`.commit-row.branch-dimmed`** (fixture commit `bc14fd5f…`) at the
+software filter apply site, with a Skia color-matrix caller. The
+attach request was 908 ms after that same native-ready marker. The
+capture logged its stop before the renderer continuation, but
+debugger startup and the pause preclude a duration comparison.
+There were no usable perf samples before the attach request on
+this run; the attribution is the direct live layer read. This
+identifies one owner for a natural IPC-interval stall, not all
+owners or the trigger for the dimmed state.
+
+A separate same-package CSSOM diagnostic verified the exact captured
+row in four un-stimulated restores. Suppressing only its graph-cell
+filter changed computed `saturate(0.3)` to `none`, preserving opacity
+`0.38` and the branch-column's `saturate(0.55)` at opacity `0.62`.
+The verifier forced dimming only after the timed observations; none
+of these four restores showed active dimming at that check or a
+seconds-long wait. This verifies the override, not a startup
+speedup. The existing opacity-only change covers this owner, but
+the early-status rollout still requires the separate WSLg gate.
+
+Exact source receipts, disjoint socket proof, computed styles, and
+the retained capture: `target/local-review/wslg-next-owner-sD8MuF/`.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
