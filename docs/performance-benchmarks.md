@@ -875,6 +875,22 @@ The application still uses its existing scheduler.
 Exact disabled/enabled packaged controls, timer identities, profiles
 and lineage review: `target/local-review/wslg-timer-lineage-oys8Hw/`.
 
+The same archive also compared task sources without dispatching
+native work. In 12 cold diagnostic launches, the graph DOM observer
+posted a `MessageChannel` task and its existing zero-delay timer in
+alternating order. It also posted a second message from the first
+graph frame callback. The DOM message beat the independent timer in
+0/24 restores, and the frame-posted message beat the app's status
+timer in 0/24. This does not support substituting a posted message
+for the timer. The graph frame callback itself preceded the app
+timer in 11/12 restores at 20k and 10/12 at 100k. This is a reason to
+test a guarded first-frame path with the existing timer as fallback,
+not evidence that dispatching native status there improves either
+frame p95. No app scheduling changed.
+
+Both task registration orders, paired browser-clock observations and
+the retained archive: `target/local-review/wslg-graph-task-delivery-B6W4FY/`.
+
 The full comparison, all raw launch receipts, independent gate
 replay, phase analysis, and package/source digests are retained in
 `target/local-review/wslg-lfs-deferred-eDC5Y7/`.
