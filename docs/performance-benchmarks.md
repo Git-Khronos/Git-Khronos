@@ -891,6 +891,23 @@ frame p95. No app scheduling changed.
 Both task registration orders, paired browser-clock observations and
 the retained archive: `target/local-review/wslg-graph-task-delivery-B6W4FY/`.
 
+An eight-launch same-archive pilot let the first graph frame callback
+compete with the existing timer. The harness intercepted only the
+confirmed first 150 ms timer, kept that timer as fallback, and ran
+the app's original callback and guards at most once. In the frame
+arm, the frame won in 4/4 restores at 20k and 3/4 at 100k.
+
+| Commits | Graph → status dispatch median, timer → frame arm | Graph → first file callback median, timer → frame arm | Launch → first file callback median, timer → frame arm |
+|---:|---:|---:|---:|
+| 20,000 | 24 → 1 ms | 414 → 358 ms | 1,873 → 1,996 ms |
+| 100,000 | 53 → 2 ms | 248 → 298 ms | 1,735 → 1,822 ms |
+
+This confirms the frame can advance dispatch relative to the graph
+without showing an end-to-end benefit. The small pilot was not a
+qualification; do not promote the override or displace the app's
+timer from these results. Raw receipts, callback source matching
+and exact package: `target/local-review/wslg-first-frame-status-frRjHF/`.
+
 The full comparison, all raw launch receipts, independent gate
 replay, phase analysis, and package/source digests are retained in
 `target/local-review/wslg-lfs-deferred-eDC5Y7/`.
