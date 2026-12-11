@@ -1222,6 +1222,33 @@ or relaxing the native restore guard. No product code changed.
 Exact archive, source patch, raw logs and replay:
 `target/local-review/wslg-system-info-clock-2VZRMH/`.
 
+#### Splitting the incoming-link startup wait
+
+A separate unprofiled diagnostic (`4013beed…`, source `8849c188…`
+plus the retained renderer-mark patch) recorded eight cold restores per
+fixture size with early status off and the same isolated WSLg socket.
+The marks add no new awaits or promise handlers: subscription remains
+before both reads, and both reads remain concurrent.
+
+| Renderer phase, median / maximum | 20,000 commits | 100,000 commits |
+|---|---:|---:|
+| System-info ready to controller ready | 1 / 1 ms | 1 / 1 ms |
+| Controller ready to listener settled | 42 / 59 ms | 43.5 / 48 ms |
+| Listener settled to both reads complete | 11.5 / 30 ms | 6 / 19 ms |
+| System-info ready to both reads complete | 48.5 / 65 ms | 51.5 / 68 ms |
+
+Both read requests were already in flight before either reply in all
+16 restores. At 100k their individual medians were 4 ms (inbox) and
+4.5 ms (policy). The listener wait accounts for most of this part of
+startup; these renderer marks do not distinguish native registration
+from reply handling or renderer scheduling. The whole phase was much
+shorter than the latest 100k first-file gate miss. This evidence does not
+justify changing subscription order, dropping an authoritative read, or
+shipping a startup optimization. No product code changed.
+
+Exact archive, source patch, raw logs and replay:
+`target/local-review/wslg-incoming-clock-IhbM3W/`.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
