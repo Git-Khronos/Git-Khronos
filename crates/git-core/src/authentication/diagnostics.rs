@@ -23,6 +23,7 @@ const LOCAL_CHANGES: u16 = 1 << 6;
 const PUSH_REJECTED: u16 = 1 << 7;
 const TLS: u16 = 1 << 8;
 const SCHANNEL_MARKER: u16 = 1 << 9;
+const DISCONNECTED: u16 = 1 << 10;
 
 const CONTAINS: &[(&str, u16)] = &[
     ("host key verification failed", HOST_TRUST),
@@ -66,6 +67,9 @@ const CONTAINS: &[(&str, u16)] = &[
     ("non-fast-forward", PUSH_REJECTED),
     ("[rejected]", PUSH_REJECTED),
     ("failed to push some refs", PUSH_REJECTED),
+    ("unexpected disconnect", DISCONNECTED),
+    ("the remote end hung up unexpectedly", DISCONNECTED),
+    ("connection reset by peer", DISCONNECTED),
     ("sec_e_untrusted_root", SCHANNEL_MARKER),
     ("sec_e_cert_expired", SCHANNEL_MARKER),
     ("sec_e_wrong_principal", SCHANNEL_MARKER),
@@ -138,6 +142,7 @@ impl DiagnosticFacts {
                 "cannot pull with rebase: you have unstaged changes",
             ),
             (PUSH_REJECTED, "failed to push some refs"),
+            (DISCONNECTED, "unexpected disconnect"),
             (TLS, "ssl certificate problem"),
         ] {
             if self.0 & flag != 0 {

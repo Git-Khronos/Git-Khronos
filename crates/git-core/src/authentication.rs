@@ -409,6 +409,13 @@ pub fn configure(command: &mut Command) -> Option<CancellationToken> {
     })
 }
 
+/// Optional post-write observations must not reopen an askpass dialog.
+pub(super) fn without_prompt<T>(action: impl FnOnce() -> T) -> T {
+    let previous = CONTEXT.with(|slot| slot.replace(None));
+    let _scope = Scope(previous);
+    action()
+}
+
 pub(crate) fn interactive() -> bool {
     CONTEXT.with(|slot| {
         slot.borrow()
@@ -544,6 +551,20 @@ fn classify_output(output: Output, args: &[&str]) -> Result<Output, AppError> {
     }
     // A prompt does not mean authentication failed: Git may authenticate and
     // then reject a push or fail a later connection for a different reason.
+    // Git can append its generic push error after losing the status reply.
+    // That is not evidence that the remote rejected the update.
+    if !authentication_failed
+        && subcommand == Some("push")
+        && (contains_diagnostic("unexpected disconnect")
+            || contains_diagnostic("the remote end hung up unexpectedly")
+            || contains_diagnostic("connection reset by peer"))
+    {
+        return Err(AppError::new(
+            "gitTransportFailure",
+            "The push connection ended without confirmation.",
+            Some("Verify the destination before trying again."),
+        ));
+    }
     if !authentication_failed
         && subcommand == Some("push")
         && (contains_diagnostic("non-fast-forward")
@@ -816,6 +837,7 @@ mod tests {
                 for (command, diagnostic, kind, message) in [
                     ("push", "! [rejected] main -> main (non-fast-forward)\nfixture-secret", "gitFailure", "remote rejected"),
                     ("push", "error: failed to push some refs to fixture-secret", "gitFailure", "remote rejected"),
+                    ("push", "send-pack: unexpected disconnect while reading sideband packet\nerror: failed to push some refs to fixture-secret", "gitTransportFailure", "without confirmation"),
                     ("fetch", "fatal: unable to access 'https://example.test/fixture-secret': SSL certificate problem", "tlsVerificationFailed", "HTTPS connection"),
                     ("push", "Authentication failed\n! [rejected] fixture-secret", "authenticationRequired", "authentication"),
                     ("fetch", "Authentication failed\nSSL certificate problem fixture-secret", "authenticationRequired", "authentication"),

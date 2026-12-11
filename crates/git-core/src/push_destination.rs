@@ -107,6 +107,13 @@ pub fn review_push_destination(
     path: &Path,
     remote: &str,
 ) -> Result<PushDestinationReview, AppError> {
+    read_push_destination(path, remote).map(|(review, _)| review)
+}
+
+fn read_push_destination(
+    path: &Path,
+    remote: &str,
+) -> Result<(PushDestinationReview, Vec<String>), AppError> {
     validate_remote_name(path, remote)?;
     require_remote(path, remote)?;
     let raw = configured_urls(path, remote)?;
@@ -143,10 +150,95 @@ pub fn review_push_destination(
         .try_finalize()
         .map_err(|_| unavailable())?
         .to_string();
-    Ok(PushDestinationReview {
-        state,
-        destinations: urls.into_iter().map(label).collect(),
+    Ok((
+        PushDestinationReview {
+            state,
+            destinations: urls.iter().map(|value| label(value)).collect(),
+        },
+        urls.into_iter().map(str::to_owned).collect(),
+    ))
+}
+
+/// This identifies a single push endpoint for an optional observation, not an
+/// authority to repeat the write. Never expose the raw endpoint in a result.
+pub(super) struct PushRefReadback {
+    state: String,
+    endpoint: String,
+}
+
+pub(super) fn prepare_push_ref_readback(path: &Path, remote: &str) -> Option<PushRefReadback> {
+    let (review, endpoints) = read_push_destination(path, remote).ok()?;
+    let [endpoint]: [String; 1] = endpoints.try_into().ok()?;
+    // Avoid starting arbitrary transport helpers solely for reconciliation.
+    let standard = Path::new(&endpoint).is_absolute()
+        || ["https://", "http://", "ssh://", "file://"]
+            .iter()
+            .any(|scheme| endpoint.starts_with(scheme));
+    if !standard || authentication::validate_arguments(&[&endpoint]).is_err() {
+        return None;
+    }
+    Some(PushRefReadback {
+        state: review.state,
+        endpoint,
     })
+}
+
+impl PushRefReadback {
+    /// None means no conclusion; Some(None) means the exact ref was absent.
+    pub(super) fn observe(
+        &self,
+        path: &Path,
+        remote: &str,
+        reference: &str,
+        cancellation: Option<&CancellationToken>,
+    ) -> Option<Option<String>> {
+        let still_current =
+            || review_push_destination(path, remote).is_ok_and(|r| r.state == self.state);
+        git_cancellation::inspect_within(std::time::Duration::from_secs(5), || {
+            if !still_current() {
+                return None;
+            }
+            // An explicit URL can be subject to a second insteadOf rewrite or
+            // be interpreted as a configured remote name. Verify Git's read
+            // resolves to precisely the push endpoint before contacting it.
+            let (resolved, truncated) = run_git_with_stdout_limit_and_cancellation(
+                path,
+                &["ls-remote", "--get-url", "--", &self.endpoint],
+                REVIEW_LIMIT,
+                cancellation,
+            )
+            .ok()?;
+            if !resolved.status.success()
+                || truncated
+                || resolved.stdout.strip_suffix(b"\n")? != self.endpoint.as_bytes()
+            {
+                return None;
+            }
+            let (output, truncated) = run_git_with_stdout_limit_and_cancellation(
+                path,
+                &["ls-remote", "--refs", "--", &self.endpoint, reference],
+                REVIEW_LIMIT,
+                cancellation,
+            )
+            .ok()?;
+            if !output.status.success() || truncated || !still_current() {
+                return None;
+            }
+            parse_observed_ref(&output.stdout, reference)
+        })
+    }
+}
+
+fn parse_observed_ref(output: &[u8], reference: &str) -> Option<Option<String>> {
+    if output.is_empty() {
+        return Some(None);
+    }
+    let line = std::str::from_utf8(output.strip_suffix(b"\n")?).ok()?;
+    let (oid, name) = line.split_once('\t')?;
+    if name != reference || validate_commit_oid(oid).is_err() {
+        return None;
+    }
+    Some(Some(oid.to_owned()))
 }
 
 pub(super) fn require_reviewed_destination(
@@ -169,6 +261,30 @@ pub(super) fn require_reviewed_destination(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn push_readback_accepts_only_the_exact_ref_or_empty_success() {
+        let oid = "a".repeat(40);
+        let reference = "refs/heads/topic";
+        let line = format!("{oid}\t{reference}\n");
+        assert_eq!(
+            parse_observed_ref(line.as_bytes(), reference),
+            Some(Some(oid))
+        );
+        assert_eq!(parse_observed_ref(b"", reference), Some(None));
+        assert_eq!(
+            parse_observed_ref(line.as_bytes(), "refs/heads/another"),
+            None
+        );
+        assert_eq!(
+            parse_observed_ref(line.repeat(2).as_bytes(), reference),
+            None
+        );
+        assert_eq!(
+            parse_observed_ref(b"not-an-oid\trefs/heads/topic\n", reference),
+            None
+        );
+    }
 
     #[test]
     fn force_push_destination_labels_do_not_expose_credentials_or_query_tokens() {

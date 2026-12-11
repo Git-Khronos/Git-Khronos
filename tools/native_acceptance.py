@@ -1907,7 +1907,7 @@ def main():
     suites = (
         "smoke", "full", "environment", "performance", "large-repo-performance", "recovery", "integrity-ui", "gitlab", "gitlab-connect", "gitlab-connect-after-smoke",
         "gitlab-connect-refused", "gitlab-fork-ui", "file-tools", "configured-tools", "git-documentation", "file-manager-launch",
-        "worktrees", "setup-keyboard", "remote-reviews", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
+        "worktrees", "setup-keyboard", "remote-reviews", "push-reconciliation", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
         "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "workspace-restore", "editor-close", "working-file-editor",
         "workspace-batch", "workspace-overview-parallel", "workspace-clone", "workspace-clone-recipe", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
@@ -2367,6 +2367,9 @@ def main():
             if args.suite in ("git-documentation", "application-update-release-link", "file-manager-launch"):
                 from native_desktop_launcher_fixture import desktop_launcher_environment
                 application_env.update(desktop_launcher_environment(fixtures))
+            if args.suite == "push-reconciliation":
+                from native_push_reconciliation_scenarios import push_reconciliation_environment
+                application_env.update(push_reconciliation_environment(fixtures))
             if args.suite == "hard-reset-recovery":
                 from native_hard_reset_scenarios import hard_reset_environment
                 application_env.update(hard_reset_environment(fixtures))
@@ -2838,6 +2841,9 @@ def main():
             elif args.suite == "watcher-worktree-reopen":
                 from native_watcher_scenarios import watcher_worktree_reopen
                 repository, repo_id = watcher_worktree_reopen(driver, fixtures, report)
+            elif args.suite == "push-reconciliation":
+                from native_push_reconciliation_scenarios import push_reconciliation
+                repository, repo_id = push_reconciliation(driver, fixtures, report)
             elif args.suite == "hard-reset-recovery":
                 from native_hard_reset_scenarios import hard_reset_recovery
                 repository, repo_id = hard_reset_recovery(driver, fixtures, report)

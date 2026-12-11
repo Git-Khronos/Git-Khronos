@@ -1695,6 +1695,15 @@ when the same menu opening still owns the same upstream name and branch.
 A replaced menu or changed destination cannot open a review from its old
 button. Activation alone does not dispatch a push.
 
+An ambiguous transport failure from a scoped branch push is not a rejection
+or a success. Native optionally reads the exact branch ref at the single
+configured push endpoint, not the fetch URL or a local tracking ref. It
+requires the captured destination configuration to match, refuses an extra URL
+rewrite, and performs a bounded read without app authentication prompts.
+Missing or ambiguous destinations stay unknown. Even when the ref points to
+the reviewed commit, the feedback states the observation rather than claiming
+that this invocation was acknowledged. No read-back can replay the write.
+
 Push to a selected branch, Publish Branch and Force Push with Lease send only
 the requested branch ref. They do not inherit automatic annotated-tag push or
 recursive submodule push configuration. Publish uses the full local and remote

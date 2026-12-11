@@ -5744,7 +5744,39 @@ fn run_scoped_branch_push(
     let mut args = vec!["push", "--no-follow-tags", "--recurse-submodules=no"];
     args.extend_from_slice(extra_flags);
     args.extend(["--", remote, refspec]);
-    run_mutation_with_cancellation(path, &args, operation, cancellation)
+    let readback = git_cancellation::inspect_within(std::time::Duration::from_secs(2), || {
+        push_destination::prepare_push_ref_readback(path, remote)
+    });
+    let outcome = run_mutation_with_cancellation(path, &args, operation, cancellation);
+    if !outcome
+        .as_ref()
+        .is_err_and(|error| error.kind == "gitTransportFailure")
+    {
+        return outcome;
+    }
+
+    let observed = refspec.split_once(':').and_then(|(source, reference)| {
+        let actual = authentication::without_prompt(|| {
+            readback?.observe(path, remote, reference, cancellation)
+        })?;
+        let detail = match actual {
+            Some(oid) if source == oid => {
+                format!("The destination ref now points to the reviewed commit {oid}.")
+            }
+            Some(oid) => format!("The destination ref currently points to {oid}."),
+            None => "The destination ref was not found on read-back.".to_owned(),
+        };
+        Some(detail)
+    });
+    let message = observed.map_or_else(
+        || "Push outcome unknown. The exact destination ref could not be verified.".to_owned(),
+        |detail| format!("Push was not acknowledged. {detail}"),
+    );
+    Err(AppError::new(
+        "pushOutcomeUnknown",
+        message,
+        Some("No push was retried. Review the current destination before taking another action."),
+    ))
 }
 
 pub fn push_to_remote(path: &Path, remote: &str, branch: &str) -> Result<(), AppError> {
