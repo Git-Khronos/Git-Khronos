@@ -1085,6 +1085,40 @@ are descriptive and do not replace the p95 gates.
 Package, raw launches and phase replay:
 `target/local-review/wslg-history-fence-candidate-ykM29d/`.
 
+#### Sampling before the first graph frame
+
+The diagnostic on `057abf8a…` verified the restored app's PID,
+executable and private bus at the GTK map. This let process counters
+start before WebDriver had finished resolving its new session in
+12 of 16 restores, up to 11 ms earlier in this cohort. Both arms
+used the same watcher and GTK heartbeat. Only the profiling arm
+could attach, after sustained renderer CPU; all six attachments
+landed after native repository open. The 100k maximum graph
+callback was 933 ms. The 40 stacks between graph DOM and its frame
+showed layout, style, paint and JavaScript work, with no sampled
+`CSSFilterRenderer::apply`. The tail did not recur, so this does
+not identify the cause of the recurring package-level frame gap.
+
+The final renderer probe also attempted to read Navigation Timing
+and same-origin JavaScript/CSS resource entries. It returned no
+matching resource entries, and the navigation response start was
+zero. Do not treat those unexposed timings as zero-cost fetches.
+In four separate launches with no profiler, the owned GTK module
+instead observed WebKit's native resource-start and completion
+signals for all 14 matched JavaScript/CSS assets in each restored
+process. It did not capture the main HTML document. At 100k the main
+script's native interval was 7–23 ms; the workspace import began
+34–44 ms after the later of the main script and stylesheet
+completion notifications. These are native notifications, not
+proof that JavaScript was idle or an exact module-evaluation clock.
+This pilot also did not reproduce a slow graph. The native asset
+clock can now distinguish slow shell resources from later bootstrap
+in a future recurrence. No app behavior changed.
+
+Pinned archives, symbolized profiles, host counters and joined
+asset receipts: `target/local-review/wslg-pre-session-graph-aCQqoR/`
+and `target/local-review/wslg-native-resource-clock-GKfyHd/`.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
