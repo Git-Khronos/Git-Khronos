@@ -1,5 +1,27 @@
 # Informational sources
 
+## Git client workflow audit
+
+Documented product behavior:
+
+- [GitKraken Desktop: large-repository performance troubleshooting](https://help.gitkraken.com/gitkraken-desktop/performance-issues/) and [PR provider coverage](https://help.gitkraken.com/gitkraken-desktop/pull-requests/)
+- [Fork: line staging, visual rebase and reflog recovery](https://git-fork.com/)
+- [Sublime Merge: key bindings](https://www.sublimemerge.com/docs/key_bindings) and [custom Git commands](https://www.sublimemerge.com/docs/custom_commands)
+- [Lazygit: keyboard operation reference](https://github.com/jesseduffield/lazygit/blob/master/docs/keybindings/Keybindings_en.md)
+- [Tower: undo and visual conflict resolution](https://www.git-tower.com/features/easy)
+- [SmartGit: branching, conflicts and review workflows](https://www.smartgit.dev/)
+- [GitHub Desktop: stashing while changing branches](https://docs.github.com/en/desktop/making-changes-in-a-branch/stashing-changes-in-github-desktop)
+
+Qualitative user reports:
+
+- [r/git: choosing a GUI, including responsiveness in large repositories](https://www.reddit.com/r/git/comments/15iy7cp/good_git_gui_apps/)
+- [r/AskProgramming: refresh, staging visibility and keyboard access](https://www.reddit.com/r/AskProgramming/comments/s66wzc/what_git_gui_client_do_you_use_looking_for_tips/)
+- [desktop/desktop#11531](https://github.com/desktop/desktop/issues/11531) and [desktop/desktop#12528](https://github.com/desktop/desktop/issues/12528): requests for selected-file or partial stash and examples of workarounds
+
+Used to prioritize workflows and define observable comparisons. Reports do
+not measure market demand or relative speed. No code, assets or interface
+designs were copied.
+
 ## GitHub inline review comments
 
 - [GitHub REST API for pull request review comments](https://docs.github.com/en/rest/pulls/comments)
@@ -615,6 +637,18 @@ Used for explicit ours/theirs stage meanings during merge and rebase, missing
 stage/deletion semantics, bounded object previews and working-content leases.
 The state checks, temporary-file save, interface and actual-Git fixtures were
 independently implemented. No source code, assets or proprietary wording copied.
+
+The [Git rerere manual](https://git-scm.com/docs/git-rerere) informs the Merge
+guide's distinction between reusing a resolution in the working file and
+staging it through `rerere.autoupdate`. In a disposable Git 2.56.1 repository
+with `rerere.enabled=true` and no existing cache, each of `git rerere status`,
+`remaining`, and `diff` initialized `rr-cache`. Their output therefore does
+not make them suitable as strictly read-only probes.
+
+The [Git configuration manual](https://git-scm.com/docs/git-config) defines
+repository-local and worktree precedence and the `--file` parsing and update
+options used in the reviewed setting. Git prepares the new value against a
+private copy; the application verifies the rest of the configuration is unchanged.
 
 ## Selected index edits and new files
 

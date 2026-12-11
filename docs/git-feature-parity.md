@@ -6,9 +6,9 @@ tests, a capability name, or a browser handoff does not establish full parity.
 
 The inventory below preserves the whole objective. It includes local Git,
 hosted collaboration, workspace/account workflows, platform support, and
-usability. Existing hosted collaboration is retained for reference but is
-outside the current work; hosted file management is lower priority than local
-basics. AI and coding-agent workflows are excluded. Product identity, protected
+usability. Hosted collaboration is secondary to local Git; hosted file
+management, AI, and coding-agent workflows are outside this review.
+Product identity, protected
 assets and private vendor implementation/protocols are not implementation
 references. Equivalent capabilities must use public specifications and an
 original Khronos design.
@@ -34,7 +34,64 @@ No row is currently accepted as fully verified. Broad descriptions in the older
 not completion evidence. Each grouped row must be expanded into its constituent
 behavioral cases during the audit; grouping does not remove any listed action.
 
-## Current priorities
+## Competitor and practitioner signals
+
+These are comparisons of documented workflows, not side-by-side latency
+measurements or a representative user survey. The
+[source record](provenance/sources.md#git-client-workflow-audit) separates
+vendor documentation from community reports.
+
+| Reference | What matters for Git Khronos |
+|---|---|
+| GitKraken Desktop: large-repository tuning and multi-provider PR management | Prioritize a responsive file list and graph without asking users to tune Git. GitHub reviews are available in Khronos; comparable GitLab reviews and stacked PR workflows remain gaps. Distinguish desktop actions from browser handoffs. |
+| Fork: line staging, visual rebase and reflog recovery | Khronos has equivalents for those tasks. Measure how quickly users can stage the intended lines, recover from an error and validate a rebase, not just whether the menu items exist. |
+| Sublime Merge and Lazygit: keyboard-first commands and configurable actions | Verify discoverability, focus and keyboard-only completion of repeated tasks; use terminal handoff for long-tail Git options rather than claiming GUI coverage. |
+| Tower and SmartGit: guided conflicts and undo; SmartGit also documents branch workflows | Keep review, draft and recovery states distinct. Khronos saves conflict drafts without staging and exposes scoped recovery; broader undo and cross-platform qualification remain open. |
+| GitHub Desktop: guided stash on branch changes; issue reports ask for selected files and chunks | Khronos supports selected files and one eligible hunk. Multiple hunks, mixed staged/unstaged selections and broader platform support remain gaps. |
+
+Community reports highlight slow refresh in large repositories and the value of
+seeing the diff, staged state and commit draft together. Some users explicitly
+want fewer mouse-only steps. These reports help choose test scenarios; they
+cannot establish prevalence, competitor speed or Khronos's relative ranking.
+
+1. **P0: restore speed.** Qualify the opt-in first-status read on WSLg: at least
+   25% lower p95 to the first changed-file frame and no more than 5% worse
+   graph p95 on both 20k- and 100k-commit fixtures. Until then, keep it off.
+   See [benchmark procedure and exploratory results](performance-benchmarks.md#checkout-anchored-first-status-experiment).
+2. **P1: daily local work.** Keep conflict resolution, selected stash, recovery
+   and sparse/partial clone reviewable. The next local UX gaps to validate are
+   multi-hunk stash, keyboard-only completion and batch clone scope.
+3. **P2: advanced workflows.** The command table records the bounded coverage
+   for post-rebase comparison, `rerere` settings and `subtree split`. Extend
+   specialized Git and hosted workflows only with explicit operation scope
+   and behavioral evidence for each provider or platform.
+
+## Git command coverage and runtime limits
+
+This is a user-facing coverage map, not a promise to expose every Git option or
+plumbing command. **In-app** means there is a dedicated workflow; the listed
+limits are intentional or still open. Git 2.39 is the baseline. The packaged
+evidence linked from [Linux acceptance](linux-acceptance.md) applies only to
+the recorded Git version, platform, artifact and scenario; Linux/WSL does
+not qualify Windows or macOS.
+
+| Commands | In-app workflow | Important limits or gaps |
+|---|---|---|
+| `clone`, `sparse-checkout` | URL and reviewed GitHub and GitLab catalogue clone with branch/depth, recursive submodules, cone selection before checkout, or `--filter=blob:none`; edit cone selection after clone | A partial clone needs server filtering. Advanced options and recursive submodules are mutually exclusive. Batch clone does not expose the large-repository options. |
+| `status`, `diff`, `add`, `restore` | Changed files, side-by-side diff, stage/unstage files, hunks and lines, reviewed discard and recovery | Reviewable paths, platforms and discard mode differ; see the [nested discard specification](specifications/nested-discard.md). |
+| `stash push`, `store`, `list`, `show`, `apply`, `pop`, `drop` | Stash all, staged-only, selected files, or one unstaged hunk; compare and restore reviewed entries | Hunk stash covers eligible tracked text files, including verified subdirectories, on Linux x86-64. No multi-hunk or mixed staged/unstaged hunk selection. |
+| `merge`, `rebase`, `cherry-pick`, `revert` | Reviewed operations, interactive rebase, stop/continue/abort where Git supports them, conflict editor | Saving a conflict draft leaves its index stages unmerged. Merge Tool reads `rerere` settings on demand; Linux Preferences can change the reviewed repository-local enable flag or turn off automatic staging separately. No cache inspection, cache edits, or enabling automatic staging in the app. |
+| `range-diff`, `format-patch`, `am` | Patch-series comparison in Mail patches and Activity Logs after an immediate interactive rebase; export and apply email-formatted patches | Activity comparison needs local linear ranges of at most 50 commits on either side. Root rebases and those finished after a Git stop do not attach a comparison. Cover-letter export requires Git 2.43+. |
+| `fetch`, `pull`, `push` | Reviewed ref/remote scope, shallow history deepening, explicit publish and force-with-lease workflows | Scoped fetch refuses unsupported ref storage instead of silently widening scope. |
+| `worktree`, `submodule`, `bundle`, `notes`, `bisect` | Dedicated worktree, submodule, offline bundle, notes and bisection workflows | Not every subcommand or flag is exposed. |
+| `subtree split` | Reviewed committed-directory extraction into a new local branch, without checkout | Linux and Git 2.56.1+ with the optional helper; complete local history and bounded extraction. No add, merge, pull, push, or rejoin. |
+| `blame`, `log -S`, `log -G`, `grep` | Browse blame, find changed lines and search tracked content | Scope and output are bounded; inspect [history investigation](history-investigation.md) for missing-object and history limits. |
+| `backfill`, `lfs` | Recover eligible promised content and manage Git LFS | Backfill is capability-checked on the installed Git; LFS requires the separate `git-lfs` tool. |
+
+Unlisted commands and options remain available through local Git, not through
+an arbitrary command runner in the app.
+
+## Other parity work
 
 1. **Gitflow finishing:** feature, release and hotfix setup/start/finish exist.
    Branch workflows offers a separate rebase review for the checked-out
@@ -366,7 +423,7 @@ implemented in-app capability.
 | H04 | Create PRs/MRs with pushed source/base refs, forks, descriptions/templates, draft state and reviewer metadata | Partial: reviewed GitHub creation/forks/drafts implemented; templates, reviewer metadata and other providers remain |
 | H05 | Inspect descriptions, revisions, changed files/patches, binary limits and commits | Partial: GitHub paged text inspection exists; complete metadata/binary/commit and provider coverage remains |
 | H06 | Display current review decisions, review history, check runs and legacy commit statuses, tied to exact commits | Partial: GitHub decision/status coverage implemented; live account and other-provider qualification remain |
-| H07 | Add comments, inline review threads, approvals/change requests, resolve threads and apply/post code suggestions | Partial: GitHub review-level comments/approvals/change requests implemented; inline threads, suggestions and other providers remain |
+| H07 | Add comments, inline review threads, approvals/change requests, resolve threads and apply/post code suggestions | Partial: GitHub review-level comments/approvals/change requests, on-demand inline reads and conversation status, reviewed replies, whole-file/single-line/range threads, replacement suggestions on added lines, incoming suggestion previews and reviewed local working-file application on eligible Linux checkouts, and reviewed resolve/reopen. Provider-side application opens the exact GitHub comment; other providers remain open. |
 | H08 | Merge/squash/rebase a PR/MR, respect branch protections and expected head; close/reopen/delete source branches explicitly | Partial: reviewed GitHub merge/squash/rebase and uncertain-outcome protection implemented; close/reopen, branch cleanup and other providers remain |
 | H09 | Work with stacked review requests and their branch/dependency relationships where supported | Discovery and implementation required; generic branch graphs are not proof |
 | H10 | Filter/list/inspect/create/edit/link provider issues, create branches from issues and preserve issue context | Partial: GitHub issue listing only; writes and branch linkage missing |

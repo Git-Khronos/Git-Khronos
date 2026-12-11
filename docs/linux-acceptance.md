@@ -2119,6 +2119,10 @@ native command must also refuse the mixed selection without creating a
 file. Once the selection is repaired, the test opens and cancels the real
 GTK save picker, then verifies the native export independently with
 `git apply --numstat`.
+The same suite checks directory extraction with real WebKitGTK input on
+supported Git: the review must show the exact source commit before creating
+only the reviewed branch, leaving checkout, staged entries and dirty file
+contents intact. On Git older than 2.56.1 it verifies the compatibility refusal.
 The exact-artifact Ubuntu 24.04 CI job also runs this suite.
 
 ## Focused GitHub catalogue clone

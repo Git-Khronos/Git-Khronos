@@ -770,6 +770,10 @@ activate the new checkout. If that visit retires after dispatch, a confirmed
 creation is saved unopened to the original workspace and recorded in Recent
 repositories (Recent only if the workspace no longer exists). An old result
 cannot close a replacement dialog or replay the native command.
+An advanced URL clone captures its sparse selection and blob filter at
+dispatch. Native Git transfers objects first and configures the cone before
+populating the worktree. A filtering refusal or failed checkout is not
+published as a ready repository; retained data is not deleted automatically.
 Installed `repository-creation-scope` exercises the manual Clone form with a
 real folder chooser and an owned Git HTTPS transfer held mid-pack. It verifies
 the saved result stays unopened after retirement, then opens it from Recents
@@ -2477,7 +2481,7 @@ coverage, not proof of all transitions.
 | F28 Hosted reads | `hosting-panel.component.ts`, `hosted-inline-comments.component.ts`, `hosted-review-threads.component.ts`, core `hosting.rs` and `hosting_threads.rs` | Keyed page/review pending -> loaded/error/cancelling; context change invalidates read. Inline comment pages load separately on demand and retire on close or context change; native code verifies remote, head and account. An incoming suggestion preview belongs to that page and only opens the provider's comment; it grants no Git write authority. The separate conversation disclosure requests one GraphQL page at a time; it retires on close or context change, binds pagination to the original viewer and rejects incomplete or stale results. | `hosting-center.spec.ts`, `hosted-writes.spec.ts`, native `hosted-inline-comments` |
 | F29 Hosted writes | `hosted-write-panel.component.ts`, core `hosting_writes.rs` | Edit -> prepare -> immutable reviewed plan -> submit -> confirmed/refused/uncertain; unknown blocks replay. Targeted actions belong to one checkout visit and comment, changed-files or conversation page. Preparation and dispatch verify the GitHub account, PR head and the top-level parent, exact path and blob, or conversation node with its starting state and permission. Line and same-side contiguous range comments revalidate the complete patch fingerprint and send the reviewed commit and exact anchors. Replacement suggestions are added-side comments, not Git mutations. The thread receipt must confirm its node ID and requested state. Neither comment nor conversation writes atomically check the inspected head. | `hosted-writes.spec.ts`, core hosting-write tests, native `hosted-inline-comments` |
 | F29a Local suggestion application | `hosted-inline-comments.component.ts`, core `hosted_suggestion_apply.rs` | A visible comment page owns the review. Native stores the exact provider selection, checkout, target index entry, file identity and replacement. Confirmation consumes the token, re-reads GitHub, then uses the working-file editor under the repository operation lock. Only file bytes may change; never stage, commit, push or resolve a conversation. Unknown results cannot replay. | `hosting-center.spec.ts`, native `hosted-inline-comments` |
-| F30 Hosted browsing/clone | `hosted-repository-browser.component.ts` | Filter/page -> select -> inspect -> options -> prepare -> review -> clone -> opened/failure/cancel. | `hosted-repositories.spec.ts`, `clone-options.spec.ts` |
+| F30 Hosted browsing/clone | `hosted-repository-browser.component.ts`, core `hosted_clone.rs` | Filter/page -> select -> inspect -> options -> prepare -> review -> clone -> opened/failure/cancel. The one-shot plan captures normalized sparse directories and blob filtering; edits retire it. A remote that ignores filtering leaves the new repository without checkout. | `hosted-repositories.spec.ts`, `clone-options.spec.ts`, native `hosted-clone` |
 | F31 Hosted forks | `hosted-forks.component.ts`, core `hosted_fork_request.rs` | Discover -> preview -> dispatch -> awaiting/accepted/metadata/ready/conflict -> reconcile/archive; retain confirmed receipt after view retirement. | `hosted-forks.spec.ts`, core `hosted_fork_request_tests.rs` |
 | F32 Fork remote | `hosted-fork-remote.component.ts`, core remote implementation | Configure -> inspect -> preview -> apply -> confirmed/stale/error; local mutation identity differs from remote-read identity. | `hosted-forks.spec.ts`, core `hosted_fork_remote_tests.rs` |
 | F33 GitLab account/projects | `gitlab-projects.component.ts`, native `gitlab_commands.rs` | Disconnected -> connecting -> verified session -> listing/selected -> expired/stale/disconnecting. | `gitlab-projects.spec.ts`, native `gitlab_commands_tests.rs` |
@@ -2607,7 +2611,7 @@ under review to disambiguate. Test-only modules are evidence, not owners.
 | `F21`, `N18` | — | `mail_patch`, `mail_patch/delivery`, `mail_patch/kernel_tools` |
 | `F22`, `N18` | — | `bundle_exchange`, `exchange_files`, `patch_exchange` |
 | `F22a`, `N18` | — | `source_zip` |
-| `F22a`, `F22b`, `N18` | — | `isolated_git` |
+| `F16`, `F22a`, `F22b`, `N18` | — | `isolated_git` |
 | `F22b`, `N18` | — | `subtree_split` |
 | `F10`, `F19` | — | `fetch_options`, `fetch_refspec_scope` |
 | `F17` | `stash_commands` | `stash_file_restore`, `stash_options`, `stash_overlap` |
