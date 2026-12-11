@@ -8398,7 +8398,9 @@ pub fn resolve_conflict_with_preview(
         ));
     }
     let details = conflict_details(path, file)?;
-    if expected_state.is_some_and(|state| state != details.state) {
+    if expected_state.is_some_and(|state| state != details.state)
+        || (resolution == "draft" && expected_state.is_none())
+    {
         return Err(AppError::new(
             "staleConflictPreview",
             "The conflict index, branch or working file changed. Nothing was resolved.",
@@ -8469,7 +8471,7 @@ pub fn resolve_conflict_with_preview(
                 )
             }
         }
-        "output" => {
+        "output" | "draft" => {
             if !details.editable {
                 return Err(AppError::new(
                     "conflictNotEditable",
@@ -8498,6 +8500,19 @@ pub fn resolve_conflict_with_preview(
                     "binaryConflictOutput",
                     "Text conflict output cannot contain NUL bytes.",
                     Some("Use a complete side or a binary-aware local tool."),
+                ));
+            }
+            if resolution == "output"
+                && contents.split('\n').any(|line| {
+                    let line = line.strip_suffix('\r').unwrap_or(line);
+                    let width = line.len() - line.trim_start_matches('<').len();
+                    width >= 7 && matches!(line.as_bytes().get(width), None | Some(b' ' | b'\t'))
+                })
+            {
+                return Err(AppError::new(
+                    "unresolvedConflictMarkers",
+                    "The edited output still contains a conflict marker.",
+                    Some("Remove the markers before staging the output, or save it as a draft."),
                 ));
             }
             if conflict_state(path, file)?.0 != details.state {
@@ -8585,6 +8600,9 @@ pub fn resolve_conflict_with_preview(
                     }
                 }
                 return Err(error);
+            }
+            if resolution == "draft" {
+                return Ok(());
             }
             run_mutation(path, &["--literal-pathspecs", "add", "--", file], "mark that conflict resolved")
                 .map_err(|error| AppError::new("conflictSavedButNotStaged", error.message,
@@ -15636,6 +15654,81 @@ exec "$GIT_KHRONOS_OWNED_SLOW_TRACKED_FILE_REAL_GIT" "$@"
             fs::read(repository.path.join("shared1.txt")).unwrap(),
             b"unrelated\n"
         );
+    }
+
+    #[test]
+    fn conflict_draft_preserves_unmerged_index_and_refuses_a_stale_review() {
+        let repository = text_conflict_fixture("shared.txt");
+        let file = repository.path.join("shared.txt");
+        let head = repository.git_output(&["rev-parse", "HEAD"]);
+        let merge_head = repository.git_output(&["rev-parse", "MERGE_HEAD"]);
+        let index = fs::read(repository.path.join(".git/index")).unwrap();
+        let first = conflict_details(&repository.path, "shared.txt").unwrap();
+        let draft = format!("Edited draft\n{}", fs::read_to_string(&file).unwrap());
+        resolve_conflict_with_preview(
+            &repository.path,
+            "shared.txt",
+            "draft",
+            Some(&draft),
+            Some(&first.state),
+        )
+        .unwrap();
+        let error = resolve_conflict_with_preview(
+            &repository.path,
+            "shared.txt",
+            "draft",
+            Some("must not replace saved draft\n"),
+            Some(&first.state),
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, "staleConflictPreview");
+        assert_eq!(fs::read_to_string(file).unwrap(), draft);
+        assert_eq!(fs::read(repository.path.join(".git/index")).unwrap(), index);
+        assert_eq!(repository.git_output(&["rev-parse", "HEAD"]), head);
+        assert_eq!(
+            repository.git_output(&["rev-parse", "MERGE_HEAD"]),
+            merge_head
+        );
+    }
+
+    #[test]
+    fn conflict_output_refuses_opening_markers_without_writing_or_staging() {
+        let repository = text_conflict_fixture("shared.txt");
+        let file = repository.path.join("shared.txt");
+        let index_file = repository.path.join(".git/index");
+        let index = fs::read(&index_file).unwrap();
+        let before = fs::read(&file).unwrap();
+        let head = repository.git_output(&["rev-parse", "HEAD"]);
+        let details = conflict_details(&repository.path, "shared.txt").unwrap();
+        let save = |output| {
+            resolve_conflict_with_preview(
+                &repository.path,
+                "shared.txt",
+                "output",
+                Some(output),
+                Some(&details.state),
+            )
+        };
+        assert_eq!(
+            save(std::str::from_utf8(&before).unwrap())
+                .unwrap_err()
+                .kind,
+            "unresolvedConflictMarkers"
+        );
+        assert_eq!(
+            save("edited\r\n<<<<<<<<<\tunfinished\r\n")
+                .unwrap_err()
+                .kind,
+            "unresolvedConflictMarkers"
+        );
+        assert_eq!(fs::read(&file).unwrap(), before);
+        assert_eq!(fs::read(&index_file).unwrap(), index);
+        assert_eq!(repository.git_output(&["rev-parse", "HEAD"]), head);
+
+        let ordinary = "title\n=======\n<<<<<<<literal\n";
+        save(ordinary).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), ordinary);
+        assert_eq!(repository.git_output(&["show", ":shared.txt"]), ordinary);
     }
 
     #[test]

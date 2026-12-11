@@ -2416,7 +2416,7 @@ export class GitKhronosService implements OnDestroy {
 
   async resolveConflict(
     details: ConflictDetails,
-    resolution: 'current' | 'incoming' | 'output',
+    resolution: 'current' | 'incoming' | 'output' | 'draft',
     output?: string,
   ): Promise<boolean> {
     if (this.conflictDetails() !== details || !this.conflictRepositoryId
@@ -2430,10 +2430,11 @@ export class GitKhronosService implements OnDestroy {
       return false;
     }
     const { path } = details;
+    const draftOnly = resolution === 'draft';
     const result = await this.mutate(
       'resolve_conflict',
-      `Resolving ${path}…`,
-      `Resolved ${path}`,
+      draftOnly ? `Saving draft for ${path}…` : `Resolving ${path}…`,
+      draftOnly ? `Saved draft for ${path}; conflict remains unresolved` : `Resolved ${path}`,
       { path, resolution, output: output ?? null, expectedState: details.state },
       true,
     );

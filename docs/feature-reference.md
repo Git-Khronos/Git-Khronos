@@ -825,7 +825,7 @@ If a merge stops with conflicts, open **Conflicted Files** in the Work in
 Progress view and select **Merge Tool** beside a file. Use **Take Current**
 to keep the checked-out branch’s side, **Take Incoming** to keep the branch
 being merged, or edit the text and choose **Save Output & Mark Resolved**.
-For text with recognizable conflict markers, **Next unresolved block** selects a block in the draft. Choose **Current**, **Incoming**, or **Both (current first)** to change just that block. Open **Common ancestor** to inspect the available base. These choices do not stage the file. If markers remain, saving stages the output as written; incomplete markers can be edited manually.
+For text with recognizable conflict markers, **Next unresolved block** selects a block in the draft. Choose **Current**, **Incoming**, or **Both (current first)** to change just that block. Open **Common ancestor** to inspect the available base. These choices do not stage the file. **Save Draft** writes the edited text to the working file without staging it or marking the conflict resolved. Reopen Merge Tool to resume from that file. **Save Output & Mark Resolved** writes and stages the edited text. Both the editor and the native command refuse output with a recognizable opening conflict marker, even if the block is incomplete. Use Git directly if the file intentionally contains marker-like lines.
 
 **Check resolution reuse settings** reads how Git is configured to reuse recorded text conflict resolutions (`rerere`) and whether it can stage a reused resolution automatically. It does not inspect the cache, tell whether Git reused a resolution for the selected file, or change any settings or files.
 

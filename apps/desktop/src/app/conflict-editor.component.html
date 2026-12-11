@@ -93,15 +93,18 @@
     }
     </div>
     <footer>
-      @if (conflict.editable && (scanned().blocks.length || scanned().incomplete)) {
-        <span id="merge-save-note" class="marker-warning">Conflict markers remain. Saving will stage them as written.</span>
+      @if (conflict.editable && draftHasMarkers()) {
+        <span id="merge-save-note" class="marker-warning">Conflict markers remain. Save as a draft or remove the markers before staging the output.</span>
       } @else {
-      <span id="merge-save-note">{{ conflict.submodule ? 'Only the selected gitlink is staged' : !conflict.editable ? 'Choose the version to keep' : 'Saving stages the file as resolved' }}</span>
+      <span id="merge-save-note">{{ conflict.submodule ? 'Only the selected gitlink is staged' : !conflict.editable ? 'Choose the version to keep' : 'Saving a draft leaves the file conflicted. Marking it resolved stages the output.' }}</span>
       }
       <button type="button" title="Reload the latest conflict; replace unsaved editor output" (click)="act(conflict, { kind: 'reload' })" [disabled]="git.busy()">Reload conflict</button>
       <button type="button" (click)="act(conflict, { kind: 'resolve', side: 'current' })" [disabled]="git.busy() || !git.conflictReviewCurrent()">{{ !conflict.currentExists ? 'Accept current deletion' : conflict.submodule ? 'Keep Current Commit' : 'Take Current' }}</button>
       <button type="button" (click)="act(conflict, { kind: 'resolve', side: 'incoming' })" [disabled]="git.busy() || !git.conflictReviewCurrent()">{{ !conflict.incomingExists ? 'Accept incoming deletion' : conflict.submodule ? 'Keep Incoming Commit' : 'Take Incoming' }}</button>
-      @if (conflict.editable) { <button class="primary" type="button" aria-describedby="merge-save-note" (click)="act(conflict, { kind: 'resolve', side: 'output' })" [disabled]="git.busy() || !git.conflictReviewCurrent()">Save Output &amp; Mark Resolved</button> }
+      @if (conflict.editable) {
+        <button type="button" aria-describedby="merge-save-note" (click)="act(conflict, { kind: 'resolve', side: 'draft' })" [disabled]="git.busy() || !git.conflictReviewCurrent() || draft() === conflict.output">Save Draft</button>
+        <button class="primary" type="button" aria-describedby="merge-save-note" (click)="act(conflict, { kind: 'resolve', side: 'output' })" [disabled]="git.busy() || !git.conflictReviewCurrent() || draftHasMarkers()">Save Output &amp; Mark Resolved</button>
+      }
     </footer>
   </section>
 </div>

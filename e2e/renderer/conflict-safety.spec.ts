@@ -92,6 +92,10 @@ async function openConflict(page: Page, options: ConflictFixtureOptions = {}): P
           if (fixture.stale) return Promise.reject({
             kind: 'staleConflictPreview', message: 'The working file changed. Nothing was resolved. Reload the conflict.',
           });
+          if (args.resolution === 'draft') {
+            fixture.details = { ...fixture.details, output: args.output, state: 'saved-draft-state' };
+            return Promise.resolve({ ...repository, status });
+          }
           return Promise.resolve({ ...repository, status: {
             ...status, staged: 1, conflicted: remaining.length,
             entries: [{ path: 'shared.txt', indexStatus: 'M', worktreeStatus: ' ', conflicted: false }, ...remaining],
@@ -356,6 +360,28 @@ const twoBlockDraft = 'preamble\n' + firstBlock + 'between\n' + secondBlock + 'e
 
 const resolveCalls = (page: Page) => page.evaluate(() => (window as any).__conflictTest.calls.filter(
   (call: { command: string }) => call.command === 'resolve_conflict'));
+
+test('saves an unfinished draft without resolving the conflict and reopens its saved text', async ({ page }) => {
+  await openConflict(page, { output: twoBlockDraft });
+  const dialog = page.getByRole('dialog', { name: 'Merge conflict editor' });
+  const save = dialog.getByRole('button', { name: 'Save Draft', exact: true });
+  const resolve = dialog.getByRole('button', { name: 'Save Output & Mark Resolved' });
+  await expect(save).toBeDisabled();
+  await expect(resolve).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Keep incoming block' }).click();
+  await expect(resolve).toBeDisabled();
+  const draft = 'preamble\ntheirs A\nbetween\n' + secondBlock + 'epilogue\n';
+  await save.click();
+  await expect(dialog).toHaveCount(0);
+  expect(await resolveCalls(page)).toEqual([{ command: 'resolve_conflict', args: {
+    repoId: 'browser-preview', path: 'shared.txt', resolution: 'draft', output: draft, expectedState: 'native-reviewed-state',
+  } }]);
+  const opener = page.getByTitle('Open Merge Tool for shared.txt');
+  await expect(opener).toBeFocused();
+  await opener.click();
+  await expect(dialog.getByRole('textbox')).toHaveValue(draft);
+  await expect(resolve).toBeDisabled();
+});
 
 test('navigates unresolved blocks and combines only the selected block without staging', async ({ page }) => {
   await openConflict(page, { output: twoBlockDraft });

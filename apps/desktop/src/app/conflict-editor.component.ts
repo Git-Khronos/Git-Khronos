@@ -10,7 +10,7 @@ export type ConflictEditorAction =
   | { kind: 'close' | 'reload' | 'external' }
   | { kind: 'copy'; side: 'current' | 'incoming' }
   | { kind: 'edit'; value: string }
-  | { kind: 'resolve'; side: 'current' | 'incoming' | 'output' }
+  | { kind: 'resolve'; side: 'current' | 'incoming' | 'output' | 'draft' }
   | { kind: 'dismissWarning'; id: string; event: MouseEvent };
 
 @Component({
@@ -45,6 +45,10 @@ export class ConflictEditorComponent {
   protected readonly baseExpanded = linkedSignal({ source: this.details, computation: () => false });
   private readonly blockIndex = linkedSignal({ source: this.details, computation: () => 0 });
   protected readonly scanned = computed(() => scanConflictBlocks(this.draft()));
+  protected readonly draftHasMarkers = computed(() => {
+    const scan = this.scanned();
+    return scan.incomplete || scan.blocks.length > 0;
+  });
   protected readonly activeIndex = computed(() => Math.min(this.blockIndex(), this.scanned().blocks.length - 1));
   protected readonly activeBlock = computed(() => this.scanned().blocks[this.activeIndex()]);
   protected readonly blockDisabled = computed(() => this.git.busy() || !this.git.conflictReviewCurrent() || this.suspended());

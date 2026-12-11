@@ -9862,7 +9862,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.conflictOutput.set(details[side] ?? '');
   }
 
-  protected async resolveOpenConflict(resolution: 'current' | 'incoming' | 'output'): Promise<void> {
+  protected async resolveOpenConflict(resolution: 'current' | 'incoming' | 'output' | 'draft'): Promise<void> {
     const details = this.git.conflictDetails();
     if (!details || this.git.busy()) return;
     const request = ++this.conflictActionRequest;
@@ -9870,11 +9870,11 @@ export class AppComponent implements OnInit, OnDestroy {
     const succeeded = await this.git.resolveConflict(
       details,
       resolution,
-      resolution === 'output' ? this.conflictOutput() : undefined,
+      resolution === 'output' || resolution === 'draft' ? this.conflictOutput() : undefined,
     );
     if (request !== this.conflictActionRequest || checkoutScope !== this.git.activeRepositoryReadScope()
       || (this.git.conflictDetails() && this.git.conflictDetails() !== details)) return;
-    if (succeeded) this.closeConflictTool(true);
+    if (succeeded) this.closeConflictTool(resolution !== 'draft');
     else if (this.git.conflictDetails() === details) afterNextRender(() => {
       if (request !== this.conflictActionRequest || this.git.conflictDetails() !== details) return;
       document.querySelector<HTMLElement>('.merge-tool [role="alert"]')?.focus();
