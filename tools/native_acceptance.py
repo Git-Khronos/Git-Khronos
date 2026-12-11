@@ -1048,7 +1048,8 @@ if (!capture(true)) observer.observe(document.documentElement, {
 
 
 def restore_ui(driver, repository, *, measure=False, require_history=True, diagnose_startup=False,
-               cold_process=False, diagnose_dom_costs=False, cpu_probe=None, startup_only=False):
+               cold_process=False, diagnose_dom_costs=False, cpu_probe=None, startup_only=False,
+               diagnose_graph_model=False):
     # Bootstrap via existing persisted tabs, then exercise the real renderer.
     # No Angular debug API, injected component state, or production test endpoint.
     started = time.monotonic() if measure else None
@@ -1065,11 +1066,13 @@ def restore_ui(driver, repository, *, measure=False, require_history=True, diagn
     if cpu_probe is not None:
         cpu_probe.start(restart["newPid"])
     if diagnose_startup:
+        graph_probe = STARTUP_GRAPH_PROBE
+        if diagnose_graph_model:
+            graph_probe = "globalThis.__ownedStartupGraphModelTrace = true;\n" + graph_probe
         if diagnose_dom_costs:
             from native_startup_dom_costs import INSTALL
-            driver.script(INSTALL + "\n" + STARTUP_GRAPH_PROBE)
-        else:
-            driver.script(STARTUP_GRAPH_PROBE)
+            graph_probe = INSTALL + "\n" + graph_probe
+        driver.script(graph_probe)
     if require_history:
         driver.wait("return document.querySelectorAll('.commit-row[data-commit-oid]').length > 0", 60)
     else:
@@ -1636,7 +1639,8 @@ def performance_dirty_file_count(value):
 
 def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_order=PERFORMANCE_FIXTURE_ORDER,
                 dirty_file_count=PERFORMANCE_DIRTY_FILES_DEFAULT, interactions=False, cold_process=False,
-                diagnose_dom_costs=False, diagnose_process_cpu=False, startup_only=False):
+                diagnose_dom_costs=False, diagnose_process_cpu=False, startup_only=False,
+                diagnose_graph_model=False):
     from native_worktree_scenarios import checkout_footprint
     from native_working_tree_recaps import wait_for_line_recaps
 
@@ -1675,7 +1679,8 @@ def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_ord
             start = time.monotonic()
             restore_phases = restore_ui(driver, repository, measure=True, diagnose_startup=diagnose_startup,
                                         cold_process=cold_process, diagnose_dom_costs=diagnose_dom_costs,
-                                        cpu_probe=cpu_probe, startup_only=startup_only)
+                                        cpu_probe=cpu_probe, startup_only=startup_only,
+                                        diagnose_graph_model=diagnose_graph_model)
             loaded_ms = (time.monotonic() - start) * 1000
             driver.wait(f"""
               return document.querySelector('.wip-nav small')?.textContent.trim() === '{dirty_file_count} changed files'
@@ -1872,6 +1877,8 @@ def main():
                         help="Measure the GTK window map and restored renderer milestones without scrolling")
     parser.add_argument("--diagnose-startup-dom-costs", action="store_true",
                         help="Record synchronous layout/text read costs in an owned diagnostic run")
+    parser.add_argument("--diagnose-startup-graph-model", action="store_true",
+                        help="Record initial graph model and row marks in an extracted startup-only run")
     parser.add_argument("--diagnose-startup-process-cpu", action="store_true",
                         help="Sample the owned Linux process tree during a pinned cold restore")
     parser.add_argument("--performance-largest-first", action="store_true",
@@ -1958,6 +1965,9 @@ def main():
     if diagnose_dom_costs and not (diagnose_startup and (args.headless or startup_only) and args.package
                                    and getattr(args, "expect_package_sha256", None)):
         parser.error("--diagnose-startup-dom-costs requires startup diagnostics, private Xvfb or an extracted startup-only run, and a pinned package")
+    diagnose_graph_model = getattr(args, "diagnose_startup_graph_model", False)
+    if diagnose_graph_model and not startup_only:
+        parser.error("--diagnose-startup-graph-model requires an extracted pinned --startup-only run")
     diagnose_process_cpu = getattr(args, "diagnose_startup_process_cpu", False)
     if diagnose_process_cpu and not (diagnose_startup and cold_process and (args.headless or startup_only)):
         parser.error("--diagnose-startup-process-cpu requires cold-process startup diagnostics with private Xvfb or an extracted startup-only run")
@@ -2270,6 +2280,8 @@ def main():
                         report["performanceContext"]["coldProcessRestore"] = True
                     if diagnose_dom_costs:
                         report["performanceContext"]["domCostProbe"] = True
+                    if diagnose_graph_model:
+                        report["performanceContext"]["graphModelProbe"] = True
                     if diagnose_process_cpu:
                         report["performanceContext"]["processCpuProbe"] = True
             if args.suite == "integrity-ui":
@@ -2776,7 +2788,8 @@ def main():
                                                   fixture_order=fixture_order, dirty_file_count=dirty_file_count,
                                                   interactions=interactions, cold_process=cold_process,
                                                   diagnose_dom_costs=diagnose_dom_costs,
-                                                  diagnose_process_cpu=diagnose_process_cpu, startup_only=startup_only)
+                                                  diagnose_process_cpu=diagnose_process_cpu, startup_only=startup_only,
+                                                  diagnose_graph_model=diagnose_graph_model)
             elif args.suite == "configured-tools":
                 repository = fixtures.repository("configured-tools-home")
                 repo_id = open_ui(driver, repository)

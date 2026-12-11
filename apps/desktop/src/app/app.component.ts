@@ -148,6 +148,7 @@ import {
   type GraphNodeConnection,
   type GraphSegmentGeometry,
 } from './graph-layout';
+import { beginStartupGraphPhase, finishStartupGraphPhase } from './startup-graph-trace';
 import { graphScrollMarkerPosition, sampleGraphMarkers } from './graph-scroll-markers';
 import { createLoadedCommitSearch } from './graph-search';
 import { compareNaturalNames } from './natural-name-order';
@@ -3525,6 +3526,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private commitDatesFor: Map<string, CommitDateDisplay> | null = null;
 
   protected readonly graphRows = computed<GraphRow[]>(() => {
+    const traceStart = beginStartupGraphPhase('model');
     const commits = this.graphVisibleCommits();
     const seeded = this.graphWorktreeTips().map((oid, index): ActiveGraphLane => ({
       oid, color: index % GRAPH_LANE_COLOR_COUNT,
@@ -3699,6 +3701,7 @@ export class AppComponent implements OnInit, OnDestroy {
       active: active.map((lane) => lane ? { ...lane } : null),
       nextColor,
     };
+    if (rows.length) finishStartupGraphPhase('model', traceStart);
     return rows;
   });
 
@@ -3840,6 +3843,7 @@ export class AppComponent implements OnInit, OnDestroy {
    * is ever moved in the DOM, which would force the engine to restyle and repaint it.
    */
   protected readonly graphRowSlots = computed(() => {
+    const traceStart = beginStartupGraphPhase('slots');
     const window = this.virtualGraphWindow();
     const capacity = this.graphRowSlotCapacity();
     const slots: ({ row: GraphRow; top: number } | null)[] = new Array(capacity).fill(null);
@@ -3847,6 +3851,7 @@ export class AppComponent implements OnInit, OnDestroy {
       const index = window.start + offset;
       slots[index % capacity] = { row: window.items[offset], top: index * COMMIT_ROW_HEIGHT };
     }
+    if (window.items.length) finishStartupGraphPhase('slots', traceStart);
     return slots;
   });
 

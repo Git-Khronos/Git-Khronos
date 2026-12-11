@@ -679,6 +679,46 @@ specific cost is demonstrated. This was not a rollout qualification.
 Exact package/source, raw receipts, and replay:
 `target/local-review/wslg-open-clock-2if3zx/`.
 
+#### Graph model, slots, and first row
+
+The explicit extracted-startup diagnostic `--diagnose-startup-graph-model`
+adds one-shot marks for the first nonempty graph model and row slots,
+and for the first graph row's Angular init/view-ready hooks. The model
+and slot spans can nest; do not add them. First-row view-ready does
+not mean all rows are ready, and a frame callback is not compositor
+paint. The packaged control with the new option omitted emitted none
+of these marks.
+
+The same extracted archive (`8d1bfe40…`) ran in the distinct owned
+WSLg session (`235:12` versus live `40:12`), at the original 20k then
+100k order with 1,000 dirty files. The first 16 diagnostic restores
+did not reproduce the seconds-long graph delay. The next batch stopped
+on its third restore, after a 100k first graph callback of **3,778 ms**.
+This adaptive diagnostic cohort is not qualification evidence.
+
+| 100k interval | Median (19 diagnostic launches) | 3,778 ms recurrence |
+|---|---:|---:|
+| Native repository-open worker | 114 ms | 582 ms |
+| First graph model | 2 ms | 3 ms |
+| First virtual row slots | Below clock resolution | Below clock resolution |
+| First row Angular init → view-ready | 9 ms | 35 ms |
+| First row view-ready → graph DOM observation | 60 ms | 399 ms |
+| Graph DOM → first graph frame callback | 156 ms | 209 ms |
+
+The recurrence was already late at GTK map (720 ms) and had a slow
+native open even though the longest of the 17 completed Git calls in
+that worker was 9.1 ms. The graph viewport module was ready 779 ms
+before repository activation. The initial model and slot calculations
+are not where this run lost substantial time. The 399 ms interval
+can include work on the rest of the rows, style/layout, or deferred
+observer delivery; it does not identify a single expensive callback
+or rule out later recomputations. The next capture should phase-align
+CPU samples with that interval and independently account for the slow
+native-open worker. No scheduling or rendering behavior was changed.
+
+Pinned package and source, control and diagnostic receipts, and
+offline phase analysis: `target/local-review/wslg-graph-model-1mrBv0/`.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
