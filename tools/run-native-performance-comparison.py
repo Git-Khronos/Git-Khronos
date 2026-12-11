@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import subprocess
 import sys
@@ -16,6 +17,21 @@ def sha256(value):
     if not re.fullmatch(r"[a-f0-9]{64}", value):
         raise argparse.ArgumentTypeError("expected a lowercase SHA-256 digest")
     return value
+
+
+def wslg_environment(display):
+    if "microsoft" not in platform.release().casefold():
+        raise ValueError("the WSLg qualification must run on WSL")
+    if not display.is_absolute():
+        raise ValueError("specify the absolute Wayland socket of the isolated WSLg session")
+    socket = display.resolve(strict=True)
+    if not socket.is_relative_to("/mnt/wslg") or not socket.is_socket():
+        raise ValueError("the Wayland socket does not belong to WSLg")
+    env = dict(os.environ, WAYLAND_DISPLAY=str(socket), GDK_BACKEND="wayland",
+               GIT_KHRONOS_EXPERIMENT_EARLY_STATUS="1")
+    for key in ("DISPLAY", "WAYLAND_SOCKET"):
+        env.pop(key, None)
+    return env
 
 
 def main():
@@ -35,6 +51,8 @@ def main():
     parser.add_argument("--performance-cold-process", action="store_true")
     parser.add_argument("--startup-only", action="store_true",
                         help="compare only restored window, graph and file startup milestones; enables cold diagnostics")
+    parser.add_argument("--qualify-early-status-wslg", type=Path, metavar="ISOLATED_WAYLAND_SOCKET",
+                        help="run the cold startup p95 gate on this dedicated WSLg display; opens visible windows")
     parser.add_argument("--diagnose-startup", action="store_true", help="trace Git and compare first-row DOM observations")
     parser.add_argument("--performance-diff-settled-entry", action="store_true",
                         help="Use the separate settled Changed Files control in both diff cohorts")
@@ -50,6 +68,12 @@ def main():
         parser.error("--performance-dirty-files requires 2–1000")
     if not 2 <= args.samples_per_variant <= 100 or args.samples_per_variant % 2:
         parser.error("--samples-per-variant must be even and between 2 and 100")
+    if args.qualify_early_status_wslg:
+        if args.samples_per_variant < 30:
+            parser.error("--qualify-early-status-wslg requires at least 30 samples per variant")
+        if args.headless_display_size or args.compare_graphics_compatibility or args.baseline_sha256 == args.candidate_sha256:
+            parser.error("--qualify-early-status-wslg needs distinct packages and no headless or graphics comparison options")
+        args.startup_only = True
     if args.startup_only:
         if args.performance_interactions or args.suite != "large-repo-performance":
             parser.error("--startup-only requires large-repo-performance without interactions")
@@ -90,6 +114,7 @@ def main():
     root = args.output.resolve()
     reports = {side: [] for side in archives}
     try:
+        wslg = wslg_environment(args.qualify_early_status_wslg) if args.qualify_early_status_wslg else None
         root.mkdir(parents=True, exist_ok=False)
         outer, inner = ("candidate", "baseline") if args.candidate_first else ("baseline", "candidate")
         order = (outer, inner, inner, outer) * (args.samples_per_variant // 2)
@@ -106,10 +131,15 @@ def main():
                 if side == "candidate":
                     env["WEBKIT_DISABLE_COMPOSITING_MODE"] = "1"
                 launch["env"] = env
+            if wslg:
+                launch["env"] = wslg
+                runner = [sys.executable, str(ROOT / "tools/native_acceptance.py"), "--suite", args.suite]
+            else:
+                runner = ["pnpm", "nx", "run", f"desktop:native-{args.suite}", "--output-style=static", "--"]
             with log.open("x") as stream:
                 try:
                     subprocess.run([
-                        "pnpm", "nx", "run", f"desktop:native-{args.suite}", "--output-style=static", "--",
+                        *runner,
                         "--package", str(package), "--expect-package-sha256", digest, "--output", str(directory),
                         *shared_options,
                     ], cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT, check=True, **launch)
@@ -124,11 +154,14 @@ def main():
             *(["--large-diff"] if diff else []),
             *(["--interaction-suite", args.suite] if args.suite not in ("large-repo-performance", "large-diff-performance") else []),
             *(["--compare-graphics-compatibility"] if args.compare_graphics_compatibility else []),
+            *(["--qualify-early-status-wslg"] if wslg else []),
             "--baseline", *reports["baseline"], "--candidate", *reports["candidate"],
         ], text=True)
         comparison = root / "comparison.json"
         comparison.write_text(result, encoding="utf-8")
         print(json.dumps({"comparison": str(comparison), "receipts": reports}, indent=2))
+        if wslg and json.loads(result)["qualification"]["passed"] is not True:
+            parser.exit(3, f"WSLg startup p95 gates not met; see {comparison}\n")
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Cannot complete comparison: {error}\n")
 

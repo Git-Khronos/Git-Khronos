@@ -88,7 +88,7 @@ test('preserves saved repository paths and reports when none can be restored', a
   expect(result.repositoryCount).toBe(0);
 });
 
-async function holdSavedRepositoryStartup(page: Page, holdStatus = false) {
+async function holdSavedRepositoryStartup(page: Page, holdStatus = false, earlyStatus = false) {
   await page.goto('/');
   await expect(page.locator('.commit-row').first()).toBeVisible();
   const snapshot = await page.evaluate(() => ({
@@ -97,7 +97,7 @@ async function holdSavedRepositoryStartup(page: Page, holdStatus = false) {
     path: '/owned/startup-project',
     name: 'startup-project',
   }));
-  await page.addInitScript(({ repository, holdStatus }) => {
+  await page.addInitScript(({ repository, holdStatus, earlyStatus }) => {
     const scope = window as any;
     const fixture: any = { mounts: 0, calls: [] };
     scope.__savedStartup = fixture;
@@ -116,7 +116,8 @@ async function holdSavedRepositoryStartup(page: Page, holdStatus = false) {
       invoke(command: string, args: any) {
         fixture.calls.push({ command, args });
         if (command === 'system_info') return new Promise(resolve => {
-          fixture.start = () => resolve({ appVersion: 'owned native startup', gitVersion: '2.53.0', gitSupported: true, minimumGitVersion: '2.39.0' });
+          fixture.start = () => resolve({ appVersion: 'owned native startup', gitVersion: '2.53.0', gitSupported: true,
+            minimumGitVersion: '2.39.0', experimentalEarlyStatus: earlyStatus });
         });
         if (command === 'plugin:event|listen') return Promise.resolve(1);
         if (command === 'incoming_repository_links') return Promise.resolve({ requests: [], overflowed: false });
@@ -130,12 +131,20 @@ async function holdSavedRepositoryStartup(page: Page, holdStatus = false) {
         if (command === 'refresh_repository' && holdStatus && args.includeInitialFileStatus === true) {
           return new Promise(resolve => { fixture.statusReady = () => resolve(repository); });
         }
+        if (command === 'refresh_repository_status' && args.startupCheckout) {
+          return new Promise(resolve => { fixture.earlyStatusReady = () => resolve(repository.status); });
+        }
+        if (command === 'refresh_repository' && args.startupCheckout) {
+          return new Promise(resolve => { fixture.metadataReady = () =>
+            resolve({ ...repository, status: { ...repository.status, entries: [], entryCount: 0, filesUnscanned: true } });
+          });
+        }
         if (command === 'refresh_repository' || command === 'refresh_repository_metadata') return Promise.resolve(repository);
         if (command === 'refresh_repository_status') return Promise.resolve(repository.status);
         return Promise.resolve(null);
       },
     };
-  }, { repository: snapshot, holdStatus });
+  }, { repository: snapshot, holdStatus, earlyStatus });
   await page.reload();
   await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.start)).toBe('function');
 }
@@ -184,6 +193,58 @@ test('measures startup status dispatch separately from its reply', async ({ page
     'file-window-ready', 'file-row-after-render', 'file-row-next-frame',
   ]);
 });
+
+for (const revisit of [false, true]) {
+  test(`experimental first status ${revisit ? 'cannot publish on a later visit' : 'does not wait for history or scan again during metadata hydration'}`, async ({ page }) => {
+    await holdSavedRepositoryStartup(page, true, true);
+    await page.evaluate(() => (window as any).__savedStartup.start());
+    await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.success)).toBe('function');
+    await page.evaluate(() => {
+      const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+      // Incidental focus events are independent of the two owned startup reads.
+      git.refreshStatusInBackground = async () => false;
+      git.historyLoading.set(true);
+      (window as any).__savedStartup.success();
+    });
+    await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.earlyStatusReady)).toBe('function');
+    const calls = () => page.evaluate(() => (window as any).__savedStartup.calls.filter((call: any) => call.command.startsWith('refresh_repository')));
+    const rows = page.locator('#staged-files-list .file-row, #unstaged-files-list .file-row');
+    await expect(rows).toHaveCount(0);
+    expect(await calls()).toEqual([{
+      command: 'refresh_repository_status', args: {
+        repoId: 'saved-startup', startupCheckout: { headOid: expect.any(String), branch: expect.any(String) },
+      },
+    }]);
+    if (revisit) {
+      await page.evaluate(() => {
+        const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+        const repository = git.repository();
+        const other = { ...repository, id: 'other-startup', path: '/owned/other-startup' };
+        git.repositories.update((items: any[]) => [...items, other]);
+        git.activateRepository(other.id);
+        git.activateRepository(repository.id);
+        git.historyLoading.set(false);
+        (window as any).__savedStartup.earlyStatusReady();
+      });
+      await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.statusReady)).toBe('function');
+      await expect(rows).toHaveCount(0);
+      expect((await calls()).filter((call: any) => call.args.includeInitialFileStatus)).toHaveLength(1);
+      await page.evaluate(() => (window as any).__savedStartup.statusReady());
+      await expect(rows.first()).toBeVisible();
+    } else {
+      await page.evaluate(() => (window as any).__savedStartup.earlyStatusReady());
+      await expect(rows.first()).toBeVisible();
+      expect(await calls()).toHaveLength(1);
+      await page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).git.historyLoading.set(false));
+      await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.metadataReady)).toBe('function');
+      await page.evaluate(() => (window as any).__savedStartup.metadataReady());
+      await expect.poll(() => page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).git.repositoryMetadataState())).toBe('ready');
+      await expect(rows.first()).toBeVisible();
+      const reads = await calls();
+      expect(reads).toEqual([reads[0], { command: 'refresh_repository', args: reads[0].args }]);
+    }
+  });
+}
 
 test('loads incoming-link code during system detection without subscribing early', async ({ page }) => {
   let moduleRequested = false;

@@ -577,6 +577,7 @@ export type ShallowHistoryState = { shallow: boolean; boundaryCommits: number }
 export type SigningDiagnostic = { available: boolean; program: string; format: string; keyConfigured: boolean; message: string }
 export type SigningInfo = { enabled: boolean; format: string; key: string | null }
 export type SparseCheckoutInfo = { enabled: boolean; coneMode: boolean; sparseIndex: boolean; paths: string[] }
+export type StartupCheckout = { headOid: string; branch: string | null }
 export type StashContentLayer = "combined" | "index" | "workingTree" | "untracked"
 export type StashEntry = { reference: string; oid: string; message: string }
 export type StashOptions = { mode: string; includeUntracked: boolean; paths: string[] | null; message: string }
@@ -600,7 +601,7 @@ export type SubmoduleTrackingBranchResult = { path: string; name: string; previo
 export type SubmoduleUrlSync = { path: string; expectedDeclaredUrl: string; expectedRegisteredUrl: string }
 export type SubmoduleUrlSyncResult = { path: string; name: string; previousRegisteredUrl: string; registeredUrl: string; remoteName: string | null; previousRemoteUrl: string | null; remoteUrl: string | null }
 export type SubtreeSplitReview = { headOid: string; headRef: string; treeOid: string; prefix: string; branch: string }
-export type SystemInfo = { appVersion: string; gitVersion: string | null; gitSupported: boolean; minimumGitVersion: string; windowsSubsystemForLinux: boolean; windowsInteropAvailable: boolean; repositoryFileCreationAvailable: boolean; repositoryFileMoveAvailable: boolean; stashHunkAvailable: boolean }
+export type SystemInfo = { appVersion: string; gitVersion: string | null; gitSupported: boolean; minimumGitVersion: string; windowsSubsystemForLinux: boolean; windowsInteropAvailable: boolean; repositoryFileCreationAvailable: boolean; repositoryFileMoveAvailable: boolean; stashHunkAvailable: boolean; experimentalEarlyStatus: boolean }
 export type SystemMailDeliveryReview = { token: string; envelope: MailDeliveryEnvelope }
 export type Tag = { fullName: string; name: string; oid: string }
 export type TagDetails = { name: string; oid: string; annotated: boolean; message: string | null; taggerName: string | null; taggerEmail: string | null; taggedAt: string | null }
@@ -778,8 +779,8 @@ export const open_repository: (args: { path: string }) => Promise<RepositorySnap
 export const inspect_saved_checkout_status: (args: { path: string; operationId: string }) => Promise<SavedCheckoutStatus> = /* @__PURE__ */ __bindCommand__("inspect_saved_checkout_status");
 export const clone_repository: (args: { remote: string; parentPath: string; folder: string; branch?: string | null; depth?: number | null; recurseSubmodules?: boolean | null; sparseDirectories?: string[] | null; deferBlobs?: boolean | null; operationId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("clone_repository");
 export const initialize_repository: (args: { parentPath: string; folder: string; initialBranch: string; createReadme: boolean }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("initialize_repository");
-export const refresh_repository: (args: { repoId: string; includeInitialFileStatus?: boolean | null }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("refresh_repository");
-export const refresh_repository_status: (args: { repoId: string }) => Promise<RepositoryStatus> = /* @__PURE__ */ __bindCommand__("refresh_repository_status");
+export const refresh_repository: (args: { repoId: string; includeInitialFileStatus?: boolean | null; startupCheckout?: StartupCheckout | null }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("refresh_repository");
+export const refresh_repository_status: (args: { repoId: string; startupCheckout?: StartupCheckout | null }) => Promise<RepositoryStatus> = /* @__PURE__ */ __bindCommand__("refresh_repository_status");
 export const diagnose_signing: (args: { repoId: string }) => Promise<SigningDiagnostic> = /* @__PURE__ */ __bindCommand__("diagnose_signing");
 export const load_more_commits: (args: { repoId: string }) => Promise<CommitHistoryPage> = /* @__PURE__ */ __bindCommand__("load_more_commits");
 export const set_checkpoint_visibility: (args: { repoId: string; show: boolean }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("set_checkpoint_visibility");

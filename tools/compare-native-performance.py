@@ -18,6 +18,9 @@ AFTER_SEED_METRICS = {
     "lineTotalsAfterSeedMs": "workingTreeReadyMs",
 }
 FIXTURES = {(20_000, 64, 36), (100_000, 64, 36)}
+EARLY_STATUS_LIMITS = {"firstFileFrameMs": 75, "firstGraphFrameMs": 105}
+STARTUP_ANCHOR = ["symbolic-ref", "--quiet", "--no-recurse", "HEAD"]
+STARTUP_STATUS = ["status", "--porcelain=v1", "-z", "--branch", "--untracked-files=normal"]
 INTERACTION_ACTIONS = {
     "typeFileFilter", "graphArrow", "switchTab", "switchToHistoryTab",
     "switchWorkspaceUncached", "switchWorkspaceCached", "stage", "unstage",
@@ -282,20 +285,118 @@ def restored_startup_records(data, context):
             ("windowMappedMs", "firstGraphFrameMs", "firstFileFrameMs")} for row in rows}
 
 
-def cohort(paths, *, large_diff=False, interaction_suite=None):
+def bounded_receipt(path, limit, label):
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError(f"{label} must be a regular file")
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError(f"{label} exceeds {limit // 1048576} MiB")
+    return raw
+
+
+def startup_viewport(value):
+    if (not isinstance(value, list) or len(value) != 3
+            or any(type(size) is not int or size <= 0 for size in value[:2])
+            or type(value[2]) not in (int, float) or not 0 < value[2] <= 100):
+        raise ValueError("WSLg qualification requires measured frame viewport and scale")
+    return tuple(value)
+
+
+def verify_early_status_receipt(path, data, candidate):
+    context = data.get("performanceContext", {})
+    if (not isinstance(context, dict) or data.get("passed") is not True
+            or data.get("suite") != "large-repo-performance" or data.get("installedExecutable") is not False
+            or not isinstance(data.get("platform"), str) or "microsoft" not in data["platform"].casefold()
+            or context.get("startupOnly") is not True or context.get("display") != "existing-session"
+            or context.get("backend") != "wayland" or context.get("earlyStatusExperimentRequested") is not True
+            or not isinstance(data.get("sessionBus"), dict) or data["sessionBus"].get("private") is not True):
+        raise ValueError("expected an extracted-archive WSLg Wayland startup receipt with the experiment requested")
+    restored_startup_records(data, context)
+    viewports = set()
+    for row in data["startupMilestones"]:
+        observation = row.get("renderer")
+        if row.get("backend") != "GdkWaylandDisplay" or not isinstance(observation, dict):
+            raise ValueError("WSLg qualification requires observed GTK Wayland windows")
+        for field in ("graphFrameViewport", "firstFileRowFrameViewport"):
+            viewports.add(startup_viewport(observation.get(field)))
+    if len(viewports) != 1:
+        raise ValueError("viewport or scale changed between measured startup frames")
+
+    if data.get("startupGitTrace") != "startup-git-trace.jsonl":
+        raise ValueError("expected the native startup Trace2 artifact")
+    verify_early_status_trace(path.with_name(data["startupGitTrace"]), context["fixtureOrder"], candidate)
+    return viewports.pop()
+
+
+def verify_early_status_trace(path, fixture_counts, candidate):
+    traces = {f"history-{count}": [] for count in fixture_counts}
+    starts, exits, fixture_roots = set(), set(), set()
+    for record in bounded_receipt(path, 8 * 1048576, "Trace2").splitlines():
+        event = json.loads(record)
+        if not isinstance(event, dict):
+            raise ValueError("invalid Git event in Trace2")
+        sid = event.get("sid")
+        if event.get("event") == "exit" and isinstance(sid, str) and event.get("code") == 0:
+            exits.add(sid)
+        if event.get("event") != "start":
+            continue
+        argv = event.get("argv")
+        if not isinstance(argv, list) or not all(isinstance(arg, str) for arg in argv):
+            raise ValueError("invalid Git start event in Trace2")
+        if len(argv) < 4 or argv[:2] != ["git", "-C"]:
+            continue
+        cwd = Path(argv[2])
+        fixture = traces.get(cwd.name)
+        command = argv[3:]
+        if fixture is not None and command in (STARTUP_ANCHOR, STARTUP_STATUS):
+            if not cwd.is_absolute() or not isinstance(sid, str) or not sid or sid in starts:
+                raise ValueError("invalid fixture command identity in Trace2")
+            starts.add(sid)
+            fixture_roots.add(cwd.parent)
+            fixture.append((command, sid))
+    if len(fixture_roots) != 1:
+        raise ValueError("Git Trace2 must use one owned fixture root")
+    for entries in traces.values():
+        commands = [command for command, _ in entries]
+        if candidate and commands[:3] != [STARTUP_ANCHOR, STARTUP_STATUS, STARTUP_ANCHOR]:
+            raise ValueError("candidate Trace2 does not bracket the first status read with checkout anchors")
+        if not candidate and (STARTUP_STATUS not in commands or STARTUP_ANCHOR in commands):
+            raise ValueError("baseline Trace2 lacks ordinary status or unexpectedly used a checkout anchor")
+        if not all(sid in exits for _, sid in entries[:3 if candidate else 1]):
+            raise ValueError("Git Trace2 lacks successful exits for the first status read and its probes")
+
+
+def verify_interleaving(baseline, candidate):
+    count = len(baseline)
+    if count != len(candidate) or count < 30 or count > 100 or count % 2:
+        raise ValueError("qualification requires balanced, even cohorts of 30–100 receipts each")
+    indexes = {}
+    roots = set()
+    for side, paths in (("baseline", baseline), ("candidate", candidate)):
+        for path in paths:
+            match = re.fullmatch(rf"(\d{{2,3}})-{side}", path.parent.parent.name)
+            if not match or int(match[1]) in indexes:
+                raise ValueError("qualification requires distinct interleaved runner receipts")
+            indexes[int(match[1])] = side
+            roots.add(path.parent.parent.parent.resolve())
+    if len(roots) != 1:
+        raise ValueError("qualification requires all interleaved receipts from one runner output")
+    order = [indexes.get(index) for index in range(1, count * 2 + 1)]
+    for outer, inner in (("baseline", "candidate"), ("candidate", "baseline")):
+        if order == [outer, inner, inner, outer] * (count // 2):
+            return
+    raise ValueError("qualification requires the interleaved ABBA or BAAB runner order")
+
+
+def cohort(paths, *, large_diff=False, interaction_suite=None, qualification_candidate=None):
     identity = None
     fixtures = {}
     if len(set(path.resolve() for path in paths)) != len(paths):
         raise ValueError("the same receipt was provided more than once")
     for path in paths:
-        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
-        with os.fdopen(fd, "rb") as report:
-            if not stat.S_ISREG(os.fstat(report.fileno()).st_mode):
-                raise ValueError("receipt must be a regular file")
-            raw = report.read(1_048_577)
-        if len(raw) > 1_048_576:
-            raise ValueError("receipt exceeds 1 MiB")
-        data = json.loads(raw)
+        data = json.loads(bounded_receipt(path, 1_048_576, "receipt"))
         if not isinstance(data, dict) or data.get("passed") is not True or data.get("suite") not in (
             (interaction_suite,) if interaction_suite else
             ("large-diff-performance",) if large_diff else ("performance", "large-repo-performance")
@@ -307,7 +408,10 @@ def cohort(paths, *, large_diff=False, interaction_suite=None):
         context = tuple(data.get(key) for key in ("platform", "linuxDistribution", "git", "performanceContext"))
         if any(value is None for value in context):
             raise ValueError("receipt lacks a complete performance context")
-        current = (digest, (*context, "startupGitTrace" in data))
+        viewport = () if qualification_candidate is None else (
+            verify_early_status_receipt(path, data, qualification_candidate),
+        )
+        current = (digest, (*context, "startupGitTrace" in data, *viewport))
         if identity is None:
             identity = current
         elif identity != current:
@@ -379,9 +483,22 @@ def cohort(paths, *, large_diff=False, interaction_suite=None):
     return identity, fixtures
 
 
-def compare(baseline, candidate, *, large_diff=False, interaction_suite=None, graphics_compatibility=False):
-    before, before_rows = cohort(baseline, large_diff=large_diff, interaction_suite=interaction_suite)
-    after, after_rows = cohort(candidate, large_diff=large_diff, interaction_suite=interaction_suite)
+def nearest_p95(values):
+    return sorted(values)[math.ceil(len(values) * .95) - 1]
+
+
+def compare(baseline, candidate, *, large_diff=False, interaction_suite=None, graphics_compatibility=False,
+            qualify_early_status_wslg=False):
+    if qualify_early_status_wslg:
+        if large_diff or interaction_suite or graphics_compatibility:
+            raise ValueError("WSLg startup qualification cannot be combined with another comparison mode")
+        verify_interleaving(baseline, candidate)
+    before, before_rows = cohort(baseline, large_diff=large_diff, interaction_suite=interaction_suite,
+                                 qualification_candidate=False if qualify_early_status_wslg else None)
+    after, after_rows = cohort(candidate, large_diff=large_diff, interaction_suite=interaction_suite,
+                               qualification_candidate=True if qualify_early_status_wslg else None)
+    if qualify_early_status_wslg and before[0] == after[0]:
+        raise ValueError("WSLg startup qualification requires distinct package checksums")
     if set(path.resolve() for path in baseline) & set(path.resolve() for path in candidate):
         raise ValueError("baseline and candidate must use distinct receipts")
     before_context, after_context = before[1], after[1]
@@ -397,13 +514,14 @@ def compare(baseline, candidate, *, large_diff=False, interaction_suite=None, gr
             return (*context[:3], result, *context[4:])
         before_context, after_context = map(without_compositing, (before_context, after_context))
     if before_context != after_context:
-        raise ValueError("cohorts do not share the same platform, Git, display or diagnostic context")
+        raise ValueError("cohorts do not share the same platform, Git, display or diagnostic context"
+                         + (" (including measured viewport)" if qualify_early_status_wslg else ""))
     if before_rows.keys() != after_rows.keys():
         raise ValueError("cohorts do not share the same fixture")
     def summarize(values):
         result = {"median": round(median(values), 1), "min": round(min(values), 1), "max": round(max(values), 1)}
         if len(values) >= 30:
-            result["p95"] = round(sorted(values)[math.ceil(len(values) * .95) - 1], 1)
+            result["p95"] = round(nearest_p95(values), 1)
         return result
     rows = []
     for fixture, samples in sorted(before_rows.items()):
@@ -415,14 +533,32 @@ def compare(baseline, candidate, *, large_diff=False, interaction_suite=None, gr
         for name in samples[0]:
             if name not in common:
                 continue
-            first = summarize([row[name] for row in samples])
-            second = summarize([row[name] for row in candidates])
+            baseline_values = [row[name] for row in samples]
+            candidate_values = [row[name] for row in candidates]
+            first = summarize(baseline_values)
+            second = summarize(candidate_values)
             metrics[name] = {"baseline": first, "candidate": second,
                              "delta": round(second["median"] - first["median"], 1)}
+            if qualify_early_status_wslg and name in EARLY_STATUS_LIMITS:
+                ceiling = EARLY_STATUS_LIMITS[name]
+                baseline_p95, candidate_p95 = nearest_p95(baseline_values), nearest_p95(candidate_values)
+                if baseline_p95 <= 0 or candidate_p95 <= 0:
+                    raise ValueError("qualification requires positive frame timings")
+                metrics[name]["p95Gate"] = {
+                    "maxCandidatePercent": ceiling,
+                    "baselineMs": baseline_p95, "candidateMs": candidate_p95,
+                    "passed": candidate_p95 * 100 <= baseline_p95 * ceiling,
+                }
         keys = ((INTERACTION_PROBES[interaction_suite][0],) if interaction_suite else
                 ("patchBytes",) if large_diff else ("commits",) if len(fixture) == 1 else ("commits", "branches", "linkedWorktrees"))
         rows.append(dict(zip(keys, fixture)) | {"metrics": metrics})
-    return ({"comparisonAxis": "WEBKIT_DISABLE_COMPOSITING_MODE"} if graphics_compatibility else {}) | {
+    qualification = {}
+    if qualify_early_status_wslg:
+        qualification["qualification"] = {
+            "kind": "early-status-wslg", "frameViewport": before_context[-1],
+            "passed": all(row["metrics"][key]["p95Gate"]["passed"] for row in rows for key in EARLY_STATUS_LIMITS),
+        }
+    return qualification | ({"comparisonAxis": "WEBKIT_DISABLE_COMPOSITING_MODE"} if graphics_compatibility else {}) | {
             "unit": "ms", "baselineSha256": before[0], "candidateSha256": after[0],
             "baselineSamples": len(baseline), "candidateSamples": len(candidate), "fixtures": rows}
 
@@ -434,12 +570,15 @@ def main():
     suites.add_argument("--interaction-suite", choices=tuple(INTERACTION_PROBES))
     parser.add_argument("--compare-graphics-compatibility", action="store_true",
                         help="permit only the candidate compositing override with the same package and context")
+    parser.add_argument("--qualify-early-status-wslg", action="store_true",
+                        help="evaluate the interleaved WSLg p95 gates and verify measured viewports and Git Trace2")
     parser.add_argument("--baseline", type=Path, nargs="+", required=True)
     parser.add_argument("--candidate", type=Path, nargs="+", required=True)
     args = parser.parse_args()
     try:
         result = compare(args.baseline, args.candidate, large_diff=args.large_diff, interaction_suite=args.interaction_suite,
-                         graphics_compatibility=args.compare_graphics_compatibility)
+                         graphics_compatibility=args.compare_graphics_compatibility,
+                         qualify_early_status_wslg=args.qualify_early_status_wslg)
     except (OSError, ValueError) as error:
         parser.exit(2, f"Cannot compare performance: {error}\n")
     print(json.dumps(result, indent=2))

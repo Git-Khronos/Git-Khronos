@@ -304,6 +304,15 @@ interface ClosedRepository {
 type StartupStatusPhase = 'timer-scheduled' | 'timer-fired' | 'refresh-begin' | 'ipc-dispatch' | 'ipc-ready' | 'snapshot-published' | 'file-window-start' | 'file-window-ready' | 'file-row-after-render' | 'file-row-next-frame';
 type DeferredMetadataPhase = 'loading' | 'failed';
 
+interface StartupStatusTrace {
+  repositoryId: string;
+  visit: number;
+  phases: Set<StartupStatusPhase>;
+  scope: string;
+  attempted?: boolean;
+  earlyGeneration?: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class GitKhronosService implements OnDestroy {
   readonly systemInfo = signal<SystemInfo | null>(null);
@@ -450,7 +459,7 @@ export class GitKhronosService implements OnDestroy {
   private historyComparisonRequest: number | null = null;
   private readonly workspaceRepositoryCache = new Map<string, RepositorySnapshot[]>();
   private workspaceVisit = 0;
-  private startupStatusTrace?: { repositoryId: string; visit: number; phases: Set<StartupStatusPhase> };
+  private startupStatusTrace?: StartupStatusTrace;
   private readonly repositoryRestoration = signal<RepositoryRestoration | null>(null);
   readonly savedRepositoryRestorePaths = computed(() => {
     const restoration = this.repositoryRestoration();
@@ -545,6 +554,7 @@ export class GitKhronosService implements OnDestroy {
         repositoryFileCreationAvailable: false,
         repositoryFileMoveAvailable: false,
         stashHunkAvailable: false,
+        experimentalEarlyStatus: false,
       });
       const activeWorkspace = this.activeWorkspace();
       const shouldShowPreview = activeWorkspace?.id === DEFAULT_WORKSPACE_ID
@@ -1109,20 +1119,56 @@ export class GitKhronosService implements OnDestroy {
         return false;
       }
       const generation = this.statusGeneration(repositoryId);
-      const includeInitialFileStatus = Boolean(this.repositories()
-        .find(candidate => candidate.id === repositoryId)?.status.filesUnscanned);
-      if (includeInitialFileStatus) this.markStartupStatus(repositoryId, 'ipc-dispatch');
-      const snapshot = await ipc.refresh_repository(includeInitialFileStatus
-        ? { repoId: repositoryId, includeInitialFileStatus } : { repoId: repositoryId });
+      const current = this.repositories().find(candidate => candidate.id === repositoryId);
+      let includeInitialFileStatus = Boolean(current?.status.filesUnscanned);
+      const early = this.startupStatusTrace;
+      const ownedEarlyStatus = () => early?.repositoryId === repositoryId && early.visit === visit
+        && early.scope === this.activeCheckoutScope() && early.earlyGeneration === generation;
+      let metadataOnly = !!current?.headOid && ownedEarlyStatus();
+      const triedMetadataOnly = metadataOnly;
+      let snapshot: RepositorySnapshot;
+      if (metadataOnly && current?.headOid) {
+        try {
+          snapshot = await ipc.refresh_repository({
+            repoId: repositoryId, startupCheckout: { headOid: current.headOid, branch: current.status.branch },
+          });
+        } catch {
+          if (!ownsRepository() || !ownedEarlyStatus() || generation !== this.statusGeneration(repositoryId)
+            || this.busy()) return false;
+          metadataOnly = false;
+          includeInitialFileStatus = true;
+          snapshot = await ipc.refresh_repository({ repoId: repositoryId, includeInitialFileStatus: true });
+        }
+      } else {
+        if (includeInitialFileStatus) this.markStartupStatus(repositoryId, 'ipc-dispatch');
+        snapshot = await ipc.refresh_repository(includeInitialFileStatus
+          ? { repoId: repositoryId, includeInitialFileStatus } : { repoId: repositoryId });
+      }
       if (includeInitialFileStatus && ownsRepository()) this.markStartupStatus(repositoryId, 'ipc-ready');
       if (!ownsRepository() || snapshot.id !== repositoryId || snapshot.path !== repository.path) return false;
+      if (triedMetadataOnly && !ownedEarlyStatus()) return false;
       if (generation !== this.statusGeneration(repositoryId)) {
         if (this.deferredMetadataPhase(repositoryId, workspaceId)) this.deferMetadataRefresh(repositoryId, { workspaceId });
         onDeferred?.();
         return true;
       }
+      if (metadataOnly) {
+        const latest = this.repository();
+        if (!ownedEarlyStatus() || !latest || latest.status.filesUnscanned
+          || latest.headOid !== snapshot.headOid || latest.status.branch !== snapshot.status.branch
+          || !snapshot.status.filesUnscanned || this.pendingWorkingTreeMutations.has(repositoryId)) return false;
+        const tracking = [latest.status.ahead ? `ahead ${latest.status.ahead}` : '',
+          latest.status.behind ? `behind ${latest.status.behind}` : ''].filter(Boolean).join(', ');
+        this.storeSnapshot({ ...snapshot, status: latest.status, branches: tracking ? snapshot.branches.map(branch =>
+          branch.current && !branch.remote && !branch.tracking ? { ...branch, tracking: `[${tracking}]` } : branch
+        ) : snapshot.branches });
+        if (early) early.earlyGeneration = undefined;
+        this.setDeferredMetadataState(repositoryId, undefined, workspaceId);
+        return true;
+      }
       if (includeInitialFileStatus) {
         if (snapshot.status.filesUnscanned || this.pendingWorkingTreeMutations.has(repositoryId)) return false;
+        if (triedMetadataOnly && early) early.earlyGeneration = undefined;
         // This native snapshot already includes normal untracked discovery.
         // Publish it atomically with HEAD and history, without another status read.
         this.storeSnapshot(snapshot);
@@ -1156,9 +1202,14 @@ export class GitKhronosService implements OnDestroy {
     current = () => true,
   ): Promise<boolean> {
     const repository = this.repositories().find((candidate) => candidate.id === repositoryId);
+    const startup = this.startupStatusTrace;
+    const awaitingAnchoredStartup = this.systemInfo()?.experimentalEarlyStatus && repository?.status.filesUnscanned
+      && startup?.repositoryId === repository.id && startup.scope === this.activeCheckoutScope()
+      && this.deferredMetadataPhase(repository.id) === 'loading';
     if (!repository || !current()
       || this.browserPreview()
       || (!force && (this.busy()
+        || awaitingAnchoredStartup
         || this.backgroundFetchRepositoryId() === repository.id
         || this.liveRefreshes.has(repository.id)))) return false;
     const visit = this.workspaceVisit;
@@ -4514,7 +4565,9 @@ export class GitKhronosService implements OnDestroy {
       if (traceStartup) {
         performance.mark('gk:startup:repository-active');
         if (snapshot.status.filesUnscanned) {
-          this.startupStatusTrace = { repositoryId: snapshot.id, visit: this.workspaceVisit, phases: new Set() };
+          this.startupStatusTrace = {
+            repositoryId: snapshot.id, visit: this.workspaceVisit, scope: this.activeCheckoutScope(), phases: new Set(),
+          };
         }
       }
       this.deferMetadataRefresh(snapshot.id);
@@ -4668,10 +4721,24 @@ export class GitKhronosService implements OnDestroy {
       if (this.activeWorkspaceId() !== workspaceId || repository?.id !== repositoryId
         || this.deferredMetadataPhase(repositoryId, workspaceId) !== 'loading') return;
       this.markStartupStatus(repositoryId, 'timer-fired');
+      const trace = this.startupStatusTrace;
+      const early = this.systemInfo()?.experimentalEarlyStatus && trace?.repositoryId === repositoryId
+        && trace.visit === this.workspaceVisit && trace.scope === this.activeCheckoutScope()
+        && !trace.attempted && repository.status.filesUnscanned && !!repository.headOid;
       if (this.liveRefreshes.has(repositoryId) || this.busy() || this.detailsBusy()
-        || this.historyLoading() || this.changesLoading() || this.backgroundFetchBusy()) {
+        || (!early && this.historyLoading()) || this.changesLoading() || this.backgroundFetchBusy()) {
         this.deferMetadataRefresh(repositoryId, { workspaceId });
         return;
+      }
+      if (early && trace && repository.headOid) {
+        trace.attempted = true;
+        const outcome = await this.readEarlyStartupStatus(repository, repository.headOid, trace);
+        if (outcome !== 'failed') {
+          if (this.activeWorkspaceId() === workspaceId && this.activeRepositoryId() === repositoryId) {
+            this.deferMetadataRefresh(repositoryId, { workspaceId });
+          }
+          return;
+        }
       }
       const visit = this.workspaceVisit;
       const generation = this.statusGeneration(repositoryId);
@@ -4685,6 +4752,34 @@ export class GitKhronosService implements OnDestroy {
     }, delay);
     timers.set(repositoryId, timer);
     this.deferredMetadataTimers.set(workspaceId, timers);
+  }
+
+  private async readEarlyStartupStatus(repository: RepositorySnapshot, headOid: string, trace: StartupStatusTrace):
+    Promise<'published' | 'stale' | 'failed'> {
+    const repositoryId = repository.id, generation = this.statusGeneration(repositoryId);
+    const current = () => trace.scope === this.activeCheckoutScope() && trace.visit === this.workspaceVisit
+      && this.statusGeneration(repositoryId) === generation && this.repository()?.status.filesUnscanned
+      && !this.busy() && this.backgroundFetchRepositoryId() !== repositoryId
+      && !this.pendingWorkingTreeMutations.has(repositoryId);
+    this.beginLiveRefresh(repositoryId);
+    this.markStartupStatus(repositoryId, 'refresh-begin');
+    this.markStartupStatus(repositoryId, 'ipc-dispatch');
+    try {
+      const status = await ipc.refresh_repository_status({ repoId: repositoryId,
+        startupCheckout: { headOid, branch: repository.status.branch },
+      });
+      if (!current()) return 'stale';
+      if (status.filesUnscanned || status.branch !== repository.status.branch) return 'failed';
+      this.markStartupStatus(repositoryId, 'ipc-ready');
+      trace.earlyGeneration = generation;
+      this.storeStatus(repositoryId, status);
+      this.markStartupStatus(repositoryId, 'snapshot-published');
+      return 'published';
+    } catch {
+      return current() ? 'failed' : 'stale';
+    } finally {
+      this.endLiveRefresh(repositoryId);
+    }
   }
 
   private async storeRefreshedSnapshot(snapshot: RepositorySnapshot, current = () => true): Promise<boolean> {

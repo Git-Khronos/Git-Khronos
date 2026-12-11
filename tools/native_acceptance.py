@@ -997,7 +997,12 @@ STARTUP_GRAPH_PROBE = """const state = window.__ownedStartupGraphProbe = {
 const probeDispatch = (name, atInstall) => {
   if (atInstall) return;
   setTimeout(() => { state[name + 'TimerMs'] = performance.now(); }, 0);
-  requestAnimationFrame(() => { state[name + 'AnimationFrameMs'] = performance.now(); });
+  requestAnimationFrame(() => {
+    state[name + 'AnimationFrameMs'] = performance.now();
+    if (name === 'graph' || name === 'firstFileRow') {
+      state[name + 'FrameViewport'] = [innerWidth, innerHeight, devicePixelRatio];
+    }
+  });
 };
 const capture = (atInstall = false) => {
   const now = performance.now();
@@ -2212,6 +2217,9 @@ def main():
                 owned_display = (fixtures.env["DISPLAY"], display)
             listen_port, native_port = webdriver_ports()
             application_env = fixtures.env.copy()
+            early_status_experiment = startup_only and os.environ.get("GIT_KHRONOS_EXPERIMENT_EARLY_STATUS") == "1"
+            if early_status_experiment:
+                application_env["GIT_KHRONOS_EXPERIMENT_EARLY_STATUS"] = "1"
             if startup_only:
                 from native_startup_milestones import install_window_probe
                 install_window_probe(fixtures.root, application_env)
@@ -2226,6 +2234,7 @@ def main():
                               "commit-preview-performance", "wrapped-diff-performance", "cold-start-performance"):
                 report["performanceContext"] = {
                     "display": "private-xvfb" if args.headless else "existing-session",
+                    "earlyStatusExperimentRequested": early_status_experiment,
                     "headlessDisplaySizePx": [screen_width, screen_height] if args.headless else None,
                     "backend": application_env.get("GDK_BACKEND"),
                     "webkitCompositingDisabled": application_env.get("WEBKIT_DISABLE_COMPOSITING_MODE"),

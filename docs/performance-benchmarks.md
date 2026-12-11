@@ -228,6 +228,80 @@ removing a single width read would save that time. The retry gate in
 `deferMetadataRefresh` deserves individual blocker timings before changing it.
 Receipts: `target/local-review/wslg-startup-only-dec09/`.
 
+### Checkout-anchored first-status experiment
+
+`GIT_KHRONOS_EXPERIMENT_EARLY_STATUS=1` allows only the first restored
+checkout's status read to proceed while history is paging. Native checks
+the expected branch and HEAD before and after the read. The renderer drops
+results from retired visits or newer mutations. Deferred metadata uses a
+HEAD-only status sample when it can keep that checkout's first file list,
+so successful hydration does not run a second working-tree scan. If the
+anchor goes stale, the regular complete refresh remains available.
+
+The experiment is disabled by default. Set the variable for both archives
+when running the interleaved `--startup-only` Xvfb comparison; an archive
+that predates the experiment ignores it. The harness forwards this one
+variable to the application, not to the Git fixture processes.
+
+For qualification, run from a dedicated WSLg session with no concurrent
+builds, user input, or display changes. Provide its absolute Wayland socket
+explicitly; the runner does not select a display from the environment.
+It opens real windows and cannot verify that the operator's session is
+isolated. Do not pass a socket belonging to a shared desktop.
+
+```sh
+python3 tools/run-native-performance-comparison.py \
+  --qualify-early-status-wslg "$ISOLATED_WAYLAND_SOCKET" \
+  --baseline-package "$BASELINE_DEB" --baseline-sha256 "$BASELINE_SHA256" \
+  --candidate-package "$CANDIDATE_DEB" --candidate-sha256 "$CANDIDATE_SHA256" \
+  --samples-per-variant 30 --performance-dirty-files 1000 \
+  --output "$NEW_EVIDENCE_DIRECTORY"
+```
+
+Qualification requires matching cold-process diagnostics and actual GTK
+Wayland windows, stable measured renderer viewport and scale, and Git
+Trace2 corroboration of anchored first status only in the candidate. It
+uses unrounded nearest-rank p95: the candidate first changed-file frame
+must be at most 75% of baseline and the graph frame at most 105%, on both
+fixture sizes. Exit 3 means valid evidence missed a gate; `comparison.json`
+and all run receipts are retained. Invalid evidence is not a performance
+result. These callbacks are not compositor paint. Private Xvfb comparisons
+can reject weak candidates but cannot qualify WSLg.
+
+With four interleaved runs per archive in private Xvfb (2496 × 1664,
+1,000 dirty files), Git traces confirmed the anchored path was exercised.
+The first comparison did not forward the opt-in variable and is not
+evidence for the experiment. After forwarding it:
+
+| Commits | First graph frame median: baseline → candidate | First changed-file frame median: baseline → candidate |
+|---:|---:|---:|
+| 20,000 | 1,892 → 1,498 ms | 2,360 → 1,854 ms |
+| 100,000 | 1,671 → 1,607 ms | 2,144 → 2,008 ms |
+
+First-file ranges overlapped at both sizes. The results are exploratory,
+not p95 estimates or grounds to enable the experiment by default. Exact
+archives, traces and corrected results are under
+`target/local-review/roadmap-early-status-jaXKjT/ab-enabled/`.
+
+### Deferred graph viewport measurement trial
+
+The candidate delayed initial graph measurement until the first
+`ResizeObserver` delivery and coalesced subsequent header synchronization.
+Thirty-six Chromium scenarios passed. Four interleaved runs per archive in
+private Xvfb (2496 × 1664, 1,000 dirty files) produced these medians:
+
+| Commits | First graph frame: baseline → candidate | First changed-file frame: baseline → candidate |
+|---|---:|---:|
+| 20,000 | 1,279 → 1,255 ms | 1,791 → 1,617 ms |
+| 100,000 | 1,383 → 1,381 ms | 1,723 → 1,685 ms |
+
+The changed-file ranges overlapped; the 20,000-commit candidate maximum
+was worse (2,670 vs 2,132 ms). The candidate was not retained. These
+samples neither qualify WSLg nor establish the p95 gates of 25% faster
+first-file display and at most 5% graph regression. The local receipts,
+archives, patch and corrected comparison are under
+`target/local-review/roadmap-graph-6J6BrO/`.
+
 ### Tall-display startup pagination trial
 
 A live diagnostic build recorded which condition first deferred the initial

@@ -283,6 +283,7 @@ struct SystemInfo {
     repository_file_creation_available: bool,
     repository_file_move_available: bool,
     stash_hunk_available: bool,
+    experimental_early_status: bool,
 }
 
 #[derive(Serialize, specta::Type)]
@@ -315,6 +316,8 @@ fn system_info() -> SystemInfo {
         repository_file_creation_available: cfg!(windows),
         repository_file_move_available: git_khronos_git_core::file_move::AVAILABLE,
         stash_hunk_available: cfg!(all(target_os = "linux", target_arch = "x86_64")),
+        experimental_early_status: std::env::var_os("GIT_KHRONOS_EXPERIMENT_EARLY_STATUS")
+            .is_some_and(|value| value == "1"),
     }
 }
 
@@ -587,6 +590,7 @@ fn trace_initial_status_phase(phase: &str) {
 async fn refresh_repository(
     repo_id: String,
     include_initial_file_status: Option<bool>,
+    startup_checkout: Option<git_khronos_git_core::StartupCheckout>,
     app: AppHandle,
 ) -> Result<RepositorySnapshot, AppError> {
     let initial = include_initial_file_status.unwrap_or(false);
@@ -597,7 +601,7 @@ async fn refresh_repository(
     }
     let result = tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let result = snapshot_for_id(&repo_id, &state, initial);
+        let result = snapshot_for_id(&repo_id, &state, initial, startup_checkout.as_ref());
         if trace && result.is_ok() {
             trace_initial_status_phase("snapshot-ready");
         }
@@ -615,20 +619,40 @@ async fn refresh_repository(
 #[specta::specta]
 async fn refresh_repository_status(
     repo_id: String,
+    startup_checkout: Option<git_khronos_git_core::StartupCheckout>,
     app: AppHandle,
 ) -> Result<RepositoryStatus, AppError> {
-    tauri::async_runtime::spawn_blocking(move || {
+    let trace = startup_checkout.is_some()
+        && std::env::var_os("GIT_KHRONOS_TRACE_STARTUP_STATUS").is_some_and(|value| value == "1");
+    if trace {
+        trace_initial_status_phase("anchored-status-start");
+        trace_initial_status_phase("command-start");
+    }
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let session = repository_session(&repo_id, &state)?;
-        session.with_read_policy(|| {
-            status_with_entry_limit_fast(
-                &session.path,
-                session.status_limit.load(Ordering::Relaxed),
-            )
-        })
+        let result = session.with_read_policy(|| {
+            let limit = session.status_limit.load(Ordering::Relaxed);
+            match startup_checkout {
+                Some(checkout) => git_khronos_git_core::status_for_startup_checkout(
+                    &session.path,
+                    limit,
+                    &checkout,
+                ),
+                None => status_with_entry_limit_fast(&session.path, limit),
+            }
+        });
+        if trace && result.is_ok() {
+            trace_initial_status_phase("snapshot-ready");
+        }
+        result
     })
     .await
-    .map_err(background_task_error)?
+    .map_err(background_task_error)?;
+    if trace && result.is_ok() {
+        trace_initial_status_phase("command-ready");
+    }
+    result
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -4555,9 +4579,28 @@ fn snapshot_for_id(
     repo_id: &str,
     state: &tauri::State<'_, AppState>,
     include_initial_file_status: bool,
+    startup_checkout: Option<&git_khronos_git_core::StartupCheckout>,
 ) -> Result<RepositorySnapshot, AppError> {
     let session = repository_session(repo_id, state)?;
     let _operation = session.operation.lock().map_err(state_error)?;
+    if let Some(checkout) = startup_checkout {
+        return session.with_read_policy(|| {
+            let show_checkpoints = session.show_checkpoints.load(Ordering::Relaxed);
+            let data = git_khronos_git_core::metadata_for_startup_checkout(
+                &session.path,
+                session.history_limit.load(Ordering::Relaxed),
+                show_checkpoints,
+                checkout,
+            )?;
+            let mut cursor = session.history_cursor.lock().map_err(state_error)?;
+            reset_snapshot_cursor(&mut cursor, &session.path, &data, show_checkpoints)?;
+            Ok(RepositorySnapshot {
+                id: repo_id.to_owned(),
+                show_checkpoints,
+                data,
+            })
+        });
+    }
     build_snapshot_with_status(repo_id.to_owned(), &session, include_initial_file_status)
 }
 

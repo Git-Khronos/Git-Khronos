@@ -76,6 +76,8 @@ for (const scan of ['clean', 'failed then dirty'] as const) {
       const git = app.git;
       const current = git.repository();
       app.setAutoFetchInterval(0);
+      // Only count reads triggered by initial hydration or its explicit retry.
+      git.refreshStatusInBackground = async () => false;
       git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer test' }));
       const path = '/owned/first-status';
       const clean = { ...current.status, staged: 0, unstaged: 0, untracked: 0, conflicted: 0,

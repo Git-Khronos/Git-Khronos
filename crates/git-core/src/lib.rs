@@ -1698,6 +1698,58 @@ pub fn snapshot_with_initial_file_status(
     )
 }
 
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct StartupCheckout {
+    pub head_oid: String,
+    pub branch: Option<String>,
+}
+
+impl StartupCheckout {
+    fn confirm(&self, path: &Path) -> Result<(), AppError> {
+        if checkout_matches(path, Some(&self.head_oid), self.branch.as_deref())? {
+            Ok(())
+        } else {
+            Err(checkout_changed_during_snapshot())
+        }
+    }
+}
+
+pub fn status_for_startup_checkout(
+    path: &Path,
+    limit: usize,
+    checkout: &StartupCheckout,
+) -> Result<RepositoryStatus, AppError> {
+    checkout.confirm(path)?;
+    let status = status_with_entry_limit_fast(path, limit)?;
+    if status.branch != checkout.branch {
+        return Err(checkout_changed_during_snapshot());
+    }
+    checkout.confirm(path)?;
+    Ok(status)
+}
+
+pub fn metadata_for_startup_checkout(
+    path: &Path,
+    limit: usize,
+    show_checkpoints: bool,
+    checkout: &StartupCheckout,
+) -> Result<RepositoryData, AppError> {
+    checkout.confirm(path)?;
+    let mut status = read_head_status(path)?;
+    status.files_unscanned = Some(true);
+    let snapshot = snapshot_with_status(path, limit, false, false, true, show_checkpoints, status)?;
+    if snapshot.bare
+        || snapshot.head_oid.as_deref() != Some(checkout.head_oid.as_str())
+        || snapshot.status.branch != checkout.branch
+        || !snapshot_checkout_agrees(&snapshot)
+    {
+        return Err(checkout_changed_during_snapshot());
+    }
+    checkout.confirm(path)?;
+    Ok(snapshot)
+}
+
 /// Builds the first-frame snapshot without walking the working tree.
 ///
 /// A tracked-file status scan can take tens of seconds on cold, very large
@@ -17941,6 +17993,43 @@ exec "$KHRONOS_REVIEWED_PUSH_REAL_GIT" "$@"
                 .entries
                 .iter()
                 .any(|entry| entry.path == "untracked.txt")
+        );
+    }
+
+    #[test]
+    fn early_status_and_metadata_require_the_exact_startup_checkout() {
+        let repo = TestRepository::new();
+        repo.write("fixture.txt", "one\n");
+        stage_all(&repo.path).unwrap();
+        commit(&repo.path, "Fixture").unwrap();
+        repo.git(&["tag", "visible-after-hydration"]);
+        repo.write("fixture.txt", "two\n");
+        repo.write("untracked.txt", "new\n");
+        let startup = snapshot_with_limits_startup(&repo.path, 5, 20).unwrap();
+        let checkout = StartupCheckout {
+            head_oid: startup.head_oid.unwrap(),
+            branch: startup.status.branch,
+        };
+        let status = status_for_startup_checkout(&repo.path, 20, &checkout).unwrap();
+        assert_eq!((status.unstaged, status.untracked), (1, 1));
+        assert_eq!(status.files_unscanned, None);
+        let hydrated = metadata_for_startup_checkout(&repo.path, 5, false, &checkout).unwrap();
+        assert_eq!(hydrated.status.files_unscanned, Some(true));
+        assert!(hydrated.status.entries.is_empty());
+        assert_eq!(hydrated.tags[0].name, "visible-after-hydration");
+
+        repo.git(&["switch", "-c", "same-tip"]);
+        assert_eq!(
+            status_for_startup_checkout(&repo.path, 20, &checkout)
+                .unwrap_err()
+                .kind,
+            "checkoutChangedDuringRead"
+        );
+        assert_eq!(
+            metadata_for_startup_checkout(&repo.path, 5, false, &checkout)
+                .unwrap_err()
+                .kind,
+            "checkoutChangedDuringRead"
         );
     }
 

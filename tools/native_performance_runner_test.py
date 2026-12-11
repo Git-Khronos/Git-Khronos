@@ -109,6 +109,56 @@ class NativePerformanceRunnerTest(unittest.TestCase):
             self.assertEqual(actual, [None, "1", "1", None])
             self.assertIn("--compare-graphics-compatibility", compare.call_args.args[0])
 
+    def test_wslg_uses_only_explicit_wayland_session_and_retains_failed_gate(self):
+        display = "/mnt/wslg/owned-test/wayland-0"
+        with TemporaryDirectory() as directory, \
+             patch.object(runner.platform, "release", return_value="fixture-microsoft-WSL2"), \
+             patch.object(Path, "is_socket", return_value=True), \
+             patch.object(Path, "resolve", autospec=True, side_effect=lambda path, **kwargs: path), \
+             patch.dict(runner.os.environ, {"DISPLAY": ":0", "WAYLAND_DISPLAY": "shared", "WAYLAND_SOCKET": "5"}):
+            root = Path(directory)
+            sides = []
+
+            def emit(command, **kwargs):
+                self.assertEqual(command[1:4], [str(runner.ROOT / "tools/native_acceptance.py"),
+                                               "--suite", "large-repo-performance"])
+                self.assertTrue({"--startup-only", "--diagnose-startup",
+                                 "--performance-cold-process"} <= set(command))
+                self.assertNotIn("--headless", command)
+                self.assertEqual(kwargs["env"]["GDK_BACKEND"], "wayland")
+                self.assertEqual(kwargs["env"]["WAYLAND_DISPLAY"], display)
+                self.assertEqual(kwargs["env"]["GIT_KHRONOS_EXPERIMENT_EARLY_STATUS"], "1")
+                self.assertNotIn("DISPLAY", kwargs["env"])
+                self.assertNotIn("WAYLAND_SOCKET", kwargs["env"])
+                output = Path(command[command.index("--output") + 1])
+                sides.append(output.name.split("-")[1])
+                artifact = output / "large-repo-performance-test"
+                artifact.mkdir()
+                (artifact / "report.json").write_text("{}")
+
+            result = '{"qualification":{"passed":false}}\n'
+            with self.assertRaises(SystemExit) as exit:
+                self.exercise(root, emit, result, options=("--qualify-early-status-wslg", display,
+                                                            "--samples-per-variant", "30"))
+            self.assertEqual(exit.exception.code, 3)
+            self.assertEqual(sides, ["baseline", "candidate", "candidate", "baseline"] * 15)
+            self.assertEqual((root / "result/comparison.json").read_text(), result)
+
+    def test_wslg_refuses_to_launch_with_too_few_samples_or_implicit_display(self):
+        with TemporaryDirectory() as directory, \
+             patch.object(runner.platform, "release", return_value="fixture-microsoft-WSL2"), \
+             patch.dict(runner.os.environ, {"WAYLAND_DISPLAY": "shared"}):
+            root = Path(directory)
+            for value, options, code in (
+                ("/mnt/wslg/owned-test/wayland-0", (), 2),
+                ("wayland-0", ("--samples-per-variant", "30"), 1),
+            ):
+                with self.assertRaises(SystemExit) as exit:
+                    self.exercise(root, lambda *_args, **_kwargs: self.fail("unexpected launch"), "{}",
+                                  options=("--qualify-early-status-wslg", value, *options))
+                self.assertEqual(exit.exception.code, code)
+                self.assertFalse((root / "result").exists())
+
     def test_failed_suite_retains_log_and_does_not_run_later_suites(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

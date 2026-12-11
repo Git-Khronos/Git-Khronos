@@ -52,6 +52,85 @@ class NativePerformanceComparisonTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "timing"):
             COMPARE([first], [second])
 
+    def early_status_cohorts(self):
+        cohorts = {"baseline": [], "candidate": []}
+        for index, side in enumerate(("baseline", "candidate", "candidate", "baseline") * 15, 1):
+            candidate = side == "candidate"
+            sample = len(cohorts[side])
+            parent = self.root / f"{index:02d}-{side}" / "large-repo-performance-test"
+            parent.mkdir(parents=True)
+            counts = [20_000, 100_000]
+            rows, trace = [], []
+            for count in counts:
+                rows.append({
+                    "commits": count, "backend": "GdkWaylandDisplay", "windowMappedMs": 50,
+                    "firstGraphFrameMs": (105 if candidate else 100) if sample < 29 else 200,
+                    "firstFileFrameMs": (150 if candidate else 200) if sample < 29 else 300,
+                    "renderer": {"graphFrameViewport": [1200, 900, 1], "firstFileRowFrameViewport": [1200, 900, 1]},
+                })
+                anchor, status = API["STARTUP_ANCHOR"], API["STARTUP_STATUS"]
+                for command in [anchor, status, anchor] if candidate else [status]:
+                    argv = ["git", "-C", f"/fixture/history-{count}", *command]
+                    sid = str(len(trace))
+                    trace.append(json.dumps({"event": "start", "argv": argv, "sid": sid}))
+                    trace.append(json.dumps({"event": "exit", "code": 0, "sid": sid}))
+            (parent / "startup-git-trace.jsonl").write_text("\n".join(trace))
+            cohorts[side].append(self.report(
+                parent / "report.json", digest=("b" if candidate else "a") * 64, performance=[],
+                platform="Linux-fixture-microsoft-WSL2", startupMilestones=rows, installedExecutable=False,
+                sessionBus={"private": True}, startupGitTrace="startup-git-trace.jsonl",
+                performanceContext={"startupOnly": True, "coldProcessRestore": True, "fixtureOrder": counts,
+                                    "display": "existing-session", "backend": "wayland",
+                                    "earlyStatusExperimentRequested": True},
+            ))
+        return cohorts
+
+    def test_wslg_gates_use_nearest_rank_unrounded_p95_for_both_fixtures(self):
+        cohorts = self.early_status_cohorts()
+        result = COMPARE(**cohorts, qualify_early_status_wslg=True)
+        self.assertTrue(result["qualification"]["passed"])
+        receipt = cohorts["candidate"][28]
+        data = json.loads(receipt.read_text())
+        data["startupMilestones"][1]["firstFileFrameMs"] += .001
+        data["startupMilestones"][0]["firstGraphFrameMs"] += .001
+        receipt.write_text(json.dumps(data))
+        result = COMPARE(**cohorts, qualify_early_status_wslg=True)
+        first, second = [fixture["metrics"] for fixture in result["fixtures"]]
+        self.assertEqual(second["firstFileFrameMs"]["candidate"]["p95"], 150)
+        self.assertFalse(first["firstGraphFrameMs"]["p95Gate"]["passed"])
+        self.assertFalse(second["firstFileFrameMs"]["p95Gate"]["passed"])
+        self.assertFalse(result["qualification"]["passed"])
+
+    def test_wslg_rejects_insufficient_samples_and_unverified_backend_or_trace(self):
+        cohorts = self.early_status_cohorts()
+        with self.assertRaisesRegex(ValueError, "balanced"):
+            COMPARE(cohorts["baseline"][:-1], cohorts["candidate"], qualify_early_status_wslg=True)
+        receipt = cohorts["candidate"][0]
+        data = json.loads(receipt.read_text())
+        data["performanceContext"]["display"] = "private-xvfb"
+        receipt.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "WSLg Wayland startup receipt"):
+            COMPARE(**cohorts, qualify_early_status_wslg=True)
+        data["performanceContext"]["display"] = "existing-session"
+        for field, value, message in (
+            ("backend", "GdkX11Display", "observed GTK Wayland"),
+            ("renderer", {"graphFrameViewport": [1200, 900, 2], "firstFileRowFrameViewport": [1200, 900, 2]},
+             "viewport or scale changed"),
+        ):
+            row = data["startupMilestones"][0]
+            original = row[field]
+            row[field] = value
+            receipt.write_text(json.dumps(data))
+            with self.assertRaisesRegex(ValueError, message):
+                COMPARE(**cohorts, qualify_early_status_wslg=True)
+            row[field] = original
+        receipt.write_text(json.dumps(data))
+        trace = receipt.with_name("startup-git-trace.jsonl")
+        # A stray anchor in a different fixture cannot attest the first read.
+        trace.write_text("\n".join(trace.read_text().splitlines()[:6]))
+        with self.assertRaisesRegex(ValueError, "bracket the first status"):
+            COMPARE(**cohorts, qualify_early_status_wslg=True)
+
     def test_reports_median_range_and_candidate_minus_baseline(self):
         first = self.report("before1.json", value=20)
         second = self.report("before2.json", value=40)
