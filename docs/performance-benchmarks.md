@@ -859,6 +859,22 @@ cannot attribute the previous slowdowns. No change to scheduling was
 made. Exact archive, disjoint socket proof, counters, raw profiles
 and clock review: `target/local-review/wslg-20k-timer-qjMx7y/`.
 
+The checked timer-lineage probe then ran on a diagnostic-only extract
+(`981d17fe…`). All 16 launches enrolled before the first timer arm
+at both sizes. All 32 first arms requested 150 ms, and none of the
+observed timers rearmed due to an app guard before the initial
+dispatch. Callback entry was 199–411 ms late at 20k (median 234 ms)
+and 192–352 ms late at 100k (median 274 ms). The independent graph
+timer and app timer were within 10 ms in every restore. This
+confirms late callback delivery in this cohort, rather than a longer
+configured delay or guard-driven rearm. Neither seconds-long
+qualification outlier recurred, and the 30 aligned pre-timer stacks
+across three 20k launches did not identify one responsible operation.
+The application still uses its existing scheduler.
+
+Exact disabled/enabled packaged controls, timer identities, profiles
+and lineage review: `target/local-review/wslg-timer-lineage-oys8Hw/`.
+
 The full comparison, all raw launch receipts, independent gate
 replay, phase analysis, and package/source digests are retained in
 `target/local-review/wslg-lfs-deferred-eDC5Y7/`.
