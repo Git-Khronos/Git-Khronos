@@ -13,9 +13,11 @@ pleasant to use.
 4. Add tests for Git parsing and state-changing behavior.
 
 When a verified change completes a GitHub issue, put `Fixes #N` in the
-solving commit or default-branch pull request description. Use a plain
-issue reference for partial work. If closing the issue manually, link the
-solving commit in the closure comment. See
+solving commit message. To link the pull request itself, also put `Fixes #N`
+in its description when it targets the default branch (`main`). A pull
+request targeting `dev` does not automatically close the issue. Use `Refs #N`
+for partial work. If closing the issue manually, link the solving commit in
+the closure comment. See
 [GitHub's linking rules](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue#linking-a-pull-request-to-an-issue-using-a-keyword).
 
 ## CI failure feedback
