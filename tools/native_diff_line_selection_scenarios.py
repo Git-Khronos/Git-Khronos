@@ -585,15 +585,40 @@ def nested_hunk_discard(driver, fixtures, report):
     assert_state(remaining)
     report["scenarios"].append("native-ui-discards-only-the-selected-nested-hunk-and-keeps-index-bytes")
 
-    driver.restart_application()
+    report["nestedHunkDiscardRestart"] = driver.restart_application()
     repo_id = open_ui(driver, repository)
     captures = driver.invoke("load_discard_recoveries", repoId=repo_id)
     assert len(captures) == 1, captures
     capture = captures[0]
     assert capture["paths"] == [relative] and not capture["restored"], capture
     assert not capture["pathsError"] and capture["contentSha256"], capture
-    driver.invoke("apply_saved_discard", repoId=repo_id, id=capture["id"], reverse=False,
-                  expectedSha256=capture["contentSha256"])
+    driver.click_visible('[aria-label="Main menu"]')
+    driver.click_scrolled_text(".app-menu-popover [role=menuitem] strong", "Recovery History",
+                               wait_for_ready=True)
+    driver.click_scrolled_text('.recovery-dialog .operation-captures[aria-label="Discarded changes"] button',
+                               "Open discarded-change recovery…", wait_for_ready=True)
+    driver.wait("return document.querySelector('.saved-discards-dialog [aria-label=\"Files in this capture\"]')"
+                f"?.textContent.includes({json.dumps(relative)});")
+    driver.click_text(".saved-discards-dialog button", "Recover…")
+    driver.click_scrolled_text('[role="alertdialog"] .confirm-action', "Recover changes", wait_for_ready=True)
+    driver.wait("""return !document.querySelector('[role=alertdialog]')
+      && document.activeElement?.textContent.trim() === 'Open discarded-change recovery…';""")
     assert_state(working)
     report["scenarios"].append("native-nested-hunk-capture-recovers-exact-bytes-after-restart")
+
+    preview = driver.invoke("inspect_working_tree_file", repoId=repo_id, path=relative, staged=False)
+    assert not preview["truncated"] and preview["patch"].count("@@ -") == 2
+    drift = working.replace(b"discard two", b"new edit two")
+    edited.write_bytes(drift)
+    try:
+        driver.invoke("apply_working_tree_hunk", repoId=repo_id, path=relative, staged=False,
+                      hunkIndex=0, action="discard", expectedPatch=preview["patch"])
+    except RuntimeError as error:
+        assert "staleDiffSelection" in str(error), str(error)
+    else:
+        raise AssertionError("The package accepted the stale nested hunk")
+    assert_state(drift)
+    saved = driver.invoke("load_discard_recoveries", repoId=repo_id)
+    assert [item["id"] for item in saved] == [capture["id"]], saved
+    report["scenarios"].append("native-nested-hunk-refuses-stale-patch-without-writing-or-creating-a-capture")
     return repository, repo_id

@@ -1876,6 +1876,18 @@ After bulk discard leaves only staged changes, the trash control is disabled
 and keyboard focus returns to **Unstaged Files**. The renderer also checks
 that completion does not take focus back after the user moves elsewhere.
 
+For [#10](https://github.com/Git-Khronos/Git-Khronos/issues/10), run
+`tools/native_acceptance.py --suite discard-hunk --headless --package "$PACKAGE" --expect-package-sha256 "$SHA256"`.
+The extracted Debian package from `1d3eac425867bde4d4ed71b7456827ac9308819f`
+(SHA-256 `942f5e73a6070e5c84fea1f6c5b9d47807e1c7d272b3849743eb060e8a58230a`)
+passed three scenarios on Ubuntu 26.04, Linux x86-64, private Xvfb:
+discard one nested hunk, recover its exact original bytes through Recovery
+History after a process restart, and refuse a stale patch without creating
+another capture. All checks preserved the sibling edit, exact index bytes, and
+HEAD. The same archive also passed six `diff-line-selection` and twelve
+`stash-selection` scenarios. The archive, source ID, build receipt, and reports are retained in
+`target/local-review/nested-hunk-discard-FJD5xd/`. No package was installed.
+
 Use `--suite discard-stale-review --headless` to check the single-file
 confirmation against an external edit made after preview. The newer edit
 must survive, staging and HEAD must remain unchanged, and the stale

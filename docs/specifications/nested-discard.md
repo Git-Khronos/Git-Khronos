@@ -1,4 +1,4 @@
-# Nested whole-file discard
+# Nested file and hunk discard
 
 A user must be able to discard unstaged changes to an ordinary tracked file
 inside a repository subdirectory. The operation restores the reviewed index
@@ -29,7 +29,7 @@ the unchanged evidence passed all 49 checks again. See
 Regular nested untracked files use the same confined rename and recovery
 checks. Raw files remain capped at 64 MiB each; the larger bounded capture
 budgets account for encoded snapshots and the Git patch. Nested symlinks
-and partial (hunk or line) discard remain unsupported. If a bulk request
+and individual-line discard remain unsupported. If a bulk request
 is blocked, the chooser lists eligible paths returned by native preview,
 including eligible nested tracked files. It requires a fresh preview of
 the user's selection before any changes are made.
@@ -67,6 +67,15 @@ control focus guard. Both receipts and the tested Debian archive are under
 
 Native code remains responsible for the reviewed target and the mutation;
 the renderer must not infer that a path is writable from its spelling.
+
+On Linux x86-64, a whole hunk in an eligible nested tracked text file
+can be discarded from the unstaged diff. Native code requires the exact
+displayed patch and one eligible file; it reverses only the selected hunk
+in the captured working bytes, using the same confined writer and durable
+recovery as whole-file discard. Other hunks and staged content are unchanged.
+After restart, use Recovery History to recover the original working bytes.
+An unreviewed hunk, stale patch, or changed prepared checkout or index is
+refused rather than reselecting a hunk from the new diff.
 
 ## Native implementation boundary
 

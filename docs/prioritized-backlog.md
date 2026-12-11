@@ -181,11 +181,11 @@ Graph DOM and frame callbacks were separated while WebKit main-thread CPU was bu
 
 **Add recovery-backed nested hunk discard on Linux** · Enhancement · P1 · score 27 (impact 5, frequency 4, evidence 3, unblock 1; effort 2/3)
 
-Nested whole-file discard is supported for eligible files; the prepared path does not currently cover nested partial discard.
+Nested whole-file discard already worked for eligible files; reviewed nested hunk discard now uses the same confined Linux x86-64 writer. Nested individual-line discard remains out of scope.
 
 **Acceptance:** Discard only reviewed hunks of an eligible nested tracked file, including undo after restart; leave adjacent edits and staged content byte-identical and refuse drift.
 
-**Evidence:** [git-feature-parity.md · G17](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L268) · **Dependencies:** None.
+**Evidence:** [Packaged acceptance](linux-acceptance.md#focused-selection-from-a-blocked-discard-review) for implementation commit `1d3eac42` · **Dependencies:** None.
 
 ### GK-B007
 
