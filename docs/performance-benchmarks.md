@@ -1191,6 +1191,37 @@ the graph; it is not an optimization and no app styling changed.
 Exact archive, style checks and timing replay:
 `target/local-review/wslg-first-graph-visibility-KRoY0W/`.
 
+#### Timing the native system-info command
+
+Eight unprofiled cold launches per fixture size used a checksum-pinned
+diagnostic archive (`2dcb3120…`, source `354f5468…` plus the retained probe
+patch), with early status off and the owned WSLg socket `235:12` distinct
+from the live socket `40:12`. Native wall-clock stamps were joined by app
+PID to renderer dispatch and continuation marks. The command ran on the
+native UI thread in all 16 restores. These are diagnostic observations, not
+an archive comparison or a rollout qualification.
+
+| Phase, median / maximum | 20,000 commits | 100,000 commits |
+|---|---:|---:|
+| Native Git detection | 2.0 / 3.5 ms | 1.6 / 1.9 ms |
+| Native WSL interop availability | 8.1 / 12.3 ms | 8.2 / 9.5 ms |
+| Entire native system-info command to ready stamp | 9.9 / 15.0 ms | 9.9 / 11.4 ms |
+| Command ready to renderer continuation | 34.8 / 62.4 ms | 34.6 / 57.4 ms |
+| Renderer dispatch to continuation | 45.5 / 80 ms | 45.5 / 71 ms |
+| System-info continuation to inbox and policy ready | 46.5 / 82 ms | 47.5 / 53 ms |
+
+Most of the observed system-info request elapsed after the command's
+ready stamp. That interval includes trace output, reply handling and
+renderer scheduling; it is not isolated transport time. Removing the
+entire measured native interop check could not explain the historical
+seconds-long wait. The next pre-restore attribution target is listener
+registration followed by the two already-concurrent inbox and policy
+reads. Measure them separately without moving subscription after the reads
+or relaxing the native restore guard. No product code changed.
+
+Exact archive, source patch, raw logs and replay:
+`target/local-review/wslg-system-info-clock-2VZRMH/`.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
