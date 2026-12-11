@@ -1126,6 +1126,20 @@ with highlighting on. Keep the existing layer hint and leave the
 wheel path unchanged until a stronger result. Evidence:
 `target/local-review/graph-wheel-layer-hint-on-fIAPnf/`.
 
+The follow-up on the same package and fixture hid only SVG graph
+edges with a diagnostic CSS override. Ancestry highlighting stayed
+on. Computed styles verified that edge SVGs and paths were hidden,
+graph nodes remained visible, and the graph cell and edge SVG boxes
+remained present. Eight bursts per position and arm moved median
+worst gaps from 90 to 56 ms over rows and 48 to 36 ms at the edge,
+with improvement in both adjacent comparisons for each position.
+This implicates a shared SVG rendering cost, not the entire
+row-hit difference. Removing graph edges is not a product change:
+test rendering isolation or another approach that preserves the
+paths, lane continuity, and accessibility. No production styling
+changed. Exact computed styles and trusted input receipts:
+`target/local-review/graph-wheel-svg-paint-K5hFhz/`.
+
 ## Switching from history to changed files
 
 A separate warm-switch diagnostic used the same extracted `890ce2ed`
