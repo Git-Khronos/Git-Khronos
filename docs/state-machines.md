@@ -1368,7 +1368,13 @@ separate review tied to that menu opening, the repository visit, and both
 branch tips. Alongside fast-forward, the branch and single-commit tip menus
 offer a separate reset review. It targets the captured commit, not a moving
 branch name, and accepts a prepared reset token only for the reviewed
-receiving ref and HEAD. Divergence does not trigger an automatic reset.
+receiving ref and HEAD. Divergence does not trigger an automatic reset. Recovery refs
+and synced capture metadata are published before Git executes the reviewed
+reset. If publication stops between the refs and metadata, the refs remain
+protected, the capture is not offered, and the checkout has not been reset.
+A complete capture can restore the original tip and tracked contents on a
+new branch after restart; a dirty checkout refuses that restore. The native
+`hard-reset-recovery` suite drives these boundaries with owned fixtures.
 The commit menu exposes fast-forward only for one selected
 commit that is a different local branch’s tip. Its review is the same as
 the branch menu’s. Their labels retain the selected receiver instead of mutating

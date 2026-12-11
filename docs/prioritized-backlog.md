@@ -275,7 +275,7 @@ Destructive reset and recovery have partial coverage; generic undo support does 
 
 **Acceptance:** Using owned Git fixtures and extracted UI, interrupt the supported reviewed hard reset at durable boundaries; verify original ref and checkout recovery where guaranteed, and explicit refusal otherwise.
 
-**Evidence:** [git-feature-parity.md · G17](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L268) · **Dependencies:** None.
+**Evidence:** [Packaged interrupted hard reset](linux-acceptance.md#reviewed-hard-reset-interruption) · [git-feature-parity.md · G17](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L268) · **Dependencies:** None.
 
 ### GK-B016
 

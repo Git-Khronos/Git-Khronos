@@ -6261,3 +6261,30 @@ The 16-scenario `conflict-navigation` run and the 17-scenario
 from `05d27421` described above. No app implementation changes were needed.
 The keyboard qualification does not claim screen-reader or other-platform
 coverage. Receipts and reports: `target/local-review/merge-tool-keyboard-14-8MorkU/`.
+
+## Reviewed hard-reset interruption
+
+For [#17](https://github.com/Git-Khronos/Git-Khronos/issues/17), the
+`hard-reset-recovery` suite exercised the real review and Recovery History
+in the extracted Debian archive from `05d27421` (SHA-256
+`7c7f4be7cf2384b86ba440f6925d72c18b26914e0b70f7330abfa88379c0719f`).
+Only the app's Git subprocess for the owned fixture received the test
+shim. Git oracles ran independently. Four packaged Linux scenarios passed:
+
+- Before recovery refs were written, interruption left the branch, checkout
+  and index unchanged and created no capture.
+- After Git committed the protected refs but before the recovery record,
+  the reset refused. The original checkout was unchanged and both objects
+  stayed protected. Recovery History did not present an incomplete capture.
+- After the recovery record but before Git could reset, the checkout was
+  unchanged. The capture remained visible after restarting, and the UI
+  refused restoration while the checkout was still dirty.
+- After Git completed the reset but before the app received success, the
+  restarted app restored the original HEAD, staged blob, and distinct
+  unstaged working bytes on a new branch. The reset branch kept its new tip.
+
+This tests interruption at the Git subprocess boundaries and recovery across
+an app restart, not a process interruption inside Git's reset or a power loss.
+It does not extend reset capture to untracked, ignored or submodule contents.
+The package, receipt and reports are in
+`target/local-review/hard-reset-recovery-17-Nhizry/`.
