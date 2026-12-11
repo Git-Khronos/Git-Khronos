@@ -11,11 +11,12 @@ const toolsDirectory = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = dirname(toolsDirectory);
 const sourceDirectory = join(repositoryRoot, 'packaging', 'debian');
 const outputDirectory = join(repositoryRoot, 'target', 'package-assets');
+const rendererDirectory = join(repositoryRoot, 'dist', 'apps', 'desktop');
 
 // Compute the entire catalog before replacing any generated asset. Missing or
 // changed upstream terms must fail bundling, never retain an earlier catalog.
 const rustNotices = prepareRustNotices({ repositoryRoot, target: process.env.TAURI_ENV_TARGET_TRIPLE });
-const frontendNotices = prepareFrontendNotices(join(repositoryRoot, 'dist/apps/desktop/3rdpartylicenses.txt'), { repositoryRoot });
+const frontendNotices = prepareFrontendNotices(join(rendererDirectory, '3rdpartylicenses.txt'), { repositoryRoot, rendererDirectory });
 await mkdir(outputDirectory, { recursive: true });
 await writeFile(join(outputDirectory, 'rust-dependency-notices.json.gz'), rustNotices);
 await writeFile(join(outputDirectory, 'frontend-dependency-notices.txt.gz'), frontendNotices);

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { prepareFrontendNotices } from './prepare-frontend-notices.mjs';
+import { frontendPackageIdentities, prepareFrontendNotices } from './prepare-frontend-notices.mjs';
 
 const notice = 'Package: owned-fixture\r\nLicense: "MIT"\r\n\r\nCopyright owned fixture contributors\r\nOwned fixture license terms.\n';
 function fixture(t) {
@@ -46,6 +46,61 @@ test('frontend notice preparation rejects symbolic-link inputs before reading th
   const linked = join(f.root, 'linked-notices.txt');
   symlinkSync(f.file, linked);
   assert.throws(() => prepareFrontendNotices(linked));
+});
+
+function emittedFixture(t) {
+  const f = fixture(t);
+  const inputs = {};
+  const addDependency = (root, name, version, path, contribution = 1) => {
+    mkdirSync(join(f.root, root), { recursive: true });
+    writeFileSync(join(f.root, root, 'package.json'), JSON.stringify({ name, version }));
+    inputs[`${root}/${path}`] = { bytesInOutput: contribution };
+  };
+  addDependency('node_modules/.pnpm/tslib@2.9.1/node_modules/tslib', 'tslib', '2.9.1', 'tslib.es6.mjs');
+  addDependency('node_modules/.pnpm/tslib@2.8.1/node_modules/tslib', 'tslib', '2.8.1', 'tslib.es6.mjs', 0);
+  const vendor = 'external/tslib/tslib.es6.js';
+  addDependency('node_modules/@tauri-apps/api', '@tauri-apps/api', '2.12.5', vendor);
+  const vendorInput = join(f.root, 'node_modules/@tauri-apps/api', vendor);
+  mkdirSync(join(f.root, 'node_modules/@tauri-apps/api/external/tslib'), { recursive: true });
+  writeFileSync(vendorInput, 'Owned fixture vendored helper');
+  mkdirSync(join(f.root, 'browser'));
+  writeFileSync(join(f.root, 'browser/main.js'), 'abc');
+  const writeStats = () => writeFileSync(join(f.root, 'browser-stats.json'), JSON.stringify({
+    outputs: { 'main.js': { bytes: 3, inputs }, 'component.css': { bytes: 0, inputs: {} } },
+  }));
+  writeStats();
+  const names = new Set(['tslib', '@tauri-apps/api']);
+  const read = () => frontendPackageIdentities(f.root, f.root, names).toString();
+  return { ...f, inputs, writeStats, names, read };
+}
+
+test('records only emitted npm versions and distinguishes a vendored helper', t => {
+  const f = emittedFixture(t);
+  const result = f.read();
+  assert.match(result, /- tslib@2\.9\.1\n/);
+  assert.doesNotMatch(result, /tslib@2\.8\.1/);
+  assert.match(result, /- @tauri-apps\/api@2\.12\.5\/external\/tslib\/tslib\.es6\.js SHA-256 [a-f0-9]{64}/);
+  assert.ok(!result.includes(f.root));
+  assert.equal(f.read(), result);
+  f.inputs['node_modules/.pnpm/tslib@2.8.1/node_modules/tslib/tslib.es6.mjs'].bytesInOutput = 1;
+  f.writeStats();
+  assert.match(f.read(), /- tslib@2\.8\.1\n- tslib@2\.9\.1\n/);
+});
+
+test('refuses stale chunks, package/notice mismatches and invalid input paths', t => {
+  const f = emittedFixture(t);
+  f.names.add('not-emitted');
+  assert.throws(f.read, /notices do not match emitted packages/);
+  f.names.delete('not-emitted');
+  f.names.delete('tslib');
+  assert.throws(f.read, /lacks a generated notice/);
+  f.names.add('tslib');
+  writeFileSync(join(f.root, 'browser/main.js'), 'different length');
+  assert.throws(f.read, /does not match build metadata/);
+  writeFileSync(join(f.root, 'browser/main.js'), 'abc');
+  f.inputs['../node_modules/tslib/tslib.es6.mjs'] = { bytesInOutput: 1 };
+  f.writeStats();
+  assert.throws(f.read, /Invalid frontend input path/);
 });
 
 function identities(text) {

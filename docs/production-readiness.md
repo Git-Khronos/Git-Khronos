@@ -4965,3 +4965,29 @@ remain open in [#8](https://github.com/Git-Khronos/Git-Khronos/issues/8).
 
 Local checksums, verification logs, archive, and replay:
 `target/local-review/p0-publisher-payload-1tionN/`.
+
+#### Versioned frontend notices in the next package candidate
+
+The Linux build now appends a versioned frontend inventory to the
+existing notice file without editing the generated license text or
+reviewed supplements. It uses
+[Angular's production output metadata](https://next.angular.dev/cli/build)
+to resolve installed manifests only for inputs that contributed bytes.
+It checks the emitted JavaScript filenames and sizes against the build
+and refuses package names not covered by the generated notices, or
+notice entries without a matching emitted package.
+
+The fresh local build resolved 24 emitted package identities, including
+`tslib@2.9.1`, not the unused `2.8.1` from the source-wide scan. It also
+recorded the hash of the separate helper vendored at
+`@tauri-apps/api@2.12.5/external/tslib/tslib.es6.js`, without assigning
+an inferred standalone version to it. Its terms are present in the
+existing Microsoft tslib notice. The new extracted Debian candidate
+(`0b57e543338727d4e6d18906262d02947640efd09428d44cdf7b8a77e95eead4`)
+contains exactly the independently generated gzip payload. The earlier
+published 0.2.0 archive is unchanged; this build does not retroactively
+resolve its bundled versions. This is emitted-package and notice
+evidence, not a complete native linkage or source-availability review.
+
+Exact local package, source patch, renderer output and receipts:
+`target/local-review/frontend-package-inventory-jK37Di/`.
