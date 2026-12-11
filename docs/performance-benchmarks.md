@@ -1066,6 +1066,23 @@ entire row-hit gap. No production styling or hit testing changed.
 Unprofiled timings, exact hit targets, raw profiles, matched build
 IDs and phase-aligned review: `target/local-review/graph-wheel-bands-0Y0smK/`.
 
+The shared paint path motivated a same-package trial of only the
+recycled rows' `will-change: transform` hint. The diagnostic override
+changed computed `will-change` to `auto`, without removing row
+positioning or transform declarations. Both arms used highlighting
+off. Across eight trusted bursts per position and arm, the median
+worst callback gap over rows moved from 52 to 46 ms, and the edge
+median moved from 50 to 44 ms. The two adjacent row comparisons
+both improved (50.5 → 47 ms and 53 → 43.5 ms); edge medians improved
+in one comparison and tied in the other. This is a lead about shared
+rendering cost, not evidence that the hint explains the row-hit
+penalty. Repeat with highlighting on and verify graph continuity,
+focus and visibility before deciding whether to change the hint.
+No production styling changed.
+
+Computed style evidence and trusted bursts:
+`target/local-review/graph-wheel-layer-hint-upEhg7/`.
+
 ## Switching from history to changed files
 
 A separate warm-switch diagnostic used the same extracted `890ce2ed`
