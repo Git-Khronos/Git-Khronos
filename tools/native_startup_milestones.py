@@ -38,6 +38,9 @@ def milestones(phases, driver_log):
     status_ipc = status_ipc_timings(observation, log)
     if status_ipc is not None:
         result["statusIpcTimings"] = status_ipc
+    open_ipc = repository_open_ipc_timings(observation, log, pid)
+    if open_ipc is not None:
+        result["repositoryOpenIpcTimings"] = open_ipc
     if phases.get("rendererDomCosts"):
         result["rendererDispatchWindows"] = dispatch_windows(observation, phases["rendererDomCosts"], status_ipc)
     return result
@@ -66,6 +69,56 @@ def status_ipc_timings(observation, log):
         "dispatchToNativeMs": native_start - dispatch,
         "nativeCommandMs": native_ready - native_start,
         "nativeReadyToRendererMs": ready - native_ready,
+    }
+
+
+def repository_open_ipc_timings(observation, log, pid):
+    """Split one successful open using the restored process's native markers."""
+    names = ("repository-open-start", "repository-open-ready")
+    bounds = [(mark["phase"], mark["ms"]) for mark in observation.get("marks", []) if mark["phase"] in names]
+    if [phase for phase, _ in bounds] != list(names):
+        return None
+    (_, dispatch), (_, ready) = bounds
+    if dispatch > ready:
+        return None
+    origin = observation["timeOrigin"]
+    # WebKit's renderer marks can be quantized. Permit a small discrepancy
+    # at either outer edge without changing the exact native intervals.
+    clock_edge_tolerance_ms = 2
+    expected = ("command-start", "worker-start", "worker-ready", "command-ready")
+    before, events = [], []
+    for phase, stamp, marker_pid in re.findall(
+        r"^gk:startup:native-open (command-start|worker-start|worker-ready|command-ready) (\d+) (\d+)$",
+        log, re.M,
+    ):
+        if marker_pid != str(pid):
+            continue
+        relative = int(stamp) / 1000 - origin
+        if relative < dispatch - clock_edge_tolerance_ms:
+            before.append(phase)
+        elif relative <= ready + clock_edge_tolerance_ms:
+            events.append((phase, relative))
+    # An unfinished earlier open from the same process could have supplied
+    # one of these events. Do not assign markers to concurrent requests.
+    if tuple(before) != expected * (len(before) // len(expected)):
+        return None
+    if tuple(phase for phase, _ in events) != expected:
+        return None
+    native_start, worker_start, worker_ready, native_ready = (stamp for _, stamp in events)
+    if not native_start <= worker_start <= worker_ready <= native_ready:
+        return None
+    dispatch_to_native = native_start - dispatch
+    native_ready_to_renderer = ready - native_ready
+    return {
+        "nativeStartOnRendererClockMs": native_start,
+        "nativeReadyOnRendererClockMs": native_ready,
+        "dispatchToNativeMs": max(0, dispatch_to_native),
+        "nativeCommandMs": native_ready - native_start,
+        "nativeWorkerQueueMs": worker_start - native_start,
+        "nativeWorkerMs": worker_ready - worker_start,
+        "nativeJoinToReadyMs": native_ready - worker_ready,
+        "nativeReadyToRendererMs": max(0, native_ready_to_renderer),
+        "clockEdgeAdjustmentMs": max(0, -dispatch_to_native) + max(0, -native_ready_to_renderer),
     }
 
 

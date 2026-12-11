@@ -641,6 +641,44 @@ rollout decision changed.
 Pinned source receipt, separate armed profiles, raw clocks, and
 offline phase analysis: `target/local-review/wslg-pregraph-MBwqRB/`.
 
+#### Splitting repository-open at the native boundary
+
+The existing startup trace opt-in now records four PID-tagged clocks:
+command entry, worker start, successful worker completion, and successful
+command return. The harness joins them to the restored renderer's
+repository-open marks. It rejects ambiguous, unfinished or mismatched
+requests. WebKit's coarse renderer clock can put an outer mark slightly
+inside the native interval (0.317 ms in the first packaged smoke);
+the join allows up to 2 ms per outer edge and reports the adjustment
+separately, without changing worker time. Older receipts still join
+status and do not synthesize open timing. This does not change repository
+opening, checkout guards, or default startup behavior.
+
+Sixteen cold diagnostic launches used the exact extracted
+`12d8d6f4…` archive in the distinct owned WSLg session
+(`235:12` versus live `40:12`), 20k then 100k and 1,000 dirty files.
+All 32 opens joined; the rerun needed no clock-edge adjustments.
+
+| Fixture | Renderer repository-open, median (range) | Native worker, median (range) | Native ready → renderer, median (range) |
+|---:|---:|---:|---:|
+| 20k | 145 ms (127–177) | 137 ms (122–171) | 3.2 ms (0.4–32.5) |
+| 100k | 146.5 ms (125–263) | 138 ms (122–259) | 2.2 ms (0.5–18.4) |
+
+Worker queueing never exceeded 0.3 ms at the displayed precision.
+The slowest 100k graph callback (2,658 ms) had a 263 ms open,
+including 259 ms in the native worker and 2.3 ms from native ready
+to renderer continuation. The longest of 17 completed Git commands
+inside that worker window was 5.5 ms. After activation, the run
+spent 547 ms before graph DOM and another 588 ms before the callback.
+This separates that recurrence from a slow open reply, but does not
+reproduce or explain every earlier outlier. The next diagnostic
+should separate graph model and row creation from the post-DOM
+style/layout/frame work; keep the native path unchanged until a
+specific cost is demonstrated. This was not a rollout qualification.
+
+Exact package/source, raw receipts, and replay:
+`target/local-review/wslg-open-clock-2if3zx/`.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first

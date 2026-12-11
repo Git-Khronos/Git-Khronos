@@ -394,13 +394,43 @@ fn cancel_git_operation(
 #[tauri::command]
 #[specta::specta]
 async fn open_repository(path: String, app: AppHandle) -> Result<RepositorySnapshot, AppError> {
-    tauri::async_runtime::spawn_blocking(move || {
+    let trace =
+        std::env::var_os("GIT_KHRONOS_TRACE_STARTUP_STATUS").is_some_and(|value| value == "1");
+    if trace {
+        trace_startup_native_open_phase("command-start");
+    }
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        if trace {
+            trace_startup_native_open_phase("worker-start");
+        }
         let root = resolve_repository(Path::new(&path))?;
         let state = app.state::<AppState>();
-        register_repository(root, &state, &app)
+        let result = register_repository(root, &state, &app);
+        if trace && result.is_ok() {
+            trace_startup_native_open_phase("worker-ready");
+        }
+        result
     })
     .await
-    .map_err(background_task_error)?
+    .map_err(background_task_error)?;
+    if trace && result.is_ok() {
+        trace_startup_native_open_phase("command-ready");
+    }
+    result
+}
+
+// Keep this opt-in and payload-free. The PID bounds correlation to the
+// restored app, even when the WebDriver log spans process cold starts.
+fn trace_startup_native_open_phase(phase: &str) {
+    if let Ok(since_epoch) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        use std::io::Write;
+        let _ = writeln!(
+            std::io::stderr().lock(),
+            "gk:startup:native-open {phase} {} {}",
+            since_epoch.as_micros(),
+            std::process::id()
+        );
+    }
 }
 
 #[tauri::command(rename_all = "camelCase")]

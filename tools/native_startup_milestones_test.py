@@ -21,6 +21,7 @@ class StartupMilestonesTests(unittest.TestCase):
         row = milestones(self.phases, self.log)
         self.assertEqual((row["windowMappedMs"], row["firstGraphFrameMs"], row["firstFileFrameMs"]),
                          (200, 400, 570))
+        self.assertNotIn("repositoryOpenIpcTimings", row)
 
     def test_absent_or_duplicate_window_map_is_not_a_measurement(self):
         for log in ["", self.log.read_text() * 2]:
@@ -52,6 +53,102 @@ class StartupMilestonesTests(unittest.TestCase):
         with self.log.open("a") as log:
             log.write("gk:startup:native-status command-start 9430000\n")
         self.assertNotIn("statusIpcTimings", milestones(self.phases, self.log))
+
+    def test_repository_open_matches_complete_markers_from_restored_pid(self):
+        self.phases["rendererGraphObservation"]["marks"] = [
+            {"phase": "repository-open-start", "ms": 120}, {"phase": "repository-open-ready", "ms": 250},
+        ]
+        with self.log.open("a") as log:
+            log.write("gk:startup:native-open command-start 9200000 12\n"
+                      "gk:startup:native-open worker-start 9202000 12\n"
+                      "gk:startup:native-open worker-ready 9210000 12\n"
+                      "gk:startup:native-open command-ready 9211000 12\n"
+                      "gk:startup:native-open command-start 9230000 12\n"
+                      "gk:startup:native-open worker-start 9240000 12\n"
+                      "gk:startup:native-open command-start 9250000 11\n"
+                      "gk:startup:native-status command-start 9260000\n"
+                      "gk:startup:native-open worker-ready 9290000 12\n"
+                      "gk:startup:native-open command-ready 9300000 12\n"
+                      "gk:startup:native-open command-ready 9310000 11\n"
+                      "gk:startup:native-open command-start 9370000 12\n")
+        row = milestones(self.phases, self.log)
+        self.assertNotIn("statusIpcTimings", row)
+        self.assertEqual(row["repositoryOpenIpcTimings"], {
+            "nativeStartOnRendererClockMs": 130,
+            "nativeReadyOnRendererClockMs": 200,
+            "dispatchToNativeMs": 10,
+            "nativeCommandMs": 70,
+            "nativeWorkerQueueMs": 10,
+            "nativeWorkerMs": 50,
+            "nativeJoinToReadyMs": 10,
+            "nativeReadyToRendererMs": 50,
+            "clockEdgeAdjustmentMs": 0,
+        })
+
+    def test_repository_open_tolerates_coarse_renderer_clock_edges(self):
+        self.phases["rendererGraphObservation"]["marks"] = [
+            {"phase": "repository-open-start", "ms": 620}, {"phase": "repository-open-ready", "ms": 694},
+        ]
+        initial = self.log.read_text()
+        for start_epoch, expected_adjustment in [(9722000, 0.317), (9719500, 0.817)]:
+            with self.subTest(start_epoch=start_epoch):
+                self.log.write_text(initial +
+                                    f"gk:startup:native-open command-start {start_epoch} 12\n"
+                                    "gk:startup:native-open worker-start 9730000 12\n"
+                                    "gk:startup:native-open worker-ready 9794000 12\n"
+                                    "gk:startup:native-open command-ready 9794317 12\n")
+                result = milestones(self.phases, self.log)["repositoryOpenIpcTimings"]
+                start = start_epoch / 1000 - 9100
+                self.assertAlmostEqual(result["nativeStartOnRendererClockMs"], start)
+                self.assertAlmostEqual(result["nativeReadyOnRendererClockMs"], 694.317)
+                self.assertAlmostEqual(result["dispatchToNativeMs"], max(0, start - 620))
+                self.assertAlmostEqual(result["nativeCommandMs"], 694.317 - start)
+                self.assertAlmostEqual(result["nativeWorkerQueueMs"], 630 - start)
+                self.assertAlmostEqual(result["nativeWorkerMs"], 64)
+                self.assertAlmostEqual(result["nativeJoinToReadyMs"], 0.317)
+                self.assertEqual(result["nativeReadyToRendererMs"], 0)
+                self.assertAlmostEqual(result["clockEdgeAdjustmentMs"], expected_adjustment)
+                self.assertAlmostEqual(result["dispatchToNativeMs"] + result["nativeCommandMs"]
+                                       + result["nativeReadyToRendererMs"], 74 + expected_adjustment)
+
+    def test_repository_open_rejects_missing_reversed_or_ambiguous_markers(self):
+        self.phases["rendererGraphObservation"]["marks"] = [
+            {"phase": "repository-open-start", "ms": 120}, {"phase": "repository-open-ready", "ms": 250},
+        ]
+        initial = self.log.read_text()
+        e1 = "gk:startup:native-open command-start 9230000 12\n"
+        e2 = "gk:startup:native-open worker-start 9240000 12\n"
+        e3 = "gk:startup:native-open worker-ready 9290000 12\n"
+        e4 = "gk:startup:native-open command-ready 9300000 12\n"
+        for label, log in {
+            "no native markers": "",
+            "no worker finish": e1 + e2 + e4,
+            "unrelated pid only": (e1 + e2 + e3 + e4).replace(" 12\n", " 11\n"),
+            "interleaved process": e1 + e2 + e3 + e4.replace(" 12\n", " 11\n"),
+            "late native finish": e1 + e2 + e3 + e4.replace("9300000", "9352001"),
+            "early native start": e1.replace("9230000", "9217999") + e2 + e3 + e4,
+            "ambiguous edge": e1 + e2 + e3 + e4 + e4.replace("9300000", "9351000"),
+            "reversed lines": e1 + e3 + e2 + e4,
+            "reversed clocks": e1 + e2 + e3.replace("9290000", "9235000") + e4,
+            "overlapping command": e1.replace("9230000", "9200000") + e1 + e2 + e3 + e4,
+            "duplicate command": (e1 + e2 + e3 + e4) * 2,
+        }.items():
+            with self.subTest(label=label):
+                self.log.write_text(initial + log)
+                self.assertNotIn("repositoryOpenIpcTimings", milestones(self.phases, self.log))
+
+    def test_repository_open_rejects_ambiguous_renderer_marks(self):
+        start = {"phase": "repository-open-start", "ms": 120}
+        ready = {"phase": "repository-open-ready", "ms": 250}
+        with self.log.open("a") as log:
+            log.write("gk:startup:native-open command-start 9230000 12\n"
+                      "gk:startup:native-open worker-start 9240000 12\n"
+                      "gk:startup:native-open worker-ready 9290000 12\n"
+                      "gk:startup:native-open command-ready 9300000 12\n")
+        for marks in ([start], [ready, start], [start, start, ready], [start, ready | {"ms": 110}]):
+            with self.subTest(marks=marks):
+                self.phases["rendererGraphObservation"]["marks"] = marks
+                self.assertNotIn("repositoryOpenIpcTimings", milestones(self.phases, self.log))
 
     def test_dom_cost_windows_clip_and_union_overlapping_reads(self):
         observation = {"marks": [{"phase": "repository-active", "ms": 100},
