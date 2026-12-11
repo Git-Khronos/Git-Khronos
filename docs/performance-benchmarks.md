@@ -834,6 +834,13 @@ seconds-long post-native status stall. The trigger for the late
 dispatch is not yet isolated. Do not add phase quantiles together
 or assume that reordering a timer is the fix.
 
+The first recorded schedule-to-fire spans in those same 20k launches
+were 1,598 and 1,124 ms; dispatch followed the first recorded callback
+by 1 ms in both. The one-shot markers do not identify the timer's
+requested due time or all scheduling decisions. Instrument timer
+identity, intended due time and relevant guard outcomes before
+changing the scheduling policy.
+
 The full comparison, all raw launch receipts, independent gate
 replay, phase analysis, and package/source digests are retained in
 `target/local-review/wslg-lfs-deferred-eDC5Y7/`.
@@ -971,6 +978,26 @@ every row-over burst. The prototype was reverted; the production graph
 still holds pointer ancestry steady in motion. Those measurements do not
 isolate the cause of the candidate's new stalls. Exact packages, source
 patch and receipts are in `target/local-review/graph-scroll-hover-pause-n6SQMJ/`.
+
+The deferred-LFS package (`dd5dc4bd…`) repeated the original trusted
+wheel diagnostic on private Xvfb, with the early-status experiment off,
+the same 100k fixture and viewport, and 2,500 CSS pixels of travel per
+burst within already loaded history. Both package roles used the same
+binary and interleaved settings in on/off/off/on order. The harness
+also verified trusted pagination and selecting a commit beyond the
+initial page. These are warm-interaction diagnostics, not WSLg startup
+measurements.
+
+| Highlight related commits | Median worst callback gap over rows (range) | At the list edge (range) |
+|---|---:|---:|
+| On (8 bursts per position) | 62 ms (37–69) | 42 ms (39–53) |
+| Off (8 bursts per position) | 54 ms (34–66) | 43 ms (36–54) |
+
+The row-hit cost persists with ancestry highlighting off. This is
+reason to profile row recycling and pointer hit/hover work separately,
+not to change the highlight setting or remove visual cues. Exact
+package/source digests, trusted input receipts and individual gaps:
+`target/local-review/graph-wheel-current-46RLyb/`.
 
 ## Switching from history to changed files
 
