@@ -34,6 +34,25 @@ class StartupMilestonesTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "not observed"):
                 milestones(phases, self.log)
 
+    def test_status_ipc_correlates_only_events_within_renderer_marks(self):
+        self.phases["rendererGraphObservation"]["marks"] = [
+            {"phase": "status-ipc-dispatch", "ms": 250}, {"phase": "status-ipc-ready", "ms": 420},
+        ]
+        with self.log.open("a") as log:
+            log.write("gk:startup:native-status command-start 9050000\n"
+                      "gk:startup:native-status command-ready 9070000\n"
+                      "gk:startup:native-status command-start 9360000\n"
+                      "gk:startup:native-status command-ready 9390000\n")
+        self.assertEqual(milestones(self.phases, self.log)["statusIpcTimings"], {
+            "nativeReadyOnRendererClockMs": 290,
+            "dispatchToNativeMs": 10,
+            "nativeCommandMs": 30,
+            "nativeReadyToRendererMs": 130,
+        })
+        with self.log.open("a") as log:
+            log.write("gk:startup:native-status command-start 9430000\n")
+        self.assertNotIn("statusIpcTimings", milestones(self.phases, self.log))
+
     def test_dom_cost_windows_clip_and_union_overlapping_reads(self):
         observation = {"marks": [{"phase": "repository-active", "ms": 100},
                                  {"phase": "status-ipc-dispatch", "ms": 195},
@@ -42,13 +61,14 @@ class StartupMilestonesTests(unittest.TestCase):
         costs = {"installedMs": 50, "recordedMs": 300,
                  "timerDispatch": {"lastTickMs": 240, "gaps": [{"start": 60, "end": 160}]},
                  "slow": [{"started": 95, "elapsed": 20}, {"started": 105, "elapsed": 50}]}
-        result = dispatch_windows(observation, costs)
+        result = dispatch_windows(observation, costs, {"nativeReadyOnRendererClockMs": 220})
         self.assertEqual(result["activationToGraphDom"], {"elapsedMs": 50, "recordedSlowReadOverlapMs": 50,
                                                          "recordedLongTimerGapOverlapMs": 50})
         self.assertEqual(result["graphDomToFrameCallback"]["recordedLongTimerGapOverlapMs"], 10)
         self.assertEqual(result["graphDomToFrameCallback"]["recordedSlowReadOverlapMs"], 5)
         self.assertNotIn("graphFrameCallbackToStatusDispatch", result)
         self.assertNotIn("recordedLongTimerGapOverlapMs", result["statusDispatchToReply"])
+        self.assertEqual(result["nativeStatusReadyToRenderer"]["elapsedMs"], 30)
         self.assertEqual(dispatch_windows(observation, costs | {"installedMs": 260}), {})
         self.assertEqual(dispatch_windows(observation, {}), {})
         self.assertNotIn("activationToGraphDom", dispatch_windows(observation | {"graphPresentAtInstall": True}, costs))

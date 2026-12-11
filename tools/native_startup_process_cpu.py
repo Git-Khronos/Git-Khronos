@@ -26,12 +26,12 @@ def task_counters(path):
 
 class StartupProcessCpu:
     interval = .025
-    max_samples = 200
     max_processes = 16
     max_threads = 256
 
-    def __init__(self, proc=Path("/proc")):
+    def __init__(self, proc=Path("/proc"), *, max_samples=200):
         self.proc = proc
+        self.max_samples = max_samples
         self.samples = []
         self.stopped = Event()
         self.thread = None

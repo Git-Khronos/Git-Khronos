@@ -16,7 +16,8 @@ def install_window_probe(root, env):
 
 def milestones(phases, driver_log):
     pid = phases["restoredPid"]
-    matches = re.findall(rf"^GK_STARTUP_MAP {pid} (\d+) (\d+) (\w+)$", driver_log.read_text(), re.M)
+    log = driver_log.read_text()
+    matches = re.findall(rf"^GK_STARTUP_MAP {pid} (\d+) (\d+) (\w+)$", log, re.M)
     if len(matches) != 1:
         raise ValueError(f"Expected one mapped GTK application window for restored PID {pid}")
     mono, epoch, backend = matches[0]
@@ -34,12 +35,41 @@ def milestones(phases, driver_log):
             raise ValueError(f"First {key} frame was not observed for restored PID {pid}")
         result[phase] = navigation + stamp
     result["renderer"] = observation
+    status_ipc = status_ipc_timings(observation, log)
+    if status_ipc is not None:
+        result["statusIpcTimings"] = status_ipc
     if phases.get("rendererDomCosts"):
-        result["rendererDispatchWindows"] = dispatch_windows(observation, phases["rendererDomCosts"])
+        result["rendererDispatchWindows"] = dispatch_windows(observation, phases["rendererDomCosts"], status_ipc)
     return result
 
 
-def dispatch_windows(observation, costs):
+def status_ipc_timings(observation, log):
+    """Split one unambiguous status request using matching native and renderer clocks."""
+    origin = observation["timeOrigin"]
+    names = ("status-ipc-dispatch", "status-ipc-ready")
+    bounds = [(mark["phase"], mark["ms"]) for mark in observation.get("marks", []) if mark["phase"] in names]
+    if [phase for phase, _ in bounds] != list(names):
+        return None
+    (_, dispatch), (_, ready) = bounds
+    events = []
+    for phase, stamp in re.findall(r"^gk:startup:native-status (command-start|command-ready) (\d+)$", log, re.M):
+        relative = int(stamp) / 1000 - origin
+        if dispatch <= relative <= ready:
+            events.append((phase, relative))
+    if [phase for phase, _ in events] != ["command-start", "command-ready"]:
+        return None
+    (_, native_start), (_, native_ready) = events
+    if native_start > native_ready:
+        return None
+    return {
+        "nativeReadyOnRendererClockMs": native_ready,
+        "dispatchToNativeMs": native_start - dispatch,
+        "nativeCommandMs": native_ready - native_start,
+        "nativeReadyToRendererMs": ready - native_ready,
+    }
+
+
+def dispatch_windows(observation, costs, status_ipc=None):
     """Correlate optional diagnostic measurements on the renderer's own clock.
 
     Union overlaps separately per source: nested geometry reads must not double
@@ -71,6 +101,10 @@ def dispatch_windows(observation, costs):
         "graphFrameCallbackToStatusDispatch": (frame, marks.get("status-ipc-dispatch")),
         "statusDispatchToReply": (marks.get("status-ipc-dispatch"), marks.get("status-ipc-ready")),
     }
+    if status_ipc is not None:
+        windows["nativeStatusReadyToRenderer"] = (
+            status_ipc["nativeReadyOnRendererClockMs"], marks.get("status-ipc-ready")
+        )
     gaps = [(row["start"], row["end"]) for row in ticks["gaps"]]
     reads = [(row["started"], row["started"] + row["elapsed"]) for row in costs["slow"]]
     results = {}

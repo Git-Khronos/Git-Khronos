@@ -197,7 +197,14 @@ python3 tools/native_acceptance.py --suite large-repo-performance \
 ```
 
 Add `--headless` for the private Xvfb control. Use `--diagnose-startup-dom-costs`
-in a **separate** diagnostic run to attribute synchronous geometry reads.
+in a **separate** diagnostic run to measure synchronous geometry reads, and
+`--diagnose-startup-process-cpu` to sample the owned app and its child threads.
+Check CPU sample coverage before interpreting a stall; startup-only runs cap
+sampling at 800 samples, about 20 seconds at the nominal interval. When the
+native status timestamps can be matched unambiguously to renderer marks,
+`statusIpcTimings` separates native execution from the wait between native
+readiness and renderer continuation. The latter includes IPC serialization
+and delivery; it is not a measurement of WebKit execution time.
 `startupMilestones` records milliseconds from WebDriver's relaunch request,
 after the old PID exits. A temporary GTK 3 module records the first application
 window map and its backend. The probe joins that marker to the verified new PID
@@ -282,6 +289,33 @@ First-file ranges overlapped at both sizes. The results are exploratory,
 not p95 estimates or grounds to enable the experiment by default. Exact
 archives, traces and corrected results are under
 `target/local-review/roadmap-early-status-jaXKjT/ab-enabled/`.
+
+The isolated WSLg qualification (30 cold restores per archive per size,
+1,000 dirty files, 1920 × 1187 CSS pixels at 1.3×) passed the graph gate at
+both sizes, but passed the first-file gate only at 20,000 commits. The
+experiment remains off by default.
+
+| Commits | First graph frame p95: baseline → candidate | First changed-file frame p95: baseline → candidate |
+|---:|---:|---:|
+| 20,000 | 4,882 → 4,956 ms (+1.5%) | 12,187 → 8,649 ms (−29.0%) |
+| 100,000 | 4,851 → 4,745 ms (−2.2%) | 14,728 → 13,837 ms (−6.0%) |
+
+At 100,000 commits, the candidate native command took 177 ms at p95,
+against 7,165 ms from native readiness to renderer continuation. These
+are separate distributions, not additive. Three private Xvfb controls
+observed only 24–46 ms in the latter interval. In a separate instrumented
+WSLg run the interval reached 5,360 ms; the WebKit web-process main thread
+used 4,968 ms of CPU within it. Recorded synchronous geometry reads
+accounted for 96 ms of overlap. In a separate 2,310 ms recurrence, a
+triggered profile using build-ID-matched Ubuntu WebKit symbols showed
+software CSS-filter painting in 20 of the 21 collected renderer stacks
+inside that interval. The profiler attached after the slowdown began, so
+these stacks describe the sampled portion, not the full interval or all
+slow launches.
+
+Qualification and replay: `target/local-review/wslg-early-status-JMMmve/`.
+Separate clock, DOM and CPU diagnostics:
+`target/local-review/restore-delivery-diagnostics-poQ3my/`.
 
 ### Deferred graph viewport measurement trial
 

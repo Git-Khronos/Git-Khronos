@@ -1668,7 +1668,7 @@ def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_ord
         before = checkout_footprint(fixtures, repository, dirty_files)
         if diagnose_process_cpu:
             from native_startup_process_cpu import StartupProcessCpu
-            probe_context = StartupProcessCpu()
+            probe_context = StartupProcessCpu(max_samples=800 if startup_only else 200)
         else:
             probe_context = nullcontext()
         with probe_context as cpu_probe:
@@ -1959,8 +1959,8 @@ def main():
                                    and getattr(args, "expect_package_sha256", None)):
         parser.error("--diagnose-startup-dom-costs requires startup diagnostics, private Xvfb or an extracted startup-only run, and a pinned package")
     diagnose_process_cpu = getattr(args, "diagnose_startup_process_cpu", False)
-    if diagnose_process_cpu and not (diagnose_startup and cold_process and args.headless):
-        parser.error("--diagnose-startup-process-cpu requires cold-process startup diagnostics and private Xvfb")
+    if diagnose_process_cpu and not (diagnose_startup and cold_process and (args.headless or startup_only)):
+        parser.error("--diagnose-startup-process-cpu requires cold-process startup diagnostics with private Xvfb or an extracted startup-only run")
     largest_first = getattr(args, "performance_largest_first", False)
     if largest_first and (args.suite != "large-repo-performance" or args.describe_runner):
         parser.error("--performance-largest-first requires a large-repo-performance suite run")
