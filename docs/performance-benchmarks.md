@@ -719,6 +719,68 @@ native-open worker. No scheduling or rendering behavior was changed.
 Pinned package and source, control and diagnostic receipts, and
 offline phase analysis: `target/local-review/wslg-graph-model-1mrBv0/`.
 
+#### Native-open LFS lookup diagnostic
+
+The slow graph-model run's native worker took 582 ms. The 17 completed
+Trace2 Git command intervals covered only 40 ms of that wall time.
+The gap between starting the LFS config read and starting the sparse
+checkout config read was 513 ms, versus 73–129 ms in the other
+18 restores. The metadata lane joins the LFS version probe before
+proceeding; Git Trace2 does not cover that probe because it runs through
+the transport wrapper. The gap does not by itself identify what waited.
+
+On the same pinned package, 12 additional cold diagnostics in the owned
+WSLg session (`253:12`, live display `40:12`) had 100k native open
+workers of 94–182 ms and first-row-view-ready to DOM observation gaps
+of 45–83 ms. Neither slow interval recurred. The conditional recorder
+only armed on the 100k fixture, alternating between a long native
+worker and sustained pre-status WebKit main-thread CPU. No native arm
+fired; six renderer arms fired. Only one profile overlapped the
+row-to-observer interval, with six samples across both processes.
+These profiles do not establish an expensive renderer phase or painted
+element for the earlier recurrence.
+
+The owned-process counters did observe the fixture's `git lfs version`
+child in the metadata interval. In two diagnostic runs it was observed
+for about 101 ms with only 9–10 ms of CPU; this is a sampled lower
+bound on its lifetime, not a direct measurement of the join. In a
+separate non-GUI native Git check in the same distro, removing the 14
+Windows-drive PATH entries for just that command changed its median
+from 63.4 to 4.6 ms over 12 alternating pairs. The `git --version`
+control stayed around 1.5 ms. Neither configuration reported a usable
+LFS helper, and the two failed in different ways; do not conclude that
+the drive entries are irrelevant to executable selection.
+
+A second diagnostic used four launches per arm, interleaved as
+ABBA ABBA, in the same owned distro (`235:12`, live display `40:12`).
+Both arms used the unchanged extracted archive (`8d1bfe40…`) with no
+profiler attached. Both used the same fixture Git wrapper and real
+native Git; only the treatment removed drive entries from PATH for
+the exact `git lfs version` invocation. The wrapper verified that it
+intercepted three version checks per launch, each with 14 drive
+entries. No other Git invocation received the override.
+
+| Commits | Native open worker median, inherited → restricted | LFS-config → sparse-config median, inherited → restricted | First graph frame callback median, inherited → restricted |
+|---:|---:|---:|---:|
+| 20,000 | 152 → 59 ms | 119 → 20 ms | 1,345 → 1,186 ms |
+| 100,000 | 153 → 59 ms | 113 → 22 ms | 1,413 → 1,183 ms |
+
+At 100k all restricted worker spans were 49–64 ms versus 145–163 ms
+with the inherited PATH. The graph callbacks varied much more: the
+slowest restricted callback took 1,886 ms even though that worker
+finished in 64 ms. This isolates an approximately 94 ms native-open
+cost under this configuration, not the earlier 582 ms worker or the
+remaining renderer tail. Do not ship the PATH override. A targeted
+candidate is to leave version availability explicitly unchecked in
+the first saved-checkout snapshot and let the existing visit-guarded
+deferred metadata read check it with the original Git environment.
+That candidate has not been built or qualified. Early status remains
+off by default.
+
+Scripts, exact package/source receipts and digests, disjoint socket
+proof, profiles and per-launch reviews:
+`target/local-review/wslg-graph-window-HruXgt/`.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
