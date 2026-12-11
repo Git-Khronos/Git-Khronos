@@ -6328,3 +6328,25 @@ without leaving any of the replayed steps or changing the source branch.
 This verifies the native Git message draft, not memory-only renderer text,
 and a normal process restart, not power loss. Package and raw reports:
 `target/local-review/replay-restart-20-sGpsBq/`.
+
+## Scoped push read-back after a lost reply
+
+For [#19](https://github.com/Git-Khronos/Git-Khronos/issues/19), the
+`push-reconciliation` suite used owned local bare repositories with separate
+fetch and push URLs. It relayed the real Git receive-pack advertisement,
+then cut delivery before the ref update or withheld the status response
+after the update. The baseline did not read back the destination in either
+case. The extracted archive from `0ca55857` (SHA-256
+`e2c6dcc48897743d42e107352fdad7640747a186f4aa1f3afd686fdd71f11a4d`)
+made exactly one push and one exact branch-ref read at the push endpoint
+in each case. The UI reported the original or updated OID as observed
+without claiming the push was acknowledged. A third case blocked the
+read-back after a successful server-side update: the UI explicitly
+reported the outcome as unknown, without replaying the push.
+
+The fetch endpoint, local tracked contents, HEAD and checkout state were
+unchanged. The full 37-scenario `remote-reviews` suite also passed on that
+archive, along with 16 focused Rust push checks and 21 authentication
+checks. This is local Git transport and packaged WebKitGTK evidence, not
+private hosted authentication qualification. Package, baseline and
+receipts: `target/local-review/push-reconciliation-19-ZR3Xjt/`.

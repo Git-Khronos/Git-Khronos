@@ -295,7 +295,7 @@ Uncertain writes must not be reported as success or automatically replayed. A no
 
 **Acceptance:** With owned remotes, drop delivery before and after ref update; verify the UI distinguishes unknown outcomes, re-reads the exact ref, and does not retry the write automatically.
 
-**Evidence:** [git-feature-parity.md · U08](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L456) · **Dependencies:** None.
+**Evidence:** [Packaged push read-back](linux-acceptance.md#scoped-push-read-back-after-a-lost-reply) · [git-feature-parity.md · U08](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L456) · **Dependencies:** None.
 
 ### GK-B018
 
