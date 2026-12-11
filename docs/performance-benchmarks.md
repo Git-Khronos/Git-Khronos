@@ -1325,6 +1325,34 @@ Exact archive, source receipt, CPU samples and replay:
 `target/local-review/wslg-post-native-cpu-ZIbnQO/` and
 `target/local-review/wslg-post-native-optin-q3s4TN/`.
 
+#### Seeing renderer continuation without polling WebDriver
+
+The fixture-only GTK probe enabled the
+[WebKit console output setting](https://www.webkitgtk.org/reference/webkit2gtk/stable/property.Settings.enable-write-console-messages-to-stdout.html)
+on the mapped app's own WebView. An injected wrapper forwarded the real
+performance marks unchanged and sent only a per-run token and the
+existing dispatch and reply timestamps to the driver log. After
+installation, delivery to the CPU sampler needed no WebDriver request.
+The profiler requires a dispatch signal from that restore and refuses
+to arm if the reply signal has already arrived.
+
+The first working pass had a gap: if WebDriver identified the process
+before the GTK-map watcher read its log, the CPU sampler could start
+without a map timestamp. After allowing the sampler to recover a
+late map for its already authenticated PID, all eight restores on
+`057abf8a…` (four per size, early status off) reported setup before
+dispatch plus both phase signals. The CPU sampler saw continuation
+within **20 ms** of the renderer mark in those runs; both timestamps
+matched the independent WebDriver milestone within 2 ms. This only
+validates the channel under non-stalled conditions. No 100k status
+delivery exceeded 3 ms in this pass and the profiler did not attach.
+
+Exact archive, source receipt, preliminary passes, GTK probe and
+aligned replay: `target/local-review/wslg-status-completion-getter-ZePXA7/`
+and `target/local-review/wslg-status-completion-verified-cGrU7b/`.
+Keep stack attribution bounded by the recorded phases and keep this
+instrumentation out of rollout qualification.
+
 #### Timing the native system-info command
 
 Eight unprofiled cold launches per fixture size used a checksum-pinned
