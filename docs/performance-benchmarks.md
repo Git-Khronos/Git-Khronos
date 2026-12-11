@@ -1177,6 +1177,22 @@ caps. Median worst gaps moved from 71 to 100 ms over rows and
 Keep the existing highlight treatment. Evidence:
 `target/local-review/graph-wheel-svg-lane-color-VxmZLm/`.
 
+The geometry probe found that all 54 edges rendered at the sampled
+wheel position in the linear 100k fixture were the same direct
+vertical path, `M 16 0 V 40`. A separate extracted prototype
+(`graph-wheel-svg-line-BZ0TMW`) replaced only eligible full-height
+paths with SVG line primitives. Shape endpoints, length and
+computed stroke styling matched for 91 comparisons at the same
+commit and highlight state. The original styles and complex
+path routes stayed in place. Eight bursts per position and arm
+with highlighting on yielded 62 → 72 ms over rows and
+47 → 51 ms at the edge; both adjacent row comparisons got worse.
+The prototype was discarded. This linear fixture does not test
+merge arrowheads or their continuity; no product geometry changed.
+
+Exact prototype package/source receipts, geometry snapshots, and
+trusted input comparisons: `target/local-review/graph-wheel-svg-line-BZ0TMW/`.
+
 ## Switching from history to changed files
 
 A separate warm-switch diagnostic used the same extracted `890ce2ed`
