@@ -1434,6 +1434,27 @@ destination. No production behavior changed.
 Exact archives, trusted input receipts and clock replay:
 `target/local-review/wslg-history-barrier-91ileC/`.
 
+The candidate narrows only the first active open of an uncached saved
+workspace. The renderer still blocks new pages during that open.
+Native compares the canonical checkout to the pending history sessions
+before allowing its cursor to reset. A match waits and retries within
+the same restore visit. Manual opens, mutations, metadata refresh and
+secondary tab restores keep their existing ordering.
+
+The paired extracted-package test repeated the 750 ms hold in
+owned WSLg using `e1fb5ac7…` and `057abf8a…`. Both disjoint candidate
+switches showed the destination HEAD frame before release (232 and
+237 ms, versus 859 and 864 ms in both controls). In two additional
+candidate launches a symlink named the same checkout: native refused
+the first open before reset, and both retries after release restored
+the exact 200-commit sequence. Neither checkout changed. These are
+results under a deliberately held page, not an ordinary switch p95
+or a changed-file timing claim. Generated contracts, the focused
+native and renderer tests, and WebKit pagination tests passed.
+
+Packaged receipts and independent replay:
+`target/local-review/wslg-history-fence-candidate-ykM29d/`.
+
 #### Deferring the LFS lookup on first workspace visit
 
 After replacing the Welcome blur, the same scope-limited PATH diagnostic

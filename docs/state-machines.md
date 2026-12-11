@@ -2207,6 +2207,18 @@ load rechecks the same mounted list rather than continuing against its
 replacement. The two short-history cases in `graph-virtualization.spec.ts`
 exercise opposite admission decisions; neither measures native Git latency.
 
+On the first active open of an uncached saved workspace, the renderer
+blocks new pages but can ask native to open while an existing page is
+outstanding. Native first resolves the requested path and checks the
+registered checkout identity, not the saved path spelling. A match with
+an outstanding page refuses the open before touching the cursor; the
+renderer waits, rechecks that the original restore still owns that
+path, and retries. An unrelated checkout can publish and complete its
+switch immediately. A late page error belongs only to its original
+checkout visit. Deferred tabs, manual opens, snapshots and mutations
+retain their existing ordering. Service tests cover alias retry,
+disjoint progress and late errors including A→B→A.
+
 ### WSL display notifications (F44/N11)
 
 On WSL, `startup_window.rs::watch_wsl_display` observes GTK monitor, screen
@@ -2404,6 +2416,8 @@ specs and the compile-only contract typecheck are not runtime modules.
 | Start with | Renderer (`apps/desktop/src`) | Contracts (`libs/contracts/src`) |
 |---|---|---|
 | `F01` | `main`, `app/repository-preview` | — |
+| `F01`, `F53` | `app/startup-graph-trace` | — |
+| `F01`, `F04` | `app/startup-status-timer-probe` | — |
 | `F02`, `F04`, `F11` | `app/git-khronos.service` | — |
 | `F02` | `app/repository-favorites`, `app/repository-tabs` | — |
 | `F23` | `app/repository-location` | — |

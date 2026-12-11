@@ -485,7 +485,7 @@ export class GitKhronosService implements OnDestroy {
   // Full snapshots reset the native cursor, so page reads wait for those operations.
   private readonly historyBarriers = new Set<Promise<void>>();
   // Closing a tab can leave its page pending while another tab starts a page.
-  private readonly historyLoadsInFlight = new Set<Promise<void>>();
+  private readonly historyLoadsInFlight = new Map<Promise<void>, string>();
   private readonly pendingWorkingTreeMutations = new Map<string, number>();
   private readonly deferredMetadataStates = signal<ReadonlyMap<string, ReadonlyMap<string, DeferredMetadataPhase>>>(new Map());
   readonly repositoryMetadataState = computed(() => {
@@ -1117,7 +1117,7 @@ export class GitKhronosService implements OnDestroy {
     const finishHistoryBarrier = this.beginHistoryBarrier();
     this.markStartupStatus(repositoryId, 'refresh-begin');
     try {
-      if (this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight);
+      if (this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight.keys());
       if (!ownsRepository()) return false;
       if (this.busy() || this.backgroundFetchRepositoryId() === repositoryId) {
         if (this.deferredMetadataPhase(repositoryId, workspaceId)) this.deferMetadataRefresh(repositoryId, { workspaceId });
@@ -1236,7 +1236,7 @@ export class GitKhronosService implements OnDestroy {
         }
         const finishHistoryBarrier = this.beginHistoryBarrier();
         try {
-          if (this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight);
+          if (this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight.keys());
           if (!current() || this.workspaceVisit !== visit || generation !== this.statusGeneration(repository.id)
             || !this.repositories().some((candidate) => candidate.id === repository.id)) return true;
           const snapshot = await ipc.refresh_repository({ repoId: repository.id });
@@ -1279,7 +1279,7 @@ export class GitKhronosService implements OnDestroy {
       && this.repositories().some(candidate => candidate.id === repository.id && candidate.path === repository.path);
     const finishHistoryBarrier = this.beginHistoryBarrier();
     try {
-      if (this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight);
+      if (this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight.keys());
       if (!ownsOutcome() || this.busy()) return false;
       this.operations.advanceBackground(request, 'fetching');
       const snapshot = await ipc.sync_repository({ repoId: repository.id });
@@ -1351,11 +1351,12 @@ export class GitKhronosService implements OnDestroy {
 
   async loadMoreHistory(): Promise<boolean> {
     const requestedRepositoryId = this.activeRepositoryId();
+    const visit = this.activeReadVisit();
     if (!requestedRepositoryId || !this.repository()?.historyTruncated || this.historyLoading()) return false;
     // Snapshots reset the native history cursor; never page across that reset.
     while (this.historyBarriers.size) {
       await Promise.all([...this.historyBarriers]);
-      if (this.activeRepositoryId() !== requestedRepositoryId || this.historyLoading()) return false;
+      if (this.activeRepositoryId() !== requestedRepositoryId || this.activeReadVisit() !== visit || this.historyLoading()) return false;
     }
     const repository = this.repository();
     if (!repository?.historyTruncated || repository.id !== requestedRepositoryId) return false;
@@ -1366,7 +1367,7 @@ export class GitKhronosService implements OnDestroy {
     const generation = this.historyGeneration(repository.id);
     let finishLoad!: () => void;
     const finished = new Promise<void>((resolve) => { finishLoad = resolve; });
-    this.historyLoadsInFlight.add(finished);
+    this.historyLoadsInFlight.set(finished, repository.id);
     try {
       const page = await ipc.load_more_commits({
         repoId: repository.id,
@@ -1386,7 +1387,7 @@ export class GitKhronosService implements OnDestroy {
       }));
       return true;
     } catch (error: unknown) {
-      if (this.historyRequest === request) this.error.set(this.formatError(error));
+      if (this.historyRequest === request && this.activeReadVisit() === visit) this.error.set(this.formatError(error));
       return false;
     } finally {
       if (this.historyRequest === request) {
@@ -2359,7 +2360,7 @@ export class GitKhronosService implements OnDestroy {
     // Drain earlier history reads before the last consent check, not between that check and IPC.
     if (this.historyLoadsInFlight.size) {
       const release = this.beginHistoryBarrier();
-      try { await Promise.all(this.historyLoadsInFlight); } finally { release(); }
+      try { await Promise.all(this.historyLoadsInFlight.keys()); } finally { release(); }
     }
     if (!ownsReview() || this.busy() || !this.requireRecoveryRepository(repositoryId)) return false;
     return await this.mutate('import_diff_patch', 'Applying reviewed patch…',
@@ -3905,7 +3906,7 @@ export class GitKhronosService implements OnDestroy {
       let failure = result === 'success' ? null : ignoreFailure ?? reported.failure;
       if (result === 'error' && ownsRepository()) {
         try {
-          if (this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight);
+          if (this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight.keys());
           await this.refreshMutationSnapshot(repo.id, inspectionRequest, preserveConflictOnFailure);
         } catch (error: unknown) {
           recoveryRefreshError = this.formatError(error);
@@ -4190,7 +4191,7 @@ export class GitKhronosService implements OnDestroy {
     };
     const finishHistoryBarrier = changesHistory ? this.beginHistoryBarrier() : null;
     try {
-      if (changesHistory && this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight);
+      if (changesHistory && this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight.keys());
       await action(report);
       this.finishActivity(id, 'success', description, startedAt, null, rebaseComparison);
       return 'success';
@@ -4201,7 +4202,7 @@ export class GitKhronosService implements OnDestroy {
       if (cancelled && repositoryId && refreshOnCancel) {
         const finishRecoveryBarrier = changesHistory ? null : this.beginHistoryBarrier();
         try {
-          if (!changesHistory && this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight);
+          if (!changesHistory && this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight.keys());
           await this.refreshMutationSnapshot(repositoryId, inspectionRequest);
           this.activity.set('Operation canceled; repository state refreshed');
         } catch (refreshError: unknown) {
@@ -4500,7 +4501,7 @@ export class GitKhronosService implements OnDestroy {
       this.activity.set('Restoring active repository…');
       const finishHistoryBarrier = this.beginHistoryBarrier();
       try {
-        if (this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight);
+        if (initialStartup && this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight.keys());
         for (const path of ordered) {
           if (!this.ownsRepositoryRestoration(restoration)) return;
           if (await this.restoreSavedRepository(restoration, path, initialStartup ? 'startup-active' : 'workspace-active')) break;
@@ -4570,7 +4571,22 @@ export class GitKhronosService implements OnDestroy {
       }
       // The active saved checkout already has an owned metadata refresh,
       // including on a first visit to a saved workspace.
-      snapshot = await ipc.open_repository(phase === 'deferred-tab' ? { path } : { path, deferLfsAvailability: true });
+      const options = phase === 'deferred-tab' ? { path } : { path, deferLfsAvailability: true };
+      const pendingHistory = phase === 'workspace-active' ? [...new Set(this.historyLoadsInFlight.values())] : [];
+      if (pendingHistory.length) {
+        try {
+          snapshot = await ipc.open_repository({ ...options, deferForHistoryRepoIds: pendingHistory });
+        } catch (error: unknown) {
+          if (this.errorKind(error) !== 'repositoryOpenHistoryPending') throw error;
+          // Native resolves aliases to the same session before allowing a
+          // cursor reset. The caller's barrier keeps new pages from starting.
+          await Promise.all(this.historyLoadsInFlight.keys());
+          if (!this.ownsRepositoryRestoration(restoration) || restoration.paths().get(path) !== 'opening') return false;
+          snapshot = await ipc.open_repository(options);
+        }
+      } else {
+        snapshot = await ipc.open_repository(options);
+      }
       if (initialStartup) performance.mark('gk:startup:repository-open-ready');
     } catch {
       if (this.ownsRepositoryRestoration(restoration) && restoration.paths().get(path) === 'opening') {
@@ -4613,9 +4629,14 @@ export class GitKhronosService implements OnDestroy {
   }
 
   private async restoreRepositoryTabs(restoration: RepositoryRestoration): Promise<void> {
+    if (!this.ownsRepositoryRestoration(restoration)) return;
+    if (![...restoration.paths().values()].includes('opening')) {
+      if (!restoration.paths().size) this.repositoryRestoration.set(null);
+      return;
+    }
     const finishHistoryBarrier = this.beginHistoryBarrier();
     try {
-      if (this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight);
+      if (this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight.keys());
       for (const path of restoration.paths().keys()) {
         if (!this.ownsRepositoryRestoration(restoration)) return;
         await this.restoreSavedRepository(restoration, path);

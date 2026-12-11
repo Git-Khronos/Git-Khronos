@@ -396,6 +396,7 @@ fn cancel_git_operation(
 async fn open_repository(
     path: String,
     defer_lfs_availability: Option<bool>,
+    defer_for_history_repo_ids: Option<Vec<String>>,
     app: AppHandle,
 ) -> Result<RepositorySnapshot, AppError> {
     let trace =
@@ -415,6 +416,7 @@ async fn open_repository(
             &app,
             RepositoryOpenOptions {
                 defer_lfs_availability: defer_lfs_availability.unwrap_or(false),
+                defer_for_history_repo_ids: defer_for_history_repo_ids.unwrap_or_default(),
                 ..RepositoryOpenOptions::default()
             },
         );
@@ -547,6 +549,27 @@ fn register_repository_with_read_policy(
 struct RepositoryOpenOptions {
     no_lazy_reads: bool,
     defer_lfs_availability: bool,
+    defer_for_history_repo_ids: Vec<String>,
+}
+
+fn registered_repository_id_for_open(
+    repositories: &HashMap<String, Arc<RepositorySession>>,
+    root: &Path,
+    defer_for_history_repo_ids: &[String],
+) -> Result<Option<String>, AppError> {
+    // The registry stores Git's canonical checkout paths, not the renderer's
+    // requested paths. A symlink or subdirectory can name the same cursor.
+    let existing = repositories
+        .iter()
+        .find_map(|(id, session)| (session.path == root).then_some(id));
+    if existing.is_some_and(|id| defer_for_history_repo_ids.contains(id)) {
+        return Err(AppError {
+            kind: "repositoryOpenHistoryPending".into(),
+            message: "A history page is still pending for this repository.".into(),
+            hint: None,
+        });
+    }
+    Ok(existing.cloned())
 }
 
 fn register_repository_with_options(
@@ -558,11 +581,11 @@ fn register_repository_with_options(
     let RepositoryOpenOptions {
         no_lazy_reads,
         defer_lfs_availability,
+        defer_for_history_repo_ids,
     } = options;
     let mut repositories = state.repositories.lock().map_err(state_error)?;
-    let existing = repositories
-        .iter()
-        .find_map(|(id, session)| (session.path == root).then(|| id.clone()));
+    let existing =
+        registered_repository_id_for_open(&repositories, &root, &defer_for_history_repo_ids)?;
     let id = existing.unwrap_or_else(|| {
         let id = format!("repo-{}", state.next_id.fetch_add(1, Ordering::Relaxed));
         repositories.insert(
@@ -5833,6 +5856,71 @@ mod tests {
     use std::process::Command;
     use std::sync::mpsc;
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn pending_history_page_blocks_canonical_checkout_alias_but_not_another_checkout() {
+        let fixture = tempfile::tempdir().expect("create owned history-page fixture");
+        let init = |name| {
+            let path = fixture.path().join(name);
+            fs::create_dir(&path).unwrap();
+            let output = Command::new("git")
+                .env_clear()
+                .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+                .arg("-C")
+                .arg(&path)
+                .args(["init", "--quiet", "--template="])
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{:?}", output.stderr);
+            path
+        };
+        let source = init("source");
+        let other = init("other");
+        fs::create_dir(source.join("subdirectory")).unwrap();
+        let alias = fixture.path().join("source-alias");
+        std::os::unix::fs::symlink(&source, &alias).unwrap();
+
+        let session = |path| {
+            std::sync::Arc::new(super::RepositorySession {
+                path,
+                incoming_link_guard: Default::default(),
+                no_lazy_reads: Default::default(),
+                pause_auto_sync: Default::default(),
+                operation: Default::default(),
+                history_cursor: Default::default(),
+                history_limit: super::INITIAL_HISTORY_LIMIT.into(),
+                status_limit: super::INITIAL_STATUS_LIMIT.into(),
+                show_checkpoints: Default::default(),
+            })
+        };
+        let source_root = super::resolve_repository(&source).unwrap();
+        let other_root = super::resolve_repository(&other).unwrap();
+        let repositories = std::collections::HashMap::from([
+            ("repo-source".into(), session(source_root.clone())),
+            ("repo-other".into(), session(other_root.clone())),
+        ]);
+        let alias_root = super::resolve_repository(&alias.join("subdirectory")).unwrap();
+        assert_eq!(alias_root, source_root);
+        let pending = ["repo-source".to_owned()];
+        assert_eq!(
+            super::registered_repository_id_for_open(&repositories, &alias_root, &pending)
+                .unwrap_err()
+                .kind,
+            "repositoryOpenHistoryPending"
+        );
+        assert_eq!(
+            super::registered_repository_id_for_open(&repositories, &other_root, &pending)
+                .unwrap()
+                .as_deref(),
+            Some("repo-other")
+        );
+        assert_eq!(
+            super::registered_repository_id_for_open(&repositories, &alias_root, &[])
+                .unwrap()
+                .as_deref(),
+            Some("repo-source")
+        );
+    }
 
     #[test]
     fn external_links_require_bounded_https_urls() {
