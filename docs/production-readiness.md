@@ -87,7 +87,7 @@ qualified.
 
 | Remaining gate | Evidence needed |
 | --- | --- |
-| Public signed upgrade | Manual and opt-in automatic installation passed for public 0.1.10 → 0.1.11. [Recovery evidence](specifications/application-updates.md#installed-upgrade-and-interruption-after-dpkg-starts) covers stopping dpkg before unpack, not power loss during unpack or configuration. |
+| Public signed upgrade | Manual and opt-in automatic installation passed for public 0.1.10 → 0.1.11. Separate [power-cut qualification](specifications/application-updates.md#installed-upgrade-and-interruption-after-dpkg-starts) passed for the signed 0.1.11 → 0.2.0 pair at verified unpack and configuration boundaries on Ubuntu 26.04. Do not extend that result to another archive or platform. |
 | Hosted Git authentication | Verify private HTTPS fetch and SSH fetch/push with an account key or an SSH-enabled test repository. Public hosted HTTPS fetch and authenticated push passed across fresh app sessions. |
 | Real desktop launch | Repeat the user-confirmed Windows-pinned WSLg launch with the exact archive digest recorded, including focus and reopen behavior. The Ubuntu 26.04 desktop-launch journey passed. |
 | Risky Git actions | Re-run stale-review suites and verify recovery after a full app restart on each supported platform. Prioritize discard, commit rewrite and worktree removal; compare refs, index, working bytes and recovery records, not only dialog text. |

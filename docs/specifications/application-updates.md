@@ -657,12 +657,37 @@ old version at the start of upgrade, and again for the new version
 after its `configure` event. Both are in the same one-second log
 timestamp as the rest of the transaction. An interruption trigger
 must distinguish the old-version transition from the new configurator
-and prove the selected boundary before counting a run. The two
-interruption cases remain open in
-[#7](https://github.com/Git-Khronos/Git-Khronos/issues/7).
+and prove the selected boundary before counting a run.
 The powered-off baseline and separate control overlay, archive
 checksums, guest screenshots, and package/fixture receipts are retained
 in `target/local-review/p0-upgrade-vm-DlgbYL/`.
+
+**2026-12-11 power-cut qualification ([#7](https://github.com/Git-Khronos/Git-Khronos/issues/7)).**
+Two independent writable copies of that powered-off baseline ran the
+same signed 0.1.11 → 0.2.0 upgrade through automatic opt-in and normal
+guest polkit authorization. No manual download or install action
+started either interrupted upgrade. A guest-only observer held the
+exact `dpkg` process at a verified boundary; the host then killed
+only that guest's running emulator. Each recovery booted the same
+interrupted disk.
+
+| Cut boundary | State after reboot, before repair | Explicit guest OS repair |
+| --- | --- | --- |
+| During unpack, after a 32 KiB write to the new executable, before version 0.2.0 was marked unpacked | 0.1.11, `install reinstreq half-installed`; old executable still ran | Reinstall the exact signed 0.2.0 archive |
+| During configuration, after the new version's own `configure` and `half-configured` messages, before its `installed` message | 0.2.0, `install ok unpacked`; new executable already ran | `dpkg --configure git-khronos` |
+
+Both apps reported that the installation could not be confirmed and no
+installer was replayed. With automatic updates still enabled, each
+case was observed for 22 one-second polls on each of two app processes:
+no new authorization prompt, `dpkg` log change or `pkexec` journal
+entry was observed. After explicit OS repair, `dpkg --audit` was clean
+and the installed desktop entry, installed executable, and relaunched
+executable matched the signed archive. The saved checkout reopened
+without manual selection, and HEAD, Git status and dirty-file SHA-256
+matched the baseline. This qualifies the two observed interruption
+boundaries on this Ubuntu guest and signed pair, not every possible
+crash window or platform. The observer, screenshots, replay and repair
+receipts, and evidence checksums are retained with the control above.
 
 1. Prepare a **new, exclusively owned** supported desktop VM with its own
    disk, display, and system bus; do not attach a host home or package database.

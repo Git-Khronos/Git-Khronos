@@ -11,13 +11,13 @@ workflows run in the packaged desktop application—not merely in a browser mock
    acceptance. Keep requiring these checks on new candidates. Published and
    development archives can share a version without sharing a checksum.
 2. **Extend signed-upgrade coverage.**
-   [0.1.11](https://github.com/Git-Khronos/Git-Khronos/releases/tag/v0.1.11)
-   is the latest published Debian release as of 2026-12-02. The installed
-   0.1.10-to-0.1.11 manual in-app upgrade passed on an Ubuntu 26.04 desktop,
-   including cancellation at the OS prompt, retry, and workspace restoration
-   after restart. Automatic installation and recovery after stopping dpkg
-   before unpack also passed for those archives. Power loss during unpack
-   or configuration remains unqualified.
+   The signed 0.1.10-to-0.1.11 upgrade passed manual and automatic
+   installation on Ubuntu 26.04. For the signed 0.1.11-to-0.2.0 pair,
+   [two owned VM power cuts](docs/specifications/application-updates.md#installed-upgrade-and-interruption-after-dpkg-starts)
+   covered unpack and configuration: the app did not replay the update,
+   and explicit OS repair restored the verified installation and
+   preserved the saved checkout. Repeat on future publisher archives;
+   this is not qualification of every crash boundary or desktop.
 3. **Finish desktop and hosted authentication qualification.** The installed
    Ubuntu 26.04 desktop launcher passed, and the user confirmed that the
    actual Windows-pinned WSLg shortcut drew the app and accepted keyboard and
