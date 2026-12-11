@@ -195,7 +195,7 @@ The packaged trusted private-display runs identify uncached workspace visits as 
 
 **Acceptance:** Correlate native completion, reply delivery, destination rendering and frame callback in reproducible controls. Retain a production change only after a same-scope package comparison preserves cached visits and history ordering.
 
-**Evidence:** [performance-benchmarks.md](performance-benchmarks.md#first-visit-to-a-saved-workspace) · **Dependencies:** None.
+**Evidence:** [Current package replay](performance-benchmarks.md#current-package-regression-replay) verified a 22.0% uncached median improvement, similar cached medians, and exact same-checkout history ordering. · **Dependencies:** None.
 
 ### GK-B008
 

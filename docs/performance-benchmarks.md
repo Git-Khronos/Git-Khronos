@@ -1992,6 +1992,53 @@ cold-start rollout gate.
 Packaged receipts and replays:
 `target/local-review/wslg-warm-lfs-deferral-package-YaXmGx/`.
 
+#### Current package regression replay
+
+For [#11](https://github.com/Git-Khronos/Git-Khronos/issues/11), the
+pre-gradient archive (`dd5dc4bd…`, source `e9c5717f`) and a current
+archive (`942f5e73…`, source `1d3eac42`) ran ABBA ABBA on the same
+private Xvfb display at 2496×1664, with early status off. Each fresh
+process switched from the settled source workspace to the exact HEAD of
+an uncached 100,000-commit checkout with 1,000 dirty files, then repeated
+the visit from cache. The test verified that the destination checkout
+was unchanged. These archives differ in more than one change; the
+earlier single-variable tests isolate the effects of blur and LFS
+deferral.
+
+| Trusted input to frame callback | Pre-gradient median (range), n=4 | Current median (range), n=4 |
+| --- | ---: | ---: |
+| Menu closed | 22 ms (19–25) | 18.5 ms (12–24) |
+| Uncached destination HEAD | 342.5 ms (320–435) | 267 ms (214–274) |
+| Cached destination HEAD | 134.5 ms (76–145) | 133.5 ms (120–167) |
+
+Uncached time was **22.0% lower** in this replay. Cached medians were
+similar, with a higher maximum in the current four-run sample; these
+data do not establish a cached-tail improvement. Four separate
+current-package traces, not pooled into the table, correlated native
+open (**26 ms** median), command-ready to IPC headers (**71 ms**),
+decoded reply to exact HEAD DOM (**82 ms**), and HEAD DOM to frame
+callback (**76 ms**). The measured graph model took 0–1 ms; aligned CPU
+samples show renderer work in both post-reply intervals but do not
+identify the responsible element or layer. Phase medians are not
+additive.
+
+A separate held-page replay used a requested 750 ms hold. Both
+pre-gradient uncached switches to an unrelated checkout waited for
+release (HEAD at 908 and 916 ms); both current switches reached HEAD
+before release (169 and 208 ms). In two more current runs, a symlink
+resolved to the same checkout: the first open was refused, retry waited
+for release, and the reply preserved exactly 200 ordered commit IDs
+against Git. Both checkout footprints remained unchanged. This forced
+overlap is not an ordinary-switch estimate.
+
+No new production optimization was added in this replay. It verifies
+the existing Welcome blur removal (`adc994a3`), first-visit LFS
+deferral (`19e7be3a`), and history ordering fence (`a2a315c9`).
+Exact archives, receipt and source identities, scripts, raw outputs,
+and clock checks: `target/local-review/warm-issue-11-nhQBMs/`.
+None of these callbacks measures compositor presentation or qualifies
+the cold WSLg rollout.
+
 ## Switching from history to changed files
 
 A separate warm-switch diagnostic used the same extracted `890ce2ed`
