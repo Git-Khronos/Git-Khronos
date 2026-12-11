@@ -1419,6 +1419,31 @@ Exact archives, held checks and interleaved timing replay:
 `target/local-review/wslg-restore-feedback-fixed-fRBf39/` and
 `target/local-review/wslg-restore-feedback-interleaved-UCAsaG/`.
 
+The same-archive follow-up (`2d495ca8…`, source `e106e2a9…` plus a
+retained diagnostic patch) switched only between naming the checkout
+and using the generic message. It kept the status region, background,
+and restore scheduling in both arms. Four preflight launches verified
+the exact copy and matching computed paragraph display/color/wrapping
+and bounding boxes. The two 12-launch timing cohorts performed no
+style reads in the timed interval. The second cohort reversed which
+arm ran first and occupied the middle two slots in each balanced block.
+
+At 100k the earlier graph slowdown was not reproduced: the named
+arm's launch-to-graph callback was earlier in four of six blocks and
+its window-map-to-graph callback was earlier in five of six. At 20k
+launch-to-graph was later in five of six blocks, but the
+window-map-to-graph difference was positive in all three blocks in
+the first cohort and negative in all three in the reversed cohort.
+Several differences were already present at window map, before the
+label rendered. This does not isolate a consistent label cost or
+support claiming a speedup or performance neutrality for the entire
+feedback change. Keep the feedback and do not ship the diagnostic
+switch. These are exploratory frame timings, not rollout qualification.
+
+Exact archive, source patch, computed styles and reversed-order replay:
+`target/local-review/wslg-feedback-label-isolation-C2KWXG/` and
+`target/local-review/wslg-feedback-label-reversed-fevN01/`.
+
 #### Timing the native system-info command
 
 Eight unprofiled cold launches per fixture size used a checksum-pinned
