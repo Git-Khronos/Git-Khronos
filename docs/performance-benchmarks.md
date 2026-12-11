@@ -1222,6 +1222,41 @@ in [the frame-delivery investigation](https://github.com/Git-Khronos/Git-Khronos
 Exact archive, source receipt, raw profiles, build IDs and clock replay:
 `target/local-review/wslg-graph-gap-stacks-V1OL2P/`.
 
+#### Skipping graph-row subtree rendering
+
+The earlier `visibility:hidden` trial suppressed drawing without
+isolating other rendering work. This same-archive (`057abf8a…`) trial
+changed only `content-visibility` on the graph row container
+(`.virtual-commit-rows`) from `visible` to `hidden`. In three valid
+preflight launches WebKit reported the expected computed value, and
+`checkVisibility()` on an actual commit row changed from true to false.
+The outer box, commit-list viewport and scroll extent, and mounted row
+counts matched at both observation points. A fourth preflight activated
+a branch highlight and was rejected before the timing cohort; it is
+retained for audit. The 12 interleaved timing launches verified the skip
+after the measured callbacks and did not read styles or layout while
+timing. No launch in that cohort had a branch highlight.
+
+At 100k the graph DOM-to-frame median went from **181 to 155 ms** and
+shortened in all three balanced blocks (−17, −25 and −39.5 ms).
+The gap still reached **168 ms** with the whole row subtree skipped.
+At 20k the median went from **159 to 141.5 ms**, but one of the three
+blocks got worse. Native status-ready to renderer continuation stayed
+below 4 ms in this cohort. These data implicate some rendering work in
+the graph-row subtree in the recurring frame gap, but do not distinguish
+style, layout and paint costs or identify the historical changed-file
+stall. In the 20k timings, the pre-override window-map milestone also
+favored the skip arm in every block, so do not ascribe the full
+launch-to-frame difference to this override.
+
+The override hides the graph rows and cannot ship. The next scoped test
+should isolate overscan work without skipping visible rows or harming
+scrolling and keyboard focus. No production styling changed, and this
+was not rollout qualification.
+
+Exact archive, source receipt, computed-style checks and timing replay:
+`target/local-review/wslg-graph-content-skip-jOiyKm/`.
+
 #### Timing the native system-info command
 
 Eight unprofiled cold launches per fixture size used a checksum-pinned
