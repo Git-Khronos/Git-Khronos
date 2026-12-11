@@ -77,7 +77,7 @@ jobs:
       - name: Verify ignore-file safety on Windows
         run: pnpm exec nx exec -p desktop --excludeTaskDependencies -- cargo test -p git-khronos-git-core tests::ignore_ -- --nocapture
       - name: Verify discard path boundaries on Windows
-        run: pnpm exec nx exec -p desktop --excludeTaskDependencies -- cargo test -p git-khronos-git-core discard_refuses_a_parent_symlink_swapped_after_review -- --nocapture
+        run: pnpm exec nx exec -p desktop --excludeTaskDependencies -- cargo test -p git-khronos-git-core discard::tests::discard_is_refused_off_linux_without_mutating_files_or_index -- --exact --nocapture
 
   linux-static:
     name: Linux renderer budgets, Rust lint and IPC contracts

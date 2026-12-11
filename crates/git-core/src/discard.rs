@@ -6155,17 +6155,19 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn stash_hunk_preserves_index_and_unselected_changes() {
         assert_stash_hunk_preserves_index_and_unselected_changes("tracked.txt");
     }
 
     #[test]
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     fn stash_nested_hunk_preserves_index_and_unselected_changes() {
         assert_stash_hunk_preserves_index_and_unselected_changes("packages/core/café notes.txt");
     }
 
+    #[cfg(target_os = "linux")]
     fn assert_stash_hunk_preserves_index_and_unselected_changes(file: &str) {
         let repository = Repository::new();
         let base = (1..=24)
@@ -6555,7 +6557,7 @@ mod tests {
         }
     }
 
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     #[test]
     fn nested_hunk_discard_preserves_other_edits_and_recovers_reviewed_bytes() {
         let repository = Repository::new();
@@ -6619,7 +6621,7 @@ mod tests {
         assert_eq!(discard_checkout(&repository.0).unwrap(), head);
     }
 
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     #[test]
     fn nested_hunk_discard_refuses_drift_without_publishing_a_capture() {
         let repository = Repository::new();
