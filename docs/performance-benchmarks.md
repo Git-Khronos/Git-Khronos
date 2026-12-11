@@ -2342,3 +2342,63 @@ or WSLg qualification. No production code changed for this checkpoint.
 
 Package checksum, harness patch, successful and failed receipts, and
 same-package comparator check: `target/local-review/xvfb-warm-input-3Kc0wh/`.
+
+#### Separating warm acknowledgment from completion
+
+The [#6](https://github.com/Git-Khronos/Git-Khronos/issues/6) replay uses the
+same extracted package at both sizes (`67d86a928132256af8c679fb95ad867342851ae6f722636236d01fb88cfd1a0f`,
+source `c9582576`), private Xvfb at 2496×1664, and 1,000 changed files.
+The benchmark covers a **cached saved tab** (not an uncached workspace),
+a single move to the next commit near HEAD, and opening one modified
+text file. Before each action, neither expected state may already hold.
+The completion checks use the exact destination path and HEAD, commit
+OID and subject, or file path and added diff line. It verifies the
+checkout footprints before and after the probes.
+
+The trusted pointer action is a native click with a verified target;
+the trusted keyboard action is Enter or Arrow Down. A listener records
+the gap from the WebKit event timestamp to capture, a MutationObserver
+records when the acknowledgment is observable in the DOM, and
+`requestAnimationFrame` checks the same state and the exact result.
+Capture to DOM includes handling and renderer work, not isolated handler
+self-time. These are rendered-state callbacks, not framebuffer or
+compositor presentation and not field INP. First selected-row feedback
+and focus may occur in different callbacks: the keyboard graph probe
+also waits for focus to reach the exact selected commit. It never uses
+the first observer callback to decide whether focus was lost.
+
+Four launches per fixture size, with alternating pointer/keyboard order,
+provided **32 measured actions per cell** after dropping one complete
+warmup cycle from each launch (384 measured actions). Values are
+median / nearest-rank p95 in milliseconds from the WebKit event:
+
+| Journey | 20k acknowledgment | 20k completion | 100k acknowledgment | 100k completion |
+| --- | ---: | ---: | ---: | ---: |
+| Saved tab, pointer | 75 / 128 | 75 / 128 | 74.5 / 119 | 74.5 / 119 |
+| Saved tab, keyboard | 76 / 145 | 76 / 145 | 84 / 154 | 84 / 154 |
+| Graph, pointer | 51 / 116 | 51 / 116 | 50 / 70 | 50 / 70 |
+| Graph, keyboard | 71 / 103 | 71 / 103 | 68 / 107 | 68 / 107 |
+| File, pointer | 14 / 28 | 67.5 / 86 | 17 / 28 | 71.5 / 99 |
+| File, keyboard | 16.5 / 30 | 57 / 81 | 16 / 25 | 56 / 85 |
+
+Tab highlight and destination readiness arrived in the same observed
+frame in every sample, as did graph selection and the expected commit
+details. The selected file acknowledged input substantially earlier than
+its diff, with acknowledgment medians of 14–17 ms. Keyboard graph focus
+reached the exact selected commit on every measured action, including
+one 100k action where the selection callback still observed focus on the
+previous row. The focused tab and file control matched the requested
+targets.
+
+The largest measured tail was the 100k keyboard tab switch: p95
+154 ms, maximum 213 ms. At that maximum, event-to-capture was 1 ms,
+capture-to-selected-tab DOM was 73 ms, and DOM-to-callback was 139 ms.
+Thus input queueing did not explain that case. Shorter waits and slower
+samples both occurred in separate launches; the four launch medians
+were 73.5–108.5 ms. This result prioritizes cached-tab renderer and
+frame attribution, not an earlier selection state or a change to native
+Git. No production optimization was made. These small lab tails do not
+generalize to deep graph navigation, large diffs, actual presentation, or
+WSLg cold restore. The exact archive, source and build receipt, probes,
+raw reports, excluded focus preflight, and
+`review.json` are in `target/local-review/warm-ack-issue-6-43f9Fv/`.

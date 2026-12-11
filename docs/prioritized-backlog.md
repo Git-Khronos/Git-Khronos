@@ -215,7 +215,7 @@ A trusted private-display harness now observes graph navigation and changed-file
 
 **Acceptance:** Measure trusted input acknowledgment separately from settled results across tab, graph and file journeys. Use comparable samples at both fixture sizes and report timing distributions and observation limits.
 
-**Evidence:** [performance-benchmarks.md](performance-benchmarks.md#trusted-warm-interactions-on-private-xvfb) · **Dependencies:** None.
+**Evidence:** [384 packaged warm actions](performance-benchmarks.md#separating-warm-acknowledgment-from-completion) measured both input methods and fixture sizes, confirmed focus continuity, and separated the file acknowledgment from diff readiness. · **Dependencies:** None.
 
 ### GK-B010
 
