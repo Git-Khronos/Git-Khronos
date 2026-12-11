@@ -1035,6 +1035,27 @@ the app's pointer or keyboard affordances.
 Probe, input traces and observer evidence:
 `target/local-review/graph-wheel-row-churn-leuOs8/`.
 
+The same package also compared three horizontal hit bands at one
+vertical coordinate: graph SVG cell, commit-message column, and
+the list edge. With highlighting off, eight trusted bursts per
+band produced median worst callback gaps of 40 ms (37–57), 44.5 ms
+(33–55), and 36.5 ms (31–59), respectively. Every graph and edge
+event stayed in its intended hit band. The message-column bursts
+alternated between the text element (9–10 events per burst) and
+the row body, because the message element is shorter than its row.
+
+Separate WebKitGTK profiles, aligned to the trusted input window,
+showed paint/raster signatures in 158/238 readable graph stacks,
+147/232 message stacks, and 135/208 edge stacks. Software filter
+application appeared once over each row band and not at the edge.
+Those are inclusive stack counts, not apportioned CPU time. The
+profiles show substantial paint work common to all positions;
+they do not isolate a particular painted element or explain the
+entire row-hit gap. No production styling or hit testing changed.
+
+Unprofiled timings, exact hit targets, raw profiles, matched build
+IDs and phase-aligned review: `target/local-review/graph-wheel-bands-0Y0smK/`.
+
 ## Switching from history to changed files
 
 A separate warm-switch diagnostic used the same extracted `890ce2ed`
