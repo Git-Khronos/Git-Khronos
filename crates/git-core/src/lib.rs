@@ -367,11 +367,11 @@ pub mod history_search;
 pub mod porcelain_reports;
 pub mod revision_reports;
 pub use discard::{
-    DiscardPlan, DiscardPreview, DiscardRecoveryInfo, delete_discard_recovery,
+    DiscardPlan, DiscardPreview, DiscardRecoveryInfo, StashHunkSelection, delete_discard_recovery,
     delete_discard_recovery_reviewed, discard_plan_fingerprint, discarded_change_recoveries,
     execute_discard, prepare_discard, prepare_partial_discard,
     prepare_partial_discard_with_preview, recover_discarded_changes,
-    recover_discarded_changes_reviewed, stash_reviewed_hunk,
+    recover_discarded_changes_reviewed, stash_reviewed_hunk, stash_reviewed_hunks,
 };
 
 pub const MINIMUM_GIT_VERSION: &str = "2.39.0";

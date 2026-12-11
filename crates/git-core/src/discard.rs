@@ -62,7 +62,7 @@ pub struct DiscardPlan {
     index: Vec<u8>,
     #[cfg(target_os = "linux")]
     checkout: (Vec<u8>, Vec<u8>),
-    selection_preview: Option<(String, String)>,
+    selection_previews: Vec<(String, String)>,
     #[cfg(target_os = "linux")]
     boundary: DiscardBoundary,
 }
@@ -1213,7 +1213,7 @@ pub fn prepare_discard(
                 patch,
                 index: index_output.stdout,
                 checkout,
-                selection_preview: None,
+                selection_previews: Vec::new(),
                 boundary,
             });
         }
@@ -1306,7 +1306,7 @@ pub fn prepare_discard(
         patch,
         index: index_output.stdout,
         checkout,
-        selection_preview: None,
+        selection_previews: Vec::new(),
         boundary,
     })
 }
@@ -1397,7 +1397,7 @@ fn prepare_guarded_text_selection(
         }],
         selected.as_bytes(),
     )?;
-    plan.selection_preview = Some((file.to_owned(), patch));
+    plan.selection_previews.push((file.to_owned(), patch));
     Ok(plan)
 }
 
@@ -1446,6 +1446,11 @@ fn safe_selection_patch(
 
 #[cfg(target_os = "linux")]
 fn reverse_text_selection(before: &GuardedFile, patch: &str) -> Result<GuardedFile, AppError> {
+    reverse_text_hunks(before, &[patch])
+}
+
+#[cfg(target_os = "linux")]
+fn reverse_text_hunks(before: &GuardedFile, hunks: &[&str]) -> Result<GuardedFile, AppError> {
     let GuardedFile::Regular { data, mode } = before else {
         return Err(unsafe_discard(
             "Partial discard requires an ordinary text file.",
@@ -1456,6 +1461,23 @@ fn reverse_text_selection(before: &GuardedFile, patch: &str) -> Result<GuardedFi
         .map_err(|_| changed_recovery_capture())?;
     std::str::from_utf8(&bytes)
         .map_err(|_| unsafe_discard("Partial discard requires a UTF-8 text file."))?;
+    let mut working = bytes
+        .split_inclusive(|byte| *byte == b'\n')
+        .map(<[u8]>::to_vec)
+        .collect::<Vec<_>>();
+    // Git's hunk positions refer to the original working file. Edit from
+    // the end so changing one hunk's length cannot move an earlier hunk.
+    for patch in hunks.iter().rev() {
+        reverse_text_hunk(&mut working, patch)?;
+    }
+    Ok(GuardedFile::Regular {
+        data: BASE64.encode(working.concat()),
+        mode: *mode,
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn reverse_text_hunk(working: &mut Vec<Vec<u8>>, patch: &str) -> Result<(), AppError> {
     let mut lines = patch.split_inclusive('\n');
     let header = lines
         .find(|line| line.starts_with("@@ "))
@@ -1501,10 +1523,6 @@ fn reverse_text_selection(before: &GuardedFile, patch: &str) -> Result<GuardedFi
             _ => return Err(unsafe_discard("This text hunk cannot be applied safely.")),
         }
     }
-    let mut working = bytes
-        .split_inclusive(|byte| *byte == b'\n')
-        .map(<[u8]>::to_vec)
-        .collect::<Vec<_>>();
     if start > working.len()
         || input.len() > working.len() - start
         || working[start..start + input.len()] != input
@@ -1514,10 +1532,7 @@ fn reverse_text_selection(before: &GuardedFile, patch: &str) -> Result<GuardedFi
         ));
     }
     working.splice(start..start + input.len(), output);
-    Ok(GuardedFile::Regular {
-        data: BASE64.encode(working.concat()),
-        mode: *mode,
-    })
+    Ok(())
 }
 pub(super) fn recovery_directory(path: &Path) -> Result<PathBuf, AppError> {
     // Ask for the owning Git directory, not an absolute --git-path: Git
@@ -2407,7 +2422,7 @@ fn execute_discard_with_publication(
             ));
         }
         if current.patch != plan.patch
-            || (plan.selection_preview.is_none() && current.mutation_patch != plan.mutation_patch)
+            || (plan.selection_previews.is_empty() && current.mutation_patch != plan.mutation_patch)
             || current.index != plan.index
             || current.preview.paths != plan.preview.paths
             || current.preview.skipped_paths != plan.preview.skipped_paths
@@ -2427,7 +2442,7 @@ fn execute_discard_with_publication(
             ));
         }
         drop(current);
-        if let Some((file, preview)) = &plan.selection_preview {
+        for (file, preview) in &plan.selection_previews {
             safe_selection_patch(path, file, Some(preview))?;
         }
         let (directory_guard, directory) = plan.boundary.recovery_directory(true)?;
@@ -2509,16 +2524,76 @@ pub fn stash_reviewed_hunk(
     expected_head: &str,
     expected_branch: Option<&str>,
 ) -> Result<(), AppError> {
+    stash_reviewed_hunks(
+        path,
+        &[StashHunkSelection {
+            file,
+            hunk_indices: &[hunk_index],
+            expected_patch,
+        }],
+        expected_head,
+        expected_branch,
+    )
+}
+
+pub struct StashHunkSelection<'a> {
+    pub file: &'a str,
+    pub hunk_indices: &'a [usize],
+    pub expected_patch: &'a str,
+}
+
+#[cfg(target_os = "linux")]
+fn selected_stash_hunks<'a>(
+    patch: &'a str,
+    indices: &[usize],
+) -> Result<(&'a str, Vec<&'a str>), AppError> {
+    let mut offset = 0;
+    let starts = patch
+        .split_inclusive('\n')
+        .filter_map(|line| {
+            let start = offset;
+            offset += line.len();
+            line.starts_with("@@ ").then_some(start)
+        })
+        .collect::<Vec<_>>();
+    let first = *starts.first().ok_or_else(|| {
+        AppError::new(
+            "missingDiffHunk",
+            "That file has no selectable text hunk.",
+            None,
+        )
+    })?;
+    let mut ordered = indices.to_vec();
+    ordered.sort_unstable();
+    if ordered.is_empty() || ordered.windows(2).any(|window| window[0] == window[1]) {
+        return Err(AppError::new(
+            "invalidStashHunkSelection",
+            "Choose distinct hunks in each selected file.",
+            None,
+        ));
+    }
+    let hunks = ordered
+        .into_iter()
+        .map(|index| {
+            let start = starts.get(index).copied().ok_or_else(|| {
+                AppError::new("staleDiffHunk", "A reviewed hunk no longer exists.", None)
+            })?;
+            let end = starts.get(index + 1).copied().unwrap_or(patch.len());
+            Ok(&patch[start..end])
+        })
+        .collect::<Result<Vec<_>, AppError>>()?;
+    Ok((&patch[..first], hunks))
+}
+
+pub fn stash_reviewed_hunks(
+    path: &Path,
+    selections: &[StashHunkSelection<'_>],
+    expected_head: &str,
+    expected_branch: Option<&str>,
+) -> Result<(), AppError> {
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (
-            path,
-            file,
-            hunk_index,
-            expected_patch,
-            expected_head,
-            expected_branch,
-        );
+        let _ = (path, selections, expected_head, expected_branch);
         Err(unsafe_discard(
             "Stashing individual hunks is not available on this operating system.",
         ))
@@ -2533,56 +2608,117 @@ pub fn stash_reviewed_hunk(
             )
         };
         validate_commit_oid(expected_head)?;
-        if !guarded_leaf(file) && !cfg!(target_arch = "x86_64") {
+        let mut files = HashSet::new();
+        let mut hunk_count = 0usize;
+        let mut diff_bytes = 0usize;
+        if selections.is_empty()
+            || selections.len() > 32
+            || selections.iter().any(|selection| {
+                hunk_count = hunk_count.saturating_add(selection.hunk_indices.len());
+                diff_bytes = diff_bytes.saturating_add(selection.expected_patch.len());
+                !files.insert(selection.file)
+                    || selection.hunk_indices.is_empty()
+                    || hunk_count > 128
+                    || diff_bytes > 16 * 1024 * 1024
+            })
+        {
+            return Err(AppError::new(
+                "invalidStashHunkSelection",
+                "Choose a bounded, nonempty set of reviewed files and hunks.",
+                None,
+            ));
+        }
+        if !cfg!(target_arch = "x86_64")
+            && selections
+                .iter()
+                .any(|selection| !guarded_leaf(selection.file))
+        {
             return Err(unsafe_discard(
                 "Stashing a hunk in a subdirectory requires the guarded x86-64 worktree writer.",
             ));
         }
-        let plan =
-            prepare_guarded_text_selection(path, file, hunk_index, None, Some(expected_patch))?;
+        let mut plan = prepare_discard(
+            path,
+            Some(
+                selections
+                    .iter()
+                    .map(|selection| selection.file.to_owned())
+                    .collect(),
+            ),
+        )?;
         let branch = expected_branch
             .map_or_else(Vec::new, |name| format!("refs/heads/{name}\n").into_bytes());
         if plan.checkout != (branch, format!("{expected_head}\n").into_bytes()) {
             return Err(stale_checkout());
         }
-        let patch = select_patch_hunk(expected_patch, hunk_index)?;
-        if patch
-            .lines()
-            .take_while(|line| !line.starts_with("@@ "))
-            .any(|line| line.starts_with("old mode ") || line.starts_with("new mode "))
+        if plan.preview.untracked != 0
+            || plan.preview.paths.len() != files.len()
+            || plan
+                .preview
+                .paths
+                .iter()
+                .any(|file| !files.contains(file.as_str()))
         {
-            return Err(AppError::new(
-                "stashHunkModeChanged",
-                "A hunk cannot be stashed separately from a file mode change.",
-                Some("Stash the entire file instead."),
+            return Err(unsafe_discard(
+                "Every selected hunk must identify an eligible tracked file.",
             ));
         }
 
         let rooted = plan.boundary.root_path();
-        let staged = inspect_git(
-            &rooted,
-            &[
-                "--no-replace-objects",
-                "--literal-pathspecs",
-                "diff",
-                "--cached",
-                "--quiet",
-                "--no-renames",
-                "--no-ext-diff",
-                "--no-textconv",
-                expected_head,
-                "--",
-                file,
-            ],
-        )?;
-        if staged.status.code() == Some(1) {
-            return Err(AppError::new(
-                "stashHunkHasStagedChanges",
-                "This file also has staged changes.",
-                Some("Unstage the file or stash the entire file instead."),
-            ));
+        let mut selected_patch = String::new();
+        let mut changes = Vec::with_capacity(selections.len());
+        for selection in selections {
+            let file = selection.file;
+            let patch = safe_selection_patch(&rooted, file, Some(selection.expected_patch))?;
+            let (header, hunks) = selected_stash_hunks(&patch, selection.hunk_indices)?;
+            if header
+                .lines()
+                .any(|line| line.starts_with("old mode ") || line.starts_with("new mode "))
+            {
+                return Err(AppError::new(
+                    "stashHunkModeChanged",
+                    "A hunk cannot be stashed separately from a file mode change.",
+                    Some("Stash the entire file instead."),
+                ));
+            }
+            let staged = inspect_git(
+                &rooted,
+                &[
+                    "--no-replace-objects",
+                    "--literal-pathspecs",
+                    "diff",
+                    "--cached",
+                    "--quiet",
+                    "--no-renames",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    expected_head,
+                    "--",
+                    file,
+                ],
+            )?;
+            if staged.status.code() == Some(1) {
+                return Err(AppError::new(
+                    "stashHunkHasStagedChanges",
+                    "A selected file also has staged changes.",
+                    Some("Unstage the file or stash the entire file instead."),
+                ));
+            }
+            ensure_success("check the hunk against the committed file", &staged)?;
+            let before = read_guarded_file(&plan.boundary.root, file)?;
+            let after = reverse_text_hunks(&before, &hunks)?;
+            changes.push(GuardedChange {
+                path: file.to_owned(),
+                before,
+                after,
+            });
+            selected_patch.push_str(header);
+            for hunk in hunks {
+                selected_patch.push_str(hunk);
+            }
+            plan.selection_previews.push((file.to_owned(), patch));
         }
-        ensure_success("check the hunk against the committed file", &staged)?;
+        plan.mutation_patch = encode_guarded_capture(&changes, selected_patch.as_bytes())?;
 
         let scratch = isolated_git::IsolatedGit::new("stash-hunk").map_err(io_error)?;
         let index = scratch.path().join("index");
@@ -2625,8 +2761,8 @@ pub fn stash_reviewed_hunk(
         let index_tree = git(&["write-tree"], &[], "write the hunk stash base tree")?;
         git(
             &["apply", "--cached", "--whitespace=nowarn", "-"],
-            patch.as_bytes(),
-            "apply the hunk to the private stash index",
+            selected_patch.as_bytes(),
+            "apply the reviewed hunks to the private stash index",
         )?;
         let worktree = git(&["write-tree"], &[], "write the selected hunk tree")?;
         if worktree == index_tree {
@@ -2636,7 +2772,11 @@ pub fn stash_reviewed_hunk(
                 None,
             ));
         }
-        let message = format!("Stash hunk: {file}");
+        let message = if hunk_count == 1 {
+            format!("Stash hunk: {}", selections[0].file)
+        } else {
+            format!("Stash {hunk_count} hunks from {} files", selections.len())
+        };
         let index_commit = git(
             &[
                 "commit-tree",
@@ -2678,7 +2818,9 @@ pub fn stash_reviewed_hunk(
                     None,
                 ));
             }
-            safe_selection_patch(&rooted, file, Some(expected_patch))?;
+            for (file, patch) in &plan.selection_previews {
+                safe_selection_patch(&rooted, file, Some(patch))?;
+            }
             Ok(())
         };
         let mut stored = false;
@@ -2701,7 +2843,7 @@ pub fn stash_reviewed_hunk(
             if stored {
                 AppError::new(
                     "stashHunkSavedWithWarning",
-                    format!("The hunk was saved in Stashes, but working-file cleanup could not be confirmed: {}", error.message),
+                    format!("The selected changes were saved in Stashes, but working-file cleanup could not be confirmed: {}", error.message),
                     Some("Inspect the stash and the working file before retrying."),
                 )
             } else {
@@ -6165,6 +6307,111 @@ mod tests {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     fn stash_nested_hunk_preserves_index_and_unselected_changes() {
         assert_stash_hunk_preserves_index_and_unselected_changes("packages/core/café notes.txt");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn stash_reviewed_hunk_batch_keeps_unselected_edits_and_index_or_refuses_all() {
+        let repository = Repository::new();
+        let base = (1..=64)
+            .map(|row| format!("line {row:02}\n"))
+            .collect::<String>();
+        repository.write("first.txt", base.as_bytes());
+        repository.write("second.txt", base.as_bytes());
+        repository.write("index.txt", b"before\n");
+        stage_all(&repository.0).unwrap();
+        commit(&repository.0, "Batch baseline").unwrap();
+        let head = git_stdout(&repository.0, &["rev-parse", "HEAD"]).unwrap();
+        let branch = git_stdout(&repository.0, &["symbolic-ref", "--short", "HEAD"]).unwrap();
+        let first = base
+            .replace("line 05\n", "selected first\ninserted selected\n")
+            .replace("line 30\n", "unselected first\ninserted unselected\n")
+            .replace("line 55\n", "");
+        let second = base
+            .replace("line 05\n", "unselected second\n")
+            .replace("line 55\n", "selected second\n");
+        repository.write("first.txt", first.as_bytes());
+        repository.write("second.txt", second.as_bytes());
+        repository.write("index.txt", b"must stay staged\n");
+        stage_path(&repository.0, "index.txt").unwrap();
+        let index = fs::read(repository.0.join(".git/index")).unwrap();
+        let first_patch = working_tree_file_diff(&repository.0, "first.txt", false)
+            .unwrap()
+            .patch;
+        let second_patch = working_tree_file_diff(&repository.0, "second.txt", false)
+            .unwrap()
+            .patch;
+        assert_eq!(first_patch.matches("@@ -").count(), 3);
+        assert_eq!(second_patch.matches("@@ -").count(), 2);
+
+        let selected = [
+            StashHunkSelection {
+                file: "first.txt",
+                hunk_indices: &[2, 0],
+                expected_patch: &first_patch,
+            },
+            StashHunkSelection {
+                file: "second.txt",
+                hunk_indices: &[1],
+                expected_patch: &second_patch,
+            },
+        ];
+        let stale = second.replace("selected second", "changed after review");
+        repository.write("second.txt", stale.as_bytes());
+        let error =
+            stash_reviewed_hunks(&repository.0, &selected, head.trim(), Some(branch.trim()))
+                .unwrap_err();
+        assert_eq!(error.kind, "staleDiffSelection");
+        assert!(
+            git_stdout(&repository.0, &["stash", "list"])
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(fs::read(repository.0.join(".git/index")).unwrap(), index);
+        assert_eq!(
+            fs::read_to_string(repository.0.join("first.txt")).unwrap(),
+            first
+        );
+        assert_eq!(
+            fs::read_to_string(repository.0.join("second.txt")).unwrap(),
+            stale
+        );
+
+        repository.write("second.txt", second.as_bytes());
+        stash_reviewed_hunks(&repository.0, &selected, head.trim(), Some(branch.trim())).unwrap();
+        assert_eq!(
+            git_stdout(&repository.0, &["stash", "list"])
+                .unwrap()
+                .lines()
+                .count(),
+            1
+        );
+        assert_eq!(
+            git_stdout(&repository.0, &["rev-parse", "HEAD"]).unwrap(),
+            head
+        );
+        assert_eq!(fs::read(repository.0.join(".git/index")).unwrap(), index);
+        assert_eq!(
+            fs::read_to_string(repository.0.join("first.txt")).unwrap(),
+            base.replace("line 30\n", "unselected first\ninserted unselected\n")
+        );
+        assert_eq!(
+            fs::read_to_string(repository.0.join("second.txt")).unwrap(),
+            base.replace("line 05\n", "unselected second\n")
+        );
+        assert_eq!(
+            git_stdout(&repository.0, &["show", "stash@{0}:first.txt"]).unwrap(),
+            base.replace("line 05\n", "selected first\ninserted selected\n")
+                .replace("line 55\n", "")
+        );
+        assert_eq!(
+            git_stdout(&repository.0, &["show", "stash@{0}:second.txt"]).unwrap(),
+            base.replace("line 55\n", "selected second\n")
+        );
+        assert_eq!(
+            git_stdout(&repository.0, &["show", ":index.txt"]).unwrap(),
+            "must stay staged\n"
+        );
     }
 
     #[cfg(target_os = "linux")]
