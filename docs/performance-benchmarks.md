@@ -1191,6 +1191,37 @@ the graph; it is not an optimization and no app styling changed.
 Exact archive, style checks and timing replay:
 `target/local-review/wslg-first-graph-visibility-KRoY0W/`.
 
+#### CPU-triggered stacks in the first graph frame gap
+
+Twelve interleaved WSLg launches used the same extracted `057abf8a…`
+archive with early status off. Each arm used the owned GTK-map watcher,
+process CPU counters and ordinary/graph frame callbacks. Only the profiling
+arm could start perf, after native open was ready and at least 70 ms of
+WebKit main-thread CPU accrued over at least 80 ms. The two frame callbacks
+shared a frame timestamp in all 24 restores. In the 100k controls the
+graph DOM-to-frame gap ranged from 124 to 312 ms.
+
+The trigger attached in five 20k restores and three 100k restores. The
+first sample arrived 48–139 ms after it fired, so these captures do not
+cover the complete interval. Between graph DOM and its frame, 78 of 103
+sampled stacks at 20k and 42 of 60 at 100k contained WebKit style work.
+Font/text, layout, JavaScript and paint/compositing also appeared. These
+stack categories overlap. None of the sampled in-gap stacks showed
+`CSSFilterRenderer::apply` or the Skia color-matrix path. The longest
+observed native status-ready to renderer continuation was 178 ms;
+the historical seconds-long stall did not recur.
+
+This identifies style resolution as a candidate for the recurring
+graph-frame gap, not a particular selector, element or layer. Inspect
+which part of the restored workspace is being restyled before testing any
+scoped override. Profiled timings are not rollout evidence, and no
+product code changed. Tracked separately from the
+[changed-file tail](https://github.com/Git-Khronos/Git-Khronos/issues/3)
+in [the frame-delivery investigation](https://github.com/Git-Khronos/Git-Khronos/issues/4).
+
+Exact archive, source receipt, raw profiles, build IDs and clock replay:
+`target/local-review/wslg-graph-gap-stacks-V1OL2P/`.
+
 #### Timing the native system-info command
 
 Eight unprofiled cold launches per fixture size used a checksum-pinned
