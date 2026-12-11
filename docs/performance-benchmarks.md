@@ -507,6 +507,27 @@ distinct owned WSLg socket. No display was used for this replay.
 Offline clock joins, profile and symbol checksums, and summaries:
 `target/local-review/wslg-tail-replay-JAmupZ/`.
 
+The diagnostic profile reviewer can select a slow receipt before
+symbolization, even when native delivery was quick:
+
+```bash
+python3 tools/native_startup_profile_review.py --classify-only \
+  --report "$report" --expect-package-sha256 "$package_sha"
+```
+
+Inspect `inspectThisProfile` for any phase at least one second long.
+Keep the raw capture and its receipt even if classification fails.
+For stack counts, omit `--classify-only` and supply
+`--symbols "$symbolized" --buildids "$buildids"` from the same
+perf capture and `--expect-webkit-build-id "$webkit_id"`. Use
+`perf script --no-inline --ns` with the exact matching symbols.
+Keep the debugger request sidecar next to the retained run, or pass
+`--attach "$attach_json"`. The reviewer counts only samples before that
+request and checks that the WebKit thread and native-ready timestamp
+match. The reported wall intervals can still include a debugger pause;
+they are diagnostic only. This reviewer does not identify a painted node
+or change the rollout harness.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
