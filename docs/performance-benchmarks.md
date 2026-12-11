@@ -1257,6 +1257,33 @@ was not rollout qualification.
 Exact archive, source receipt, computed-style checks and timing replay:
 `target/local-review/wslg-graph-content-skip-jOiyKm/`.
 
+#### Narrowing the graph skip to the lane cells
+
+A 12-launch diagnostic on exact archive `34ec8da3…` applied
+`content-visibility:hidden` only to the commit rows' lane cells.
+Four preflight launches verified the computed value, that the lane SVG
+was skipped while a sibling data cell remained visible, and that cell,
+row and viewport dimensions, scroll extent and mounted row counts
+matched. The timing launches read styles only after the callbacks.
+An earlier preflight with the default preference activated incidental
+branch highlighting and was rejected; the valid cohort set the existing
+highlight-related-commits preference off in **both** arms. No app
+preference default changed.
+
+At 100k the median graph DOM-to-frame gap went from **168 to 128 ms**,
+with block medians changing by −41.5, −2 and −38 ms. Launch-to-graph and
+first-file changes were mixed across blocks, and one block already
+differed by 52 ms at window map. At 20k the gap shortened in two of
+three blocks. Native status-ready to renderer continuation was below
+75 ms in the 100k cohort; the seconds-long stall did not recur.
+This narrows some recurring frame work to the lane-cell subtree but
+does not identify whether SVG edges, author markers, or other
+descendants dominate it. The override removes useful graph information,
+so no production styling changed.
+
+Exact archive, source receipt, computed styles and timing replay:
+`target/local-review/wslg-lane-skip-no-highlight-r3aIDN/`.
+
 #### Attempting to skip offscreen rows only
 
 A separate preflight on `057abf8a…` set `content-visibility:auto`
