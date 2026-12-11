@@ -563,6 +563,45 @@ the early-status rollout still requires the separate WSLg gate.
 Exact source receipts, disjoint socket proof, computed styles, and
 the retained capture: `target/local-review/wslg-next-owner-sD8MuF/`.
 
+#### Qualification with the opacity-only graph package
+
+The existing opacity-only package (`0d0ac593…`, source tree
+`890ce2ed`) was checked on the actual WSLg backend: the captured graph
+cell and branch column had no computed filter and kept opacity
+`0.38` and `0.62` respectively. The uninstrumented qualification
+then used the original baseline (`782de013…`) and original harness
+(`df31e305`) on a distinct owned WSLg socket (`1048585:14` versus
+live `40:12`). All 60 launches produced valid receipts: 30 per
+archive at each size, 20k then 100k per launch, 1,000 dirty files,
+1920 × 1187 CSS pixels at 1.3×, no profiling or style override.
+The runner returned exit 3: valid evidence, gates not met.
+
+| Commits | First graph frame p95: baseline → candidate | First changed-file frame p95: baseline → candidate |
+|---:|---:|---:|
+| 20,000 | 1,744 → 1,775 ms (+1.8%, pass) | 3,477 → 2,269 ms (−34.8%, pass) |
+| 100,000 | 1,808 → 2,358 ms (+30.4%, fail) | 3,358 → 2,674 ms (−20.4%, fail) |
+
+The 100k candidate's native-ready → renderer continuation p95 was
+150 ms (baseline 1,399 ms), and file DOM → frame callback p95 was
+138 ms (baseline 1,372 ms). These are separate distributions, not
+additive. The two slowest 100k candidate runs were already late at
+the first graph callback, **before** dispatching the status read.
+They had 60 and 98 ms of post-native IPC wait. The graph DOM was
+observed at 2,064 and 2,596 ms from launch, versus a 1,042 ms
+candidate median. Both runs also had later navigation starts and
+longer navigation → graph DOM intervals than the median. This does
+not identify one pre-graph bottleneck or isolate the styling
+change's effect from the other archive differences.
+
+Keep the early-status experiment off. The next diagnostic should
+arm on sustained renderer CPU **before the first graph frame** and
+retain the separate GTK map/navigation, workspace-import,
+repository-open, graph DOM and frame clocks. Leave the existing
+post-native arm available for a recurrence; do not tune Git status
+to address this new tail. Exact receipts, raw driver logs, comparison,
+and independent p95 and phase replay:
+`target/local-review/wslg-next-owner-sD8MuF/`.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
