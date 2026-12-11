@@ -305,7 +305,7 @@ Individual replay and conflict behaviors do not prove restart during an ordered 
 
 **Acceptance:** Restart between conflicting commits and verify the exact pending Git sequence, draft and index state; prove Continue and Abort in separate fixtures without duplicate commits.
 
-**Evidence:** [git-feature-parity.md · G16](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L267) · **Dependencies:** None.
+**Evidence:** [Packaged ordered cherry-pick restart](linux-acceptance.md#restart-during-an-ordered-cherry-pick) · [git-feature-parity.md · G16](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L267) · **Dependencies:** None.
 
 ### GK-B019
 

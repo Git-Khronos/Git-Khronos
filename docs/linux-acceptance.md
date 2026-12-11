@@ -6307,3 +6307,24 @@ and the Git baselines were unchanged. Four focused Chromium checks also
 passed, including a delayed reopen that must not take focus from an input
 the user has since selected. Source receipts, baseline repro, archive and
 reports: `target/local-review/workspace-keyboard-18-xQYQ0N/`.
+
+## Restart during an ordered cherry-pick
+
+For [#20](https://github.com/Git-Khronos/Git-Khronos/issues/20), the
+`replay-restart` suite restarted the extracted Debian archive from
+`627fca65` (SHA-256
+`c4ccd67331c8432b83c7710619f12da1933bc7203f224f8f4c5746a71f07b684`)
+while the second step of a three-commit cherry-pick was conflicted.
+Separate owned fixtures exercised Continue and Abort in packaged
+WebKitGTK on a private Xvfb display.
+
+After relaunch, the original first replayed commit, exact pending source
+commit IDs, Git's edited `MERGE_MSG` draft, and all three conflict index
+stages were unchanged. Continue stayed disabled until the file was resolved.
+It then produced exactly one commit per planned step in the original order
+and retained the edited message. Abort restored the receiving tip and files
+without leaving any of the replayed steps or changing the source branch.
+
+This verifies the native Git message draft, not memory-only renderer text,
+and a normal process restart, not power loss. Package and raw reports:
+`target/local-review/replay-restart-20-sGpsBq/`.

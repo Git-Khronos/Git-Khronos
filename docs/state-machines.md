@@ -2120,6 +2120,12 @@ are two valid Git operations. The focused
 compatibility limitation. Expanding forensic observations or adding controls
 for ambiguous replay markers requires separate native semantics/review.
 
+The packaged `replay-restart` suite confirms that a native multi-commit
+cherry-pick's pending todo, message draft and conflict index stages survive
+a restart. Continue consumes only the pending steps after the conflict is
+resolved; Abort restores the receiving tip without modifying the source.
+This is Git's durable message draft, not an app commit field kept in memory.
+
 ### Inbox async reads (F45)
 
 `AsyncStateController<T>` owns `idle | loading(previous, error) | ready(value) |
