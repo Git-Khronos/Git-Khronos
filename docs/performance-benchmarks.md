@@ -1193,6 +1193,34 @@ merge arrowheads or their continuity; no product geometry changed.
 Exact prototype package/source receipts, geometry snapshots, and
 trusted input comparisons: `target/local-review/graph-wheel-svg-line-BZ0TMW/`.
 
+## First visit to a saved workspace
+
+The same extracted package (`dd5dc4bd…`) ran eight fresh processes in
+the owned WSLg session, interleaved as ABBA ABBA, with early status
+off. After the source workspace's authoritative recaps were visible,
+a trusted keyboard action opened a saved workspace whose 100k
+checkout had not yet been registered. The renderer probe required
+that workspace's path and its exact HEAD row in the same frame.
+Each run also returned to the same destination from the workspace
+cache. Native logs confirmed one open for the first visit and none
+inside the cached return.
+
+The diagnostic varied only the PATH inherited by the destination
+checkout's exact `git lfs version` invocation. Every measured native
+worker included one verified interception. The median worker fell
+from **100 to 45 ms** when drive-mount entries were removed, but the
+trusted input to destination HEAD callback changed from **329 to
+337 ms**. Native open-ready to HEAD callback was **218 vs 284 ms**
+(separate medians, not additive). One restricted worker also took
+141 ms, longer than any of the four controls. This does not confirm
+a visible warm-switch speedup. Do not extend saved-startup LFS
+deferral or ship a PATH override on this evidence. The larger
+post-open interval is the next target for clock-aligned profiling.
+
+Exact package/source digests, trusted inputs, native clocks, fixture
+wrapper audit and rejected preflights:
+`target/local-review/wslg-warm-workspace-lfs-G6nFMF/`.
+
 ## Switching from history to changed files
 
 A separate warm-switch diagnostic used the same extracted `890ce2ed`
