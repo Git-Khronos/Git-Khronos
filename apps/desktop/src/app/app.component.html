@@ -163,7 +163,7 @@
   }
   @if (!git.repository()) {
     @defer (when !git.restoringStartupRepository() || startupLauncherRequested()) {
-      <gk-welcome-launcher [workspaceControl]="workspaceControl" [appTheme]="appTheme()" [focusOpenAction]="startupLauncherRequested()"
+      <gk-welcome-launcher [workspaceControl]="workspaceControl" [restoreNotice]="savedRestoreNotice" [appTheme]="appTheme()" [focusOpenAction]="startupLauncherRequested()"
         [primaryShortcutKey]="primaryShortcutKey" [favoriteShortcut]="favoriteShortcut"
         (repositoryChosen)="chooseRepository()" (repositoryManagerOpened)="openRepositoryManager($event)"
         (closedRepositoryReopened)="reopenClosedRepository()" (favoriteOpened)="openFavoriteRepository($event)"
@@ -1630,6 +1630,17 @@
     </footer>
   }
 
+  <ng-template #savedRestoreNotice>
+    @let restoreWarning = savedRepositoryRestoreWarning();
+    <div class="welcome-restore-notice" [class.has-warning]="!!restoreWarning">
+      <p id="saved-repository-restore-warning" role="status">{{ restoreWarning }}</p>
+      @if (restoreWarning) {
+        <button #reviewRestore class="secondary" type="button" [disabled]="git.busy()"
+          (click)="openWorkspaceCenter('overview', reviewRestore)">Review saved repositories</button>
+      }
+    </div>
+  </ng-template>
+
   <ng-template #workspaceControl>
     @let activeWorkspace = git.activeWorkspace();
     @let activeWorkspaceCount = git.workspaceRepositoryCount(activeWorkspace);
@@ -1641,7 +1652,9 @@
         <small [title]="activeWorkspaceCount + ' ' + (activeWorkspaceCount === 1 ? 'repository' : 'repositories') + ' in this workspace'">{{ activeWorkspaceCount }}</small>
         <gk-icon name="chevron-down" [size]="11" />
       </button>
-      <span class="sr-only" id="saved-repository-restore-warning" role="status">{{ restoreWarning }}</span>
+      @if (git.repository()) {
+        <span class="sr-only" id="saved-repository-restore-warning" role="status">{{ restoreWarning }}</span>
+      }
       @if (git.incomingRepositoryLinksPending() || git.incomingRepositoryLinksError()) {
         <button class="chrome-icon notification-button incoming-link-inbox" type="button" aria-label="Incoming repository links" title="Review queued external links after finishing any current dialog" [attr.aria-expanded]="repositoryLinkDialog()?.mode === 'inbox'" [disabled]="git.busy() || !git.incomingRepositoryLinksReady()" (click)="openIncomingLinks()"><gk-icon name="repo" [size]="14" /><b aria-hidden="true">{{ git.incomingRepositoryLinks().requests.length || '!' }}</b></button>
         <span class="sr-only" role="status" aria-live="polite">{{ git.incomingRepositoryLinks().requests.length }} incoming repository links. {{ git.incomingRepositoryLinksError() }}</span>

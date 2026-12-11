@@ -41,6 +41,7 @@ export class WelcomeLauncherComponent {
   protected readonly visibleRepositoryCount = computed(() =>
     this.filteredFavoritePaths().length + this.filteredRecentPaths().length);
   readonly workspaceControl = input.required<TemplateRef<unknown>>();
+  readonly restoreNotice = input<TemplateRef<unknown> | null>(null);
   readonly appTheme = input.required<AppTheme>();
   readonly primaryShortcutKey = input.required<string>();
   readonly favoriteShortcut = input.required<string>();

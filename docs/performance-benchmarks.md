@@ -1487,6 +1487,39 @@ Exact archive, source patch, computed styles and reversed-order replay:
 `target/local-review/wslg-feedback-label-isolation-C2KWXG/` and
 `target/local-review/wslg-feedback-label-reversed-fevN01/`.
 
+An independent private-Xvfb diagnostic captured the actual root-framebuffer
+pixels of the named restore text on extracted package `942f5e73…`
+(`1d3eac42`). It used 20k and 100k owned fixtures with 1,000 changed files,
+one launch per size and condition: normal, held, held with keyboard input,
+and a genuinely missing saved path. The probe aligned a PID-scoped GTK map
+record with the same monotonic clock as the bounded X11 captures. Each
+capture was matched byte for byte to a manually verified crop containing
+both the heading and the target name.
+
+| Normal restore | Window mapped from launch | Named text observed in framebuffer from launch / from map | First graph callback from launch | First file callback from launch |
+| --- | ---: | ---: | ---: | ---: |
+| 20k | 127 ms | 382 / 256 ms | 615 ms | 752 ms |
+| 100k | 137 ms | 429 / 292 ms | 645 ms | 788 ms |
+
+Across all eight launches the named text was sampled 248–297 ms
+after map, with adjacent capture intervals of 27–29 ms. This observes
+pixels on the private X server, not a physical display or WSLg compositor
+presentation. The graph and file columns still report renderer frame
+callbacks, not visible paint or interactive readiness. Trusted Tab and
+Enter opened the launcher and focus was observed on its primary action
+69–70 ms after Enter, before the held reply was released. That is a DOM
+focus observation, not an input-to-paint measurement. Successful restores
+showed loading before the exact file count, never a false clean state.
+
+The missing-path cases returned to a usable launcher with no graph or
+changed-file controls. They exposed a workspace warning icon and tooltip
+and a polite status, but no visible explanation at rest. The new launcher
+notice addresses this failure path without changing restore scheduling or
+native requests. These baseline measurements are diagnostic, not a
+performance comparison or rollout qualification. Exact archive, receipt,
+probes, replay and sampled frames:
+`target/local-review/cold-feedback-issue-5-TvVUqG/`.
+
 #### Timing the native system-info command
 
 Eight unprofiled cold launches per fixture size used a checksum-pinned

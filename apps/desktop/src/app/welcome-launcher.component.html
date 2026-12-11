@@ -14,6 +14,9 @@
       <span class="welcome-launcher-mark" aria-hidden="true"><gk-icon name="folder-git" [size]="22" /></span>
       <div><h1 id="welcome-launcher-title">Open a repository</h1><p>Choose a local repository, clone a remote, or start a new one.</p></div>
     </div>
+    @if (restoreNotice(); as notice) {
+      <ng-container *ngTemplateOutlet="notice"></ng-container>
+    }
     <div class="hero-actions">
       <button #openRepositoryAction class="primary large welcome-open-action" type="button" title="Open a local repository ({{ primaryShortcutKey() }}+Shift+O)" aria-keyshortcuts="Control+Shift+O Meta+Shift+O" (click)="repositoryChosen.emit()">
         <span class="welcome-action-icon"><gk-icon name="folder-git" [size]="18" /></span><span class="welcome-action-copy"><strong>Open repository</strong><small>Use an existing local working copy</small></span><kbd>{{ primaryShortcutKey() }} ⇧ O</kbd>

@@ -410,6 +410,11 @@ restore order. Its polite status updates when that checkout fails and the
 next one is tried, without moving focus from the repository launcher action.
 This feedback observes the existing restore state; it does not dispatch reads
 or change the saved order.
+If restore ends on Welcome with an unavailable path, the same restore
+status is visible there and announces politely. Its review action opens
+the existing Repository overview without retrying the path. Closing the
+overview returns focus to the action; successful retry still follows the
+existing saved-path flow.
 
 The first usable snapshot may omit tags. Its full metadata read stays pending
 while a status read or foreground action is active, with at most one deferred
