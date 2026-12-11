@@ -4475,7 +4475,7 @@ export class GitKhronosService implements OnDestroy {
     return ordered;
   }
 
-  private async restoreRepositories(traceStartup = false): Promise<void> {
+  private async restoreRepositories(initialStartup = false): Promise<void> {
     const workspace = this.activeWorkspace();
     const loaded = new Set(this.repositories().map(repository => repository.path));
     const paths = workspace?.repositoryPaths.filter(path => !loaded.has(path)) ?? [];
@@ -4500,7 +4500,7 @@ export class GitKhronosService implements OnDestroy {
         if (this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight);
         for (const path of ordered) {
           if (!this.ownsRepositoryRestoration(restoration)) return;
-          if (await this.restoreSavedRepository(restoration, path, traceStartup)) break;
+          if (await this.restoreSavedRepository(restoration, path, initialStartup)) break;
         }
         if (!this.ownsRepositoryRestoration(restoration)) return;
         this.activity.set('Ready');
@@ -4549,7 +4549,7 @@ export class GitKhronosService implements OnDestroy {
     }, 3_000);
   }
 
-  private async restoreSavedRepository(restoration: RepositoryRestoration, path: string, traceStartup = false): Promise<boolean> {
+  private async restoreSavedRepository(restoration: RepositoryRestoration, path: string, initialStartup = false): Promise<boolean> {
     if (!this.ownsRepositoryRestoration(restoration) || restoration.paths().get(path) !== 'opening') return false;
     if (this.repositories().some(repository => repository.path === path)) {
       this.forgetSavedRepositoryRestorePaths([path]);
@@ -4557,13 +4557,15 @@ export class GitKhronosService implements OnDestroy {
     }
     let snapshot: RepositorySnapshot;
     try {
-      if (traceStartup) {
+      if (initialStartup) {
         // Only retain the latest attempt, even if several saved paths are missing.
         performance.clearMarks('gk:startup:repository-open-start');
         performance.mark('gk:startup:repository-open-start');
       }
-      snapshot = await ipc.open_repository({ path });
-      if (traceStartup) performance.mark('gk:startup:repository-open-ready');
+      // The first saved checkout already has an owned metadata refresh. Keep
+      // optional executable discovery out of the first graph's open request.
+      snapshot = await ipc.open_repository(initialStartup ? { path, deferLfsAvailability: true } : { path });
+      if (initialStartup) performance.mark('gk:startup:repository-open-ready');
     } catch {
       if (this.ownsRepositoryRestoration(restoration) && restoration.paths().get(path) === 'opening') {
         restoration.paths.update(paths => new Map(paths).set(path, 'failed'));
@@ -4581,7 +4583,7 @@ export class GitKhronosService implements OnDestroy {
     }
     if (!this.repository()) {
       this.setActiveRepository(snapshot.id);
-      if (traceStartup) {
+      if (initialStartup) {
         performance.mark('gk:startup:repository-active');
         if (snapshot.status.filesUnscanned) {
           this.startupStatusTrace = {

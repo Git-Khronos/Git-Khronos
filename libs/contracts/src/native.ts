@@ -389,7 +389,11 @@ export type LfsInfo = { enabled: boolean;
 /**
  * No positive LFS settings were found before discovery failed.
  */
-enablementUnknown?: boolean | null; available: boolean; version: string | null; trackedFiles: number | null;
+enablementUnknown?: boolean | null; available: boolean;
+/**
+ * The startup snapshot deliberately deferred the executable check.
+ */
+availabilityUnchecked?: boolean | null; version: string | null; trackedFiles: number | null;
 /**
  * Entries Git LFS did not report as full objects in the working tree.
  */
@@ -791,7 +795,7 @@ export const incoming_repository_links: (args?: {}) => Promise<IncomingRepositor
 export const acknowledge_incoming_repository_link: (args: { requestId: string }) => Promise<IncomingRepositoryLinkState> = /* @__PURE__ */ __bindCommand__("acknowledge_incoming_repository_link");
 export const dismiss_incoming_repository_link_overflow: (args?: {}) => Promise<IncomingRepositoryLinkState> = /* @__PURE__ */ __bindOptionalCommand__("dismiss_incoming_repository_link_overflow");
 export const cancel_git_operation: (args: { operationId: string }) => Promise<boolean> = /* @__PURE__ */ __bindCommand__("cancel_git_operation");
-export const open_repository: (args: { path: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("open_repository");
+export const open_repository: (args: { path: string; deferLfsAvailability?: boolean | null }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("open_repository");
 export const inspect_saved_checkout_status: (args: { path: string; operationId: string }) => Promise<SavedCheckoutStatus> = /* @__PURE__ */ __bindCommand__("inspect_saved_checkout_status");
 export const clone_repository: (args: { remote: string; parentPath: string; folder: string; branch?: string | null; depth?: number | null; recurseSubmodules?: boolean | null; sparseDirectories?: string[] | null; deferBlobs?: boolean | null; operationId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("clone_repository");
 export const initialize_repository: (args: { parentPath: string; folder: string; initialBranch: string; createReadme: boolean }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("initialize_repository");

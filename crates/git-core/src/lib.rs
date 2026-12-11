@@ -434,6 +434,9 @@ pub struct LfsInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enablement_unknown: Option<bool>,
     pub available: bool,
+    /// The startup snapshot deliberately deferred the executable check.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub availability_unchecked: Option<bool>,
     pub version: Option<String>,
     pub tracked_files: Option<usize>,
     /// Entries Git LFS did not report as full objects in the working tree.
@@ -1746,7 +1749,15 @@ pub fn metadata_for_startup_checkout(
     checkout.confirm(path)?;
     let mut status = read_head_status(path)?;
     status.files_unscanned = Some(true);
-    let snapshot = snapshot_with_status(path, limit, false, false, true, show_checkpoints, status)?;
+    let snapshot = snapshot_with_status(
+        path,
+        limit,
+        false,
+        false,
+        SnapshotMetadata::Full,
+        show_checkpoints,
+        status,
+    )?;
     if snapshot.bare
         || snapshot.head_oid.as_deref() != Some(checkout.head_oid.as_str())
         || snapshot.status.branch != checkout.branch
@@ -1768,15 +1779,23 @@ pub fn snapshot_with_limits_startup(
     commit_limit: usize,
     status_limit: usize,
 ) -> Result<RepositoryData, AppError> {
-    snapshot_with_limits_startup_and_checkpoint_visibility(path, commit_limit, status_limit, false)
+    snapshot_with_limits_startup_and_checkpoint_visibility(
+        path,
+        commit_limit,
+        status_limit,
+        false,
+        false,
+    )
 }
 
-/// Builds a startup snapshot with optional Copilot checkpoint history.
+/// Builds a startup snapshot with optional Copilot checkpoint history. The
+/// saved startup restore can postpone the LFS executable check until hydration.
 pub fn snapshot_with_limits_startup_and_checkpoint_visibility(
     path: &Path,
     commit_limit: usize,
     _status_limit: usize,
     show_checkpoints: bool,
+    defer_lfs_availability: bool,
 ) -> Result<RepositoryData, AppError> {
     snapshot_with_checkout_retry(|| {
         let mut status = read_head_status(path)?;
@@ -1786,7 +1805,9 @@ pub fn snapshot_with_limits_startup_and_checkpoint_visibility(
             commit_limit,
             false,
             false,
-            false,
+            SnapshotMetadata::Startup {
+                defer_lfs_availability,
+            },
             show_checkpoints,
             status,
         )
@@ -1812,7 +1833,7 @@ fn snapshot_with_options(
             commit_limit,
             include_linked_worktree_status,
             include_all_branch_tracking,
-            true,
+            SnapshotMetadata::Full,
             show_checkpoints,
             status,
         )?;
@@ -1879,15 +1900,21 @@ fn snapshot_checkout_agrees(snapshot: &RepositoryData) -> bool {
     })
 }
 
+enum SnapshotMetadata {
+    Startup { defer_lfs_availability: bool },
+    Full,
+}
+
 fn snapshot_with_status(
     path: &Path,
     commit_limit: usize,
     include_linked_worktree_status: bool,
     include_all_branch_tracking: bool,
-    hydrate_deferred_metadata: bool,
+    metadata: SnapshotMetadata,
     show_checkpoints: bool,
     mut status: RepositoryStatus,
 ) -> Result<RepositoryData, AppError> {
+    let hydrate_deferred_metadata = matches!(metadata, SnapshotMetadata::Full);
     let bare = is_explicit_bare_repository(path);
     if bare {
         status.files_unscanned = None;
@@ -1912,7 +1939,12 @@ fn snapshot_with_status(
         } else {
             read_submodules(path)?
         };
-        let lfs = read_lfs_info(path, hydrate_deferred_metadata);
+        let lfs = match metadata {
+            SnapshotMetadata::Startup {
+                defer_lfs_availability: true,
+            } => read_lfs_info_without_availability(path),
+            _ => read_lfs_info(path, hydrate_deferred_metadata),
+        };
         let sparse_checkout = read_sparse_checkout_info(path);
         let (commit_template, commit_template_error) = match commit_template::read(path) {
             Ok(template) => (template, None),
@@ -10371,6 +10403,21 @@ fn read_lfs_enablement(path: &Path, inspect_attributes: bool) -> Option<bool> {
 const LFS_SNAPSHOT_BUDGET: Duration = Duration::from_secs(2);
 const LFS_DIAGNOSTIC_BUDGET: Duration = Duration::from_secs(15);
 
+fn read_lfs_info_without_availability(path: &Path) -> LfsInfo {
+    let enabled = without_lazy_fetch(|| {
+        git_cancellation::inspect_within(LFS_SNAPSHOT_BUDGET, || read_lfs_enablement(path, false))
+    });
+    LfsInfo {
+        enabled: enabled == Some(true),
+        enablement_unknown: enabled.is_none().then_some(true),
+        available: false,
+        availability_unchecked: Some(true),
+        version: None,
+        tracked_files: None,
+        pointer_files: None,
+    }
+}
+
 fn read_lfs_info(path: &Path, hydrate_inventory: bool) -> LfsInfo {
     without_lazy_fetch(|| {
         git_cancellation::inspect_within(LFS_SNAPSHOT_BUDGET, || {
@@ -10424,6 +10471,7 @@ fn build_lfs_info(
         enabled,
         enablement_unknown: enablement.is_none().then_some(true),
         available,
+        availability_unchecked: None,
         version,
         tracked_files,
         pointer_files,
@@ -12642,6 +12690,61 @@ mod tests {
         if let Ok(mode) = std::env::var(MODE) {
             let repository = TestRepository::new();
             repository.git(&["config", "filter.lfs.process", "git-lfs filter-process"]);
+            if mode == "deferred-startup-version" {
+                repository.git(&["commit", "--allow-empty", "-m", "restore fixture"]);
+                let marker = PathBuf::from(std::env::var_os(MARKER).unwrap());
+                let startup = snapshot_with_limits_startup_and_checkpoint_visibility(
+                    &repository.path,
+                    80,
+                    100,
+                    false,
+                    true,
+                )
+                .unwrap();
+                assert_eq!(startup.status.files_unscanned, Some(true));
+                assert!(startup.lfs.enabled && !startup.lfs.available);
+                assert_eq!(startup.lfs.enablement_unknown, None);
+                assert_eq!(startup.lfs.availability_unchecked, Some(true));
+                assert_eq!(startup.lfs.version, None);
+                assert_eq!(
+                    (startup.lfs.tracked_files, startup.lfs.pointer_files),
+                    (None, None)
+                );
+                assert!(!marker.exists(), "saved startup ran git lfs version");
+
+                let ordinary = snapshot_with_limits_startup(&repository.path, 80, 100).unwrap();
+                assert!(ordinary.lfs.enabled && ordinary.lfs.available);
+                assert_eq!(ordinary.lfs.availability_unchecked, None);
+                assert!(
+                    serde_json::to_value(&ordinary.lfs)
+                        .unwrap()
+                        .get("availabilityUnchecked")
+                        .is_none()
+                );
+                assert_eq!(fs::read_to_string(&marker).unwrap(), "version\n");
+                fs::remove_file(&marker).unwrap();
+
+                // Avoid the intentionally stalled inventory in this fixture;
+                // only the executable check matters for this assertion.
+                repository.git(&["config", "--unset", "filter.lfs.process"]);
+                let checkout = StartupCheckout {
+                    head_oid: startup.head_oid.expect("committed fixture"),
+                    branch: startup.status.branch,
+                };
+                let hydrated =
+                    metadata_for_startup_checkout(&repository.path, 80, false, &checkout).unwrap();
+                assert!(hydrated.lfs.available && hydrated.lfs.version.is_some());
+                assert_eq!(hydrated.lfs.availability_unchecked, None);
+                assert_eq!(fs::read_to_string(&marker).unwrap(), "version\n");
+                fs::remove_file(&marker).unwrap();
+
+                let bundled =
+                    snapshot_with_initial_file_status(&repository.path, 80, 100, false).unwrap();
+                assert!(bundled.lfs.available && bundled.lfs.version.is_some());
+                assert_eq!(bundled.lfs.availability_unchecked, None);
+                assert_eq!(fs::read_to_string(&marker).unwrap(), "version\n");
+                return;
+            }
             if mode == "snapshot-attributes" {
                 repository.git(&["config", "--unset", "filter.lfs.process"]);
                 let startup = read_lfs_info(&repository.path, false);
@@ -12767,6 +12870,9 @@ mod tests {
             r#"#!/bin/sh
 case "$1" in
   version)
+    if [ "$GIT_KHRONOS_OWNED_SLOW_LFS_MODE" = deferred-startup-version ]; then
+        printf 'version\n' >"$GIT_KHRONOS_OWNED_SLOW_LFS_MARKER"
+    fi
     if [ "$GIT_KHRONOS_OWNED_SLOW_LFS_MODE" = objects-version ]; then
         printf '%s\n' "$$" >"$GIT_KHRONOS_OWNED_SLOW_LFS_MARKER"
         exec sleep 8
@@ -12828,6 +12934,7 @@ exec "$GIT_KHRONOS_OWNED_SLOW_LFS_REAL_GIT" "$@"
             "version",
             "listing",
             "startup",
+            "deferred-startup-version",
             "snapshot-attributes",
             "objects",
             "objects-version",
@@ -13371,6 +13478,7 @@ exec "$GIT_KHRONOS_OWNED_SLOW_LFS_REAL_GIT" "$@"
                     4,
                     100,
                     true,
+                    false,
                 ),
             ] {
                 let data = data.expect("read snapshot with checkpoints");

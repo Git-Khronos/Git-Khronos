@@ -114,7 +114,8 @@
       </div>
       <div id="preference-lfs" class="preference-group lfs-preferences" [hidden]="host.preferencesSection() !== 'git'">
         <span>Git LFS <small>repository</small></span>
-        @if (!repo.lfs.available) { <small>Git LFS was not found. Install Git LFS 3.0 or newer, then reopen this repository.</small> }
+        @if (repo.lfs.availabilityUnchecked) { <small role="status">{{ lfsCheckoutSummary(repo.lfs, git.repositoryMetadataState() === 'loading') }}</small> }
+        @else if (!repo.lfs.available) { <small>Git LFS was not found. Install Git LFS 3.0 or newer, then reopen this repository.</small> }
         @else if (repo.lfs.enablementUnknown) { <small role="status">{{ git.repositoryMetadataState() === 'loading' ? 'Checking this repository’s Git LFS configuration…' : 'Git LFS is available, but this repository’s configuration could not be checked. Refresh the repository to try again.' }}</small> }
         @else if (!repo.lfs.enabled) { <small>{{ repo.lfs.version }} is available but not initialized for this repository.</small><button type="button" [disabled]="git.busy()" (click)="host.initializeLfs()"><gk-icon name="server" [size]="12" />Initialize Git LFS</button> }
         @else { <small>{{ lfsCheckoutSummary(repo.lfs) }}</small><label class="lfs-pattern-field"><span>Tracking pattern</span><input type="text" maxlength="500" placeholder="*.psd" aria-label="Git LFS tracking pattern" [ngModel]="host.lfsPattern()" (ngModelChange)="host.lfsPattern.set($event)" (keydown.enter)="$event.preventDefault(); host.addLfsPattern()" /></label><label><input type="checkbox" [ngModel]="host.lfsPatternLockable()" (ngModelChange)="host.lfsPatternLockable.set($event)" /> Require a lock before editing</label><button type="button" [disabled]="git.busy() || !host.lfsPattern().trim()" (click)="host.addLfsPattern()"><gk-icon name="plus" [size]="12" />Track Pattern</button> }

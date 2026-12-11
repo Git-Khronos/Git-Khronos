@@ -28,6 +28,7 @@ export interface CompactRepositoryActionsView {
   readonly hasStashes: boolean;
   readonly lfsEnabled: boolean;
   readonly lfsAvailable: boolean;
+  readonly lfsUncheckedDescription: string | null;
   readonly sparseEnabled: boolean;
 }
 

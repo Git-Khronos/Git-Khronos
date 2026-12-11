@@ -7,6 +7,7 @@ import { ConflictEditorComponent, type ConflictEditorAction } from './conflict-e
 import type { BisectCandidate, ConflictDetails, CommitFixupTarget, HistoryDiffLocation } from '@git-khronos/contracts';
 import type { PushDestinationReview } from '@git-khronos/contracts';
 import { ToolbarOptionsComponent, type ToolbarOptionsAction, type ToolbarOptionsKind, type ToolbarOptionsView } from './toolbar-options.component';
+import { lfsCheckoutSummary } from './lfs-checkout-summary';
 import { MainMenuContentComponent } from './main-menu-content.component';
 import { CompactRepositoryActionsComponent, type CompactRepositoryAction, type CompactRepositoryActionsView } from './compact-repository-actions.component';
 import { GraphActionMenuComponent } from './graph-action-menu.component';
@@ -1816,6 +1817,7 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly branchMenuOpen = this.toolbarOverlays.isOpen('branch');
   protected readonly stashMenuOpen = this.toolbarOverlays.isOpen('stash');
   protected readonly lfsMenuOpen = this.toolbarOverlays.isOpen('lfs');
+  protected readonly lfsCheckoutSummary = lfsCheckoutSummary;
   protected readonly sparseCheckoutMenuOpen = this.toolbarOverlays.isOpen('sparseCheckout');
   protected readonly moreActionsMenuOpen = this.toolbarOverlays.isOpen('moreActions');
   private readonly retireToolbarOptionsOnCheckoutChange = effect(() => {
@@ -1854,7 +1856,10 @@ export class AppComponent implements OnInit, OnDestroy {
         head: this.checkoutDisplayName(), headState: this.currentBranchStateLabel(), branches: this.visibleBranches(),
         previousAvailable: !!repo.headOid && !repo.bare && !this.git.browserPreview() };
       case 'stash': return { ...identity(kind, 'Stash'), kind, head: this.checkoutDisplayName(), changeCount: repo.status.entryCount, stashSaveUnavailable: this.git.stashSaveUnavailableReason() };
-      case 'lfs': return repo.lfs.enabled ? { ...identity(kind, 'Git LFS'), kind, lfs: repo.lfs } : null;
+      case 'lfs': return repo.lfs.enabled ? {
+        ...identity(kind, 'Git LFS'), kind, lfs: repo.lfs,
+        summary: lfsCheckoutSummary(repo.lfs, repo.lfs.availabilityUnchecked === true && this.git.repositoryMetadataState() === 'loading'),
+      } : null;
       case 'sparseCheckout': return repo.sparseCheckout.enabled
         ? { ...identity('sparse-checkout', 'Sparse checkout', 'sparse'), kind, sparse: repo.sparseCheckout } : null;
     }
@@ -1879,6 +1884,8 @@ export class AppComponent implements OnInit, OnDestroy {
       primaryShortcut: this.primaryShortcutKey, alternateShortcut: this.alternateShortcutKey,
       stashSaveUnavailable: this.git.stashSaveUnavailableReason(), hasStashes: !!repo.stashes.length,
       lfsEnabled: repo.lfs.enabled, lfsAvailable: repo.lfs.available,
+      lfsUncheckedDescription: repo.lfs.availabilityUnchecked
+        ? lfsCheckoutSummary(repo.lfs, this.git.repositoryMetadataState() === 'loading') : null,
       sparseEnabled: repo.sparseCheckout.enabled,
     };
   });

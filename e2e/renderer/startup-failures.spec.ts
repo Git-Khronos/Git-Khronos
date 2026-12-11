@@ -88,7 +88,9 @@ test('preserves saved repository paths and reports when none can be restored', a
   expect(result.repositoryCount).toBe(0);
 });
 
-async function holdSavedRepositoryStartup(page: Page, holdStatus = false, earlyStatus = false) {
+type StartupLfsOutcome = 'available' | 'missing' | 'failed';
+
+async function holdSavedRepositoryStartup(page: Page, holdStatus = false, earlyStatus = false, lfsOutcome?: StartupLfsOutcome) {
   await page.goto('/');
   await expect(page.locator('.commit-row').first()).toBeVisible();
   const snapshot = await page.evaluate(() => ({
@@ -97,7 +99,7 @@ async function holdSavedRepositoryStartup(page: Page, holdStatus = false, earlyS
     path: '/owned/startup-project',
     name: 'startup-project',
   }));
-  await page.addInitScript(({ repository, holdStatus, earlyStatus }) => {
+  await page.addInitScript(({ repository, holdStatus, earlyStatus, lfsOutcome }) => {
     const scope = window as any;
     const fixture: any = { mounts: 0, calls: [] };
     scope.__savedStartup = fixture;
@@ -123,10 +125,34 @@ async function holdSavedRepositoryStartup(page: Page, holdStatus = false, earlyS
         if (command === 'incoming_repository_links') return Promise.resolve({ requests: [], overflowed: false });
         if (command === 'repository_link_read_policies') return Promise.resolve({});
         if (command === 'open_repository') return new Promise((resolve, reject) => {
-          fixture.success = () => resolve(holdStatus
-            ? { ...repository, status: { ...repository.status, filesUnscanned: true } }
-            : repository);
+          fixture.success = () => {
+            const opened = holdStatus || lfsOutcome
+              ? { ...repository, status: { ...repository.status, filesUnscanned: true } } : repository;
+            resolve(lfsOutcome ? { ...opened, lfs: { ...opened.lfs, enabled: true, available: false, version: null,
+              trackedFiles: null, pointerFiles: null,
+              ...(args.deferLfsAvailability === true ? { availabilityUnchecked: true } : {}),
+            } } : opened);
+          };
           fixture.failure = () => reject(new Error('Owned repository unavailable'));
+        });
+        if (command === 'refresh_repository' && lfsOutcome) {
+          return new Promise((resolve, reject) => {
+            fixture.lfsMetadataReady = () => {
+              if (lfsOutcome === 'failed') {
+                reject(new Error('Owned metadata refresh failed'));
+                return;
+              }
+              const available = lfsOutcome === 'available';
+              resolve({ ...repository, lfs: { ...repository.lfs, enabled: true, available,
+                version: available ? 'git-lfs/3.7.1' : null,
+                trackedFiles: available ? 1 : null, pointerFiles: available ? 1 : null,
+              } });
+            };
+          });
+        }
+        if (command === 'lfs_tracking_rules' && lfsOutcome) return Promise.resolve({
+          patterns: [{ pattern: '*.psd', source: '.gitattributes', lockable: false, tracked: true }],
+          state: 'owned-lfs-rules', rootAttributes: '*.psd filter=lfs diff=lfs merge=lfs -text\n',
         });
         if (command === 'refresh_repository' && holdStatus && args.includeInitialFileStatus === true) {
           return new Promise(resolve => { fixture.statusReady = () => resolve(repository); });
@@ -144,7 +170,7 @@ async function holdSavedRepositoryStartup(page: Page, holdStatus = false, earlyS
         return Promise.resolve(null);
       },
     };
-  }, { repository: snapshot, holdStatus, earlyStatus });
+  }, { repository: snapshot, holdStatus, earlyStatus, lfsOutcome });
   await page.reload();
   await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.start)).toBe('function');
 }
@@ -193,6 +219,43 @@ test('measures startup status dispatch separately from its reply', async ({ page
     'file-window-ready', 'file-row-after-render', 'file-row-next-frame',
   ]);
 });
+
+for (const outcome of ['available', 'missing', 'failed'] as const) {
+  test(`saved startup distinguishes unchecked Git LFS from ${outcome === 'failed' ? 'a failed check' : outcome}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1800, height: 900 });
+    await holdSavedRepositoryStartup(page, false, false, outcome);
+    await page.evaluate(() => (window as any).__savedStartup.start());
+    await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.success)).toBe('function');
+    expect(await page.evaluate(() => (window as any).__savedStartup.calls.find((entry: { command: string }) =>
+      entry.command === 'open_repository')?.args)).toMatchObject({
+      path: '/owned/startup-project', deferLfsAvailability: true,
+    });
+    await page.evaluate(() => (window as any).__savedStartup.success());
+    await expect(page.locator('.commit-row[data-commit-oid]').first()).toBeVisible();
+    const pull = page.getByRole('button', { name: 'Pull Git LFS objects', exact: true });
+    await expect(pull).toHaveAccessibleDescription('Checking Git LFS availability…');
+    await expect(pull).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Git LFS options', exact: true })).toBeEnabled();
+    await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.lfsMetadataReady)).toBe('function');
+    await page.evaluate(() => (window as any).__savedStartup.lfsMetadataReady());
+    if (outcome === 'available') {
+      await expect(pull).toHaveAccessibleDescription('1 LFS file not materialized');
+      await expect(pull).toBeEnabled();
+    } else {
+      await expect(pull).toHaveAccessibleDescription(outcome === 'missing'
+        ? 'Git LFS is not installed or unavailable' : 'Git LFS availability could not be checked.');
+      await expect(pull).toBeDisabled();
+    }
+    if (outcome === 'failed') {
+      await page.getByRole('button', { name: 'Preferences', exact: true }).click();
+      const preferences = page.getByRole('dialog', { name: 'Preferences' });
+      await preferences.getByRole('tab', { name: /^Git/ }).click();
+      await expect(preferences.getByText('Git LFS availability could not be checked.', { exact: true })).toBeVisible();
+      await preferences.getByRole('button', { name: 'Manage tracking patterns…', exact: true }).click();
+      await expect(page.getByRole('dialog', { name: 'LFS tracking patterns' })).toContainText('*.psd');
+    }
+  });
+}
 
 for (const revisit of [false, true]) {
   test(`experimental first status ${revisit ? 'cannot publish on a later visit' : 'does not wait for history or scan again during metadata hydration'}`, async ({ page }) => {

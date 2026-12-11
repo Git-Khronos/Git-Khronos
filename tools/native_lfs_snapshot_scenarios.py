@@ -200,9 +200,32 @@ def lfs_snapshot_timeout(driver, fixtures, report):
     report['scenarios'].append('native-lfs-pull-cancels-active-eligibility-before-any-transfer')
 
     repository = fixtures.repository(VERSION_REPOSITORY, commits=1)
-    repo_id = driver.invoke('open_repository', path=str(repository))['id']
+    fixtures.git(repository, 'config', 'filter.lfs.process', 'git-lfs filter-process')
+    # This fixture represents an initialized LFS checkout. Real Git LFS can
+    # initialize its format key on its first listing in a partial setup.
+    fixtures.git(repository, 'config', 'lfs.repositoryformatversion', '0')
     before = checkout_footprint(fixtures, repository)
     hold = fixtures.root / VERSION_HOLD
+    version_started = fixtures.root / VERSION_STARTED
+    hold.touch()
+    try:
+        deferred = driver.invoke('open_repository', path=str(repository), deferLfsAvailability=True)
+    finally:
+        hold.unlink()
+    assert not version_started.exists(), 'Deferred open started the held LFS version helper'
+    info = deferred['lfs']
+    assert info['enabled'] and info.get('availabilityUnchecked') is True, info
+    assert not info['available'] and info['version'] is None, info
+    assert info['trackedFiles'] is None and info['pointerFiles'] is None, info
+    after_open = checkout_footprint(fixtures, repository)
+    assert after_open == before, ('deferred open', before, after_open)
+    repo_id = deferred['id']
+    hydrated = driver.invoke('refresh_repository', repoId=repo_id)['lfs']
+    assert hydrated['available'] and hydrated['version'] and not hydrated.get('availabilityUnchecked'), hydrated
+    after_hydration = checkout_footprint(fixtures, repository)
+    assert after_hydration == before, ('metadata refresh', before, after_hydration)
+    report['scenarios'].append('native-lfs-saved-open-defers-version-until-authoritative-metadata-refresh')
+
     hold.touch()
     started = time.monotonic()
     try:
@@ -216,7 +239,7 @@ def lfs_snapshot_timeout(driver, fixtures, report):
     finally:
         hold.unlink()
     seconds = time.monotonic() - started
-    pid = int((fixtures.root / VERSION_STARTED).read_text())
+    pid = int(version_started.read_text())
     try:
         state = (Path('/proc') / str(pid) / 'stat').read_text().rsplit(')', 1)[1].split()[0]
     except FileNotFoundError:

@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component, ElementRef, afterNextRender, inject, input, output } from '@angular/core';
 import type { Branch, RepositorySnapshot } from '@git-khronos/contracts';
 import { IconComponent, type IconName } from './icon.component';
-import { lfsCheckoutSummary } from './lfs-checkout-summary';
 import { PULL_STRATEGY_CHOICES, PULL_STRATEGY_LABEL, type PullStrategy } from './pull-strategy';
 
 export type ToolbarOptionsKind = 'fetch' | 'pull' | 'push' | 'branch' | 'stash' | 'lfs' | 'sparseCheckout';
@@ -28,7 +27,7 @@ export type ToolbarOptionsView = MenuIdentity & (
   | { readonly kind: 'push'; readonly destination: RemoteTarget; readonly ahead: number; readonly hasUpstream: boolean; readonly summary: string }
   | { readonly kind: 'branch'; readonly branchName: string | null; readonly head: string; readonly headState: string; readonly branches: readonly Branch[]; readonly previousAvailable: boolean }
   | { readonly kind: 'stash'; readonly head: string; readonly changeCount: number; readonly stashSaveUnavailable: string | null }
-  | { readonly kind: 'lfs'; readonly lfs: RepositorySnapshot['lfs'] }
+  | { readonly kind: 'lfs'; readonly lfs: RepositorySnapshot['lfs']; readonly summary: string }
   | { readonly kind: 'sparseCheckout'; readonly sparse: RepositorySnapshot['sparseCheckout'] }
 );
 
@@ -47,7 +46,6 @@ export type ToolbarOptionsAction =
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ToolbarOptionsComponent {
-  protected readonly lfsCheckoutSummary = lfsCheckoutSummary;
   readonly view = input.required<ToolbarOptionsView>();
   readonly activate = output<ToolbarOptionsAction>();
   readonly ready = output<HTMLElement>();

@@ -415,6 +415,13 @@ pane discloses loading, failure with an explicit read-only retry, confirmed
 empty, or no filter matches. Retry returns focus to the Tags heading without
 clearing the filter or closing the pane.
 
+The first saved checkout can also defer Git LFS executable discovery to that
+metadata read. Native repository configuration, LFS availability, and LFS
+file counts are independent. Unchecked availability is neither unavailable nor
+permission to start an LFS action. The existing visit-guarded metadata reply
+settles it without blocking the graph; a metadata failure leaves it unchecked.
+Ordinary opens and explicit native LFS diagnostics retain their own checks.
+
 ### Submodule review filters
 
 Path and attention filters only change visible entries, not the inspected

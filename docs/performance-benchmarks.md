@@ -774,12 +774,33 @@ remaining renderer tail. Do not ship the PATH override. A targeted
 candidate is to leave version availability explicitly unchecked in
 the first saved-checkout snapshot and let the existing visit-guarded
 deferred metadata read check it with the original Git environment.
-That candidate has not been built or qualified. Early status remains
-off by default.
+This keeps permission to run LFS actions separate from repository
+configuration and does not change PATH. Early status remains off by
+default.
 
 Scripts, exact package/source receipts and digests, disjoint socket
 proof, profiles and per-launch reviews:
 `target/local-review/wslg-graph-window-HruXgt/`.
+
+The implementation was verified using the extracted Debian archive
+`dd5dc4bd…`: private WebKitGTK acceptance confirmed that the first
+snapshot did not start a held LFS version helper, the normal metadata
+refresh recovered the version, and explicit LFS object review and the
+first-file checkout/HEAD guards retained their behavior. The timing
+qualification is separate from those checks.
+
+The native acceptance fixture models initialized LFS configuration.
+The first attempt also exposed an existing Git LFS 3.7.1 side effect:
+listing with `git lfs ls-files --json` on a partial LFS configuration
+added `lfs.repositoryformatversion=0`. A standalone native Git
+reproduction confirmed this without the app. It occurred during full
+metadata hydration, not the deferred open. The fixture explicitly
+seeds that configuration key and still checks that native reads
+preserve the checkout; the partial-configuration side effect remains
+a separate issue.
+
+Package and source receipts, focused behavior checks and qualification
+inputs: `target/local-review/wslg-lfs-deferred-eDC5Y7/`.
 
 ### Deferred graph viewport measurement trial
 

@@ -448,7 +448,8 @@
         <button class="tool-button toolbar-secondary-direct" type="button" title="Pop the latest stash" (click)="git.popStash(repo.stashes[0], repo.id)" [disabled]="!repo.stashes.length || git.busy()"><span><gk-icon name="archive-restore" /></span><small>Pop</small></button>
         @if (repo.lfs.enabled) {
           @let lfsCountsKnown = repo.lfs.trackedFiles !== null && repo.lfs.pointerFiles !== null;
-          @let lfsStatus = !repo.lfs.available ? 'Git LFS is not installed or unavailable'
+          @let lfsStatus = repo.lfs.availabilityUnchecked ? lfsCheckoutSummary(repo.lfs, git.repositoryMetadataState() === 'loading')
+            : !repo.lfs.available ? 'Git LFS is not installed or unavailable'
             : !lfsCountsKnown ? (git.repositoryMetadataState() === 'loading' ? 'Loading LFS file counts' : 'LFS file counts unavailable')
             : repo.lfs.pointerFiles === 0 ? 'No LFS files to materialize'
             : repo.lfs.pointerFiles + (repo.lfs.pointerFiles === 1 ? ' LFS file not materialized' : ' LFS files not materialized');

@@ -393,7 +393,11 @@ fn cancel_git_operation(
 
 #[tauri::command]
 #[specta::specta]
-async fn open_repository(path: String, app: AppHandle) -> Result<RepositorySnapshot, AppError> {
+async fn open_repository(
+    path: String,
+    defer_lfs_availability: Option<bool>,
+    app: AppHandle,
+) -> Result<RepositorySnapshot, AppError> {
     let trace =
         std::env::var_os("GIT_KHRONOS_TRACE_STARTUP_STATUS").is_some_and(|value| value == "1");
     if trace {
@@ -405,7 +409,15 @@ async fn open_repository(path: String, app: AppHandle) -> Result<RepositorySnaps
         }
         let root = resolve_repository(Path::new(&path))?;
         let state = app.state::<AppState>();
-        let result = register_repository(root, &state, &app);
+        let result = register_repository_with_options(
+            root,
+            &state,
+            &app,
+            RepositoryOpenOptions {
+                defer_lfs_availability: defer_lfs_availability.unwrap_or(false),
+                ..RepositoryOpenOptions::default()
+            },
+        );
         if trace && result.is_ok() {
             trace_startup_native_open_phase("worker-ready");
         }
@@ -520,6 +532,33 @@ fn register_repository_with_read_policy(
     app: &AppHandle,
     no_lazy_reads: bool,
 ) -> Result<RepositorySnapshot, AppError> {
+    register_repository_with_options(
+        root,
+        state,
+        app,
+        RepositoryOpenOptions {
+            no_lazy_reads,
+            ..RepositoryOpenOptions::default()
+        },
+    )
+}
+
+#[derive(Default)]
+struct RepositoryOpenOptions {
+    no_lazy_reads: bool,
+    defer_lfs_availability: bool,
+}
+
+fn register_repository_with_options(
+    root: PathBuf,
+    state: &tauri::State<'_, AppState>,
+    app: &AppHandle,
+    options: RepositoryOpenOptions,
+) -> Result<RepositorySnapshot, AppError> {
+    let RepositoryOpenOptions {
+        no_lazy_reads,
+        defer_lfs_availability,
+    } = options;
     let mut repositories = state.repositories.lock().map_err(state_error)?;
     let existing = repositories
         .iter()
@@ -548,7 +587,7 @@ fn register_repository_with_read_policy(
         session.no_lazy_reads.store(true, Ordering::Release);
         session.pause_auto_sync.store(true, Ordering::Release);
     }
-    let snapshot = startup_snapshot_for_id(&id, state)?;
+    let snapshot = startup_snapshot_for_id(&id, state, defer_lfs_availability)?;
     install_repository_watcher(&id, &root, state, app);
     Ok(snapshot)
 }
@@ -4687,6 +4726,7 @@ fn snapshot_for_id(
 fn startup_snapshot_for_id(
     repo_id: &str,
     state: &tauri::State<'_, AppState>,
+    defer_lfs_availability: bool,
 ) -> Result<RepositorySnapshot, AppError> {
     let session = repository_session(repo_id, state)?;
     let _operation = session.operation.lock().map_err(state_error)?;
@@ -4700,6 +4740,7 @@ fn startup_snapshot_for_id(
                 session.history_limit.load(Ordering::Relaxed),
                 session.status_limit.load(Ordering::Relaxed),
                 show_checkpoints,
+                defer_lfs_availability,
             )?,
         };
         let mut cursor = session.history_cursor.lock().map_err(state_error)?;

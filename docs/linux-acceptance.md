@@ -3348,7 +3348,11 @@ An app-only helper stalls the listing for one owned checkout. The real
 Git oracle keeps its original PATH; opening the repository must complete
 without waiting for that helper, leave the counts unknown, and preserve the
 checkout. A separate held attribute scan must not erase the independently
-measured LFS executable version. A local controlled comparison injected
+measured LFS executable version. The saved-open variant requests a snapshot
+with version availability unchecked, verifies that the held version helper
+never starts, then checks that the normal metadata refresh reports the real
+version. An explicit LFS object review still runs its own bounded preflight.
+A local controlled comparison injected
 270 ms into attribute discovery and 180 ms into the version helper. The
 median packaged native open went from 487 to 295 ms across ten samples
 per package. This measures overlap under intentionally delayed helpers;

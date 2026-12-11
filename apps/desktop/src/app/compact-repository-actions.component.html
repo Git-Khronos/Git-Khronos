@@ -36,8 +36,8 @@
 <button class="toolbar-secondary-overflow" type="button" role="menuitem" (click)="activate.emit('popStash')" [disabled]="!menu.hasStashes || menu.busy"><gk-icon name="archive-restore" [size]="13" /><span><strong>Pop latest stash</strong><small>Apply and remove the newest stash</small></span></button>
 @if (menu.lfsEnabled) {
   <div class="menu-separator toolbar-secondary-overflow"></div>
-  <button class="toolbar-secondary-overflow" type="button" role="menuitem" (click)="activate.emit('pullLfs')" [disabled]="menu.busy || !menu.lfsAvailable"><gk-icon name="pull" [size]="13" /><span><strong>Pull LFS objects</strong><small>Download objects for the current checkout</small></span></button>
-  <button class="danger-item toolbar-secondary-overflow" type="button" role="menuitem" (click)="activate.emit('pruneLfs')" [disabled]="menu.busy || !menu.lfsAvailable"><gk-icon name="trash" [size]="13" /><span><strong>Clean LFS storage…</strong><small>Review unreferenced local objects</small></span></button>
+  <button class="toolbar-secondary-overflow" type="button" role="menuitem" (click)="activate.emit('pullLfs')" [disabled]="menu.busy || !menu.lfsAvailable"><gk-icon name="pull" [size]="13" /><span><strong>Pull LFS objects</strong><small>{{ menu.lfsUncheckedDescription ?? 'Download objects for the current checkout' }}</small></span></button>
+  <button class="danger-item toolbar-secondary-overflow" type="button" role="menuitem" (click)="activate.emit('pruneLfs')" [disabled]="menu.busy || !menu.lfsAvailable"><gk-icon name="trash" [size]="13" /><span><strong>Clean LFS storage…</strong><small>{{ menu.lfsUncheckedDescription ?? 'Review unreferenced local objects' }}</small></span></button>
 }
 @if (menu.sparseEnabled) {
   <div class="menu-separator toolbar-secondary-overflow"></div>
