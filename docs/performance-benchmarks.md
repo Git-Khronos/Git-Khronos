@@ -1020,6 +1020,21 @@ row-hover-filter benefit. No production styling changed.
 Computed styles and trusted-input timing receipts:
 `target/local-review/graph-wheel-hover-filter-3C54UA/`.
 
+A separate probe kept ancestry highlighting off and observed recycled
+row identity, scoped mutation batches, pointer events and focus
+during 16 additional trusted bursts. Row hit and edge bursts both
+had medians of 42 observed same-host commit rebinds, 145 row-class
+mutations, and 18 row additions. The median pointer event count was
+four over rows and zero at the edge; neither changed focus. These
+are bounded observer-delivery counts, not DOM-write timings or a
+measure of layout/paint cost. The excess row-hit cost is not
+explained by more observed row recycling. Next compare hit targets
+within the same row and align engine samples, without removing
+the app's pointer or keyboard affordances.
+
+Probe, input traces and observer evidence:
+`target/local-review/graph-wheel-row-churn-leuOs8/`.
+
 ## Switching from history to changed files
 
 A separate warm-switch diagnostic used the same extracted `890ce2ed`
