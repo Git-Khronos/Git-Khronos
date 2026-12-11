@@ -841,6 +841,14 @@ requested due time or all scheduling decisions. Instrument timer
 identity, intended due time and relevant guard outcomes before
 changing the scheduling policy.
 
+The harness's independent zero-delay timer, registered at graph DOM
+observation, took 1,077 and 670 ms in those two launches. It arrived
+within 7 and 1 ms of the app's status timer respectively. Across the
+20k cohorts, the two callbacks landed within 10 ms in 26/30 candidate
+and 25/30 baseline launches. The pattern is compatible with late
+renderer timer delivery rather than a status-specific guard, but
+does not identify CPU work, off-CPU time, or timer policy as the cause.
+
 The full comparison, all raw launch receipts, independent gate
 replay, phase analysis, and package/source digests are retained in
 `target/local-review/wslg-lfs-deferred-eDC5Y7/`.
@@ -1157,3 +1165,34 @@ path. The prototype was reverted; this was not a WSLg startup qualification.
 
 Exact package, patch, test results and raw reports:
 `target/local-review/early-staged-93xFsu/`.
+
+#### Pairing warm file returns with native Git
+
+The same trusted History → Changes action was repeated with package
+`dd5dc4bd…` on private Xvfb. Two interleaved loose/mixed/mixed/loose
+blocks provided 32 measured 100k returns per layout, after excluding
+one warmup per launch. The 998 unique fixture base blobs and HEAD
+matched; the mixed fixture packed 499 of those objects. The app
+did not repack any repository. All eight launches preserved checkout
+state and displayed the expected exact totals.
+
+| Median from individual warm returns | All loose | Half packed |
+|---|---:|---:|
+| Trusted click → first staged and unstaged file rows | 40.5 ms | 34.5 ms |
+| Trusted click → both exact recaps | 167.5 ms | 148.5 ms |
+| Native staged Git numstat | 2.2 ms | 2.1 ms |
+| Native unstaged Git numstat | 139.4 ms | 107.8 ms |
+| Last matched Git exit → both recap callbacks | 9.1 ms | 18.2 ms |
+
+All 64 measured returns had a unique, successful staged/unstaged pair
+within the trusted-click interval, with no prior overlapping pair.
+Unstaged Git and both-label medians improved in all four adjacent
+fixture comparisons. That locates most of the delay in native Git
+reading and comparing content with this fixture, not in delivering
+already computed counts. The post-exit interval still combines native
+handoff, renderer work and the callback; it is not an IPC latency.
+These results do not justify repacking user repositories, caching by
+path and status, or revisiting the staged-only delivery experiment.
+
+Pinned archive, trusted-input receipts, paired Trace2 analysis and
+fixture digests: `target/local-review/recap-paired-current-zB3uRY/`.
