@@ -304,6 +304,34 @@ test('closing the repository also retries native cleanup for a failed terminal s
   await expect.poll(() => page.evaluate(() => (window as any).terminalCloseRequests)).toEqual(['input-2', 'input-1', 'input-2']);
 });
 
+test('reserves the terminal tab chords before xterm sends input and keeps repository chords separate', async ({ page }) => {
+  await pendingTerminalInput(page);
+  const panel = page.locator('gk-terminal-panel');
+  const workspace = page.locator('.commit-row').first();
+  await workspace.focus();
+  await page.evaluate(() => {
+    const state = window as any;
+    const app = state.ng.getComponent(document.querySelector('gk-app'));
+    state.reopenShortcutCalls = 0;
+    app.reopenClosedRepository = () => { state.reopenShortcutCalls += 1; };
+  });
+  await page.keyboard.press('Control+Shift+T');
+  await expect(panel.getByRole('tab')).toHaveCount(1);
+
+  const firstTerminal = panel.locator('[data-terminal-id="input-1"] textarea');
+  await firstTerminal.focus();
+  await page.keyboard.press('Control+F9');
+  await expect(panel.getByRole('tab')).toHaveCount(2);
+  const secondTerminal = panel.locator('[data-terminal-id="input-2"] textarea');
+  await secondTerminal.focus();
+  await page.keyboard.press('Control+Shift+F9');
+  await expect(panel.getByRole('tab')).toHaveCount(1);
+  expect(await page.evaluate(() => {
+    const state = window as any;
+    return { reopened: state.reopenShortcutCalls, writes: state.terminalWrites, closed: state.terminalCloseRequests };
+  })).toEqual({ reopened: 1, writes: [], closed: ['input-2'] });
+});
+
 test('serializes input per terminal without blocking another terminal tab', async ({ page }) => {
   await pendingTerminalInput(page);
   await page.evaluate(() => {
@@ -459,7 +487,7 @@ test('requires both listeners before admitting new tabs and reinstalls them on r
   await startPendingTerminal(page, true);
   const panel = page.locator('gk-terminal-panel');
   await expect.poll(() => page.evaluate(() => typeof (window as any).failTerminalListener)).toBe('function');
-  await page.keyboard.press('Control+Shift+t');
+  await page.keyboard.press('Control+F9');
   expect(await page.evaluate(() => (window as any).terminalOpenCalls)).toBe(0);
   await expect(panel.getByRole('button', { name: 'New terminal tab' })).toBeDisabled();
   await page.evaluate(() => (window as any).failTerminalListener());

@@ -129,6 +129,7 @@ import type { CommitEditFieldChange, CommitEditFormView } from './commit-edit-fo
 import { InteractiveRebaseEditorComponent, type InteractiveRebaseState, type RebaseAction, type RebaseStepView } from './interactive-rebase-editor.component';
 import { HistoryReviewDialogComponent, type PendingHistoryAction } from './history-review-dialog.component';
 import { calculateVirtualWindow, type VirtualWindow } from './virtual-list';
+import { matchesShortcut, shortcutForEvent, shortcutPlatform, type ShortcutId } from './shortcut-bindings';
 import { shortcutLabelsForPlatform } from './shortcut-labels';
 import {
   boundedGraphLaneOffset,
@@ -1055,6 +1056,9 @@ export class AppComponent implements OnInit, OnDestroy {
     }
     return children;
   });
+  protected readonly shortcutPlatform = shortcutPlatform(
+    typeof navigator === 'undefined' ? '' : navigator.platform,
+  );
   protected readonly shortcutLabels = shortcutLabelsForPlatform(
     typeof navigator === 'undefined' ? '' : navigator.platform,
   );
@@ -5253,9 +5257,11 @@ export class AppComponent implements OnInit, OnDestroy {
       }
       return;
     }
-    if (event.key === 'Escape' && this.keyboardShortcutsOpen()) {
-      event.preventDefault();
-      this.closeKeyboardShortcuts();
+    if (this.keyboardShortcutsOpen()) {
+      if (event.key === 'Escape' || matchesShortcut('reference', event)) {
+        event.preventDefault();
+        this.closeKeyboardShortcuts();
+      }
       return;
     }
     if (event.key === 'Escape' && this.appMenuOpen()) {
@@ -5339,14 +5345,15 @@ export class AppComponent implements OnInit, OnDestroy {
       return;
     }
     const command = event.ctrlKey || event.metaKey;
-    const key = event.key.toLocaleLowerCase();
+    const shortcut = shortcutForEvent(event, this.shortcutPlatform);
+    const matches = (id: ShortcutId) => shortcut === id;
     const target = event.target as HTMLElement | null;
-    if (event.key === 'Escape' && target?.closest('.detail-panel') && this.detailsVisible()) {
+    if (matches('closePanel') && target?.closest('.detail-panel') && this.detailsVisible()) {
       event.preventDefault();
       this.setPanelVisibility('commit-panel', false);
       return;
     }
-    if (event.key === 'Escape' && target?.closest('.sidebar') && this.sidebarVisible()) {
+    if (matches('closePanel') && target?.closest('.sidebar') && this.sidebarVisible()) {
       event.preventDefault();
       if (this.responsiveSidebarMode) {
         this.closeResponsiveSidebar();
@@ -5358,8 +5365,8 @@ export class AppComponent implements OnInit, OnDestroy {
     const editing = !!target?.closest('input, textarea, select') || !!target?.isContentEditable;
     const inFileWorkspace = !!target?.closest('.diff-workspace, .diff-workspace-loading');
     const terminalEditing = !!target?.closest('gk-terminal-panel');
-    const terminalShortcut = (event.altKey && key === 't') || (command && event.key === '`');
-    if (event.key === 'F6' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    const terminalShortcut = matches('toggleTerminal');
+    if (matches('nextRegion') || matches('previousRegion')) {
       if (target?.closest('[aria-modal="true"], [role="menu"], [role="dialog"]')) return;
       event.preventDefault();
       this.focusWorkspaceRegion(event.shiftKey ? -1 : 1);
@@ -5371,24 +5378,24 @@ export class AppComponent implements OnInit, OnDestroy {
       this.toggleTerminal();
       return;
     }
-    if (event.key === 'F11' || (event.ctrlKey && event.metaKey && key === 'f')) {
+    if (matches('fullscreen')) {
       event.preventDefault();
       void this.git.toggleFullscreen();
       return;
     }
-    if (event.altKey && key === 'o' && this.git.repository()) {
+    if (matches('openFolder') && this.git.repository()) {
       event.preventDefault();
       void this.git.openRepositoryInFileManager();
       return;
     }
-    if (!editing && this.diffViewerOpen() && event.altKey && !command && (key === 'arrowup' || key === 'arrowdown')) {
+    if (!editing && this.diffViewerOpen() && (matches('previousFile') || matches('nextFile'))) {
       event.preventDefault();
-      if (this.diffWorkspace()) void this.navigateDiffFile(key === 'arrowup' ? -1 : 1);
+      if (this.diffWorkspace()) void this.navigateDiffFile(matches('previousFile') ? -1 : 1);
       return;
     }
-    if (!editing && this.diffViewerOpen() && !command && key === 'f7') {
+    if (!editing && this.diffViewerOpen() && (matches('previousHunk') || matches('nextHunk'))) {
       event.preventDefault();
-      if (this.diffWorkspace()) this.navigateDiffHunk(event.shiftKey ? -1 : 1);
+      if (this.diffWorkspace()) this.navigateDiffHunk(matches('previousHunk') ? -1 : 1);
       return;
     }
     if (!command) {
@@ -5399,7 +5406,7 @@ export class AppComponent implements OnInit, OnDestroy {
         this.setSelectedRebaseAction(action);
         return;
       }
-      if (!editing && this.changesOpen() && (event.key.toLocaleLowerCase() === 's' || event.key.toLocaleLowerCase() === 'u')) {
+      if (!editing && this.changesOpen() && (matches('stageFile') || matches('unstageFile'))) {
         if (this.git.busy()) {
           event.preventDefault();
           return;
@@ -5408,82 +5415,83 @@ export class AppComponent implements OnInit, OnDestroy {
         if (!selection) return;
         const [area, ...pathParts] = selection.split(':');
         const path = pathParts.join(':');
-        if (event.key.toLocaleLowerCase() === 's' && area === 'unstaged') {
+        if (matches('stageFile') && area === 'unstaged') {
           event.preventDefault();
           void this.git.stagePath(path);
-        } else if (event.key.toLocaleLowerCase() === 'u' && area === 'staged') {
+        } else if (matches('unstageFile') && area === 'staged') {
           event.preventDefault();
           void this.git.unstagePath(path);
         }
       }
       if (!editing && !inFileWorkspace && !this.interactiveRebase()) {
-        const navigationKey = event.key.toLocaleLowerCase();
-        if (['j', 'arrowdown', 'k', 'arrowup'].includes(navigationKey)) {
+        const older = matches('olderCommit');
+        const parent = matches('branchParent');
+        const child = matches('branchChild');
+        if (older || parent || child || matches('newerCommit')) {
           event.preventDefault();
-          const direction = ['j', 'arrowdown'].includes(navigationKey) ? 1 : -1;
+          const direction = older || parent ? 1 : -1;
           const row = target?.matches('.commit-row[data-commit-oid]') ? target : null;
-          if (event.shiftKey) this.selectRelativeCommitInBranch(direction);
+          if (parent || child) this.selectRelativeCommitInBranch(direction);
           else this.selectRelativeCommit(direction, row?.dataset['commitOid']);
           const oid = this.selectedCommit();
           if (row && oid) this.focusGraphRowAfterNavigation(oid, row);
           return;
         }
-        if (['h', 'arrowleft', 'l', 'arrowright'].includes(navigationKey)) {
+        if (matches('connectedLeft') || matches('connectedRight')) {
           event.preventDefault();
-          this.selectConnectedCommit(['h', 'arrowleft'].includes(navigationKey) ? -1 : 1);
+          this.selectConnectedCommit(matches('connectedLeft') ? -1 : 1);
         }
       }
       return;
     }
 
-    if (key === '/') {
+    if (matches('reference')) {
       event.preventDefault();
-      if (this.keyboardShortcutsOpen()) this.closeKeyboardShortcuts();
-      else this.openKeyboardShortcuts();
+      this.openKeyboardShortcuts();
       return;
     }
-    if (key === 'tab') {
+    if (matches('nextRepo') || matches('previousRepo')) {
       event.preventDefault();
       this.activateRelativeRepository(event.shiftKey ? -1 : 1);
       return;
     }
-    if (event.shiftKey && key === 'o') {
+    if (matches('openRepo')) {
       event.preventDefault();
       void this.chooseRepository();
       return;
     }
-    if (event.altKey && key === 'f') {
+    if (matches('filterRefs')) {
       event.preventDefault();
       this.setPanelVisibility('left-panel', true);
       queueMicrotask(() => this.branchSearch()?.nativeElement.focus());
       return;
     }
-    if (event.shiftKey && key === 'm') {
+    if (matches('commitMessage')) {
       event.preventDefault();
       this.setPanelVisibility('commit-panel', true);
       this.selectWip();
       queueMicrotask(() => this.commitSummary()?.nativeElement.focus());
       return;
     }
-    if (event.shiftKey && key === 'h' && this.git.repository()) {
+    if (matches('fileHistory') && this.git.repository()) {
       event.preventDefault();
       this.openCommandPalette('', 'files');
       return;
     }
-    if (key === 'd') {
+    if (matches('diff')) {
       if (!this.activeDiff()) return;
       event.preventDefault();
       this.openDiffViewer();
       return;
     }
-    if (key === 'p') {
+    if (matches('palette')) {
       event.preventDefault();
       this.openCommandPalette();
       return;
     }
     if (!editing && !event.altKey && event.ctrlKey !== event.metaKey) {
-      const undo = key === 'z' && !event.shiftKey && this.git.undoLabel();
-      const redo = ((key === 'y' && !event.shiftKey) || (key === 'z' && event.shiftKey)) && this.git.redoLabel();
+      const undo = matches('undo') && this.git.undoLabel();
+      const redo = matches('redo') && this.git.redoLabel();
       if (undo || redo) {
         event.preventDefault();
         // Require a distinct key press for each repository mutation.
@@ -5494,13 +5502,12 @@ export class AppComponent implements OnInit, OnDestroy {
         return;
       }
     }
-    if (event.shiftKey && key === 't') {
+    if (matches('reopenRepo')) {
       event.preventDefault();
       void this.reopenClosedRepository();
       return;
     }
-    const workspaceShortcut = event.shiftKey && !event.altKey && /^Digit[1-9]$/.test(event.code);
-    if (workspaceShortcut) {
+    if (matches('workspace')) {
       const workspace = this.git.workspaces()[Number(event.code.slice(-1)) - 1];
       if (workspace && workspace.id !== this.git.activeWorkspaceId()) {
         event.preventDefault();
@@ -5510,32 +5517,27 @@ export class AppComponent implements OnInit, OnDestroy {
       }
       return;
     }
-    if (key === 't') {
+    if (matches('newRepo')) {
       event.preventDefault();
       this.openRepositoryManager();
       return;
     }
-    if (key === 'b') {
+    if (matches('createBranch')) {
       event.preventDefault();
       this.openBranchCreator();
       return;
     }
-    if (key === 'l') {
+    if (matches('fetchAll')) {
       event.preventDefault();
       void this.runAutoFetchNow();
       return;
     }
-    if (key === 'w' && this.git.activeRepositoryId()) {
+    if (matches('closeRepo') && this.git.activeRepositoryId()) {
       event.preventDefault();
       this.closeRepository(this.git.activeRepositoryId()!);
       return;
     }
-    const favoriteShortcut = /^[1-9]$/.test(event.key) && (
-      this.favoriteShortcut === '⌘ Control'
-        ? event.metaKey && event.ctrlKey && !event.altKey
-        : event.ctrlKey && event.altKey && !event.metaKey
-    );
-    if (favoriteShortcut) {
+    if (matches('favorite')) {
       const path = this.git.favoritePaths()[Number(event.key) - 1];
       if (path) {
         event.preventDefault();
@@ -5543,7 +5545,7 @@ export class AppComponent implements OnInit, OnDestroy {
       }
       return;
     }
-    if (/^[1-9]$/.test(event.key)) {
+    if (matches('repoByNumber')) {
       const repository = this.git.repositories()[Number(event.key) - 1];
       if (repository) {
         event.preventDefault();
@@ -5552,56 +5554,56 @@ export class AppComponent implements OnInit, OnDestroy {
       return;
     }
 
-    if (event.shiftKey && key === 's' && this.changesOpen()) {
+    if (matches('stageAll') && this.changesOpen()) {
       event.preventDefault();
       if (!this.git.busy()) void this.git.stageAll();
       return;
     }
-    if (event.shiftKey && key === 'u' && this.changesOpen()) {
+    if (matches('unstageAll') && this.changesOpen()) {
       event.preventDefault();
       if (!this.git.busy()) void this.git.unstageAll();
       return;
     }
-    if (!editing && !inFileWorkspace && (event.key === 'Home' || (this.primaryShortcutKey === '⌘' && event.key === 'ArrowUp'))) {
+    if (!editing && !inFileWorkspace && matches('firstCommit')) {
       event.preventDefault();
       this.selectGraphBoundary(false);
       return;
     }
-    if (!editing && !inFileWorkspace && (event.key === 'End' || (this.primaryShortcutKey === '⌘' && event.key === 'ArrowDown'))) {
+    if (!editing && !inFileWorkspace && matches('lastCommit')) {
       event.preventDefault();
       this.selectGraphBoundary(true);
       return;
     }
-    if (['=', '+'].includes(event.key)) {
+    if (matches('zoomIn')) {
       event.preventDefault();
       void this.stepZoom(1);
       return;
     }
-    if (event.key === '-') {
+    if (matches('zoomOut')) {
       event.preventDefault();
       void this.stepZoom(-1);
       return;
     }
-    if (key === '0') {
+    if (matches('zoomReset')) {
       event.preventDefault();
       void this.resetZoom();
       return;
     }
 
-    if (key === 'f') {
+    if (matches('filterCommits') || matches('searchHistory')) {
       if (!this.commitSearch()) return;
       event.preventDefault();
-      if (event.shiftKey) this.openHistorySearch();
+      if (matches('searchHistory')) this.openHistorySearch();
       else this.focusCommitSearch();
-    } else if (key === 'j') {
+    } else if (matches('toggleLeft')) {
       event.preventDefault();
       this.setPanelVisibility('left-panel', !this.sidebarVisible());
-    } else if (key === 'k') {
+    } else if (matches('toggleCommit')) {
       event.preventDefault();
       this.setPanelVisibility('commit-panel', !this.detailsVisible());
-    } else if (event.key === 'Enter' && this.changesOpen()) {
+    } else if ((matches('commit') || matches('stageAndCommit')) && this.changesOpen()) {
       event.preventDefault();
-      if (event.shiftKey) void this.stageAllAndCommit();
+      if (matches('stageAndCommit')) void this.stageAllAndCommit();
       else void this.commit();
     }
   }
@@ -7178,6 +7180,11 @@ export class AppComponent implements OnInit, OnDestroy {
     const rowCount = worktrees.length + commits.length;
     if (currentIndex < 0 || !rowCount) return;
 
+    const arrow = event.key === 'ArrowUp' || event.key === 'ArrowDown';
+    const range = matchesShortcut('selectCommitRange', event);
+    const boundary = matchesShortcut('firstCommit', event, this.shortcutPlatform)
+      || matchesShortcut('lastCommit', event, this.shortcutPlatform);
+    if (arrow && !range && !boundary && (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)) return;
     const pageSize = Math.max(1, Math.floor(this.graphViewportHeight() / COMMIT_ROW_HEIGHT) - 1);
     let nextIndex = currentIndex;
     if (event.key === 'ArrowDown') nextIndex = Math.min(rowCount - 1, currentIndex + 1);
@@ -10439,7 +10446,8 @@ export class AppComponent implements OnInit, OnDestroy {
     const currentIndex = this.visibleGraphRowIndexByOid().get(oid);
     if (currentIndex === undefined) return;
 
-    if (event.key === 'ArrowUp' && currentIndex === 0 && !event.shiftKey) {
+    if (event.key === 'ArrowUp' && currentIndex === 0 && !event.shiftKey
+      && !event.altKey && !event.ctrlKey && !event.metaKey) {
       const worktreeRows = Array.from(
         this.commitListElement?.querySelectorAll<HTMLElement>('.wip-row[data-graph-row]') ?? [],
       );
@@ -10455,11 +10463,16 @@ export class AppComponent implements OnInit, OnDestroy {
       return;
     }
 
+    const arrow = event.key === 'ArrowUp' || event.key === 'ArrowDown';
+    const range = matchesShortcut('selectCommitRange', event);
+    const boundary = matchesShortcut('firstCommit', event, this.shortcutPlatform)
+      || matchesShortcut('lastCommit', event, this.shortcutPlatform);
+    if (arrow && !range && !boundary && (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)) return;
     const pageSize = Math.max(1, Math.floor(this.graphViewportHeight() / COMMIT_ROW_HEIGHT) - 1);
-    const appleBoundaryShortcut = this.primaryShortcutKey === '⌘' && event.metaKey;
+    const appleBoundaryShortcut = this.shortcutPlatform === 'apple';
     let nextIndex: number | null = null;
-    if (appleBoundaryShortcut && event.key === 'ArrowDown') nextIndex = rows.length - 1;
-    else if (appleBoundaryShortcut && event.key === 'ArrowUp') nextIndex = 0;
+    if (appleBoundaryShortcut && event.key === 'ArrowDown' && matchesShortcut('lastCommit', event, this.shortcutPlatform)) nextIndex = rows.length - 1;
+    else if (appleBoundaryShortcut && event.key === 'ArrowUp' && matchesShortcut('firstCommit', event, this.shortcutPlatform)) nextIndex = 0;
     else if (event.key === 'ArrowDown') nextIndex = Math.min(rows.length - 1, currentIndex + 1);
     else if (event.key === 'ArrowUp') nextIndex = Math.max(0, currentIndex - 1);
     else if (event.key === 'PageDown') nextIndex = Math.min(rows.length - 1, currentIndex + pageSize);
@@ -10473,7 +10486,7 @@ export class AppComponent implements OnInit, OnDestroy {
     const nextOid = rows[nextIndex].commit.oid;
     if (!event.shiftKey && nextIndex === currentIndex && this.selectedCommits().length === 1
       && this.selectedCommit() === nextOid && !this.changesOpen()) return;
-    if (event.shiftKey) this.extendCommitSelection(oid, nextOid);
+    if (range || (!arrow && event.shiftKey)) this.extendCommitSelection(oid, nextOid);
     else this.selectCommit(nextOid);
     this.scrollGraphCommitIntoView(nextOid, 'nearest');
     this.focusGraphRowAfterNavigation(nextOid, event.currentTarget as HTMLElement);
@@ -12185,9 +12198,8 @@ export class AppComponent implements OnInit, OnDestroy {
     const current = tabs.findIndex((tab) => tab.dataset['repositoryTabId'] === repoId);
     if (current < 0 || !tabs.length) return;
 
-    const reorderDirection = event.shiftKey && (event.ctrlKey || event.metaKey)
-      ? event.key === 'PageUp' ? -1 : event.key === 'PageDown' ? 1 : 0
-      : 0;
+    const reorderDirection = matchesShortcut('moveTabLeft', event) ? -1
+      : matchesShortcut('moveTabRight', event) ? 1 : 0;
     if (reorderDirection) {
       event.preventDefault();
       event.stopPropagation();
@@ -14169,8 +14181,7 @@ export class AppComponent implements OnInit, OnDestroy {
     oid: string,
     renderedBranch?: Branch,
   ): void {
-    if (kind === 'branch' && event.key === 'Enter' && event.shiftKey
-      && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
+    if (kind === 'branch' && matchesShortcut('checkoutBranch', event) && !event.isComposing) {
       event.preventDefault();
       event.stopPropagation();
       // A renderer row may still be painted while a snapshot or checkout is

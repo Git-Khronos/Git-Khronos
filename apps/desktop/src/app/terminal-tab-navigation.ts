@@ -1,3 +1,5 @@
+import { shortcutForEvent } from './shortcut-bindings';
+
 export type TerminalTabNavigationKey = 'ArrowLeft' | 'ArrowRight' | 'Home' | 'End';
 export type TerminalShortcut = 'new' | 'close' | 'previous' | 'next';
 
@@ -77,16 +79,13 @@ export function terminalTabNavigationIndex(
 }
 
 export function terminalShortcutForEvent(event: TerminalShortcutEvent): TerminalShortcut | null {
-  if (!event.ctrlKey || event.altKey || event.metaKey) return null;
-  const key = event.key.toLowerCase();
-  if (event.shiftKey) {
-    if (key === 't') return 'new';
-    if (key === 'w') return 'close';
-    return null;
+  switch (shortcutForEvent(event)) {
+    case 'terminalNew': return 'new';
+    case 'terminalClose': return 'close';
+    case 'terminalPrevious': return 'previous';
+    case 'terminalNext': return 'next';
+    default: return null;
   }
-  if (event.key === 'PageUp') return 'previous';
-  if (event.key === 'PageDown') return 'next';
-  return null;
 }
 
 export function terminalTabScrollPosition(metrics: TerminalTabScrollMetrics): number | null {

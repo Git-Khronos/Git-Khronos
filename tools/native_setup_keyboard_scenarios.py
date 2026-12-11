@@ -28,8 +28,7 @@ def setup_keyboard_isolation(driver, fixtures, report):
     before = checkout_footprint(fixtures, repository, ('fixture.txt', 'unstaged-note.txt'))
     observed = {}
     report['setupKeyboardIsolation'] = {'before': before, 'after': observed}
-    driver.click_visible('[aria-label="Main menu"]')
-    driver.click_visible('.app-menu-popover [role=menuitem] strong', 'Keyboard Shortcuts')
+    _chord(driver, '/')
     shortcuts = 'gk-keyboard-shortcuts-dialog'
     close = shortcuts + ' [aria-label="Close keyboard shortcuts"]'
     driver.wait(f"return document.activeElement?.matches({(shortcuts + ' [role=searchbox]')!r})")
@@ -46,6 +45,34 @@ def setup_keyboard_isolation(driver, fixtures, report):
     assert not marker.exists()
     assert driver.script('return document.querySelector(\'[aria-label="Commit summary"]\').value') == draft
     report['scenarios'].append('native-shortcut-reference-wraps-shift-tab-without-changing-git-or-draft')
+
+    _chord(driver, '/')
+    search = shortcuts + ' [role=searchbox]'
+    driver.wait(f"return document.activeElement?.matches({search!r})")
+    for character in 'ctrl+f9':
+        driver.key(character)
+    driver.wait(f'''return document.querySelector({shortcuts!r})?.querySelector('[role=status]')?.textContent.trim()
+      === '1 shortcut' && document.querySelector({shortcuts!r}).querySelector('dt')?.textContent.includes('New terminal tab')''')
+    _chord(driver, '\ue007', shift=True)
+    assert checkout_footprint(fixtures, repository, ('fixture.txt', 'unstaged-note.txt')) == before
+    assert not marker.exists()
+    _chord(driver, '/')
+    driver.wait(f"return !document.querySelector({shortcuts!r})")
+
+    # xterm may claim a function key before the event reaches the document.
+    driver.click_visible('.toolbar-terminal-direct')
+    tabs = "gk-terminal-panel .terminal-tabs [role=tab]"
+    driver.wait(f"return document.querySelectorAll({tabs!r}).length === 1")
+    driver.wait("return !!document.activeElement?.matches('gk-terminal-panel .xterm textarea')")
+    _chord(driver, '\ue039')  # Ctrl+F9
+    driver.wait(f"return document.querySelectorAll({tabs!r}).length === 2")
+    _chord(driver, '\ue039', shift=True)  # Ctrl+Shift+F9
+    driver.wait(f"return document.querySelectorAll({tabs!r}).length === 1")
+    assert checkout_footprint(fixtures, repository, ('fixture.txt', 'unstaged-note.txt')) == before
+    assert driver.script('return document.querySelectorAll(".repo-tab-main").length') == 1
+    driver.click_visible('.toolbar-terminal-direct')
+    report['setupKeyboardIsolation']['uniqueReferenceAndTerminalChords'] = True
+    report['scenarios'].append('native-shortcut-chord-search-and-terminal-new-close-do-not-change-repository')
     for kind, opener, modal, field in (
         ('worktree', '[aria-label="Create worktree"]', '.worktree-dialog', 'worktreeBranch'),
         ('submodule', '[aria-label="Add submodule"]', '.submodule-dialog', 'submoduleUrl'),

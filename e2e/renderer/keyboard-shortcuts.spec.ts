@@ -69,8 +69,8 @@ test('searches shortcut actions and keys without losing the full reference', asy
 
   await expect(dialog).toBeVisible();
   await expect(search).toBeFocused();
-  await expect(dialog.getByRole('status')).toHaveText('51 shortcuts');
-  await expect(dialog.locator('dt')).toHaveCount(51);
+  await expect(dialog.getByRole('status')).toHaveText('53 shortcuts');
+  await expect(dialog.locator('dt')).toHaveCount(53);
   const sectionNavigation = dialog.getByRole('navigation', { name: 'Shortcut sections' });
   await expect(sectionNavigation).toContainText('Jump to');
   await expect(sectionNavigation.getByRole('button')).toHaveCount(4);
@@ -106,7 +106,48 @@ test('searches shortcut actions and keys without losing the full reference', asy
   await dialog.getByRole('button', { name: 'Clear shortcut search' }).click();
   await expect(search).toBeFocused();
   await expect(search).toHaveValue('');
-  await expect(dialog.getByRole('status')).toHaveText('51 shortcuts');
+  await expect(dialog.getByRole('status')).toHaveText('53 shortcuts');
+});
+
+test('finds exact chords, explains required selections, and keeps terminal bindings separate', async ({ page }) => {
+  await page.keyboard.press('Control+/');
+  const dialog = page.getByRole('dialog', { name: 'Keyboard Shortcuts' });
+  const search = dialog.getByRole('searchbox', { name: 'Search keyboard shortcuts' });
+  const row = (name: string) => dialog.locator('dl > div').filter({ hasText: name });
+
+  await search.fill('Control + Shift + T');
+  await expect(dialog.getByRole('status')).toHaveText('1 shortcut');
+  await expect(row('Reopen closed repository')).toBeVisible();
+
+  await search.fill('Control+F9');
+  await expect(dialog.getByRole('status')).toHaveText('1 shortcut');
+  await expect(row('New terminal tab')).toContainText('Visible terminal');
+  await search.fill('Ctrl+Shift+F9');
+  await expect(dialog.getByRole('status')).toHaveText('1 shortcut');
+  await expect(row('Close terminal tab')).toBeVisible();
+  await expect(dialog.getByText('Shared keys:', { exact: false })).toHaveCount(0);
+
+  await search.fill('Shift+ArrowDown');
+  await expect(dialog.getByRole('status')).toHaveText('1 shortcut');
+  await expect(row('Extend commit selection')).toContainText('Selection: Focus a commit row');
+  await search.fill('Shift+J');
+  await expect(row('Follow branch toward parent').locator('kbd')).toHaveText(['Shift', 'J']);
+  await search.fill('selection unstaged');
+  await expect(row('Stage selected file')).toContainText('Selection: Select an unstaged file in Changes');
+  await expect(row('Stage all')).toHaveCount(0);
+  await search.fill('Ctrl+5');
+  await expect(row('Repository tab 1–9')).toBeVisible();
+});
+
+test('the shortcut reference does not dispatch background app commands', async ({ page }) => {
+  await page.keyboard.press('Control+/');
+  const dialog = page.getByRole('dialog', { name: 'Keyboard Shortcuts' });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Control+p');
+  await expect(dialog).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Command Palette' })).toHaveCount(0);
+  await page.keyboard.press('Control+/');
+  await expect(dialog).toBeHidden();
 });
 
 test('recovers from no matches and restores focus when closed', async ({ page }) => {
@@ -122,7 +163,7 @@ test('recovers from no matches and restores focus when closed', async ({ page })
 
   await dialog.getByRole('button', { name: 'Clear search' }).click();
   await expect(search).toBeFocused();
-  await expect(dialog.locator('dt')).toHaveCount(51);
+  await expect(dialog.locator('dt')).toHaveCount(53);
 
   await search.press('Escape');
   await expect(dialog).toBeHidden();

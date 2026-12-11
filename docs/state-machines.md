@@ -2042,6 +2042,22 @@ disclosures remain independent. Existing nested merge-review/help behavior is
 covered by `merge-rebase.spec.ts`; collapsing it into one global overlay would
 destroy the underlying review. Not every remaining overlay has been converted.
 
+**Keyboard shortcut reference.** `shortcut-bindings.ts` indexes app command
+chords by normalized key and modifier mask. The reference derives displayed
+chords and collision warnings from that registry. Separate physical-number
+routing takes precedence for workspace switching (shifted digits vary by
+layout). Overlapping entries in the same index do not dispatch. Control-local
+behavior such as arrow navigation in menus and Tab focus remains with its
+owner. With the reference open, Escape or the reference chord closes it and
+other app shortcuts do not reach the workspace. Closing restores focus
+only if the captured opener still owns it. Terminal tab chords are distinct
+from repository tab chords; xterm lets the visible panel handle its registered
+keys before sending input to the PTY.
+
+Coverage: `shortcut-bindings.spec.ts`, `keyboard-shortcuts.spec.ts`,
+`terminal-tab-navigation.spec.ts`, `terminal-lifecycle.spec.ts`, and the
+native `setup-keyboard` suite.
+
 Coverage: `overlay-controller.spec.ts` (unit), `state-machine-characterization.spec.ts`,
 `context-menu-interactions.spec.ts`, `workspace-menu.spec.ts`, `merge-rebase.spec.ts`.
 
@@ -2475,7 +2491,7 @@ specs and the compile-only contract typecheck are not runtime modules.
 | `F43` | `app/configured-tools.service` | — |
 | `F44` | `app/app-theme`, `app/ui-zoom` | — |
 | `F45` | `app/incoming-links-controller` | — |
-| `F46` | `app/overlay-controller`, `app/dialog-fallback`, `app/shortcut-labels`, `app/tab-key` | — |
+| `F46` | `app/overlay-controller`, `app/dialog-fallback`, `app/shortcut-bindings`, `app/shortcut-labels`, `app/tab-key` | — |
 | `F46`, `F46a` | `app/command-query`, `app/command-palette-actions`, `app/branch-picker`, `app/branch-order` | — |
 | `F47` | `app/resize-pointer` | — |
 | `F47a` | `app/viewport-size.directive`, `app/virtual-list` | — |

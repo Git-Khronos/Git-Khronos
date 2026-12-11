@@ -1861,7 +1861,7 @@
   }
   @if (keyboardShortcutsOpen()) {
     @defer (on immediate) {
-      <gk-keyboard-shortcuts-dialog [labels]="shortcutLabels" (closed)="closeKeyboardShortcuts()" />
+      <gk-keyboard-shortcuts-dialog [platform]="shortcutPlatform" (closed)="closeKeyboardShortcuts()" />
     }
   }
   @if (tagPreview(); as preview) {

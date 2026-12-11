@@ -5342,7 +5342,7 @@ test('resizes and restores the repository terminal with an accessible splitter',
   await expect(splitter).toHaveAttribute('aria-orientation', 'horizontal');
   await expect(splitter).toHaveAttribute('aria-valuemin', '150');
   expect((await splitter.boundingBox())!.height).toBeGreaterThanOrEqual(12);
-  await expect(panel.getByRole('button', { name: 'New terminal tab' })).toHaveAttribute('aria-keyshortcuts', 'Control+Shift+T');
+  await expect(panel.getByRole('button', { name: 'New terminal tab' })).toHaveAttribute('aria-keyshortcuts', 'Control+F9');
   await expect(panel.locator('.terminal-empty-tab')).toHaveText('Terminal');
   const hideTerminal = panel.getByRole('button', { name: 'Hide terminal panel' });
   await expect(hideTerminal).toBeVisible();

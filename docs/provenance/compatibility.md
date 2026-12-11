@@ -1331,13 +1331,13 @@ Documented behavior:
 
 - A repository may keep multiple independent terminal sessions open in a tab strip.
 - Left and Right Arrow move between terminal tabs, Home and End select the boundaries, and focus follows selection.
-- Ctrl+PageUp and Ctrl+PageDown cycle sessions, while Ctrl+Shift+T and Ctrl+Shift+W open and close sessions.
+- Ctrl+PageUp and Ctrl+PageDown cycle sessions.
 
 Independent implementation:
 
 - Git Khronos uses project-owned session state and native pseudo-terminal commands behind a WAI-ARIA tab interface.
 - Each terminal tab and content panel has a unique repository-scoped relationship, and inactive tabs leave the keyboard sequence.
-- The shortcut routing is limited to the visible terminal panel and does not change repository-tab behavior.
+- Ctrl+F9 opens a terminal tab and Ctrl+Shift+F9 closes the active one. These bindings apply to the visible terminal panel and do not share the repository-tab chords.
 
 No proprietary source code, assets, wording collections, or visual implementation details were used.
 

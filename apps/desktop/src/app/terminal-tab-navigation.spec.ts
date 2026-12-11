@@ -51,14 +51,16 @@ describe('terminal session shortcuts', () => {
   });
 
   it('recognizes session creation, closing, and cycling', () => {
-    expect(terminalShortcutForEvent(keyboard('T', true))).toBe('new');
-    expect(terminalShortcutForEvent(keyboard('w', true))).toBe('close');
+    expect(terminalShortcutForEvent(keyboard('F9'))).toBe('new');
+    expect(terminalShortcutForEvent(keyboard('F9', true))).toBe('close');
     expect(terminalShortcutForEvent(keyboard('PageUp'))).toBe('previous');
     expect(terminalShortcutForEvent(keyboard('PageDown'))).toBe('next');
   });
 
   it('does not consume unrelated or conflicting platform shortcuts', () => {
     expect(terminalShortcutForEvent(keyboard('t'))).toBeNull();
+    expect(terminalShortcutForEvent(keyboard('T', true))).toBeNull();
+    expect(terminalShortcutForEvent(keyboard('W', true))).toBeNull();
     expect(terminalShortcutForEvent({ ...keyboard('PageUp'), altKey: true })).toBeNull();
     expect(terminalShortcutForEvent({ ...keyboard('PageDown'), metaKey: true })).toBeNull();
     expect(terminalShortcutForEvent({ ...keyboard('PageDown'), ctrlKey: false })).toBeNull();
