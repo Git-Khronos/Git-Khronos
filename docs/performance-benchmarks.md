@@ -313,6 +313,15 @@ inside that interval. The profiler attached after the slowdown began, so
 these stacks describe the sampled portion, not the full interval or all
 slow launches.
 
+An exploratory 16-run A/B on the same extracted package suppressed only
+graph-row CSS `filter` rules in the second arm, without changing highlight
+state or dimming opacity. At 100,000 commits the native-ready-to-renderer
+median was 27 ms with the original styles and 36 ms with the override
+(eight restores per arm). The override still had a 3,078 ms stall, with
+software CSS-filter painting in 21 of 24 sampled stacks in that interval.
+The trial neither identifies the remaining painted element nor supports a
+graph-row-only change as a startup fix. No production styling changed.
+
 Qualification and replay: `target/local-review/wslg-early-status-JMMmve/`.
 Separate clock, DOM and CPU diagnostics:
 `target/local-review/restore-delivery-diagnostics-poQ3my/`.
