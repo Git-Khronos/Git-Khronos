@@ -1005,6 +1005,26 @@ capture during a comparable recurrence is the next attribution check.
 Probe patch, distinct WSLg socket, exact sampled reports, and clock
 joins: `target/local-review/wslg-native-loop-prepared-cY60Bn/`.
 
+The follow-up kept the heartbeat in both arms of 24 interleaved WSLg
+launches of `38c4990b…`. Only the profiling arm could attach to the
+owned WebKit main thread, after native open and sustained CPU. The
+1,189 ms timer delay did not recur: maxima were 529 ms at 20k and
+575 ms at 100k. At 100k the longest native-ready-to-renderer wait was
+201 ms and the longest file-DOM-to-frame interval was 131 ms.
+
+The trigger attached twice. Only **one** stack was inside a measured
+schedule-to-timer window: it showed paint work, not the software CSS
+filter path. A separate stack during a normal 71 ms native-ready
+interval included Skia blur under `drawOutsetShadow`, not evidence
+of a backdrop filter or identification of its element. Neither
+capture explains the slow recurrence. The previous 20k outlier was
+already late before timer scheduling, so a future capture needs to
+cover the pre-graph interval as well; do not suppress a panel style
+or change timer policy based on this follow-up.
+
+Exact runner receipts, raw and symbolized perf captures and phase
+alignment: `target/local-review/wslg-timer-renderer-armed-Am6DUt/`.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
