@@ -1350,8 +1350,62 @@ pub fn clone_repository_with_submodules(
     depth: Option<u32>,
     recurse_submodules: bool,
 ) -> Result<PathBuf, AppError> {
+    clone_repository_with_options(
+        remote,
+        parent,
+        folder,
+        &CloneOptions {
+            branch,
+            depth,
+            recurse_submodules,
+            ..CloneOptions::default()
+        },
+    )
+}
+
+#[derive(Default)]
+pub struct CloneOptions<'a> {
+    pub branch: Option<&'a str>,
+    pub depth: Option<u32>,
+    pub recurse_submodules: bool,
+    pub sparse_directories: Option<&'a [String]>,
+    pub defer_blobs: bool,
+}
+
+fn validate_large_clone_options(
+    recurse_submodules: bool,
+    sparse_directories: Option<&[String]>,
+    defer_blobs: bool,
+) -> Result<Option<Vec<String>>, AppError> {
+    if recurse_submodules && (sparse_directories.is_some() || defer_blobs) {
+        return Err(AppError::new(
+            "incompatibleCloneOptions",
+            "Clone submodules separately when using sparse or partial clone.",
+            None,
+        ));
+    }
+    sparse_directories
+        .map(normalize_sparse_directories)
+        .transpose()
+}
+
+pub fn clone_repository_with_options(
+    remote: &str,
+    parent: &Path,
+    folder: &str,
+    options: &CloneOptions<'_>,
+) -> Result<PathBuf, AppError> {
+    let CloneOptions {
+        branch,
+        depth,
+        recurse_submodules,
+        sparse_directories,
+        defer_blobs,
+    } = *options;
     validate_parent_directory(parent)?;
     validate_folder_name(folder)?;
+    let sparse_directories =
+        validate_large_clone_options(recurse_submodules, sparse_directories, defer_blobs)?;
     let remote = remote.trim();
     if remote.is_empty()
         || remote.starts_with('-')
@@ -1417,6 +1471,12 @@ pub fn clone_repository_with_submodules(
     if recurse_submodules {
         args.push("--recurse-submodules".to_owned());
     }
+    if sparse_directories.is_some() || defer_blobs {
+        args.push("--no-checkout".to_owned());
+    }
+    if defer_blobs {
+        args.extend(["--no-local".to_owned(), "--filter=blob:none".to_owned()]);
+    }
     args.extend([
         "--".to_owned(),
         remote.to_owned(),
@@ -1424,7 +1484,34 @@ pub fn clone_repository_with_submodules(
     ]);
     let borrowed = args.iter().map(String::as_str).collect::<Vec<_>>();
     let cloned = run_transport(parent, &borrowed, None, Some((remote, &destination)))
-        .and_then(|output| ensure_success("clone that repository", &output));
+        .and_then(|output| {
+            ensure_success("clone that repository", &output)?;
+            if defer_blobs && String::from_utf8_lossy(&output.stderr)
+                .contains("filtering not recognized by server, ignoring")
+            {
+                return Err(AppError::new(
+                    "partialCloneUnsupported",
+                    "The remote did not honor partial clone. Git transferred objects without filtering and the working tree was not checked out.",
+                    None,
+                ));
+            }
+            if let Some(paths) = sparse_directories.as_deref() {
+                set_normalized_sparse_checkout(&destination, paths, false)?;
+            }
+            if sparse_directories.is_some() || defer_blobs {
+                let head = run_git(&destination, &["rev-parse", "--verify", "--quiet", "HEAD"])?;
+                match head.status.code() {
+                    Some(0) => {
+                        let checkout = run_transport(&destination, &["read-tree", "-m", "-u", "HEAD"], None, None)?;
+                        ensure_success("populate the new working tree", &checkout)?;
+                    }
+                    // A clone of an empty repository has no HEAD to populate.
+                    Some(1) => {}
+                    _ => ensure_success("inspect the cloned HEAD", &head)?,
+                }
+            }
+            Ok(())
+        });
     if let Err(mut error) = cloned {
         // Never recursively remove partial work. This succeeds only when the
         // directory reserved above is still empty (for example after refusal).
@@ -5772,6 +5859,11 @@ pub fn set_sparse_checkout(
     paths: &[String],
     sparse_index: bool,
 ) -> Result<(), AppError> {
+    let normalized = normalize_sparse_directories(paths)?;
+    set_normalized_sparse_checkout(path, &normalized, sparse_index)
+}
+
+fn normalize_sparse_directories(paths: &[String]) -> Result<Vec<String>, AppError> {
     if paths.len() > 4_096 || paths.iter().map(String::len).sum::<usize>() > 256 * 1_024 {
         return Err(AppError::new(
             "sparseCheckoutSelectionTooLarge",
@@ -5791,11 +5883,31 @@ pub fn set_sparse_checkout(
             normalized.push(value.to_owned());
         }
     }
-    let input = if normalized.is_empty() {
-        Vec::new()
-    } else {
-        format!("{}\n", normalized.join("\n")).into_bytes()
-    };
+    Ok(normalized)
+}
+
+fn set_normalized_sparse_checkout(
+    path: &Path,
+    directories: &[String],
+    sparse_index: bool,
+) -> Result<(), AppError> {
+    let mut input = String::new();
+    for directory in directories {
+        // Git interprets a line that starts with a quote as a C-quoted path.
+        if directory.starts_with('"') {
+            input.push('"');
+            for character in directory.chars() {
+                if matches!(character, '\\' | '"') {
+                    input.push('\\');
+                }
+                input.push(character);
+            }
+            input.push('"');
+        } else {
+            input.push_str(directory);
+        }
+        input.push('\n');
+    }
     let output = run_git_with_input_output(
         path,
         &[
@@ -5809,7 +5921,7 @@ pub fn set_sparse_checkout(
             },
             "--stdin",
         ],
-        &input,
+        input.as_bytes(),
     )?;
     ensure_success("set sparse checkout directories", &output)?;
     ensure_no_sparse_paths_left(&output)
@@ -15951,6 +16063,126 @@ exec "$GIT_KHRONOS_OWNED_SLOW_TRACKED_FILE_REAL_GIT" "$@"
         assert_eq!(
             fs::read(repository.path.join(".git/config")).unwrap(),
             config
+        );
+    }
+
+    #[test]
+    fn monorepo_clone_combines_sparse_checkout_and_on_demand_blobs() {
+        let origin = TestRepository::new();
+        for file in [
+            "README",
+            "src/app/a.txt",
+            "src/sibling.txt",
+            "docs/manual.txt",
+        ] {
+            let path = origin.path.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, file).unwrap();
+        }
+        origin.git(&["add", "."]);
+        origin.git(&["commit", "-m", "Monorepo fixture"]);
+        origin.git(&["config", "uploadpack.allowFilter", "true"]);
+        origin.git(&["config", "uploadpack.allowAnySHA1InWant", "true"]);
+        let parent = TestRepository::new();
+        let remote = origin.path.to_str().unwrap();
+        let options = CloneOptions {
+            sparse_directories: Some(&["src/app".into()]),
+            defer_blobs: true,
+            ..CloneOptions::default()
+        };
+        let checkout = clone_repository_with_options(remote, &parent.path, "checkout", &options)
+            .expect("sparse partial clone");
+        assert_eq!(
+            fs::read_to_string(checkout.join("src/app/a.txt")).unwrap(),
+            "src/app/a.txt"
+        );
+        assert!(checkout.join("README").is_file());
+        assert!(checkout.join("src/sibling.txt").is_file());
+        assert!(!checkout.join("docs").exists());
+        assert!(
+            run_git(&checkout, &["status", "--porcelain"])
+                .unwrap()
+                .stdout
+                .is_empty()
+        );
+        let branch = run_git(&checkout, &["symbolic-ref", "--short", "HEAD"]).unwrap();
+        assert_eq!(String::from_utf8_lossy(&branch.stdout).trim(), "main");
+        let missing = without_lazy_fetch(|| {
+            run_git(
+                &checkout,
+                &["rev-list", "--objects", "--missing=print", "HEAD"],
+            )
+        })
+        .unwrap();
+        assert!(missing.status.success());
+        let omitted = origin.git_output(&["rev-parse", "HEAD:docs/manual.txt"]);
+        assert!(
+            String::from_utf8_lossy(&missing.stdout)
+                .lines()
+                .any(|line| line.strip_prefix('?') == Some(omitted.trim()))
+        );
+
+        origin.git(&["config", "uploadpack.allowFilter", "false"]);
+        let error = clone_repository_with_options(remote, &parent.path, "unsupported", &options)
+            .unwrap_err();
+        assert_eq!(error.kind, "partialCloneUnsupported");
+        assert!(parent.path.join("unsupported/.git").is_dir());
+        assert!(!parent.path.join("unsupported/README").exists());
+    }
+
+    #[test]
+    fn monorepo_clone_rejects_bad_options_before_creating_a_destination() {
+        let parent = TestRepository::new();
+        for (options, kind) in [
+            (
+                CloneOptions {
+                    sparse_directories: Some(&["../outside".into()]),
+                    ..CloneOptions::default()
+                },
+                "invalidSparseCheckoutPath",
+            ),
+            (
+                CloneOptions {
+                    recurse_submodules: true,
+                    defer_blobs: true,
+                    ..CloneOptions::default()
+                },
+                "incompatibleCloneOptions",
+            ),
+        ] {
+            let error = clone_repository_with_options("unused", &parent.path, "checkout", &options)
+                .unwrap_err();
+            assert_eq!(error.kind, kind);
+            assert!(!parent.path.join("checkout").exists());
+        }
+    }
+
+    #[test]
+    fn monorepo_clone_with_empty_sparse_selection_checks_out_only_root_files() {
+        let origin = TestRepository::new();
+        origin.write("README", "root");
+        fs::create_dir(origin.path.join("docs")).unwrap();
+        origin.write("docs/manual.txt", "nested");
+        origin.git(&["add", "."]);
+        origin.git(&["commit", "-m", "Root and nested files"]);
+        let parent = TestRepository::new();
+        let checkout = clone_repository_with_options(
+            origin.path.to_str().unwrap(),
+            &parent.path,
+            "root-only",
+            &CloneOptions {
+                sparse_directories: Some(&[]),
+                ..CloneOptions::default()
+            },
+        )
+        .unwrap();
+        assert!(checkout.join("README").is_file());
+        assert!(!checkout.join("docs").exists());
+        assert!(
+            run_git(&checkout, &["status", "--porcelain"])
+                .unwrap()
+                .stdout
+                .is_empty()
         );
     }
 

@@ -51,13 +51,35 @@ const DEFAULT_FILTERS: Filters = { visibility: 'all', affiliation: 'accessible',
           <p>Choosing a branch limits the clone to that branch. Leave it blank to use the default clone behavior.</p>
           <label class="check"><input type="checkbox" [checked]="shallow()" (change)="shallow.set($any($event.target).checked); invalidate()" />Limit history depth</label>
           @if (shallow()) { <label for="hosted-depth">History depth<input id="hosted-depth" type="number" min="1" max="4294967295" [value]="depth()" (input)="depth.set(+$any($event.target).value); invalidate()" /></label> }
+          <details #largeOptions (toggle)="largeOptionsOpen.set(largeOptions.open)">
+            <summary>Large repository options@if (sparse() || deferBlobs()) { · {{ sparse() && deferBlobs() ? 'Sparse and partial' : sparse() ? 'Sparse' : 'Partial' }} }</summary>
+            @if (largeOptionsOpen() && largeOptions.open) {
+              <label class="check"><input type="checkbox" [checked]="sparse()" (change)="sparse.set($any($event.target).checked); invalidate()" />Sparse checkout</label>
+              @if (sparse()) {
+                <label for="hosted-sparse-directories">Directories</label>
+                <textarea id="hosted-sparse-directories" rows="3" maxlength="16384" spellcheck="false" aria-describedby="hosted-sparse-help" [value]="sparseDirectories()" (input)="sparseDirectories.set($any($event.target).value); invalidate()"></textarea>
+                <p id="hosted-sparse-help">Enter one repository-relative directory per line. Leave empty for root files only.</p>
+              }
+              <label class="check"><input type="checkbox" [checked]="deferBlobs()" (change)="deferBlobs.set($any($event.target).checked); invalidate()" />Defer downloading file contents</label>
+              @if (deferBlobs()) { <p>This partial clone needs server support. Git downloads file contents as needed, including for the initial checkout.</p> }
+            }
+          </details>
           <label class="check"><input type="checkbox" [checked]="recurse()" (change)="recurse.set($any($event.target).checked); invalidate()" />Include nested submodules</label>
           @if (recurse()) { <p>Submodule history is not shortened by the parent clone depth.</p> }
+          @if (incompatibleOptions()) { <p role="status">Clone submodules separately when using sparse or partial clone.</p> }
           <button type="button" [disabled]="!ready()" (click)="prepare()">Review hosted clone</button></fieldset>
         </section>
       }
       @if (preview(); as preview) {
         <section #review class="review" aria-label="Review hosted clone" tabindex="-1"><h3>Review before cloning</h3><dl><dt>Account</dt><dd>{{ preview.plan.account.login }} on {{ preview.plan.account.host }}</dd><dt>Repository</dt><dd>{{ preview.plan.repository.fullName }}</dd><dt>Transport</dt><dd>{{ preview.plan.transport }}<code>{{ preview.plan.url }}</code></dd><dt>Destination</dt><dd><code>{{ preview.plan.destination }}</code></dd><dt>Branch and history</dt><dd>{{ preview.plan.branch ?? 'Default branch' }} · {{ preview.plan.depth ? 'Depth ' + preview.plan.depth : 'Full history' }}</dd><dt>Submodules</dt><dd>{{ preview.plan.recurseSubmodules ? 'Include nested submodules' : 'Do not initialize submodules' }}</dd></dl>
+          @if (preview.plan.sparseDirectories || preview.plan.deferBlobs) {
+            <dl>
+              @if (preview.plan.sparseDirectories; as directories) {
+                <dt>Sparse checkout</dt><dd>@for (directory of directories; track directory) { <code>{{ directory }}</code> } @empty { Root files only }</dd>
+              }
+              @if (preview.plan.deferBlobs) { <dt>File contents</dt><dd>Download as needed (partial clone)</dd> }
+            </dl>
+          }
           <p>This creates a new local directory. An existing destination is refused. A stopped or failed clone can leave partial data; inspect that directory before retrying.</p>
           <div class="actions"><button type="button" [disabled]="unavailable()" (click)="apply()">Clone reviewed repository</button><button type="button" [disabled]="busy()" (click)="invalidate()">Discard clone preview</button></div>
         </section>
@@ -65,6 +87,8 @@ const DEFAULT_FILTERS: Filters = { visibility: 'all', affiliation: 'accessible',
     </section>
   `,
   styles: [`
+    textarea { display: block; box-sizing: border-box; width: 100%; padding: 7px 10px; font: inherit; color: var(--text); background: var(--inspector-row); border: 1px solid var(--inspector-divider); resize: vertical; }
+    textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     :host{display:block;min-width:0}section{min-width:0}h3{font-size:14px;margin:14px 0 8px}p,li,label,dt,dd,summary,span{font-size:13px;line-height:1.5;overflow-wrap:anywhere}p{margin:8px 0}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}fieldset{min-width:0;border:1px solid var(--inspector-divider);padding:12px;margin:12px 0}label{display:block;margin:8px 0}input:not([type=checkbox]),select{display:block;width:100%;box-sizing:border-box;min-width:0;min-height:34px;margin-top:5px}button,input,select{font:inherit;font-size:13px;color:var(--text);background:var(--inspector-row);border:1px solid var(--inspector-divider);padding:7px 10px}button{min-height:34px;cursor:pointer;white-space:normal;overflow-wrap:anywhere}button:disabled{opacity:.5;cursor:default}.actions,nav,.path{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}.path{flex-wrap:nowrap}.path input{margin:0}.path button{flex-shrink:0}.check{display:flex;gap:8px;align-items:flex-start}.check input{width:16px;height:16px;min-height:0;flex:0 0 16px;padding:0;margin:4px 0 0;accent-color:var(--accent)}ul{list-style:none;padding:0;max-height:280px;overflow:auto;scroll-padding:8px}li{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--inspector-divider)}li>div{min-width:0}li span{display:block}li p{margin:4px 0}code{display:block;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}dd{margin:4px 0 10px}.review{border:1px solid var(--accent);padding:12px;margin:16px 0}[role=alert]{color:var(--danger)}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}summary{cursor:pointer}@media(max-width:560px){.fields{grid-template-columns:minmax(0,1fr)}li{align-items:flex-start;flex-direction:column}.path{flex-wrap:wrap}}
   `],
 })
@@ -84,6 +108,10 @@ export class HostedRepositoryBrowserComponent implements OnDestroy {
   readonly shallow = signal(false);
   readonly depth = signal(1);
   readonly recurse = signal(false);
+  readonly largeOptionsOpen = signal(false);
+  readonly sparse = signal(false);
+  readonly sparseDirectories = signal('');
+  readonly deferBlobs = signal(false);
   readonly preview = signal<PreparedHostedClone | null>(null);
   readonly busy = signal(false);
   readonly picking = signal(false);
@@ -116,8 +144,9 @@ export class HostedRepositoryBrowserComponent implements OnDestroy {
     return (this.page()?.entries ?? []).filter(repository => !query || repository.fullName.toLocaleLowerCase().includes(query) || repository.description?.toLocaleLowerCase().includes(query));
   });
   readonly selectedUrl = computed(() => this.transport() === 'https' ? this.selection()?.repository.cloneHttps : this.selection()?.repository.cloneSsh);
-  readonly ready = computed(() => !!this.selection() && !!this.selectedUrl() && !!this.parentPath() && !!this.folder().trim() && (!this.shallow() || Number.isInteger(this.depth()) && this.depth() >= 1 && this.depth() <= 4294967295));
-  private readonly binding = computed(() => JSON.stringify([this.selection(), this.transport(), this.parentPath(), this.folder(), this.branch(), this.shallow(), this.depth(), this.recurse()]));
+  readonly incompatibleOptions = computed(() => this.recurse() && (this.sparse() || this.deferBlobs()));
+  readonly ready = computed(() => !!this.selection() && !!this.selectedUrl() && !!this.parentPath() && !!this.folder().trim() && !this.incompatibleOptions() && (!this.shallow() || Number.isInteger(this.depth()) && this.depth() >= 1 && this.depth() <= 4294967295));
+  private readonly binding = computed(() => JSON.stringify([this.selection(), this.transport(), this.parentPath(), this.folder(), this.branch(), this.shallow(), this.depth(), this.recurse(), this.sparse(), this.sparseDirectories(), this.deferBlobs()]));
 
   constructor() {
     effect(() => {
@@ -191,7 +220,8 @@ export class HostedRepositoryBrowserComponent implements OnDestroy {
   async prepare(): Promise<void> {
     const selection = this.selection(); if (!selection || !this.ready() || this.unavailable()) return;
     this.invalidate(); const binding = this.binding();
-    const request = { fullName: selection.repository.fullName, repositoryId: selection.repository.id, accountId: selection.account.id, transport: this.transport(), parentPath: this.parentPath(), folder: this.folder().trim(), branch: this.branch().trim() || null, depth: this.shallow() ? this.depth() : null, recurseSubmodules: this.recurse() };
+    const request = { fullName: selection.repository.fullName, repositoryId: selection.repository.id, accountId: selection.account.id, transport: this.transport(), parentPath: this.parentPath(), folder: this.folder().trim(), branch: this.branch().trim() || null, depth: this.shallow() ? this.depth() : null, recurseSubmodules: this.recurse(),
+      sparseDirectories: this.sparse() ? this.sparseDirectories().split(/\r?\n/).map(path => path.trim()).filter(Boolean) : null, deferBlobs: this.deferBlobs() };
     await this.perform('Preparing hosted clone review…', async id => {
       const preview = await ipc.prepare_hosted_clone({ contextId: this.contextId, request, operationId: id });
       if (!this.current(id) || binding !== this.binding()) { await ipc.discard_hosted_clone_plan({ contextId: this.contextId, token: preview.token }); return; }

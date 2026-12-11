@@ -155,6 +155,8 @@ fn plan(
             branch: branch.map(str::to_owned),
             depth,
             recurse_submodules: recurse,
+            sparse_directories: None,
+            defer_blobs: false,
         },
         &core::CancellationToken::default(),
     )

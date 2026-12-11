@@ -857,6 +857,8 @@ Sources:
 
 - [Git sparse-checkout documentation](https://git-scm.com/docs/git-sparse-checkout)
 - [Git 2.34 sparse-checkout documentation](https://git-scm.com/docs/git-sparse-checkout/2.34.0.html)
+- [Git clone documentation](https://git-scm.com/docs/git-clone) and
+  [partial clone design](https://git-scm.com/docs/partial-clone)
 
 Used for:
 
@@ -865,6 +867,9 @@ Used for:
 - Providing repository-scoped preferences and conditional toolbar actions for an enabled sparse checkout.
 - Warning that restoring a full working tree can require substantial time and disk space.
 - Disclosing modified or unmerged paths that Git leaves outside a new selection.
+- Deferring the first checkout until cone rules are in place and optionally
+  deferring file-content downloads. Disposable Git 2.39.5 and 2.56.1 fixtures
+  verify the selected worktree and missing blob directly.
 
 No source code, assets, wording, or visual implementation were copied.
 

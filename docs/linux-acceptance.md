@@ -2119,6 +2119,14 @@ GTK save picker, then verifies the native export independently with
 `git apply --numstat`.
 The exact-artifact Ubuntu 24.04 CI job also runs this suite.
 
+## Focused GitHub catalogue clone
+
+Run `--suite hosted-clone --headless` with the exact Debian package and
+SHA-256. A private GitHub metadata fixture and a local Git transport exercise
+selection, review and clone without contacting GitHub. The suite checks that
+the selected directories are present, an excluded blob remains missing, and
+a remote refusing the partial clone leaves the new repository without checkout.
+
 ## Focused tracked-file search
 
 Run the focused extracted-package profile:

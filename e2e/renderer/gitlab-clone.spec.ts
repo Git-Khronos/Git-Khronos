@@ -81,7 +81,8 @@ test.beforeEach(async ({ page }) => {
         const request = args.request.request, token = (++fixture.next).toString(16).padStart(32, '0');
         const plan = { account: fixture.account, project: fixture.project, transport: request.transport,
           url: request.transport === 'https' ? fixture.https : fixture.ssh, parentPath: request.parentPath, folder: request.folder,
-          destination: request.parentPath + '/' + request.folder, branch: request.branch, depth: request.depth, recurseSubmodules: request.recurseSubmodules };
+          destination: request.parentPath + '/' + request.folder, branch: request.branch, depth: request.depth, recurseSubmodules: request.recurseSubmodules,
+          sparseDirectories: request.sparseDirectories, deferBlobs: request.deferBlobs };
         fixture.plans[token] = { contextId: args.request.contextId, plan: structuredClone(plan) };
         result = { token, plan: fixture.wrongPlan ? { ...plan, url: 'https://unreviewed.example.test/project.git' } : plan };
       } else if (command === 'discard_gitlab_clone_plan') {
@@ -143,6 +144,33 @@ test('SSH, literal branch, depth and recursive submodule options are explicitly 
   await expect(review(page)).toContainText('topic/literal · Depth 3');
   expect((await calls(page, 'prepare_gitlab_clone'))[0].args.request.request).toMatchObject({ projectId: '9007199254740995',
     fullPath: 'team/subgroup/owned', transport: 'ssh', branch: 'topic/literal', depth: 3, recurseSubmodules: true });
+});
+
+test('large GitLab clone options are reviewed and editing them retires consent', async ({ page }) => {
+  await selected(page);
+  const panel = clone(page);
+  const prepare = panel.getByRole('button', { name: 'Review GitLab clone', exact: true });
+  const submodules = panel.getByRole('checkbox', { name: 'Initialize nested submodules', exact: true });
+  await expect(panel.getByRole('checkbox', { name: 'Sparse checkout', exact: true })).toHaveCount(0);
+  await panel.getByText('Large repository options', { exact: true }).click();
+  await panel.getByRole('checkbox', { name: 'Sparse checkout', exact: true }).check();
+  await panel.getByRole('checkbox', { name: 'Defer downloading file contents', exact: true }).check();
+  await submodules.check();
+  await expect(prepare).toBeDisabled();
+  await submodules.uncheck();
+  await prepare.click();
+  await expect(review(page)).toContainText('Root files only');
+  await expect(review(page)).toContainText('Download as needed (partial clone)');
+  expect((await calls(page, 'prepare_gitlab_clone'))[0].args.request.request).toMatchObject({
+    sparseDirectories: [], deferBlobs: true, recurseSubmodules: false,
+  });
+  await panel.getByLabel('Directories', { exact: true }).fill('src\n docs ');
+  await expect(review(page)).toHaveCount(0);
+  await expect.poll(async () => (await calls(page, 'discard_gitlab_clone_plan')).length).toBe(1);
+  await prepare.click();
+  await expect(review(page)).toContainText('docs');
+  expect((await calls(page, 'prepare_gitlab_clone'))[1].args.request.request.sparseDirectories).toEqual(['src', 'docs']);
+  expect(await calls(page, 'execute_gitlab_clone')).toHaveLength(0);
 });
 
 test('option changes discard the review and Enter never submits a manual or reviewed clone', async ({ page }) => {

@@ -61,6 +61,9 @@
   .repository-destination.incomplete code { color: #77768b; font-family: var(--font-ui); font-style: italic; }
   .repository-options { min-width: 0; display: grid; gap: 4px; margin: 1px 0 0; padding: 8px 10px 9px; border: 1px solid #39384e; border-radius: 5px; background: #20202f; }
   .repository-options legend { padding: 0 5px; color: #858499; font-size: 11px; font-weight: 800; letter-spacing: .055em; text-transform: uppercase; }
+  .large-clone-options { min-width: 0; padding-block-start: 4px; }
+  .large-clone-options > summary { padding-block: 4px; cursor: pointer; color: var(--text); }
+  .large-clone-options textarea { width: 100%; padding: 6px 8px; border: 1px solid var(--control-border, #414057); border-radius: 4px; background: var(--surface-input, #14141f); color: var(--text); font: inherit; resize: vertical; }
 
   @media (max-width: 540px) {
     .repository-manager-body { padding: 14px; }

@@ -28,6 +28,10 @@ No proprietary implementation, wording, assets or layout is used.
 4. Validate local options before provider I/O. Canonicalize the parent directory,
    refuse occupied or uninspectable destinations, preserve literal branch names,
    reject zero shallow depth, and retain explicit recursive-submodule selection.
+   Review sparse checkout and `blob:none` independently or together, but not
+   with recursive submodules. An empty sparse selection checks out root files
+   only. If the Git server ignores the requested filter, keep the resulting
+   repository without running checkout.
    Reviewing a plan creates no clone destination and changes no Git repository.
 5. Hold bounded, expiring plans natively. Bind each plan to its connection and
    review context. Consume it once before execution; an error or lost reply does
@@ -49,7 +53,8 @@ No proprietary implementation, wording, assets or layout is used.
 ## Independent desktop and native design
 
 Original desktop controls provide fresh project inspection, explicit HTTPS/SSH
-selection, literal branch/depth/submodule options and a destination/authority
+selection, literal branch/depth/submodule options, normalized sparse paths,
+the blob filter choice and a destination/authority
 review. Keyed component instances retire cancelled or late previews and preserve
 the separate manual clone and commit drafts. An uncertain execution reply consumes
 the visible token and asks the user to inspect the destination; it offers no replay.

@@ -1,9 +1,9 @@
 //! Reviewed GitLab cloning from public project metadata and the ordinary Git CLI.
 //! API credentials belong to the read port; they are never passed to Git.
 use super::{
-    AppError, CancellationToken, GitLabAccount, GitLabInstance, GitLabProject, GitLabProjectQuery,
-    GitLabReadTransport, HostedCloneTransport, clone_repository_with_submodules, git_cancellation,
-    gitlab_projects, load_gitlab_account_with,
+    AppError, CancellationToken, CloneOptions, GitLabAccount, GitLabInstance, GitLabProject,
+    GitLabProjectQuery, GitLabReadTransport, HostedCloneTransport, clone_repository_with_options,
+    git_cancellation, gitlab_projects, load_gitlab_account_with, validate_large_clone_options,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -29,6 +29,9 @@ pub struct GitLabCloneRequest {
     pub branch: Option<String>,
     pub depth: Option<u32>,
     pub recurse_submodules: bool,
+    pub sparse_directories: Option<Vec<String>>,
+    #[serde(default)]
+    pub defer_blobs: bool,
 }
 
 /// Returned for review, then retained by the native preview registry.
@@ -46,6 +49,8 @@ pub struct GitLabClonePlan {
     pub branch: Option<String>,
     pub depth: Option<u32>,
     pub recurse_submodules: bool,
+    pub sparse_directories: Option<Vec<String>>,
+    pub defer_blobs: bool,
 }
 
 fn refused(message: &str) -> AppError {
@@ -224,6 +229,11 @@ pub fn prepare_gitlab_clone_with(
     cancellation: &CancellationToken,
 ) -> Result<GitLabClonePlan, AppError> {
     check(cancellation)?;
+    let sparse_directories = validate_large_clone_options(
+        request.recurse_submodules,
+        request.sparse_directories.as_deref(),
+        request.defer_blobs,
+    )?;
     let (parent_path, destination) = super::hosted_clone::destination(
         &request.parent_path,
         &request.folder,
@@ -253,6 +263,8 @@ pub fn prepare_gitlab_clone_with(
         branch: request.branch,
         depth: request.depth,
         recurse_submodules: request.recurse_submodules,
+        sparse_directories,
+        defer_blobs: request.defer_blobs,
     })
 }
 
@@ -316,13 +328,17 @@ pub fn clone_gitlab_plan(
         return Err(refused("The clone destination changed."));
     }
     git_cancellation::with(Some(cancellation), || {
-        clone_repository_with_submodules(
+        clone_repository_with_options(
             &plan.url,
             Path::new(&plan.parent_path),
             &plan.folder,
-            plan.branch.as_deref(),
-            plan.depth,
-            plan.recurse_submodules,
+            &CloneOptions {
+                branch: plan.branch.as_deref(),
+                depth: plan.depth,
+                recurse_submodules: plan.recurse_submodules,
+                sparse_directories: plan.sparse_directories.as_deref(),
+                defer_blobs: plan.defer_blobs,
+            },
         )
     })
 }

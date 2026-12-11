@@ -23,6 +23,9 @@ export class RepositoryFormDrafts {
   readonly cloneBranch = signal('');
   readonly cloneDepth = signal(1);
   readonly recurseSubmodules = signal(false);
+  readonly sparseClone = signal(false);
+  readonly sparseDirectories = signal('');
+  readonly deferCloneBlobs = signal(false);
   readonly initParentPath = signal('');
   readonly initFolder = signal('');
   readonly initBranch = signal('main');
@@ -106,6 +109,15 @@ export class RepositoryFormDrafts {
               <label class="option-row"><input type="checkbox" name="shallowClone" [ngModel]="form.shallowClone()" (ngModelChange)="form.shallowClone.set($event)" /><span><strong>Shallow clone</strong><small>Limit the downloaded commit history</small></span></label>
               @if (form.shallowClone()) { <div class="inline-options"><label>Branch<input name="cloneBranch" placeholder="Default branch" [ngModel]="form.cloneBranch()" (ngModelChange)="form.cloneBranch.set($event)" /></label><label>Depth<input type="number" name="cloneDepth" min="1" [ngModel]="form.cloneDepth()" (ngModelChange)="form.cloneDepth.set($event)" /></label></div> }
               <label class="option-row"><input type="checkbox" name="recurseSubmodules" [ngModel]="form.recurseSubmodules()" (ngModelChange)="form.recurseSubmodules.set($event)" /><span><strong>Include submodules</strong><small>Also clone every submodule, including nested ones, and keep submodules added later active{{ form.shallowClone() ? '. Submodule history is not shortened' : '' }}</small></span></label>
+              <details class="large-clone-options">
+                <summary>Large repository options@if (form.sparseClone() || form.deferCloneBlobs()) { <small> · {{ form.sparseClone() && form.deferCloneBlobs() ? 'Sparse and partial' : form.sparseClone() ? 'Sparse' : 'Partial' }}</small> }</summary>
+                <label class="option-row"><input type="checkbox" name="sparseClone" [ngModel]="form.sparseClone()" (ngModelChange)="form.sparseClone.set($event)" /><span><strong>Sparse checkout</strong><small>Check out selected directories and files required by Git's directory rules.</small></span></label>
+                @if (form.sparseClone()) {
+                  <label>Directories<textarea name="sparseDirectories" rows="3" maxlength="16384" spellcheck="false" aria-describedby="clone-sparse-help" placeholder="src/app&#10;docs" [ngModel]="form.sparseDirectories()" (ngModelChange)="form.sparseDirectories.set($event)"></textarea></label>
+                  <small id="clone-sparse-help">Enter one repository-relative directory per line. Leave empty for root files only.</small>
+                }
+                <label class="option-row"><input type="checkbox" name="deferCloneBlobs" [ngModel]="form.deferCloneBlobs()" (ngModelChange)="form.deferCloneBlobs.set($event)" /><span><strong>Partial clone</strong><small>Download file contents on demand. The remote must support filtering; opening missing content later may need network access.</small></span></label>
+              </details>
             </fieldset>
             }
           </div>
@@ -155,12 +167,15 @@ export class RepositoryDialogComponent {
   protected readonly visibleRepositoryCount = computed(() => this.filteredFavoritePaths().length + this.filteredRecentPaths().length);
   protected readonly cloneDestination = computed(() => this.destinationPath(this.form.cloneParentPath(), this.form.cloneFolder()));
   protected readonly initDestination = computed(() => this.destinationPath(this.form.initParentPath(), this.form.initFolder()));
-  protected readonly cloneReady = computed(() => !!this.form.cloneRemote().trim() && !!this.cloneDestination());
+  private readonly incompatibleCloneOptions = computed(() =>
+    this.form.recurseSubmodules() && (this.form.sparseClone() || this.form.deferCloneBlobs()));
+  protected readonly cloneReady = computed(() => !!this.form.cloneRemote().trim() && !!this.cloneDestination() && !this.incompatibleCloneOptions());
   protected readonly initReady = computed(() => !!this.initDestination() && !!this.form.initBranch().trim());
   protected readonly cloneReadiness = computed(() => !this.form.cloneRemote().trim()
     ? 'Enter a repository URL to continue'
     : !this.form.cloneParentPath() ? 'Choose where to clone the repository'
-      : !this.form.cloneFolder().trim() ? 'Enter a folder name to continue' : 'Ready to clone');
+      : !this.form.cloneFolder().trim() ? 'Enter a folder name to continue'
+        : this.incompatibleCloneOptions() ? 'Clone submodules separately when using sparse or partial clone' : 'Ready to clone');
   protected readonly initReadiness = computed(() => !this.form.initParentPath()
     ? 'Choose where to create the repository'
     : !this.form.initFolder().trim() ? 'Enter a repository name to continue'
@@ -296,7 +311,7 @@ export class RepositoryDialogComponent {
     if (!isTabKey(event)) return;
     const dialog = event.currentTarget as HTMLElement;
     const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(
-      'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [href], [tabindex]:not([tabindex="-1"])',
+      'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), summary, [href], [tabindex]:not([tabindex="-1"])',
     )).filter((element) => element.getClientRects().length > 0);
     const first = focusable[0];
     const last = focusable.at(-1);
@@ -375,7 +390,13 @@ export class RepositoryDialogComponent {
       form.cloneRemote(),
       form.cloneParentPath(),
       form.cloneFolder(),
-      { branch: form.shallowClone() ? form.cloneBranch() : undefined, depth, recurseSubmodules: form.recurseSubmodules() },
+      {
+        branch: form.shallowClone() ? form.cloneBranch() : undefined,
+        depth,
+        recurseSubmodules: form.recurseSubmodules(),
+        sparseDirectories: form.sparseClone() ? form.sparseDirectories().split(/\r?\n/).map(path => path.trim()).filter(Boolean) : undefined,
+        deferBlobs: form.deferCloneBlobs(),
+      },
       current,
     );
     if (!current()) return;

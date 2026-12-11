@@ -913,7 +913,14 @@ export class GitKhronosService implements OnDestroy {
     remote: string,
     parentPath: string,
     folder: string,
-    options: { branch?: string; depth?: number; recurseSubmodules?: boolean; preserveActiveTab?: boolean } = {},
+    options: {
+      branch?: string;
+      depth?: number;
+      recurseSubmodules?: boolean;
+      sparseDirectories?: string[];
+      deferBlobs?: boolean;
+      preserveActiveTab?: boolean;
+    } = {},
     stillCurrent?: () => boolean,
   ): Promise<RepositoryCreationResult> {
     const operationId = crypto.randomUUID();
@@ -924,6 +931,8 @@ export class GitKhronosService implements OnDestroy {
       branch: options.branch?.trim() || null,
       depth: options.depth ?? null,
       recurseSubmodules: options.recurseSubmodules ?? false,
+      sparseDirectories: options.sparseDirectories ?? null,
+      deferBlobs: options.deferBlobs ?? false,
       operationId,
     }), operationId, stillCurrent, options.preserveActiveTab);
   }

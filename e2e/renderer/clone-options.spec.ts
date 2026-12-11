@@ -173,7 +173,26 @@ test('clones without submodules unless the option is chosen', async ({ page }) =
   await dialog.getByRole('button', { name: 'Clone repository', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__cloneCalls.length)).toBe(1);
   const [call] = await page.evaluate(() => (window as any).__cloneCalls);
-  expect(call).toMatchObject({ remote: 'https://example.test/team/vendor-app.git', parentPath: '/work', folder: 'vendor-app', recurseSubmodules: false, depth: null });
+  expect(call).toMatchObject({ remote: 'https://example.test/team/vendor-app.git', parentPath: '/work', folder: 'vendor-app', recurseSubmodules: false, depth: null, sparseDirectories: null, deferBlobs: false });
+});
+
+test('reviews sparse and partial clone separately and refuses recursive submodules', async ({ page }) => {
+  const dialog = await openCloneForm(page);
+  const submit = dialog.getByRole('button', { name: 'Clone repository', exact: true });
+  const submodules = dialog.getByRole('checkbox', { name: /Include submodules/ });
+  await dialog.getByText('Large repository options', { exact: true }).press('Enter');
+  await dialog.getByRole('checkbox', { name: /Sparse checkout/ }).check();
+  await dialog.getByRole('textbox', { name: 'Directories' }).fill('src/app\n\n docs with spaces ');
+  await dialog.getByRole('checkbox', { name: /Partial clone/ }).check();
+  await submodules.check();
+  await expect(submit).toBeDisabled();
+  await expect(dialog.getByText('Clone submodules separately', { exact: false })).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__cloneCalls.length)).toBe(0);
+  await submodules.uncheck();
+  await submit.click();
+  await expect.poll(() => page.evaluate(() => (window as any).__cloneCalls.length)).toBe(1);
+  const [call] = await page.evaluate(() => (window as any).__cloneCalls);
+  expect(call).toMatchObject({ sparseDirectories: ['src/app', 'docs with spaces'], deferBlobs: true, depth: null, recurseSubmodules: false });
 });
 
 test('requests a recursive clone and explains a partly cloned superproject', async ({ page }) => {

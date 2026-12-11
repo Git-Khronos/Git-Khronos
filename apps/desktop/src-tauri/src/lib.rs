@@ -16,7 +16,7 @@ use git_khronos_git_core::{
     checkout_remote_branch as git_checkout_remote_branch,
     cherry_pick_commits_with_options as git_cherry_pick_commits,
     clear_stashes_checked as git_clear_stashes_checked,
-    clone_repository_with_submodules as git_clone_repository, commit_details as git_commit_details,
+    clone_repository_with_options as git_clone_repository, commit_details as git_commit_details,
     commit_file_diff as git_commit_file_diff, compare_commit_file as git_compare_commit_file,
     compare_commit_file_with_working_tree as git_compare_commit_file_with_working_tree,
     compare_commit_with_working_tree as git_compare_commit_with_working_tree,
@@ -423,6 +423,8 @@ async fn clone_repository(
     branch: Option<String>,
     depth: Option<u32>,
     recurse_submodules: Option<bool>,
+    sparse_directories: Option<Vec<String>>,
+    defer_blobs: Option<bool>,
     operation_id: String,
     app: AppHandle,
 ) -> Result<RepositorySnapshot, AppError> {
@@ -433,9 +435,13 @@ async fn clone_repository(
                 &remote,
                 Path::new(&parent_path),
                 &folder,
-                branch.as_deref(),
-                depth,
-                recurse_submodules.unwrap_or(false),
+                &git_khronos_git_core::CloneOptions {
+                    branch: branch.as_deref(),
+                    depth,
+                    recurse_submodules: recurse_submodules.unwrap_or(false),
+                    sparse_directories: sparse_directories.as_deref(),
+                    defer_blobs: defer_blobs.unwrap_or(false),
+                },
             )
         })?;
         let state = app.state::<AppState>();

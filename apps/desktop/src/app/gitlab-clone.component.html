@@ -26,8 +26,24 @@
       <p>Leave the branch blank for Git's default behavior, including empty repositories. Choosing a branch limits the clone to that branch.</p>
       <label class="check"><input type="checkbox" [checked]="shallow()" (change)="shallow.set($any($event.target).checked); invalidate()" />Limit history depth</label>
       @if (shallow()) { <label for="gitlab-clone-depth">History depth<input id="gitlab-clone-depth" type="number" min="1" max="4294967295" step="1" [value]="depth()" (input)="depth.set(+$any($event.target).value); invalidate()" /></label> }
+      <details #largeOptions (toggle)="largeOptionsOpen.set(largeOptions.open)">
+        <summary>Large repository options@if (sparse() || deferBlobs()) { · {{ sparse() && deferBlobs() ? 'Sparse and partial' : sparse() ? 'Sparse' : 'Partial' }} }</summary>
+        @if (largeOptionsOpen() && largeOptions.open) {
+          <div class="large-options">
+            <label class="check"><input type="checkbox" [checked]="sparse()" (change)="sparse.set($any($event.target).checked); invalidate()" />Sparse checkout</label>
+            @if (sparse()) {
+              <label for="gitlab-clone-sparse">Directories</label>
+              <textarea id="gitlab-clone-sparse" rows="3" maxlength="16384" spellcheck="false" aria-describedby="gitlab-clone-sparse-help" [value]="sparseDirectories()" (input)="sparseDirectories.set($any($event.target).value); invalidate()"></textarea>
+              <p id="gitlab-clone-sparse-help">Enter one repository-relative directory per line. Leave empty for root files only.</p>
+            }
+            <label class="check"><input type="checkbox" [checked]="deferBlobs()" (change)="deferBlobs.set($any($event.target).checked); invalidate()" />Defer downloading file contents</label>
+            @if (deferBlobs()) { <p>This partial clone needs server support. Git downloads file contents as needed, including for the initial checkout.</p> }
+          </div>
+        }
+      </details>
       <label class="check"><input type="checkbox" [checked]="recurse()" (change)="recurse.set($any($event.target).checked); invalidate()" />Initialize nested submodules</label>
       @if (recurse()) { <p>Submodule history is independent of the parent clone depth.</p> }
+      @if (incompatibleOptions()) { <p role="status">Clone submodules separately when using sparse or partial clone.</p> }
       <button type="button" [disabled]="!ready()" (click)="prepare()">Review GitLab clone</button>
     </fieldset>
   }
@@ -40,6 +56,13 @@
         <dt>New destination</dt><dd><code>{{ reviewPlan.plan.destination }}</code></dd>
         <dt>Branch and history</dt><dd>{{ reviewPlan.plan.branch ?? 'Git default' }} · {{ reviewPlan.plan.depth ? 'Depth ' + reviewPlan.plan.depth : 'Full history' }}</dd>
         <dt>Submodules</dt><dd>{{ reviewPlan.plan.recurseSubmodules ? 'Initialize nested submodules' : 'Leave submodules uninitialized' }}</dd>
+        @if (reviewPlan.plan.sparseDirectories; as directories) {
+          <dt>Sparse checkout</dt><dd>
+            @for (directory of directories; track directory) { <code>{{ directory }}</code> }
+            @empty { Root files only }
+          </dd>
+        }
+        @if (reviewPlan.plan.deferBlobs) { <dt>File contents</dt><dd>Download as needed (partial clone)</dd> }
       </dl>
       <p>The API and Git addresses may use different hosts or ports. Check the complete Git address. Starting this clone creates a new local directory; a failed or stopped clone may leave partial data there.</p>
       <div class="actions"><button type="button" [disabled]="unavailable()" (click)="apply()">Clone reviewed GitLab project</button><button type="button" [disabled]="unavailable()" (click)="invalidate()">Discard GitLab clone review</button></div>

@@ -28,6 +28,8 @@ fn cached() -> CachedPlan {
             branch: None,
             depth: Some(2),
             recurse_submodules: true,
+            sparse_directories: None,
+            defer_blobs: false,
         },
     }
 }

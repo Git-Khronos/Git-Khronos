@@ -119,6 +119,36 @@ def repository_creation_scope(driver, fixtures, report):
             'gitRequests': clone_requests, 'sourceAndOriginalUnchanged': True,
         }
         report['scenarios'].append('native-late-clone-can-be-opened-from-recents-without-replaying-git')
+        monorepo = fixtures.repository('owned-monorepo', commits=2)
+        for directory in ('selected', 'omitted'):
+            (monorepo / directory).mkdir()
+            (monorepo / directory / 'data.txt').write_text(directory + '\n')
+        fixtures.git(monorepo, 'add', '.')
+        fixtures.git(monorepo, 'commit', '-m', 'Add monorepo directories')
+        fixtures.git(monorepo, 'config', 'uploadpack.allowFilter', 'true')
+        footprints = checkout_footprint(fixtures, monorepo)
+        open_repository_dialog(driver)
+        driver.click_navigation('gk-repository-dialog [role=tab]', 'Clone')
+        fill('cloneRemote', monorepo.as_uri())
+        fill('cloneFolder', 'sparse-partial-copy')
+        driver.click_scrolled_text(form + ' summary', 'Large repository options', wait_for_ready=True)
+        driver.click_scrolled_text(form + ' input[name=sparseClone]', wait_for_ready=True)
+        driver.script("""const field = document.querySelector('textarea[name=sparseDirectories]');
+          field.value = 'selected';
+          field.dispatchEvent(new Event('input', {bubbles: true}));""")
+        driver.click_scrolled_text(form + ' input[name=deferCloneBlobs]', wait_for_ready=True)
+        driver.click_scrolled_text(form + ' button[type=submit]', 'Clone repository', wait_for_ready=True)
+        sparse_copy = parent / 'sparse-partial-copy'
+        wait_active(sparse_copy)
+        assert (sparse_copy / 'selected' / 'data.txt').read_text() == 'selected\n'
+        assert not (sparse_copy / 'omitted').exists()
+        assert fixtures.git(sparse_copy, 'status', '--porcelain=v1') == ''
+        assert fixtures.git(sparse_copy, 'rev-parse', 'HEAD') == footprints['head']
+        omitted = fixtures.git(monorepo, 'rev-parse', 'HEAD:omitted/data.txt')
+        missing = fixtures.git(sparse_copy, 'rev-list', '--objects', '--missing=print', 'HEAD')
+        assert '?' + omitted in missing.splitlines(), missing
+        assert checkout_footprint(fixtures, monorepo) == footprints
+        report['scenarios'].append('native-manual-clone-sparse-and-partial-before-first-checkout')
         return original, repo_id
     finally:
         hold.unlink(missing_ok=True)

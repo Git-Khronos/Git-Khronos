@@ -62,6 +62,8 @@ fn request(parent: &Path) -> GitLabCloneRequest {
         branch: Some("topic/literal-branch".into()),
         depth: Some(3),
         recurse_submodules: true,
+        sparse_directories: None,
+        defer_blobs: false,
     }
 }
 struct Directory(PathBuf);
@@ -248,6 +250,34 @@ fn gitlab_clone_preview_is_read_only_and_preserves_literal_choices() {
     revalidate_gitlab_clone_with(&mut reads(project()), &plan, &CancellationToken::default())
         .unwrap();
     assert!(!d.0.join("new clone").exists());
+}
+
+#[test]
+fn gitlab_clone_reviews_normalized_sparse_paths_and_refuses_submodule_combination() {
+    let d = Directory::new();
+    let mut request = request(&d.0);
+    request.sparse_directories = Some(vec![" docs/ ".into(), "docs".into()]);
+    request.defer_blobs = true;
+    let mut source = reads(project());
+    let cancellation = CancellationToken::default();
+    let error = prepare_gitlab_clone_with(
+        &mut source,
+        &instance(),
+        &account(),
+        request.clone(),
+        &cancellation,
+    )
+    .unwrap_err();
+    assert_eq!(error.kind, "incompatibleCloneOptions");
+    assert!(source.calls.is_empty());
+
+    request.recurse_submodules = false;
+    let plan =
+        prepare_gitlab_clone_with(&mut source, &instance(), &account(), request, &cancellation)
+            .unwrap();
+    assert_eq!(plan.sparse_directories, Some(vec!["docs".into()]));
+    assert!(plan.defer_blobs);
+    assert!(!Path::new(&plan.destination).exists());
 }
 
 #[test]

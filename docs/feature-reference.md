@@ -321,6 +321,22 @@ says the repository itself was cloned and names its folder; open it and retry
 from the **Submodules** menu. Without the option, initialize each submodule you
 need from that menu (**Initialize**).
 
+In the URL Clone form or after selecting a repository in the GitHub or GitLab catalogue,
+open **Large repository options** to configure the
+first checkout. **Sparse checkout** keeps root files and the selected
+directories (including files immediately inside their ancestors, per Git's
+cone rules). Enter one repository-relative directory per line, or leave the
+list empty for root files only. **Partial clone** defers downloading blobs
+until Git needs their contents. Checking out the whole tree still downloads
+its current blobs; combining the two options also limits that first checkout.
+An unsupported remote can transfer a full pack before Git reports that it
+ignored the filter. In that case Git Khronos stops before checkout, tells you
+where the data remains, and does not open the clone. Missing content can
+require network access later. These options cannot be combined with
+recursive submodule cloning; initialize those you need after cloning. The
+catalogue clone review shows the exact directory selection and whether file
+contents will download as needed.
+
 Opening a bare repository's own folder browses it read-only: history, commit
 details, branches, tags and remotes are shown, while the working directory,
 staging, commits, stashes, pull and checkout are unavailable (a **Bare

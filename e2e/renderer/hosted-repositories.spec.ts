@@ -47,7 +47,8 @@ test.beforeEach(async ({ page }) => {
       } else if (command === 'inspect_hosted_repository') result = { account: fixture.account, repository: { ...fixture.repository, id: fixture.mismatch ? 'replaced-id' : fixture.repository.id } };
       else if (command === 'prepare_hosted_clone') {
         const request = args.request; const token = `owned-clone-${++fixture.next}`;
-        const plan = { account: fixture.account, repository: { id: fixture.repository.id, fullName: fixture.repository.fullName }, transport: request.transport, url: request.transport === 'https' ? fixture.repository.cloneHttps : fixture.repository.cloneSsh, parentPath: request.parentPath, folder: request.folder, destination: request.parentPath + '/' + request.folder, branch: request.branch, depth: request.depth, recurseSubmodules: request.recurseSubmodules };
+        const plan = { account: fixture.account, repository: { id: fixture.repository.id, fullName: fixture.repository.fullName }, transport: request.transport, url: request.transport === 'https' ? fixture.repository.cloneHttps : fixture.repository.cloneSsh, parentPath: request.parentPath, folder: request.folder, destination: request.parentPath + '/' + request.folder, branch: request.branch, depth: request.depth, recurseSubmodules: request.recurseSubmodules,
+          sparseDirectories: request.sparseDirectories, deferBlobs: request.deferBlobs };
         fixture.plans[token] = { contextId: args.contextId, plan: structuredClone(plan) }; result = { token, plan };
       } else if (command === 'discard_hosted_clone_plan') { delete fixture.plans[args.token]; result = true; }
       else if (command === 'execute_hosted_clone') {
@@ -99,6 +100,36 @@ test('selection is freshly inspected and a clone requires a server-held review b
   await expect(dialog).toHaveCount(0);
   const execute = await page.evaluate(() => (window as any).__hostedCatalogue.calls.filter((c: any) => c.command === 'execute_hosted_clone'));
   expect(execute).toHaveLength(1); expect(Object.keys(execute[0].args).sort()).toEqual(['contextId', 'operationId', 'token']);
+});
+
+test('large repository options are reviewed and editing them discards consent', async ({ page }) => {
+  const dialog = await selected(page);
+  const review = dialog.getByRole('region', { name: 'Review hosted clone', exact: true });
+  const prepare = dialog.getByRole('button', { name: 'Review hosted clone', exact: true });
+  const sparse = dialog.getByRole('checkbox', { name: 'Sparse checkout', exact: true });
+  const partial = dialog.getByRole('checkbox', { name: 'Defer downloading file contents', exact: true });
+  const submodules = dialog.getByRole('checkbox', { name: 'Include nested submodules', exact: true });
+  await expect(sparse).toBeHidden();
+  await dialog.getByText('Large repository options', { exact: true }).click();
+  await sparse.check();
+  await partial.check();
+  await submodules.check();
+  await expect(prepare).toBeDisabled();
+  await expect(dialog.getByText('Clone submodules separately when using sparse or partial clone.')).toBeVisible();
+  await submodules.uncheck();
+  await prepare.click();
+  await expect(review).toContainText('Root files only');
+  await expect(review).toContainText('Download as needed (partial clone)');
+  await dialog.getByLabel('Directories', { exact: true }).fill(' src/app \n\n docs');
+  await expect(review).toHaveCount(0);
+  await prepare.click();
+  await expect(review).toBeFocused();
+  await expect(review).toContainText('src/app');
+  const calls = await page.evaluate(() => (window as any).__hostedCatalogue.calls);
+  expect(calls.filter((call: any) => call.command === 'prepare_hosted_clone').map((call: any) => call.args.request))
+    .toMatchObject([{ sparseDirectories: [], deferBlobs: true }, { sparseDirectories: ['src/app', 'docs'], deferBlobs: true }]);
+  expect(calls.filter((call: any) => call.command === 'discard_hosted_clone_plan').map((call: any) => call.args.token)).toEqual(['owned-clone-1']);
+  expect(calls.some((call: any) => call.command === 'execute_hosted_clone')).toBe(false);
 });
 
 test('SSH, branch, shallow depth and nested submodules are explicitly reviewed', async ({ page }) => {

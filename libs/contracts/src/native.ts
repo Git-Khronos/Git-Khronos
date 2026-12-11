@@ -233,8 +233,8 @@ export type GitLabAccount = { origin: string; id: string; login: string }
  * Returned for review, then retained by the native preview registry.
  * Execution must not deserialize a replacement plan from the renderer.
  */
-export type GitLabClonePlan = { account: GitLabAccount; project: GitLabProject; transport: HostedCloneTransport; url: string; parentPath: string; folder: string; destination: string; branch: string | null; depth: number | null; recurseSubmodules: boolean }
-export type GitLabCloneRequest = { projectId: string; fullPath: string; transport: HostedCloneTransport; parentPath: string; folder: string; branch: string | null; depth: number | null; recurseSubmodules: boolean }
+export type GitLabClonePlan = { account: GitLabAccount; project: GitLabProject; transport: HostedCloneTransport; url: string; parentPath: string; folder: string; destination: string; branch: string | null; depth: number | null; recurseSubmodules: boolean; sparseDirectories: string[] | null; deferBlobs: boolean }
+export type GitLabCloneRequest = { projectId: string; fullPath: string; transport: HostedCloneTransport; parentPath: string; folder: string; branch: string | null; depth: number | null; recurseSubmodules: boolean; sparseDirectories: string[] | null; deferBlobs?: boolean }
 export type GitLabConnectRequest = { origin: string; token: string; operationId: string }
 export type GitLabConnection = { connectionId: string; account: GitLabAccount; expiresAtMillis: string; canCreateFork: boolean }
 export type GitLabExecuteCloneRequest = { contextId: string; token: string; operationId: string }
@@ -302,8 +302,8 @@ scope?: string;
 diffText?: string | null }
 export type HistorySearchPage = { entries: FileHistoryEntry[]; cursor: HistoryCursor | null; complete: boolean; scanned: number }
 export type HostedAccount = { host: string; id: string; login: string }
-export type HostedClonePlan = { account: HostedAccount; repository: HostedRepositoryIdentity; transport: HostedCloneTransport; url: string; parentPath: string; folder: string; destination: string; branch: string | null; depth: number | null; recurseSubmodules: boolean }
-export type HostedCloneRequest = { fullName: string; repositoryId: string; accountId: string; transport: HostedCloneTransport; parentPath: string; folder: string; branch: string | null; depth: number | null; recurseSubmodules: boolean }
+export type HostedClonePlan = { account: HostedAccount; repository: HostedRepositoryIdentity; transport: HostedCloneTransport; url: string; parentPath: string; folder: string; destination: string; branch: string | null; depth: number | null; recurseSubmodules: boolean; sparseDirectories: string[] | null; deferBlobs: boolean }
+export type HostedCloneRequest = { fullName: string; repositoryId: string; accountId: string; transport: HostedCloneTransport; parentPath: string; folder: string; branch: string | null; depth: number | null; recurseSubmodules: boolean; sparseDirectories: string[] | null; deferBlobs?: boolean }
 export type HostedCloneTransport = "https" | "ssh"
 export type HostedEntry = { number: string; title: string; state: string; author: string; url: string; branch: string; commitOid: string; body: string;
 /**
@@ -776,7 +776,7 @@ export const dismiss_incoming_repository_link_overflow: (args?: {}) => Promise<I
 export const cancel_git_operation: (args: { operationId: string }) => Promise<boolean> = /* @__PURE__ */ __bindCommand__("cancel_git_operation");
 export const open_repository: (args: { path: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("open_repository");
 export const inspect_saved_checkout_status: (args: { path: string; operationId: string }) => Promise<SavedCheckoutStatus> = /* @__PURE__ */ __bindCommand__("inspect_saved_checkout_status");
-export const clone_repository: (args: { remote: string; parentPath: string; folder: string; branch?: string | null; depth?: number | null; recurseSubmodules?: boolean | null; operationId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("clone_repository");
+export const clone_repository: (args: { remote: string; parentPath: string; folder: string; branch?: string | null; depth?: number | null; recurseSubmodules?: boolean | null; sparseDirectories?: string[] | null; deferBlobs?: boolean | null; operationId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("clone_repository");
 export const initialize_repository: (args: { parentPath: string; folder: string; initialBranch: string; createReadme: boolean }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("initialize_repository");
 export const refresh_repository: (args: { repoId: string; includeInitialFileStatus?: boolean | null }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("refresh_repository");
 export const refresh_repository_status: (args: { repoId: string }) => Promise<RepositoryStatus> = /* @__PURE__ */ __bindCommand__("refresh_repository_status");

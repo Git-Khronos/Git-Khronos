@@ -14,6 +14,13 @@ def gitlab_reviewed_clones(driver, fixtures, original_repository, report):
     token = "owned-api-fixture-token"
     records = gate / "requests.jsonl"
     source = fixtures.repository("gitlab-clone-source", commits=3)
+    for path in ("src/selected.txt", "docs/omitted.txt"):
+        file = source / path
+        file.parent.mkdir()
+        file.write_text(path)
+    fixtures.git(source, "add", "--", "src", "docs")
+    fixtures.git(source, "commit", "-m", "Owned sparse checkout fixture")
+    omitted = fixtures.git(source, "rev-parse", "HEAD:docs/omitted.txt")
     fixtures.git(source, "branch", "topic/reviewed")
     head = fixtures.git(source, "rev-parse", "HEAD")
     source_before = {"refs": fixtures.git(source, "show-ref"),
@@ -49,13 +56,13 @@ def gitlab_reviewed_clones(driver, fixtures, original_repository, report):
             return
         raise AssertionError("Owned GitLab clone refusal unexpectedly succeeded")
 
-    def prepare(connection, folder, transport="https", branch=None, depth=None):
+    def prepare(connection, folder, transport="https", branch=None, depth=None, **options):
         return driver.invoke("prepare_gitlab_clone", request={
             "connectionId": connection["connectionId"], "contextId": context,
             "operationId": str(uuid.uuid4()), "request": {
                 "projectId": "101", "fullPath": "team/subgroup/owned-project", "transport": transport,
                 "parentPath": str(fixtures.root), "folder": folder, "branch": branch, "depth": depth,
-                "recurseSubmodules": False}})
+                "recurseSubmodules": False, **options}})
 
     def execution(preview, selected_context=context):
         return {"contextId": selected_context, "token": preview["token"], "operationId": str(uuid.uuid4())}
@@ -189,6 +196,17 @@ def gitlab_reviewed_clones(driver, fixtures, original_repository, report):
         fixtures.git(checkout, "remote", "set-url", "origin", source.as_uri())
         report["scenarios"].append("native-gitlab-clone-real-verified-https-git-shallow-branch-with-independent-git-credential-and-no-api-header")
 
+        preview = prepare(connection, "gitlab-native-filter-refused", sparseDirectories=[], deferBlobs=True)
+        assert preview["plan"]["sparseDirectories"] == [] and preview["plan"]["deferBlobs"]
+        refuses("execute_gitlab_clone", "partialCloneUnsupported", request=execution(preview))
+        retained = fixtures.root / "gitlab-native-filter-refused"
+        assert (retained / ".git").is_dir() and not (retained / "fixture.txt").exists()
+        refuses("execute_gitlab_clone", "gitlabClonePreview", request=execution(preview))
+        bare = gate / "git-http-root/team/subgroup/owned-project.git"
+        fixtures.git(bare, "config", "uploadpack.allowFilter", "true")
+        fixtures.git(bare, "config", "uploadpack.allowAnySHA1InWant", "true")
+        report["scenarios"].append("native-gitlab-clone-keeps-unchecked-out-repository-if-https-filter-is-refused")
+
         # Drive the same operation through ordinary desktop controls, not Angular
         # state or a renderer-supplied plan. Native IPC and Git remain installed.
         open_ui(driver, original_repository)
@@ -207,11 +225,20 @@ def gitlab_reviewed_clones(driver, fixtures, original_repository, report):
         assert len(controls) == 2
         assert all(14 <= item["width"] <= 20 and 14 <= item["height"] <= 20 and 0 <= item["inset"] < 4 for item in controls), controls
         report["gitlabCloneCheckboxBounds"] = controls
+        panel = "gk-gitlab-clone"
+        driver.click_scrolled_text(panel + " summary", "Large repository options", wait_for_ready=True)
+        driver.click_scrolled_text(panel + " label.check", "Sparse checkout", wait_for_ready=True)
+        driver.click_scrolled_text(panel + " label.check", "Defer downloading file contents", wait_for_ready=True)
+        element = driver.request("POST", driver.path("element"), {"using": "css selector", "value": "#gitlab-clone-sparse"})
+        driver.request("POST", driver.path(f"element/{next(iter(element.values()))}/value"), {"text": "src"})
         button("Review GitLab clone", "gk-gitlab-clone button")
         driver.wait("return !!document.querySelector('gk-gitlab-clone [aria-label=\"Review GitLab clone\"]')")
         assert not (fixtures.root / "gitlab-native-ui").exists()
         review_text = driver.script("return document.querySelector('gk-gitlab-clone [aria-label=\"Review GitLab clone\"]').textContent")
         assert origin in review_text and https in review_text and token not in review_text
+        assert "Sparse checkout" in review_text and "Download as needed (partial clone)" in review_text
+        assert driver.script("""return [...document.querySelectorAll('gk-gitlab-clone .review code')]
+          .some(code => code.textContent === 'src');""")
         driver.screenshot(Path(report["artifactsDirectory"]) / "gitlab-clone-native-review.png")
         button("Clone reviewed GitLab project", "gk-gitlab-clone button")
         driver.wait("return !document.querySelector('gk-repository-dialog')", 60)
@@ -221,10 +248,13 @@ def gitlab_reviewed_clones(driver, fixtures, original_repository, report):
         assert fixtures.git(checkout, "config", "--get", "remote.origin.url") == https
         assert fixtures.git(checkout, "status", "--porcelain") == ""
         assert (checkout / "fixture.txt").read_bytes() == source_before["file"]
+        assert (checkout / "src/selected.txt").read_text() == "src/selected.txt" and not (checkout / "docs").exists()
+        assert fixtures.git(checkout, "config", "--get", "remote.origin.partialclonefilter") == "blob:none"
+        assert f"?{omitted}" in fixtures.git(checkout, "rev-list", "--objects", "--missing=print", "HEAD").splitlines()
         assert token not in (checkout / ".git/config").read_text()
         driver.screenshot(Path(report["artifactsDirectory"]) / "gitlab-clone-native-completed.png")
         fixtures.git(checkout, "remote", "set-url", "origin", source.as_uri())
-        report["scenarios"].append("native-ui-gitlab-fresh-selection-reviewed-https-url-clone-opens-exact-git-history-without-api-credential")
+        report["scenarios"].append("native-ui-gitlab-reviewed-https-sparse-partial-clone-defers-excluded-blob-without-api-credential")
 
         from native_gitlab_ssh_scenarios import gitlab_ssh_clone
         gitlab_ssh_clone(driver, fixtures, original_repository, report, connection,

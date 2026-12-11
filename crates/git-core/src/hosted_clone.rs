@@ -21,6 +21,9 @@ pub struct HostedCloneRequest {
     pub branch: Option<String>,
     pub depth: Option<u32>,
     pub recurse_submodules: bool,
+    pub sparse_directories: Option<Vec<String>>,
+    #[serde(default)]
+    pub defer_blobs: bool,
 }
 
 #[derive(Debug, Clone, Serialize, specta::Type)]
@@ -36,6 +39,8 @@ pub struct HostedClonePlan {
     pub branch: Option<String>,
     pub depth: Option<u32>,
     pub recurse_submodules: bool,
+    pub sparse_directories: Option<Vec<String>>,
+    pub defer_blobs: bool,
 }
 
 fn refused(message: &str) -> AppError {
@@ -108,9 +113,14 @@ fn url(repository: &HostedRepository, transport: HostedCloneTransport) -> Result
     .ok_or_else(|| refused("The provider did not supply the selected clone transport."))
 }
 fn prepare_with(
-    request: HostedCloneRequest,
+    mut request: HostedCloneRequest,
     transport: &mut impl Transport,
 ) -> Result<HostedClonePlan, AppError> {
+    request.sparse_directories = validate_large_clone_options(
+        request.recurse_submodules,
+        request.sparse_directories.as_deref(),
+        request.defer_blobs,
+    )?;
     let (parent_path, target) = destination(
         &request.parent_path,
         &request.folder,
@@ -137,6 +147,8 @@ fn prepare_with(
         branch: request.branch,
         depth: request.depth,
         recurse_submodules: request.recurse_submodules,
+        sparse_directories: request.sparse_directories,
+        defer_blobs: request.defer_blobs,
     })
 }
 fn revalidate_with(plan: &HostedClonePlan, transport: &mut impl Transport) -> Result<(), AppError> {
@@ -174,6 +186,11 @@ pub fn prepare_hosted_clone(
         return Err(operation_cancelled());
     }
     // Reject local input before asking the credential provider for an account.
+    validate_large_clone_options(
+        request.recurse_submodules,
+        request.sparse_directories.as_deref(),
+        request.defer_blobs,
+    )?;
     destination(
         &request.parent_path,
         &request.folder,
@@ -195,13 +212,17 @@ pub fn execute_hosted_clone(
         }
         // Git transport credentials remain managed by the existing authentication
         // bridge, credential helpers and SSH agent, never by a provider token URL.
-        clone_repository_with_submodules(
+        clone_repository_with_options(
             &plan.url,
             Path::new(&plan.parent_path),
             &plan.folder,
-            plan.branch.as_deref(),
-            plan.depth,
-            plan.recurse_submodules,
+            &CloneOptions {
+                branch: plan.branch.as_deref(),
+                depth: plan.depth,
+                recurse_submodules: plan.recurse_submodules,
+                sparse_directories: plan.sparse_directories.as_deref(),
+                defer_blobs: plan.defer_blobs,
+            },
         )
     })
 }
@@ -245,6 +266,8 @@ mod tests {
                 branch: Some("main".into()),
                 depth: Some(2),
                 recurse_submodules: true,
+                sparse_directories: None,
+                defer_blobs: false,
             }
         }
     }
@@ -252,6 +275,24 @@ mod tests {
         fn drop(&mut self) {
             fs::remove_dir_all(&self.root).unwrap();
         }
+    }
+
+    #[test]
+    fn hosted_clone_reviews_normalized_options_and_refuses_incompatible_modes_before_lookup() {
+        let mut fixture = Fixture::new();
+        let mut request = fixture.request();
+        request.sparse_directories = Some(vec![" docs/ ".into(), "docs".into()]);
+        request.defer_blobs = true;
+        let error = prepare_with(request.clone(), &mut fixture).unwrap_err();
+        assert_eq!(error.kind, "incompatibleCloneOptions");
+        assert!(fixture.calls.is_empty());
+        assert!(!fixture.root.join(&request.folder).exists());
+
+        request.recurse_submodules = false;
+        let plan = prepare_with(request, &mut fixture).unwrap();
+        assert_eq!(plan.sparse_directories, Some(vec!["docs".to_owned()]));
+        assert!(plan.defer_blobs);
+        assert!(!Path::new(&plan.destination).exists());
     }
     impl Transport for Fixture {
         fn get(&mut self, endpoint: &str) -> Result<Value, AppError> {

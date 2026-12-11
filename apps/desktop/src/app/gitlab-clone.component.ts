@@ -31,6 +31,10 @@ export class GitLabCloneComponent implements OnDestroy {
   readonly shallow = signal(false);
   readonly depth = signal(1);
   readonly recurse = signal(false);
+  readonly largeOptionsOpen = signal(false);
+  readonly sparse = signal(false);
+  readonly sparseDirectories = signal('');
+  readonly deferBlobs = signal(false);
   readonly busy = signal<Operation['kind'] | null>(null);
   readonly picking = signal(false);
   readonly cancelling = signal(false);
@@ -38,10 +42,12 @@ export class GitLabCloneComponent implements OnDestroy {
   readonly notice = signal('');
   readonly unavailable = computed(() => !!this.busy() || this.picking() || this.git.busy() || this.git.browserPreview());
   readonly selectedUrl = computed(() => this.transport() === 'https' ? this.inspection()?.cloneHttps : this.inspection()?.cloneSsh);
-  readonly ready = computed(() => !!this.inspection() && !!this.selectedUrl() && !!this.parentPath() && !!this.folder().trim()
+  readonly incompatibleOptions = computed(() => this.recurse() && (this.sparse() || this.deferBlobs()));
+  readonly ready = computed(() => !!this.inspection() && !!this.selectedUrl() && !!this.parentPath() && !!this.folder().trim() && !this.incompatibleOptions()
     && (!this.shallow() || Number.isInteger(this.depth()) && this.depth() >= 1 && this.depth() <= 4294967295));
   private readonly binding = computed(() => JSON.stringify([this.connection().connectionId, this.project().id,
-    this.transport(), this.parentPath(), this.folder(), this.branch(), this.shallow(), this.depth(), this.recurse()]));
+    this.transport(), this.parentPath(), this.folder(), this.branch(), this.shallow(), this.depth(), this.recurse(),
+    this.sparse(), this.sparseDirectories(), this.deferBlobs()]));
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
   private readonly options = viewChild<ElementRef<HTMLElement>>('options');
   private readonly review = viewChild<ElementRef<HTMLElement>>('review');
@@ -111,7 +117,9 @@ export class GitLabCloneComponent implements OnDestroy {
     this.invalidate(); const binding = this.binding();
     const request: GitLabCloneRequest = { projectId: selected.project.id, fullPath: selected.project.fullPath,
       transport: this.transport(), parentPath: this.parentPath(), folder: this.folder(), branch: this.branch() || null,
-      depth: this.shallow() ? this.depth() : null, recurseSubmodules: this.recurse() };
+      depth: this.shallow() ? this.depth() : null, recurseSubmodules: this.recurse(),
+      sparseDirectories: this.sparse() ? this.sparseDirectories().split(/\r?\n/).map(path => path.trim()).filter(Boolean) : null,
+      deferBlobs: this.deferBlobs() };
     await this.perform('preparing', async operation => {
       const preview = await ipc.prepare_gitlab_clone({ request: { connectionId: this.connection().connectionId,
         contextId: this.contextId, request, operationId: operation.id } });
@@ -120,7 +128,8 @@ export class GitLabCloneComponent implements OnDestroy {
       if (!/^[a-f0-9]{32}$/.test(preview.token) || !sameAccount(plan.account, selected.account)
         || plan.project.id !== request.projectId || plan.project.fullPath !== request.fullPath || plan.project.url !== selected.project.url
         || plan.transport !== request.transport || plan.url !== this.selectedUrl() || plan.folder !== request.folder
-        || plan.branch !== request.branch || plan.depth !== request.depth || plan.recurseSubmodules !== request.recurseSubmodules) {
+        || plan.branch !== request.branch || plan.depth !== request.depth || plan.recurseSubmodules !== request.recurseSubmodules
+        || (plan.sparseDirectories === null) !== (request.sparseDirectories === null) || plan.deferBlobs !== request.deferBlobs) {
         await this.discard(preview.token); this.inspection.set(null);
         throw Error('The clone review no longer matches the selected project or options. Refresh the selected project before reviewing again.');
       }

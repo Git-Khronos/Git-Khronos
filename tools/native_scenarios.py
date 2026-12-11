@@ -3314,6 +3314,15 @@ def branch_workflow_restart_and_abort(driver, fixtures, original_repository, rep
 
 def hosted_repository_discovery_and_clone(driver, fixtures, original_repository, report):
     source = fixtures.repository('hosted-discovery-source', commits=3)
+    for path in ('src/selected.txt', 'docs/omitted.txt'):
+        file = source / path
+        file.parent.mkdir()
+        file.write_text(path)
+    fixtures.git(source, 'add', '--', 'src', 'docs')
+    fixtures.git(source, 'commit', '-m', 'Owned sparse checkout fixture')
+    fixtures.git(source, 'config', 'uploadpack.allowFilter', 'true')
+    fixtures.git(source, 'config', 'uploadpack.allowAnySHA1InWant', 'true')
+    omitted = fixtures.git(source, 'rev-parse', 'HEAD:docs/omitted.txt')
     fixtures.git(source, 'branch', 'topic/reviewed')
     head = fixtures.git(source, 'rev-parse', 'HEAD')
     before_refs = fixtures.git(source, 'show-ref')
@@ -3337,11 +3346,11 @@ def hosted_repository_discovery_and_clone(driver, fixtures, original_repository,
     def hosted_button(text):
         driver.wait(f"return [...document.querySelectorAll('gk-hosted-repository-browser button')].some(button => button.textContent.trim() === {json.dumps(text)} && !button.matches(':disabled'))")
         driver.click_text('gk-hosted-repository-browser button', text)
-    def prepare(folder, transport='https', depth=None, branch=None):
+    def prepare(folder, transport='https', depth=None, branch=None, **options):
         return driver.invoke('prepare_hosted_clone', contextId=context, operationId=str(uuid.uuid4()), request={
             'fullName': config['repository'], 'repositoryId': '9007199254740993', 'accountId': '501',
             'transport': transport, 'parentPath': str(fixtures.root), 'folder': folder, 'branch': branch,
-            'depth': depth, 'recurseSubmodules': False})
+            'depth': depth, 'recurseSubmodules': False, **options})
     def execute(preview, selected_context=context):
         return driver.invoke('execute_hosted_clone', contextId=selected_context, token=preview['token'], operationId=str(uuid.uuid4()))
     def refuses(preview, kind, selected_context=context):
@@ -3388,6 +3397,16 @@ def hosted_repository_discovery_and_clone(driver, fixtures, original_repository,
         fixtures.git(checkout, 'remote', 'set-url', 'origin', source.as_uri())
         report['scenarios'].append('native-hosted-clone-server-plan-context-binding-ssh-shallow-branch-and-single-use-with-real-git')
 
+        fixtures.git(source, 'config', 'uploadpack.allowFilter', 'false')
+        preview = prepare('hosted-clone-filter-refused', sparseDirectories=[], deferBlobs=True)
+        assert preview['plan']['sparseDirectories'] == [] and preview['plan']['deferBlobs']
+        refuses(preview, 'partialCloneUnsupported')
+        retained = fixtures.root / 'hosted-clone-filter-refused'
+        assert (retained / '.git').is_dir() and not (retained / 'fixture.txt').exists()
+        refuses(preview, 'staleHostedClonePlan')
+        fixtures.git(source, 'config', 'uploadpack.allowFilter', 'true')
+        report['scenarios'].append('native-hosted-clone-keeps-unchecked-out-repository-if-filter-is-refused')
+
         open_ui(driver, original_repository)
         driver.click('[aria-label="New repository tab"]')
         driver.wait("return !!document.querySelector('#repository-tab-clone')?.getClientRects().length")
@@ -3403,8 +3422,17 @@ def hosted_repository_discovery_and_clone(driver, fixtures, original_repository,
         driver.script("const input=document.querySelector('#hosted-parent'); input.value=arguments[0]; input.dispatchEvent(new Event('input',{bubbles:true}));", str(fixtures.root))
         driver.wait(f"return document.querySelector('#hosted-parent')?.value === {json.dumps(str(fixtures.root))}")
         driver.script("const input=document.querySelector('#hosted-folder'); input.value='hosted-clone-ui'; input.dispatchEvent(new Event('input',{bubbles:true}));")
+        clone_panel = 'gk-hosted-repository-browser'
+        driver.click_scrolled_text(clone_panel + ' summary', 'Large repository options', wait_for_ready=True)
+        driver.click_scrolled_text(clone_panel + ' label.check', 'Sparse checkout', wait_for_ready=True)
+        driver.click_scrolled_text(clone_panel + ' label.check', 'Defer downloading file contents', wait_for_ready=True)
+        element = driver.request('POST', driver.path('element'), {'using': 'css selector', 'value': '#hosted-sparse-directories'})
+        driver.request('POST', driver.path(f"element/{next(iter(element.values()))}/value"), {'text': 'src'})
         hosted_button('Review hosted clone')
         driver.wait("return !!document.querySelector('gk-hosted-repository-browser [aria-label=\"Review hosted clone\"]')")
+        assert driver.script("""const review = document.querySelector('gk-hosted-repository-browser [aria-label="Review hosted clone"]');
+            return review.textContent.includes('Sparse checkout') && review.textContent.includes('Download as needed (partial clone)')
+              && [...review.querySelectorAll('code')].some(code => code.textContent === 'src');""")
         assert not (fixtures.root / 'hosted-clone-ui').exists()
         driver.screenshot(Path(report['artifactsDirectory']) / 'hosted-clone-ui-review.png')
         hosted_button('Clone reviewed repository')
@@ -3415,9 +3443,13 @@ def hosted_repository_discovery_and_clone(driver, fixtures, original_repository,
         assert fixtures.git(checkout, 'status', '--porcelain') == ''
         assert (checkout / 'fixture.txt').read_bytes() == before_bytes
         assert not (checkout / '.git/shallow').exists()
+        assert (checkout / 'src/selected.txt').read_text() == 'src/selected.txt'
+        assert not (checkout / 'docs').exists()
+        assert fixtures.git(checkout, 'config', '--get', 'remote.origin.partialclonefilter') == 'blob:none'
+        assert f'?{omitted}' in fixtures.git(checkout, 'rev-list', '--objects', '--missing=print', 'HEAD').splitlines()
         driver.screenshot(Path(report['artifactsDirectory']) / 'hosted-clone-ui-completed.png')
         fixtures.git(checkout, 'remote', 'set-url', 'origin', source.as_uri())
-        report['scenarios'].append('native-ui-hosted-catalogue-reviewed-https-clone-opens-exact-owned-history-and-files')
+        report['scenarios'].append('native-ui-hosted-catalogue-reviewed-https-sparse-partial-clone-defers-excluded-blob')
 
         open_ui(driver, original_repository)
         hold, started = gate / 'hold', gate / 'started'

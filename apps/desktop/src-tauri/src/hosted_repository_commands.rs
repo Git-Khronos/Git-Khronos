@@ -204,6 +204,8 @@ mod tests {
                 branch: None,
                 depth: None,
                 recurse_submodules: false,
+                sparse_directories: None,
+                defer_blobs: false,
             },
         }
     }
