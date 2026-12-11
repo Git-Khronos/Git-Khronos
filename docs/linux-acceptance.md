@@ -6243,3 +6243,21 @@ attempts encountered a stale tooltip selector and an updater trust expectation
 that did not match the archive. The corrected run used the same package and
 declared its existing publisher trust. Build receipt, exact package, and
 reports: `target/local-review/shortcut-registry-13-Nny6Hs/`.
+
+## Keyboard-only Merge Tool text-conflict journey
+
+For [#14](https://github.com/Git-Khronos/Git-Khronos/issues/14), trusted
+Tab and Enter opened the Merge Tool from the owned checkout's conflicted
+file list and selected **Keep both** for the text block. Keyboard editing
+produced a new output. **Save Draft** wrote those bytes and restored focus
+to the exact `output.txt` conflict, with the index checksum, unmerged
+stages, HEAD, refs, and merge state unchanged. Enter reopened the same
+conflict, and a separate **Save Output & Mark Resolved** action staged the
+reviewed bytes. Focus moved to another unresolved conflict, not Continue
+or Abort; HEAD and MERGE_HEAD were still unchanged.
+
+The 16-scenario `conflict-navigation` run and the 17-scenario
+`conflict-draft-copy` run passed in the extracted checksum-pinned archive
+from `05d27421` described above. No app implementation changes were needed.
+The keyboard qualification does not claim screen-reader or other-platform
+coverage. Receipts and reports: `target/local-review/merge-tool-keyboard-14-8MorkU/`.

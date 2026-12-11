@@ -74,6 +74,23 @@ def conflict_reuse_preferences(driver, fixtures, report):
     return repository, repo_id
 
 
+def _focus_with_tab(driver, selector, text=None, limit=90):
+    """Use only a bounded native Tab sequence; retain the visited labels on failure."""
+    focus = """const active = document.activeElement;
+      return { matched: active?.matches(arguments[0])
+        && (arguments[1] === null || active.textContent.trim() === arguments[1]),
+        label: active?.getAttribute('aria-label') || active?.title
+          || active?.textContent.trim().slice(0, 100) };"""
+    labels = []
+    for _ in range(limit):
+        result = driver.script(focus, selector, text)
+        if result['matched']:
+            return result['label']
+        labels.append(result['label'])
+        driver.key('\ue004')
+    raise AssertionError(f'Native Tab did not reach {selector} {text!r}; visited {labels!r}')
+
+
 def conflict_navigation(driver, fixtures, report, *, verify_copy_draft=False):
     from native_acceptance import open_ui
 
@@ -203,7 +220,12 @@ def conflict_navigation(driver, fixtures, report, *, verify_copy_draft=False):
     assert fixtures.git(repository, 'show', ':current.txt') == 'main edit current.txt'
     report['scenarios'].append('native-merge-tool-takes-current-and-stages-exact-resolution')
 
-    driver.click_scrolled_text('[title="Open Merge Tool for output.txt"]', 'output.txt', wait_for_ready=True)
+    output_opener = '[title="Open Merge Tool for output.txt"]'
+    editor = 'gk-conflict-editor'
+    close_editor = editor + ' [aria-label="Close conflict editor"]'
+    _focus_with_tab(driver, output_opener)
+    driver.key('\ue007')
+    driver.wait(f"return document.activeElement?.matches({close_editor!r})")
     driver.wait("return document.querySelector('gk-conflict-editor textarea[aria-label=\"Resolved output for output.txt\"]')?.value.includes('side edit output.txt')")
     draft_before = checkout_footprint(fixtures, repository, ('output.txt',))
     reviewed = driver.invoke('inspect_conflict', repoId=repo_id, path='output.txt')
@@ -217,14 +239,22 @@ def conflict_navigation(driver, fixtures, report, *, verify_copy_draft=False):
     assert checkout_footprint(fixtures, repository, ('output.txt',)) == draft_before
     assert (repository / '.git/MERGE_HEAD').read_bytes() == merge_head
     report['scenarios'].append('native-merge-tool-refuses-to-stage-markers-without-changing-the-file')
-    driver.click_scrolled_text('gk-conflict-editor button', 'Common ancestor', wait_for_ready=True)
+    _focus_with_tab(driver, editor + ' button', 'Common ancestor')
+    driver.key('\ue007')
     driver.wait("""return document.querySelector('gk-conflict-editor .base-preview')?.textContent === 'base output.txt\\n'""")
-    driver.activate_visible_by_key('gk-conflict-editor button[aria-label="Keep both for this block"]')
+    block_action = 'gk-conflict-editor button[aria-label="Keep both for this block"]'
+    _focus_with_tab(driver, block_action)
+    driver.key('\ue007')
     driver.wait("""return document.querySelector('gk-conflict-editor textarea')?.value === 'main edit output.txt\\nside edit output.txt\\n'""")
     assert checkout_footprint(fixtures, repository, ('output.txt',)) == draft_before
     assert (repository / '.git/MERGE_HEAD').read_bytes() == merge_head
     report['scenarios'].append('native-common-ancestor-and-both-block-choice-edit-only-the-draft')
-    driver.script("const textarea=document.querySelector('gk-conflict-editor textarea[aria-label=\"Resolved output for output.txt\"]'); if(!textarea || textarea.readOnly) throw Error('Conflict output is not editable'); textarea.value='manually reconciled output\\n'; textarea.dispatchEvent(new Event('input',{bubbles:true}));")
+    _focus_with_tab(driver, editor + ' textarea[aria-label="Resolved output for output.txt"]')
+    driver.key('a', modifiers=('\ue009',))
+    for character in 'manually reconciled output':
+        driver.key(character)
+    driver.key('\ue007')
+    driver.wait("return document.querySelector('gk-conflict-editor textarea')?.value === 'manually reconciled output\\n'")
     if verify_copy_draft:
         copy_before = checkout_footprint(fixtures, repository, ('output.txt',))
         driver.click_scrolled_text('gk-conflict-editor .merge-output header button', 'Copy draft', wait_for_ready=True)
@@ -246,19 +276,41 @@ def conflict_navigation(driver, fixtures, report, *, verify_copy_draft=False):
         assert (repository / '.git/MERGE_HEAD').read_bytes() == merge_head
         report['scenarios'].append('native-merge-draft-copies-exact-output-without-resolving')
     unmerged = fixtures.git(repository, 'ls-files', '--unmerged', '--', 'output.txt')
-    driver.click_scrolled_text('gk-conflict-editor footer button', 'Save Draft', wait_for_ready=True)
+    _focus_with_tab(driver, editor + ' footer button', 'Save Draft')
+    driver.key('\ue007')
     driver.wait("return !document.querySelector('[aria-label=\"Merge conflict editor\"]')")
     assert (repository / 'output.txt').read_text() == 'manually reconciled output\n'
     assert fixtures.git(repository, 'ls-files', '--unmerged', '--', 'output.txt') == unmerged
     assert (repository / '.git/MERGE_HEAD').read_bytes() == merge_head
+    draft_after = checkout_footprint(fixtures, repository, ('output.txt',))
+    for field in ('head', 'branch', 'references', 'indexSha256', 'configSha256'):
+        assert draft_after[field] == draft_before[field], 'Save Draft changed ' + field
+    driver.wait(f"return document.activeElement?.matches({output_opener!r})")
     report['scenarios'].append('native-merge-tool-saves-draft-without-resolving')
-    driver.click_scrolled_text('[title="Open Merge Tool for output.txt"]', 'output.txt', wait_for_ready=True)
+    driver.key('\ue007')  # Reopen the exact conflict from restored focus, with no pointer.
+    driver.wait(f"return document.activeElement?.matches({close_editor!r})")
     driver.wait("""return document.querySelector('gk-conflict-editor textarea')?.value === 'manually reconciled output\\n'""")
-    driver.click_scrolled_text('gk-conflict-editor footer button', 'Save Output & Mark Resolved', wait_for_ready=True)
+    _focus_with_tab(driver, editor + ' footer button', 'Save Output & Mark Resolved')
+    driver.key('\ue007')
     driver.wait("return !document.querySelector('[aria-label=\"Merge conflict editor\"]')")
     assert (repository / 'output.txt').read_text() == 'manually reconciled output\n'
     assert fixtures.git(repository, 'show', ':output.txt') == 'manually reconciled output'
+    assert not fixtures.git(repository, 'ls-files', '--unmerged', '--', 'output.txt')
+    assert (repository / '.git/MERGE_HEAD').read_bytes() == merge_head
+    assert fixtures.git(repository, 'rev-parse', 'HEAD') == before['head']
+    driver.wait("return document.activeElement?.matches('.conflict-section .open-merge-tool')")
+    remaining = fixtures.git(repository, 'diff', '--name-only', '--diff-filter=U').splitlines()
+    focused_row = driver.script('''return document.activeElement.closest('.file-row')
+      ?.querySelector('.file-name-button')?.title''')
+    assert focused_row in [f'Open Merge Tool for {path}' for path in remaining], focused_row
+    report['mergeToolKeyboard'] = {
+        'draftIndexUnchanged': draft_after['indexSha256'] == draft_before['indexSha256'],
+        'draftReturnedTo': 'output.txt',
+        'resolutionFocus': focused_row,
+        'remainingUnmerged': remaining,
+    }
     report['scenarios'].append('native-merge-tool-saves-edited-output-and-stages-resolution')
+    report['scenarios'].append('native-merge-tool-keyboard-draft-and-separate-stage-with-focus-restoration')
 
     driver.click_scrolled_text('[title="Open Merge Tool for vendor/module"]', 'vendor/module', wait_for_ready=True)
     driver.wait("return document.querySelector('[aria-label=\"Merge conflict editor\"]')?.textContent.includes('Submodule commit conflict')")

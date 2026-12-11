@@ -245,7 +245,7 @@ Packaged conflict-type coverage does not establish keyboard-only entry, side cho
 
 **Acceptance:** Resolve a text conflict from the keyboard, return focus to the owning conflict, and prove saving a draft leaves the index unmerged until a separate reviewed action.
 
-**Evidence:** [git-feature-parity.md · G20](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L271) · **Dependencies:** None.
+**Evidence:** [Packaged keyboard Merge Tool journey](linux-acceptance.md#keyboard-only-merge-tool-text-conflict-journey) · [git-feature-parity.md · G20](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L271) · **Dependencies:** None.
 
 ### GK-B013
 
