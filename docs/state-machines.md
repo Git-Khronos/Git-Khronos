@@ -1573,7 +1573,11 @@ Native operations remain independent of these transient presentation leases.
 Coverage: `deferred-action-scope.spec.ts`, fetch options/result lifecycle,
 worktree move/repair, reference/stash scope and deferred-background journeys.
 Packaged `native_deferred_review_scenarios.py` checks actual fetch/prune/deepen/
-complete and dirty linked-worktree move/repair against independent Git oracles.
+complete and dirty linked-worktree move/repair against independent Git oracles. The
+`stale-worktree-reviews` suite additionally adjudicates a newly occupied
+move destination, a lock acquired during a removal review, and a repair
+whose old registration path becomes occupied again. The refusals preserve
+both checkouts and their registration links.
 Picker interleavings are renderer coverage, not physical directory-picker or
 cross-platform acceptance.
 

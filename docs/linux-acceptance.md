@@ -6350,3 +6350,25 @@ archive, along with 16 focused Rust push checks and 21 authentication
 checks. This is local Git transport and packaged WebKitGTK evidence, not
 private hosted authentication qualification. Package, baseline and
 receipts: `target/local-review/push-reconciliation-19-ZR3Xjt/`.
+
+## Stale worktree move, remove and repair reviews
+
+For [#21](https://github.com/Git-Khronos/Git-Khronos/issues/21), the extracted
+Debian archive from `0ca55857` (SHA-256
+`e2c6dcc48897743d42e107352fdad7640747a186f4aa1f3afd686fdd71f11a4d`)
+passed all three `stale-worktree-reviews` scenarios in packaged WebKitGTK:
+
+- Move refused when a destination became occupied after review. The
+  destination's existing file was untouched.
+- Remove and delete branch refused when Git locked the linked checkout
+  after review. The lock, branch ref and checkout survived, with no
+  recovery capture written.
+- Repair refused when the registered old path was reoccupied after review,
+  even though the moved checkout still existed at the selected actual path.
+
+The tests compared both owned checkouts' refs, tracked and untracked bytes,
+index checksums, and the registration links before and after each refusal.
+These are demonstrated pre-confirmation state changes, not guarantees
+against every concurrent change during a Git command. No shipping app
+change was needed for these cases. Package, receipts and reports:
+`target/local-review/stale-worktree-reviews-21-oGcJQC/`.

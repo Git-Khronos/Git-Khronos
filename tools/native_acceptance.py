@@ -1907,7 +1907,7 @@ def main():
     suites = (
         "smoke", "full", "environment", "performance", "large-repo-performance", "recovery", "integrity-ui", "gitlab", "gitlab-connect", "gitlab-connect-after-smoke",
         "gitlab-connect-refused", "gitlab-fork-ui", "file-tools", "configured-tools", "git-documentation", "file-manager-launch",
-        "worktrees", "setup-keyboard", "remote-reviews", "push-reconciliation", "replay-restart", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
+        "worktrees", "stale-worktree-reviews", "setup-keyboard", "remote-reviews", "push-reconciliation", "replay-restart", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
         "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "workspace-restore", "editor-close", "working-file-editor",
         "workspace-batch", "workspace-overview-parallel", "workspace-clone", "workspace-clone-recipe", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
@@ -2841,6 +2841,9 @@ def main():
             elif args.suite == "watcher-worktree-reopen":
                 from native_watcher_scenarios import watcher_worktree_reopen
                 repository, repo_id = watcher_worktree_reopen(driver, fixtures, report)
+            elif args.suite == "stale-worktree-reviews":
+                from native_worktree_stale_review_scenarios import stale_worktree_reviews
+                repository, repo_id = stale_worktree_reviews(driver, fixtures, report)
             elif args.suite == "replay-restart":
                 from native_replay_restart_scenarios import replay_restart
                 repository, repo_id = replay_restart(driver, fixtures, report)

@@ -315,7 +315,7 @@ Worktree registration and lock coverage does not settle combined operation, coll
 
 **Acceptance:** Swap the registration, path or lock after review on owned checkouts; verify stale commands are refused and both checkouts' refs, bytes and registration survive.
 
-**Evidence:** [git-feature-parity.md · G23](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L274) · **Dependencies:** None.
+**Evidence:** [Packaged stale worktree reviews](linux-acceptance.md#stale-worktree-move-remove-and-repair-reviews) · [git-feature-parity.md · G23](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L274) · **Dependencies:** None.
 
 ### GK-B020
 
