@@ -912,6 +912,34 @@ The full comparison, all raw launch receipts, independent gate
 replay, phase analysis, and package/source digests are retained in
 `target/local-review/wslg-lfs-deferred-eDC5Y7/`.
 
+#### Qualification with the Welcome radial backgrounds package
+
+The original unprofiled WSLg runner compared the pinned baseline
+(`782de013…`) with the opt-in candidate that includes the Welcome
+gradient replacement (`38c4990b…`). The owned WSLg socket was
+`235:12`, distinct from the live display's `40:12`. All 60 launches
+produced valid receipts, with 30 cold restores per package at each
+size, 20k then 100k, 1,000 dirty files, and a 1920 × 1187 CSS viewport
+at 1.3×. The runner returned **exit 0**; independent replay of the
+unrounded p95s confirmed all four gates.
+
+| Commits | First graph frame p95: baseline → candidate | First changed-file frame p95: baseline → candidate |
+|---:|---:|---:|
+| 20,000 | 1,672 → 1,346 ms (−19.5%, pass) | 4,102 → 1,650 ms (−59.8%, pass) |
+| 100,000 | 1,898 → 1,702 ms (−10.3%, pass) | 3,932 → 2,099 ms (−46.6%, pass) |
+
+At 100k, none of the 30 candidate runs spent a second waiting for
+the renderer after native status was ready, or from file DOM to
+its first frame callback. Those waits reached a second in one and
+seven baseline runs respectively. This is measured at callbacks,
+not compositor paint; it compares packages, not the isolated cold
+effect of the Welcome styling or early status alone. The warm
+same-package filter comparison is separate. This checkpoint records
+the passing gate without changing the early-status default.
+
+Comparison, exact archived inputs, raw runs, and independent gate
+and phase replay: `target/local-review/wslg-welcome-gradient-package-fXsKuD/`.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
