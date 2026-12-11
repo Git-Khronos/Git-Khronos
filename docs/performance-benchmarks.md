@@ -981,6 +981,30 @@ HEAD and untracked file without further Git changes.
 Exact archive, replay and acceptance evidence:
 `target/local-review/wslg-early-status-off-on-pfVRia/`.
 
+#### GTK main-loop liveness during a late renderer timer
+
+A separate four-launch pilot on the same extracted package added a
+100 ms GTK main-context heartbeat to the existing native window-map
+probe in two interleaved diagnostic launches. This did not change app
+code, inject input or time compositor paint. The pilot validates clock
+alignment and probe coverage, not a rollout metric.
+
+One probe launch reproduced a **1,189 ms** schedule-to-entry span at
+20k; the graph's independent zero timer waited 587 ms and fired 7 ms
+after the status timer. The native GTK context dispatched all 12
+heartbeat callbacks in the measured status-timer interval, with at
+most 21 ms of overlapping tick lateness. Inside 1,149 ms covered by
+process samples, the WebKit web-process main thread accumulated
+1,147 ms of CPU versus 87 ms on the native app main thread. This rules
+out whole-loop GTK starvation as the sole explanation for that
+recurrence; it does not identify which renderer work occupied the
+thread. Neither probed 100k restore showed the seconds-long stall.
+No profiler was attached for this pilot. A triggered WebKit stack
+capture during a comparable recurrence is the next attribution check.
+
+Probe patch, distinct WSLg socket, exact sampled reports, and clock
+joins: `target/local-review/wslg-native-loop-prepared-cY60Bn/`.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
