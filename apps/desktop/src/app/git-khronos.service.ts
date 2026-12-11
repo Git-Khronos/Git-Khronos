@@ -259,6 +259,7 @@ export interface RepositoryWorkspace {
 }
 
 type SavedRepositoryRestorePhase = 'opening' | 'failed';
+type SavedRepositoryOpenPhase = 'startup-active' | 'workspace-active' | 'deferred-tab';
 const EMPTY_RESTORE_PATHS: ReadonlyMap<string, SavedRepositoryRestorePhase> = new Map();
 
 interface RepositoryRestoration {
@@ -4502,7 +4503,7 @@ export class GitKhronosService implements OnDestroy {
         if (this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight);
         for (const path of ordered) {
           if (!this.ownsRepositoryRestoration(restoration)) return;
-          if (await this.restoreSavedRepository(restoration, path, initialStartup)) break;
+          if (await this.restoreSavedRepository(restoration, path, initialStartup ? 'startup-active' : 'workspace-active')) break;
         }
         if (!this.ownsRepositoryRestoration(restoration)) return;
         this.activity.set('Ready');
@@ -4551,12 +4552,15 @@ export class GitKhronosService implements OnDestroy {
     }, 3_000);
   }
 
-  private async restoreSavedRepository(restoration: RepositoryRestoration, path: string, initialStartup = false): Promise<boolean> {
+  private async restoreSavedRepository(
+    restoration: RepositoryRestoration, path: string, phase: SavedRepositoryOpenPhase = 'deferred-tab',
+  ): Promise<boolean> {
     if (!this.ownsRepositoryRestoration(restoration) || restoration.paths().get(path) !== 'opening') return false;
     if (this.repositories().some(repository => repository.path === path)) {
       this.forgetSavedRepositoryRestorePaths([path]);
       return true;
     }
+    const initialStartup = phase === 'startup-active';
     let snapshot: RepositorySnapshot;
     try {
       if (initialStartup) {
@@ -4564,9 +4568,9 @@ export class GitKhronosService implements OnDestroy {
         performance.clearMarks('gk:startup:repository-open-start');
         performance.mark('gk:startup:repository-open-start');
       }
-      // The first saved checkout already has an owned metadata refresh. Keep
-      // optional executable discovery out of the first graph's open request.
-      snapshot = await ipc.open_repository(initialStartup ? { path, deferLfsAvailability: true } : { path });
+      // The active saved checkout already has an owned metadata refresh,
+      // including on a first visit to a saved workspace.
+      snapshot = await ipc.open_repository(phase === 'deferred-tab' ? { path } : { path, deferLfsAvailability: true });
       if (initialStartup) performance.mark('gk:startup:repository-open-ready');
     } catch {
       if (this.ownsRepositoryRestoration(restoration) && restoration.paths().get(path) === 'opening') {

@@ -58,6 +58,19 @@ describe('deferred restoration of saved repository tabs', () => {
   const saved = () => (JSON.parse(storage.get(WORKSPACES)!) as RepositoryWorkspace[])
     .find(item => item.id === 'saved')?.repositoryPaths;
 
+  it('defers LFS executable discovery only for the active saved open on a first workspace visit', async () => {
+    const service = new GitKhronosService();
+    await service.switchWorkspace('saved');
+    expect(native.open).toHaveBeenNthCalledWith(1, { path: '/a', deferLfsAvailability: true });
+    expect(service.repository()?.path).toBe('/a');
+
+    await service.openRepository('/manual');
+    expect(native.open).toHaveBeenNthCalledWith(2, { path: '/manual' });
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(native.open).toHaveBeenNthCalledWith(3, { path: '/b' });
+    expect(native.open).toHaveBeenNthCalledWith(4, { path: '/c' });
+  });
+
   it('preserves unloaded tabs on disk before the timer even when the visible tabs change', async () => {
     const service = new GitKhronosService();
     await service.switchWorkspace('saved');

@@ -1411,6 +1411,46 @@ destination. No production behavior changed.
 Exact archives, trusted input receipts and clock replay:
 `target/local-review/wslg-history-barrier-91ileC/`.
 
+#### Deferring the LFS lookup on first workspace visit
+
+After replacing the Welcome blur, the same scope-limited PATH diagnostic
+on `38c4990b…` was repeated with six interleaved launches per arm.
+The native open worker median fell from 105 to 44 ms when mounted drive
+entries were omitted for the exact LFS executable lookup. The HEAD frame
+median fell from 243 to 227 ms; this is not a reason to change users'
+PATHs.
+
+An independent eight-launch diagnostic on that archive instead toggled
+only the existing `deferLfsAvailability` argument of the exact destination
+open, without changing PATH. The lookup was verified once during open
+and once later in controls; it ran only later in the deferred arm.
+Median native open worker time was **93 → 32 ms**, trusted input to
+HEAD frame was **226 → 209 ms**, and observation of the exact staged
+and unstaged recaps was **516 → 488 ms**. The frame ranges overlap;
+these diagnostics show a modest median benefit and avoided work on
+the graph's critical path, not a p95 claim.
+
+Inputs and standalone replay:
+`target/local-review/wslg-warm-gradient-lfs-MgQnX3/` and
+`target/local-review/wslg-warm-lfs-deferral-fwwX31/`.
+
+The renderer now uses that native argument for the active saved open on
+a first workspace visit, just as on cold startup. Manual opens and
+secondary saved tabs keep the original policy. In a separate interleaved
+comparison of the unmodified extracted packages (`38c4990b…` and
+`e1fb5ac7…`, six launches per arm), median input-to-HEAD frame fell
+from **244 to 228 ms** (−6.6%; overlapping ranges of 229–273 and
+216–261 ms). The native open worker fell from **102 to 33 ms**.
+Median observation of the exact status recaps was 532 versus 516 ms.
+Audit logs verified no lookup in the candidate's open worker, one in
+metadata hydration, and unchanged checkout state in every launch.
+The targeted renderer tests and packaged first-status and LFS
+snapshot suites passed. These warm results are separate from the
+cold-start rollout gate.
+
+Packaged receipts and replays:
+`target/local-review/wslg-warm-lfs-deferral-package-YaXmGx/`.
+
 ## Switching from history to changed files
 
 A separate warm-switch diagnostic used the same extracted `890ce2ed`
