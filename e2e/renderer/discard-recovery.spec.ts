@@ -89,6 +89,7 @@ test('the row discard action remains focused but announces when Git is busy', { 
   await expect(trash).toBeEnabled();
   await expect(trash).toBeFocused();
   await trash.press('Enter');
+  await expect(review).toHaveAccessibleName(`Discard changes ${path}`);
   await expect(review.getByText(path, { exact: true })).toBeVisible();
   await review.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(trash).toBeFocused();

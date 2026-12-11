@@ -6160,3 +6160,36 @@ checks the two separate Escape/focus transitions, and opens content search
 from the palette. It verifies that typing alone does not display a hit, Enter
 submits the query, the literal match is marked, and clearing restores input
 focus. Both flows leave the repository's HEAD and staging status unchanged.
+
+## Installed Orca daily-driver journey
+
+For [#12](https://github.com/Git-Khronos/Git-Khronos/issues/12), the exact
+local `c9582576` Debian archive
+(`67d86a928132256af8c679fb95ad867342851ae6f722636236d01fb88cfd1a0f`) was
+installed in a disposable Ubuntu 26.04 Xfce/X11 VM. The archived and
+installed executable bytes matched. Orca 50.3 used AT-SPI 2.60.4 and
+WebKitGTK 2.52.6. A guest-only PulseAudio sink recorded synthesized PCM;
+Orca's [debug log](https://orca.gnome.org/debugging) recorded the spoken
+strings, and an independent AT-SPI event listener recorded actual focus.
+This is not a human listening evaluation or WSLg qualification.
+
+Keyboard navigation opened the native chooser, selected an exact named
+folder using its search and Open button, and loaded the owned checkout.
+Orca announced both commit subjects during arrow navigation and named
+the working-directory and file controls. Enter on **Stage alpha-stage.txt**
+staged only those bytes; the second file remained unstaged and both work
+files and HEAD were unchanged. The stage button then disappeared and
+AT-SPI reported no focused control; the user had to resume navigation
+with Tab or Shift+Tab. Staging focus continuity remains unqualified.
+
+Enter on the named discard action for `beta-keep.txt` focused Cancel.
+Orca initially announced the path and Cancel but omitted the operation
+name, including when the review stayed open. Escape returned focus to
+the same discard button and left both working files, exact index bytes,
+HEAD, and recovery captures unchanged. The narrow renderer fix adds the
+existing operation label to the single-file dialog's accessible name;
+it does not change confirmation or the native mutation.
+
+Evidence, including the archive, exact guest install receipt, focus and
+speech reports, and the discarded accessibility-preflight attempts:
+`target/local-review/orca-installed-issue-12-wrm7Ej/`.
