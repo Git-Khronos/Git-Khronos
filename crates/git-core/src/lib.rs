@@ -15658,6 +15658,81 @@ exec "$GIT_KHRONOS_OWNED_SLOW_TRACKED_FILE_REAL_GIT" "$@"
     }
 
     #[test]
+    fn conflict_draft_preserves_unmerged_index_and_refuses_a_stale_review() {
+        let repository = text_conflict_fixture("shared.txt");
+        let file = repository.path.join("shared.txt");
+        let head = repository.git_output(&["rev-parse", "HEAD"]);
+        let merge_head = repository.git_output(&["rev-parse", "MERGE_HEAD"]);
+        let index = fs::read(repository.path.join(".git/index")).unwrap();
+        let first = conflict_details(&repository.path, "shared.txt").unwrap();
+        let draft = format!("Edited draft\n{}", fs::read_to_string(&file).unwrap());
+        resolve_conflict_with_preview(
+            &repository.path,
+            "shared.txt",
+            "draft",
+            Some(&draft),
+            Some(&first.state),
+        )
+        .unwrap();
+        let error = resolve_conflict_with_preview(
+            &repository.path,
+            "shared.txt",
+            "draft",
+            Some("must not replace saved draft\n"),
+            Some(&first.state),
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, "staleConflictPreview");
+        assert_eq!(fs::read_to_string(file).unwrap(), draft);
+        assert_eq!(fs::read(repository.path.join(".git/index")).unwrap(), index);
+        assert_eq!(repository.git_output(&["rev-parse", "HEAD"]), head);
+        assert_eq!(
+            repository.git_output(&["rev-parse", "MERGE_HEAD"]),
+            merge_head
+        );
+    }
+
+    #[test]
+    fn conflict_output_refuses_opening_markers_without_writing_or_staging() {
+        let repository = text_conflict_fixture("shared.txt");
+        let file = repository.path.join("shared.txt");
+        let index_file = repository.path.join(".git/index");
+        let index = fs::read(&index_file).unwrap();
+        let before = fs::read(&file).unwrap();
+        let head = repository.git_output(&["rev-parse", "HEAD"]);
+        let details = conflict_details(&repository.path, "shared.txt").unwrap();
+        let save = |output| {
+            resolve_conflict_with_preview(
+                &repository.path,
+                "shared.txt",
+                "output",
+                Some(output),
+                Some(&details.state),
+            )
+        };
+        assert_eq!(
+            save(std::str::from_utf8(&before).unwrap())
+                .unwrap_err()
+                .kind,
+            "unresolvedConflictMarkers"
+        );
+        assert_eq!(
+            save("edited\r\n<<<<<<<<<\tunfinished\r\n")
+                .unwrap_err()
+                .kind,
+            "unresolvedConflictMarkers"
+        );
+        assert_eq!(fs::read(&file).unwrap(), before);
+        assert_eq!(fs::read(&index_file).unwrap(), index);
+        assert_eq!(repository.git_output(&["rev-parse", "HEAD"]), head);
+
+        let ordinary = "title\n=======\n<<<<<<<literal\n";
+        save(ordinary).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), ordinary);
+        assert_eq!(repository.git_output(&["show", ":shared.txt"]), ordinary);
+    }
+
+    #[test]
     fn conflict_reuse_settings_never_initializes_the_cache_or_changes_the_conflict() {
         let repository = text_conflict_fixture("shared.txt");
         let git_dir = repository.path.join(".git");
@@ -15829,81 +15904,6 @@ exec "$GIT_KHRONOS_OWNED_SLOW_TRACKED_FILE_REAL_GIT" "$@"
     }
 
     #[test]
-    fn conflict_draft_preserves_unmerged_index_and_refuses_a_stale_review() {
-        let repository = text_conflict_fixture("shared.txt");
-        let file = repository.path.join("shared.txt");
-        let head = repository.git_output(&["rev-parse", "HEAD"]);
-        let merge_head = repository.git_output(&["rev-parse", "MERGE_HEAD"]);
-        let index = fs::read(repository.path.join(".git/index")).unwrap();
-        let first = conflict_details(&repository.path, "shared.txt").unwrap();
-        let draft = format!("Edited draft\n{}", fs::read_to_string(&file).unwrap());
-        resolve_conflict_with_preview(
-            &repository.path,
-            "shared.txt",
-            "draft",
-            Some(&draft),
-            Some(&first.state),
-        )
-        .unwrap();
-        let error = resolve_conflict_with_preview(
-            &repository.path,
-            "shared.txt",
-            "draft",
-            Some("must not replace saved draft\n"),
-            Some(&first.state),
-        )
-        .unwrap_err();
-        assert_eq!(error.kind, "staleConflictPreview");
-        assert_eq!(fs::read_to_string(file).unwrap(), draft);
-        assert_eq!(fs::read(repository.path.join(".git/index")).unwrap(), index);
-        assert_eq!(repository.git_output(&["rev-parse", "HEAD"]), head);
-        assert_eq!(
-            repository.git_output(&["rev-parse", "MERGE_HEAD"]),
-            merge_head
-        );
-    }
-
-    #[test]
-    fn conflict_output_refuses_opening_markers_without_writing_or_staging() {
-        let repository = text_conflict_fixture("shared.txt");
-        let file = repository.path.join("shared.txt");
-        let index_file = repository.path.join(".git/index");
-        let index = fs::read(&index_file).unwrap();
-        let before = fs::read(&file).unwrap();
-        let head = repository.git_output(&["rev-parse", "HEAD"]);
-        let details = conflict_details(&repository.path, "shared.txt").unwrap();
-        let save = |output| {
-            resolve_conflict_with_preview(
-                &repository.path,
-                "shared.txt",
-                "output",
-                Some(output),
-                Some(&details.state),
-            )
-        };
-        assert_eq!(
-            save(std::str::from_utf8(&before).unwrap())
-                .unwrap_err()
-                .kind,
-            "unresolvedConflictMarkers"
-        );
-        assert_eq!(
-            save("edited\r\n<<<<<<<<<\tunfinished\r\n")
-                .unwrap_err()
-                .kind,
-            "unresolvedConflictMarkers"
-        );
-        assert_eq!(fs::read(&file).unwrap(), before);
-        assert_eq!(fs::read(&index_file).unwrap(), index);
-        assert_eq!(repository.git_output(&["rev-parse", "HEAD"]), head);
-
-        let ordinary = "title\n=======\n<<<<<<<literal\n";
-        save(ordinary).unwrap();
-        assert_eq!(fs::read_to_string(&file).unwrap(), ordinary);
-        assert_eq!(repository.git_output(&["show", ":shared.txt"]), ordinary);
-    }
-
-    #[test]
     fn conflict_missing_side_accepts_deletion_or_explicit_empty_file() {
         for resolution in ["incoming", "output"] {
             let repository = TestRepository::new();
@@ -16051,82 +16051,6 @@ exec "$GIT_KHRONOS_OWNED_SLOW_TRACKED_FILE_REAL_GIT" "$@"
     }
 
     #[test]
-    fn initializes_and_clones_repositories_into_validated_destinations() {
-        let source = TestRepository::new();
-        source.write("seed.txt", "seed\n");
-        stage_all(&source.path).expect("stage seed");
-        commit(&source.path, "Seed").expect("commit seed");
-        let parent = std::env::temp_dir().join(format!(
-            "git-khronos-destination-{}-{}",
-            std::process::id(),
-            TEST_ID.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir_all(&parent).expect("create destination parent");
-
-        let initialized = initialize_repository(&parent, "new-grove", "trunk", true)
-            .expect("initialize repository");
-        let initialized_snapshot = snapshot(&initialized).expect("read initialized repository");
-        assert_eq!(initialized_snapshot.status.branch.as_deref(), Some("trunk"));
-        assert!(initialized.join("README.md").is_file());
-
-        let source_text = source.path.to_string_lossy().into_owned();
-        let cloned = clone_repository(&source_text, &parent, "cloned-grove", None, Some(1))
-            .expect("clone repository");
-        assert_eq!(snapshot(&cloned).expect("read clone").commits.len(), 1);
-        let invalid = initialize_repository(&parent, "../escape", "main", false)
-            .expect_err("reject a path-like folder name");
-        assert_eq!(invalid.kind, "invalidFolderName");
-
-        fs::remove_dir_all(parent).expect("remove destination parent");
-    }
-
-    #[test]
-    fn ordinary_fetch_keeps_local_tags_and_stale_tracking_refs() {
-        let repository = TestRepository::new();
-        repository.git(&["commit", "--allow-empty", "-m", "Local seed"]);
-        for name in ["origin", "upstream"] {
-            let remote = repository.path.join(".git").join(format!("{name}.git"));
-            let url = remote.to_str().unwrap();
-            repository.git(&["init", "--bare", url]);
-            repository.git(&["remote", "add", name, url]);
-            repository.git(&["push", name, "HEAD:refs/heads/main"]);
-            repository.git(&["update-ref", &format!("refs/remotes/{name}/gone"), "HEAD"]);
-        }
-        repository.git(&["tag", "-a", "unpublished", "-m", "Only local"]);
-        repository.git(&["config", "fetch.pruneTags", "true"]);
-        repository.git(&["config", "remote.origin.prune", "true"]);
-        repository.git(&["config", "remote.upstream.pruneTags", "true"]);
-        let retained = repository.git_output(&[
-            "for-each-ref",
-            "--format=%(refname) %(objectname)",
-            "refs/tags",
-            "refs/remotes/origin/gone",
-            "refs/remotes/upstream/gone",
-        ]);
-        let config = fs::read(repository.path.join(".git/config")).unwrap();
-
-        for remote in [Some("origin"), None] {
-            match remote {
-                Some(remote) => fetch_remote(&repository.path, remote),
-                None => fetch(&repository.path),
-            }
-            .unwrap();
-            let actual = repository.git_output(&[
-                "for-each-ref",
-                "--format=%(refname) %(objectname)",
-                "refs/tags",
-                "refs/remotes/origin/gone",
-                "refs/remotes/upstream/gone",
-            ]);
-            assert_eq!(actual, retained, "Fetch for {remote:?} must not prune refs");
-        }
-        assert_eq!(
-            fs::read(repository.path.join(".git/config")).unwrap(),
-            config
-        );
-    }
-
-    #[test]
     fn monorepo_clone_combines_sparse_checkout_and_on_demand_blobs() {
         let origin = TestRepository::new();
         for file in [
@@ -16243,6 +16167,82 @@ exec "$GIT_KHRONOS_OWNED_SLOW_TRACKED_FILE_REAL_GIT" "$@"
                 .unwrap()
                 .stdout
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn initializes_and_clones_repositories_into_validated_destinations() {
+        let source = TestRepository::new();
+        source.write("seed.txt", "seed\n");
+        stage_all(&source.path).expect("stage seed");
+        commit(&source.path, "Seed").expect("commit seed");
+        let parent = std::env::temp_dir().join(format!(
+            "git-khronos-destination-{}-{}",
+            std::process::id(),
+            TEST_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(&parent).expect("create destination parent");
+
+        let initialized = initialize_repository(&parent, "new-grove", "trunk", true)
+            .expect("initialize repository");
+        let initialized_snapshot = snapshot(&initialized).expect("read initialized repository");
+        assert_eq!(initialized_snapshot.status.branch.as_deref(), Some("trunk"));
+        assert!(initialized.join("README.md").is_file());
+
+        let source_text = source.path.to_string_lossy().into_owned();
+        let cloned = clone_repository(&source_text, &parent, "cloned-grove", None, Some(1))
+            .expect("clone repository");
+        assert_eq!(snapshot(&cloned).expect("read clone").commits.len(), 1);
+        let invalid = initialize_repository(&parent, "../escape", "main", false)
+            .expect_err("reject a path-like folder name");
+        assert_eq!(invalid.kind, "invalidFolderName");
+
+        fs::remove_dir_all(parent).expect("remove destination parent");
+    }
+
+    #[test]
+    fn ordinary_fetch_keeps_local_tags_and_stale_tracking_refs() {
+        let repository = TestRepository::new();
+        repository.git(&["commit", "--allow-empty", "-m", "Local seed"]);
+        for name in ["origin", "upstream"] {
+            let remote = repository.path.join(".git").join(format!("{name}.git"));
+            let url = remote.to_str().unwrap();
+            repository.git(&["init", "--bare", url]);
+            repository.git(&["remote", "add", name, url]);
+            repository.git(&["push", name, "HEAD:refs/heads/main"]);
+            repository.git(&["update-ref", &format!("refs/remotes/{name}/gone"), "HEAD"]);
+        }
+        repository.git(&["tag", "-a", "unpublished", "-m", "Only local"]);
+        repository.git(&["config", "fetch.pruneTags", "true"]);
+        repository.git(&["config", "remote.origin.prune", "true"]);
+        repository.git(&["config", "remote.upstream.pruneTags", "true"]);
+        let retained = repository.git_output(&[
+            "for-each-ref",
+            "--format=%(refname) %(objectname)",
+            "refs/tags",
+            "refs/remotes/origin/gone",
+            "refs/remotes/upstream/gone",
+        ]);
+        let config = fs::read(repository.path.join(".git/config")).unwrap();
+
+        for remote in [Some("origin"), None] {
+            match remote {
+                Some(remote) => fetch_remote(&repository.path, remote),
+                None => fetch(&repository.path),
+            }
+            .unwrap();
+            let actual = repository.git_output(&[
+                "for-each-ref",
+                "--format=%(refname) %(objectname)",
+                "refs/tags",
+                "refs/remotes/origin/gone",
+                "refs/remotes/upstream/gone",
+            ]);
+            assert_eq!(actual, retained, "Fetch for {remote:?} must not prune refs");
+        }
+        assert_eq!(
+            fs::read(repository.path.join(".git/config")).unwrap(),
+            config
         );
     }
 
