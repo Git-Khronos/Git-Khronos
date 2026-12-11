@@ -1257,6 +1257,44 @@ was not rollout qualification.
 Exact archive, source receipt, computed-style checks and timing replay:
 `target/local-review/wslg-graph-content-skip-jOiyKm/`.
 
+#### Attempting to skip offscreen rows only
+
+A separate preflight on `057abf8a…` set `content-visibility:auto`
+on all commit rows. Before the first graph frame, the browser reported
+the content of all 32 initially mounted rows as skipped, including 25
+rows that intersected the viewport. The visible row content was no
+longer reported as skipped in the later sample. This transient finding
+does not measure a blank painted frame, but does not support using the
+blanket override as an overscan-only optimization. No timing cohort ran
+for that variant.
+
+A fixture-only scope instead applied the override beginning with the
+29th mounted row at scroll position zero. Four preflight launches verified
+the intended computed values, unchanged row IDs, geometry, outer scroll
+extent and viewport, and no skipped in-viewport content. WebKit reported
+four offscreen rows skipped at the first observation and twelve later.
+The first complete four-launch timing block did not help the 100k
+graph DOM-to-frame gap (median block difference **+28.5 ms**). The
+following block and a fresh block were stopped when branch highlight
+state appeared, so there is no complete comparison. The fixed row
+ordinal was diagnostic only; it is not safe for a recycled viewport.
+
+A separate preflight put the same transparent pointer shield in both
+arms to prevent incidental hover. One 100k restore reached graph DOM and
+native status finished (~164 ms in the native interval), but the native
+harness timed out before it could verify the first changed-file list.
+That run had no process or stack recording and no final renderer
+milestones for 100k, so it cannot distinguish renderer scheduling,
+automation failure, or another cause. The shielded cohort is invalid;
+do not include it in any latency estimate or ship the shield. The next
+post-native recurrence should be captured without the override, using
+the already-armed CPU and frame clocks.
+
+Pinned archives, style receipts, partial timing and timeout logs:
+`target/local-review/wslg-graph-overscan-auto-OxH15n/`,
+`target/local-review/wslg-graph-offscreen-auto-Yi3QCa/`, and
+`target/local-review/wslg-graph-offscreen-neutral-dk23sA/`.
+
 #### Timing the native system-info command
 
 Eight unprofiled cold launches per fixture size used a checksum-pinned
