@@ -1007,6 +1007,19 @@ not to change the highlight setting or remove visual cues. Exact
 package/source digests, trusted input receipts and individual gaps:
 `target/local-review/graph-wheel-current-46RLyb/`.
 
+A further diagnostic kept ancestry highlighting off and varied only
+the hover-only saturation of the author marker on unselected rows.
+On the same archive the computed filter changed from `saturate(1.08)`
+to `none`; nonhovered unselected markers stayed unfiltered and
+visible selected markers retained their filter. The median worst
+callback gaps were 52 → 44 ms over rows and 52 → 40 ms at the edge,
+with eight bursts per arm per position. The row median improved in
+one adjacent block and not in the other, and the negative control
+at the edge moved at least as much. This does not isolate a
+row-hover-filter benefit. No production styling changed.
+Computed styles and trusted-input timing receipts:
+`target/local-review/graph-wheel-hover-filter-3C54UA/`.
+
 ## Switching from history to changed files
 
 A separate warm-switch diagnostic used the same extracted `890ce2ed`
