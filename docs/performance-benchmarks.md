@@ -802,6 +802,42 @@ a separate issue.
 Package and source receipts, focused behavior checks and qualification
 inputs: `target/local-review/wslg-lfs-deferred-eDC5Y7/`.
 
+#### Qualification with deferred LFS availability
+
+The original unprofiled, interleaved WSLg protocol compared the pinned
+baseline (`782de013…`) with the deferred-LFS package (`dd5dc4bd…`).
+All 60 launches produced valid reports, 30 per package at each size,
+with 20k then 100k commits, 1,000 dirty files, and a 1920 × 1187 CSS
+viewport at 1.3×. The owned WSLg socket was `235:12`, distinct from
+the live display's `40:12`. These are frame callbacks, not compositor
+paint. This compares two packages, not the isolated effect of LFS
+deferral.
+
+| Commits | First graph frame p95: baseline → candidate | First changed-file frame p95: baseline → candidate |
+|---:|---:|---:|
+| 20,000 | 2,576 → 2,632 ms (+2.2%, pass) | 3,458 → 3,211 ms (−7.1%, fail) |
+| 100,000 | 2,813 → 2,504 ms (−11.0%, pass) | 6,245 → 2,913 ms (−53.4%, pass) |
+
+The gate still requires at least a 25% first-file p95 reduction
+and no more than a 5% graph p95 increase at **both** sizes. The
+runner returned exit 3; early status remains off by default.
+
+Candidate native repository-open workers were 35 ms median and
+53 ms p95 at 100k (36 ms median and 66 ms p95 at 20k). The baseline
+did not emit the native-open clock. In the two slowest 20k candidate
+file launches, the native open workers took 52 and 47 ms, and the
+status command took 86 and 55 ms. In those same launches, status
+dispatch occurred 657 and 281 ms **after** the graph callback.
+Native-ready to renderer continuation took 69 and 6 ms. These
+per-launch observations point to delay before dispatch, not another
+seconds-long post-native status stall. The trigger for the late
+dispatch is not yet isolated. Do not add phase quantiles together
+or assume that reordering a timer is the fix.
+
+The full comparison, all raw launch receipts, independent gate
+replay, phase analysis, and package/source digests are retained in
+`target/local-review/wslg-lfs-deferred-eDC5Y7/`.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
