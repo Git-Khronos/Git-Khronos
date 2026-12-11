@@ -1544,11 +1544,34 @@ size, with early status off. Times are from the relaunch request:
 At 100k the graph callback was later in both blocks (+65 and +36 ms);
 the first-file callback was also later (+71 and +79 ms). Subtracting
 window map did not change those directions. This small, instrumented
-comparison does not attribute the delay or establish a WSLg regression,
-but it does not clear the timing concern. A fresh comparison without
-the pixel sampler and, separately, original-protocol testing on owned
-WSLg are still needed before closing #5. See `normal-comparison.json`
-and `replay-normal-comparison.sh` in the same evidence directory.
+comparison does not attribute the delay or establish a WSLg regression.
+See `normal-comparison.json` and `replay-normal-comparison.sh` in the same
+evidence directory.
+
+A fresh private-Xvfb replay used the exact same archives and observer but
+removed framebuffer sampling. It ran 100k first, in four balanced blocks
+(eight launches per archive), then 20k in two blocks (four per archive).
+The prior 100k signal did **not** reproduce. Graph medians were 722 → 702 ms
+(ranges 644–784 / 637–750); first-file medians were 866 → 849 ms
+(772–940 / 764–898). After subtracting window map, medians were 562 →
+558 ms for graph and 710 → 703 ms for files. In both launch and map
+coordinates, the block differences crossed zero. At 20k, graph medians
+were 693 → 674 ms and first-file medians 847 → 828 ms, also with
+opposite directions in the two launch-relative blocks. The pixel sampler
+was not the only difference between the two cohorts: the order and sample
+counts changed. These diagnostics neither identify a cause for the initial
+slowdown nor establish a speedup or clear the WSLg gate. Exact pinned
+packages, phase review and replay:
+`target/local-review/cold-feedback-no-pixels-xysRKC/`.
+
+Separately, with permission to use the current WSLg display, an extracted
+candidate with a private app profile and D-Bus exercised the unavailable-path
+flow in an owned checkout. Trusted Enter opened the overview, Escape returned
+focus, and retry after the directory returned loaded the exact checkout
+without writes. An earlier WebDriver click did not open the overview on that
+display; pointer delivery was not verified there. The Wayland keyboard
+check was functional only, not a timing or presentation measurement.
+Original-protocol testing on owned WSLg is still needed before closing #5.
 
 #### Timing the native system-info command
 
