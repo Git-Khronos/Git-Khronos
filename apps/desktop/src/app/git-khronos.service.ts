@@ -556,6 +556,7 @@ export class GitKhronosService implements OnDestroy {
         repositoryFileCreationAvailable: false,
         repositoryFileMoveAvailable: false,
         stashHunkAvailable: false,
+        hostedSuggestionLocalAvailable: false,
         experimentalEarlyStatus: false,
       });
       const activeWorkspace = this.activeWorkspace();

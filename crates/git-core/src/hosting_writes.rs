@@ -2,6 +2,7 @@
 //! Only documented REST endpoints are used. Never retry a dispatched write.
 use super::*;
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::io::{Seek, SeekFrom};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
@@ -43,6 +44,14 @@ impl HostedMergeMethod {
         }
     }
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HostedCommentAnchor {
+    pub line: u32,
+    pub side: hosting::HostedCommentSide,
+    pub start_line: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum HostedWriteRequest {
@@ -64,6 +73,40 @@ pub enum HostedWriteRequest {
         event: HostedReviewEvent,
         body: String,
     },
+    Reply {
+        number: u32,
+        #[serde(rename = "expectedHeadOid")]
+        expected_head_oid: String,
+        #[serde(rename = "expectedAccountId")]
+        expected_account_id: String,
+        #[serde(rename = "commentId")]
+        comment_id: String,
+        body: String,
+    },
+    ThreadState {
+        number: u32,
+        #[serde(rename = "expectedHeadOid")]
+        expected_head_oid: String,
+        #[serde(rename = "viewerId")]
+        viewer_id: String,
+        #[serde(rename = "threadId")]
+        thread_id: String,
+        resolve: bool,
+    },
+    FileComment {
+        number: u32,
+        #[serde(rename = "expectedHeadOid")]
+        expected_head_oid: String,
+        #[serde(rename = "filesPage")]
+        files_page: u32,
+        path: String,
+        #[serde(rename = "expectedBlobOid")]
+        expected_blob_oid: String,
+        line: Option<HostedCommentAnchor>,
+        #[serde(default)]
+        suggestion: bool,
+        body: String,
+    },
     Merge {
         number: u32,
         #[serde(rename = "expectedHeadOid")]
@@ -83,7 +126,22 @@ pub struct HostedWritePlan {
     pub head_oid: String,
     pub base_oid: String,
     pub base_branch: String,
+    pub reply_target: Option<HostedReplyTarget>,
+    pub thread_target: Option<hosting_threads::HostedThreadSummary>,
+    pub line_excerpt: Option<String>,
+    #[serde(skip)]
+    #[specta(skip)]
+    pub line_patch_fingerprint: Option<String>,
     pub request: HostedWriteRequest,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HostedReplyTarget {
+    pub author: String,
+    pub path: String,
+    pub body: String,
+    pub updated_at: String,
 }
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -111,6 +169,20 @@ fn uncertain() -> AppError {
         ),
     )
 }
+
+pub(super) fn positive_id(value: &str) -> bool {
+    value
+        .parse::<u64>()
+        .is_ok_and(|id| id > 0 && id.to_string() == value)
+}
+
+pub(super) fn matches_comment_pull(value: &Value, repository: &str, number: u32) -> bool {
+    value["pull_request_url"].as_str().is_some_and(|url| {
+        url.eq_ignore_ascii_case(&format!(
+            "https://api.github.com/repos/{repository}/pulls/{number}"
+        ))
+    })
+}
 fn oid(value: &Value) -> Result<String, AppError> {
     let oid = value.as_str().unwrap_or_default();
     validate_commit_oid(oid)
@@ -127,6 +199,27 @@ fn text(value: &Value, key: &str) -> String {
 fn body_valid(body: &str) -> bool {
     body.chars().count() <= 65_536 && !body.contains('\0')
 }
+pub(super) const SUGGESTION_PREFIX: &str = "```suggestion\n";
+pub(super) const SUGGESTION_SUFFIX: &str = "\n```";
+
+fn file_comment_body(body: &str, suggestion: bool) -> Cow<'_, str> {
+    if suggestion {
+        Cow::Owned(format!("{SUGGESTION_PREFIX}{body}{SUGGESTION_SUFFIX}"))
+    } else {
+        Cow::Borrowed(body)
+    }
+}
+
+pub(super) fn suggestion_valid(body: &str) -> bool {
+    body.chars().count() <= 65_536 - SUGGESTION_PREFIX.len() - SUGGESTION_SUFFIX.len()
+        && !body
+            .chars()
+            .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\t'))
+        && !body
+            .lines()
+            .any(|line| line.trim_start_matches([' ', '\t']).starts_with("```"))
+}
+
 fn title_valid(title: &str, required: bool) -> bool {
     (!required || !title.trim().is_empty())
         && title.chars().count() <= 256
@@ -169,6 +262,76 @@ fn validate(path: &Path, request: &HostedWriteRequest) -> Result<(), AppError> {
             }
             validate_commit_oid(expected_head_oid)?;
         }
+        HostedWriteRequest::Reply {
+            number,
+            expected_head_oid,
+            expected_account_id,
+            comment_id,
+            body,
+        } => {
+            if *number == 0
+                || !positive_id(expected_account_id)
+                || !positive_id(comment_id)
+                || !body_valid(body)
+                || body.trim().is_empty()
+            {
+                return Err(refused(
+                    "Select a top-level review comment and enter reply text.",
+                ));
+            }
+            validate_commit_oid(expected_head_oid)?;
+        }
+        HostedWriteRequest::FileComment {
+            number,
+            expected_head_oid,
+            files_page,
+            path,
+            expected_blob_oid,
+            line,
+            suggestion,
+            body,
+        } => {
+            if *number == 0
+                || !(1..=hosting::MAX_CHANGED_FILE_PAGE).contains(files_page)
+                || !hosting::file_comment_path_valid(path)
+                || line.is_some_and(|anchor| {
+                    anchor.line == 0
+                        || anchor.start_line.is_some_and(|start| {
+                            start == 0 || start >= anchor.line || anchor.line - start >= 100
+                        })
+                })
+                || !body_valid(body)
+                || body.trim().is_empty()
+            {
+                return Err(refused("Select a changed file and enter comment text."));
+            }
+            validate_commit_oid(expected_head_oid)?;
+            validate_commit_oid(expected_blob_oid)?;
+            if *suggestion
+                && (!line.is_some_and(|anchor| anchor.side == hosting::HostedCommentSide::Right)
+                    || !suggestion_valid(body))
+            {
+                return Err(refused(
+                    "Suggestions require added lines and replacement text without a Markdown fence.",
+                ));
+            }
+        }
+        HostedWriteRequest::ThreadState {
+            number,
+            expected_head_oid,
+            viewer_id,
+            thread_id,
+            ..
+        } => {
+            if *number == 0
+                || *number > i32::MAX as u32
+                || !hosting_threads::valid_node_id(viewer_id)
+                || !hosting_threads::valid_node_id(thread_id)
+            {
+                return Err(refused("Select a valid GitHub conversation."));
+            }
+            validate_commit_oid(expected_head_oid)?;
+        }
         HostedWriteRequest::Merge {
             number,
             expected_head_oid,
@@ -198,6 +361,9 @@ pub(crate) fn encode_segment(value: &str) -> String {
 }
 pub(crate) trait Transport {
     fn get(&mut self, endpoint: &str) -> Result<Value, AppError>;
+    fn query_graphql(&mut self, _payload: &Value) -> Result<Value, AppError> {
+        Err(refused("GitHub conversation queries are unavailable."))
+    }
     fn write(
         &mut self,
         method: &'static str,
@@ -270,10 +436,22 @@ impl<'a> CliTransport<'a> {
             .env_remove("GITHUB_TOKEN");
         command
     }
+
+    pub(crate) fn read_graphql(&self, payload: &Value) -> Result<Value, AppError> {
+        let mut input = PrivatePayload::new(payload)?;
+        let mut command = self.command("POST", "graphql");
+        command
+            .args(["--input", "-"])
+            .stdin(Stdio::from(input.reader()?));
+        hosting::request_command(command, self.cancellation)
+    }
 }
 impl Transport for CliTransport<'_> {
     fn get(&mut self, endpoint: &str) -> Result<Value, AppError> {
         hosting::request_command(self.command("GET", endpoint), self.cancellation)
+    }
+    fn query_graphql(&mut self, payload: &Value) -> Result<Value, AppError> {
+        self.read_graphql(payload)
     }
     fn write(
         &mut self,
@@ -446,6 +624,10 @@ fn prepare_with(
             "The authenticated GitHub account could not be identified.",
         ));
     }
+    let mut reply_target = None;
+    let mut thread_target = None;
+    let mut line_excerpt = None;
+    let mut line_patch_fingerprint = None;
     let (source_repository, head_oid, base_oid, base_branch) = match &request {
         HostedWriteRequest::CreatePull {
             head_remote,
@@ -467,7 +649,65 @@ fn prepare_with(
             let base = branch_oid(transport, &repository, base_branch)?;
             (Some(source), head, base, base_branch.clone())
         }
+        HostedWriteRequest::ThreadState {
+            number,
+            expected_head_oid,
+            viewer_id,
+            thread_id,
+            resolve,
+        } => {
+            let payload = json!({"query": hosting_threads::THREAD_TARGET_QUERY, "variables": {"id": thread_id}});
+            let value = transport.query_graphql(&payload).map_err(|error| {
+                if error.kind == "operationCancelled" { error } else {
+                    refused("The conversation could not be verified. Reload it before preparing another request.")
+                }
+            })?;
+            let data = hosting_threads::graphql_data(&value).map_err(|_| stale())?;
+            let node = &data["node"];
+            let pull = &node["pullRequest"];
+            if data["viewer"]["id"].as_str() != Some(viewer_id)
+                || node["id"].as_str() != Some(thread_id)
+                || pull["number"].as_u64() != Some(u64::from(*number))
+                || pull["headRefOid"].as_str() != Some(expected_head_oid)
+                || !text(&pull["repository"], "nameWithOwner").eq_ignore_ascii_case(&repository)
+            {
+                return Err(refused(
+                    "The account, pull request or conversation changed. Reload the conversation.",
+                ));
+            }
+            let target =
+                hosting_threads::thread_summary(&repository, *number, node).map_err(|_| stale())?;
+            if target.resolved == *resolve || !target.can_change_state {
+                return Err(refused(
+                    "The conversation state or your permission changed. Reload the conversation.",
+                ));
+            }
+            let base_branch = text(pull, "baseRefName");
+            if base_branch.is_empty()
+                || base_branch.len() > 1024
+                || base_branch.chars().any(char::is_control)
+            {
+                return Err(stale());
+            }
+            thread_target = Some(target);
+            (
+                None,
+                expected_head_oid.clone(),
+                oid(&pull["baseRefOid"])?,
+                base_branch,
+            )
+        }
         HostedWriteRequest::Review {
+            number,
+            expected_head_oid,
+            ..
+        }
+        | HostedWriteRequest::Reply {
+            number,
+            expected_head_oid,
+            ..
+        }
+        | HostedWriteRequest::FileComment {
             number,
             expected_head_oid,
             ..
@@ -477,7 +717,8 @@ fn prepare_with(
             expected_head_oid,
             ..
         } => {
-            let pull = transport.get(&format!("repos/{repository}/pulls/{number}"))?;
+            let pull_endpoint = format!("repos/{repository}/pulls/{number}");
+            let pull = transport.get(&pull_endpoint)?;
             if text(&pull, "state") != "open" || pull["merged"].as_bool() == Some(true) {
                 return Err(refused("This pull request is no longer open."));
             }
@@ -487,6 +728,97 @@ fn prepare_with(
             let head = oid(&pull["head"]["sha"])?;
             if &head != expected_head_oid {
                 return Err(stale());
+            }
+            if let HostedWriteRequest::FileComment {
+                files_page,
+                path,
+                expected_blob_oid,
+                line,
+                ..
+            } = &request
+            {
+                let files = transport.get(&hosting::changed_file_endpoint(
+                    &repository,
+                    *number,
+                    *files_page,
+                ))?;
+                let mut matching = files
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|file| file["filename"].as_str() == Some(path.as_str()));
+                let file = matching.next();
+                if file.and_then(hosting::comment_blob_oid) != Some(expected_blob_oid.as_str())
+                    || matching.next().is_some()
+                    || (line.is_none() && file.is_some_and(|file| file["status"] == "removed"))
+                {
+                    return Err(refused(
+                        "The changed file no longer matches the inspected page. Reload the pull request before commenting.",
+                    ));
+                }
+                if let Some(anchor) = line {
+                    let (excerpt, fingerprint) = file
+                        .and_then(|file| reviewed_line_anchor(file, *anchor))
+                        .ok_or_else(|| refused(
+                            "The selected line or range is no longer verifiable in this patch. Reload the pull request before commenting.",
+                        ))?;
+                    line_excerpt = Some(excerpt);
+                    line_patch_fingerprint = Some(fingerprint);
+                }
+                let after = transport.get(&pull_endpoint)?;
+                if after["state"] != pull["state"]
+                    || after["merged"] != pull["merged"]
+                    || after["head"]["sha"] != pull["head"]["sha"]
+                    || after["base"]["sha"] != pull["base"]["sha"]
+                    || after["base"]["ref"] != pull["base"]["ref"]
+                    || after["base"]["repo"]["full_name"] != pull["base"]["repo"]["full_name"]
+                {
+                    return Err(stale());
+                }
+            }
+            if let HostedWriteRequest::Reply {
+                expected_account_id,
+                comment_id,
+                ..
+            } = &request
+            {
+                if expected_account_id != &actor_id {
+                    return Err(stale());
+                }
+                let comment =
+                    transport.get(&format!("repos/{repository}/pulls/comments/{comment_id}"))?;
+                if comment["id"].as_u64().map(|id| id.to_string()).as_ref() != Some(comment_id)
+                    || !matches_comment_pull(&comment, &repository, *number)
+                    || !comment["in_reply_to_id"].is_null()
+                {
+                    return Err(refused(
+                        "This top-level review comment no longer matches the selected pull request.",
+                    ));
+                }
+                let path = text(&comment, "path");
+                let body = comment["body"]
+                    .as_str()
+                    .filter(|body| body_valid(body))
+                    .ok_or_else(|| {
+                        refused("The provider did not return reviewable comment text.")
+                    })?;
+                let updated_at = text(&comment, "updated_at");
+                if path.is_empty()
+                    || path.len() > 4096
+                    || path.contains('\0')
+                    || updated_at.is_empty()
+                    || updated_at.len() > 64
+                {
+                    return Err(refused(
+                        "The provider did not identify this review comment.",
+                    ));
+                }
+                reply_target = Some(HostedReplyTarget {
+                    author: text(&comment["user"], "login"),
+                    path,
+                    body: body.to_owned(),
+                    updated_at,
+                });
             }
             if matches!(request, HostedWriteRequest::Merge { .. })
                 && (pull["draft"].as_bool() != Some(false)
@@ -516,10 +848,51 @@ fn prepare_with(
         head_oid,
         base_oid,
         base_branch,
+        reply_target,
+        thread_target,
+        line_excerpt,
+        line_patch_fingerprint,
         request,
     };
     verify_local_bindings(path, remote, &plan)?;
     Ok(plan)
+}
+
+fn reviewed_line_anchor(file: &Value, anchor: HostedCommentAnchor) -> Option<(String, String)> {
+    let lines = hosting::comment_lines(file)?;
+    let matches_side = |line: &&hosting::HostedCommentLine| line.side == anchor.side;
+    let end = lines
+        .iter()
+        .filter(matches_side)
+        .find(|line| line.line == anchor.line)?;
+    let excerpt = if let Some(start) = anchor.start_line {
+        let selected = lines
+            .iter()
+            .filter(matches_side)
+            .filter(|line| (start..=end.line).contains(&line.line));
+        if start < end.range_start || selected.clone().count() != (end.line - start + 1) as usize {
+            return None;
+        }
+        selected
+            .map(|line| {
+                format!(
+                    "{}: {}",
+                    line.line,
+                    if line.excerpt.is_empty() {
+                        "Blank line"
+                    } else {
+                        &line.excerpt
+                    }
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else {
+        end.excerpt.clone()
+    };
+    let mut hash = gix::hash::hasher(gix::hash::Kind::Sha256);
+    hash.update(file["patch"].as_str()?.as_bytes());
+    Some((excerpt, hash.try_finalize().ok()?.to_string()))
 }
 
 pub fn prepare_hosted_write(
@@ -538,7 +911,13 @@ fn execute_with(
     transport: &mut impl Transport,
 ) -> Result<HostedWriteReceipt, AppError> {
     verify_local_bindings(path, remote, plan)?;
-    if prepare_with(path, remote, plan.request.clone(), transport)? != *plan {
+    let current = prepare_with(path, remote, plan.request.clone(), transport)?;
+    if current.reply_target != plan.reply_target {
+        return Err(refused(
+            "The parent comment changed. Prepare and review a fresh reply.",
+        ));
+    }
+    if current != *plan {
         return Err(stale());
     }
     let prefix = format!("repos/{}/pulls", plan.repository);
@@ -574,6 +953,53 @@ fn execute_with(
             json!({"commit_id":plan.head_oid,"event":event.api(),"body":body}),
             Some(*number),
         ),
+        HostedWriteRequest::Reply {
+            number,
+            comment_id,
+            body,
+            ..
+        } => (
+            "POST",
+            format!("{prefix}/{number}/comments/{comment_id}/replies"),
+            json!({"body":body}),
+            Some(*number),
+        ),
+        HostedWriteRequest::ThreadState {
+            number,
+            thread_id,
+            resolve,
+            ..
+        } => (
+            "POST",
+            "graphql".into(),
+            hosting_threads::change_payload(thread_id, *resolve),
+            Some(*number),
+        ),
+        HostedWriteRequest::FileComment {
+            number,
+            path,
+            line,
+            suggestion,
+            body,
+            ..
+        } => {
+            let mut payload = json!({"body":file_comment_body(body, *suggestion),"path":path,"commit_id":plan.head_oid,
+                "subject_type":if line.is_some() { "line" } else { "file" }});
+            if let Some(anchor) = line {
+                payload["line"] = json!(anchor.line);
+                payload["side"] = json!(anchor.side.as_str());
+                if let Some(start) = anchor.start_line {
+                    payload["start_line"] = json!(start);
+                    payload["start_side"] = json!(anchor.side.as_str());
+                }
+            }
+            (
+                "POST",
+                format!("{prefix}/{number}/comments"),
+                payload,
+                Some(*number),
+            )
+        }
         HostedWriteRequest::Merge {
             number,
             method,
@@ -607,6 +1033,7 @@ fn execute_with(
         })
         .ok_or_else(uncertain)?;
     let mut notice = None;
+    let mut anchor = String::new();
     let (actor, actor_id, commit_oid) = match &plan.request {
         HostedWriteRequest::CreatePull {
             head_branch,
@@ -658,6 +1085,79 @@ fn execute_with(
                 plan.head_oid.clone(),
             )
         }
+        HostedWriteRequest::Reply {
+            comment_id, body, ..
+        } => {
+            let id = value["id"]
+                .as_u64()
+                .filter(|id| *id > 0)
+                .ok_or_else(uncertain)?;
+            if id.to_string() == *comment_id
+                || value["in_reply_to_id"]
+                    .as_u64()
+                    .map(|id| id.to_string())
+                    .as_ref()
+                    != Some(comment_id)
+                || !matches_comment_pull(&value, &plan.repository, number)
+                || value["body"].as_str() != Some(body.as_str())
+            {
+                return Err(uncertain());
+            }
+            anchor = format!("#discussion_r{id}");
+            (
+                text(&value["user"], "login"),
+                value["user"]["id"]
+                    .as_u64()
+                    .map(|id| id.to_string())
+                    .unwrap_or_default(),
+                plan.head_oid.clone(),
+            )
+        }
+        HostedWriteRequest::FileComment {
+            path,
+            line,
+            suggestion,
+            body,
+            ..
+        } => {
+            let id = value["id"]
+                .as_u64()
+                .filter(|id| *id > 0)
+                .ok_or_else(uncertain)?;
+            let scope_matches = if let Some(anchor) = line {
+                let start_matches = if let Some(start) = anchor.start_line {
+                    value["original_start_line"].as_u64() == Some(u64::from(start))
+                        && value["start_side"].as_str() == Some(anchor.side.as_str())
+                } else {
+                    value["original_start_line"].is_null() && value["start_line"].is_null()
+                };
+                value["original_line"].as_u64() == Some(u64::from(anchor.line))
+                    && value["side"].as_str() == Some(anchor.side.as_str())
+                    && start_matches
+                    && (value["subject_type"].is_null()
+                        || value["subject_type"].as_str() == Some("line"))
+            } else {
+                value["subject_type"].as_str() == Some("file")
+            };
+            if !matches_comment_pull(&value, &plan.repository, number)
+                || value["body"].as_str() != Some(file_comment_body(body, *suggestion).as_ref())
+                || value["path"].as_str() != Some(path.as_str())
+                || value["original_commit_id"].as_str() != Some(plan.head_oid.as_str())
+                || !scope_matches
+                || !value["in_reply_to_id"].is_null()
+            {
+                return Err(uncertain());
+            }
+            anchor = format!("#discussion_r{id}");
+            (
+                text(&value["user"], "login"),
+                value["user"]["id"]
+                    .as_u64()
+                    .map(|id| id.to_string())
+                    .unwrap_or_default(),
+                plan.head_oid.clone(),
+            )
+        }
         HostedWriteRequest::Merge { .. } => {
             if value["merged"].as_bool() != Some(true) {
                 return Err(uncertain());
@@ -666,6 +1166,18 @@ fn execute_with(
                 plan.actor.clone(),
                 plan.actor_id.clone(),
                 oid(&value["sha"]).map_err(|_| uncertain())?,
+            )
+        }
+        HostedWriteRequest::ThreadState {
+            thread_id, resolve, ..
+        } => {
+            if !hosting_threads::confirms_change(&value, thread_id, *resolve) {
+                return Err(uncertain());
+            }
+            (
+                plan.actor.clone(),
+                plan.actor_id.clone(),
+                plan.head_oid.clone(),
             )
         }
     };
@@ -677,7 +1189,16 @@ fn execute_with(
     Ok(HostedWriteReceipt {
         repository: plan.repository.clone(),
         number,
-        url: format!("https://github.com/{}/pull/{number}", plan.repository),
+        url: plan
+            .thread_target
+            .as_ref()
+            .and_then(|target| target.url.clone())
+            .unwrap_or_else(|| {
+                format!(
+                    "https://github.com/{}/pull/{number}{anchor}",
+                    plan.repository
+                )
+            }),
         actor,
         commit_oid,
         notice,
@@ -751,6 +1272,11 @@ mod tests {
                 state: "open".into(),
                 draft: json!(false),
                 mergeable: json!(true),
+                comment: json!({"id":31,"pull_request_url":"https://api.github.com/repos/team/upstream/pulls/7",
+                    "path":"file.txt","body":"Original parent","updated_at":"2026-01-01T00:00:00Z","user":{"login":"parent-author"}}),
+                files: json!([{"sha":"d".repeat(40),"filename":"dir/file.txt","status":"renamed"}]),
+                thread: Value::Null,
+                move_base_on_file_read: false,
                 alter_source_after_read: None,
             }
         }
@@ -778,6 +1304,10 @@ mod tests {
         state: String,
         draft: Value,
         mergeable: Value,
+        comment: Value,
+        files: Value,
+        thread: Value,
+        move_base_on_file_read: bool,
         alter_source_after_read: Option<PathBuf>,
     }
     impl OwnedTransport {
@@ -786,6 +1316,12 @@ mod tests {
         }
     }
     impl Transport for OwnedTransport {
+        fn query_graphql(&mut self, payload: &Value) -> Result<Value, AppError> {
+            assert_eq!(payload["query"], hosting_threads::THREAD_TARGET_QUERY);
+            assert_eq!(payload["variables"], json!({"id":"PRRT_owned"}));
+            self.reads.push("graphql query".into());
+            Ok(self.thread.clone())
+        }
         fn get(&mut self, endpoint: &str) -> Result<Value, AppError> {
             self.reads.push(endpoint.to_owned());
             match endpoint {
@@ -812,6 +1348,13 @@ mod tests {
                 "repos/team/upstream/pulls/7" => Ok(
                     json!({"state":self.state,"merged":false,"draft":self.draft,"mergeable":self.mergeable,"head":{"sha":self.head},"base":{"sha":self.base,"ref":"main","repo":{"full_name":"team/upstream"}}}),
                 ),
+                "repos/team/upstream/pulls/comments/31" => Ok(self.comment.clone()),
+                "repos/team/upstream/pulls/7/files?per_page=50&page=2" => {
+                    if self.move_base_on_file_read {
+                        self.base = "e".repeat(40);
+                    }
+                    Ok(self.files.clone())
+                }
                 _ => panic!("Unowned fixture endpoint: {endpoint}"),
             }
         }
@@ -852,6 +1395,451 @@ mod tests {
             title: String::new(),
             body: String::new(),
         }
+    }
+
+    fn thread_state(head: &str, resolve: bool) -> HostedWriteRequest {
+        HostedWriteRequest::ThreadState {
+            number: 7,
+            expected_head_oid: head.into(),
+            viewer_id: "U_owned".into(),
+            thread_id: "PRRT_owned".into(),
+            resolve,
+        }
+    }
+
+    fn thread_target(transport: &OwnedTransport, resolved: bool) -> Value {
+        json!({"data":{"viewer":{"id":"U_owned"},"node":{
+            "id":"PRRT_owned","path":"file.txt","line":7,"isResolved":resolved,"isOutdated":false,
+            "viewerCanResolve":!resolved,"viewerCanUnresolve":resolved,
+            "pullRequest":{"number":7,"headRefOid":transport.head,"baseRefOid":transport.base,
+                "baseRefName":"main","repository":{"nameWithOwner":"team/upstream"}},
+            "comments":{"nodes":[{"fullDatabaseId":"31","author":{"login":"parent-author"}}]}
+        }}})
+    }
+
+    #[test]
+    fn resolving_and_reopening_use_one_exact_provider_mutation_without_touching_git() {
+        let fixture = Fixture::new();
+        let before = fixture.state();
+        for (resolve, operation) in [
+            (true, "resolveReviewThread"),
+            (false, "unresolveReviewThread"),
+        ] {
+            let mut transport = fixture.transport();
+            transport.thread = thread_target(&transport, !resolve);
+            let request = thread_state(&transport.head, resolve);
+            let plan = prepare_with(&fixture.0, "origin", request, &mut transport).unwrap();
+            assert_eq!(plan.thread_target.as_ref().unwrap().resolved, !resolve);
+            assert!(transport.writes.is_empty());
+            transport.response =
+                json!({"data":{operation:{"thread":{"id":"PRRT_owned","isResolved":resolve}}}});
+            let receipt = execute_with(&fixture.0, "origin", &plan, &mut transport).unwrap();
+            assert!(receipt.url.ends_with("/pull/7#discussion_r31"));
+            assert_eq!(transport.writes.len(), 1);
+            let (method, endpoint, payload) = &transport.writes[0];
+            assert_eq!((method.as_str(), endpoint.as_str()), ("POST", "graphql"));
+            assert_eq!(payload["variables"], json!({"id":"PRRT_owned"}));
+            assert!(
+                payload["query"]
+                    .as_str()
+                    .unwrap()
+                    .contains(&format!("{operation}(input: {{threadId: $id}})"))
+            );
+        }
+        assert_eq!(fixture.state(), before);
+    }
+
+    #[test]
+    fn conversation_write_refuses_stale_binding_and_never_replays_an_unclear_receipt() {
+        let fixture = Fixture::new();
+        let mut transport = fixture.transport();
+        let initial = thread_target(&transport, false);
+        transport.thread = initial.clone();
+        let plan = prepare_with(
+            &fixture.0,
+            "origin",
+            thread_state(&transport.head, true),
+            &mut transport,
+        )
+        .unwrap();
+        for (pointer, replacement) in [
+            ("/data/node/isResolved", json!(true)),
+            ("/data/node/viewerCanResolve", json!(false)),
+            ("/data/node/pullRequest/number", json!(8)),
+            ("/data/node/pullRequest/headRefOid", json!("b".repeat(40))),
+            (
+                "/data/node/pullRequest/repository/nameWithOwner",
+                json!("other/upstream"),
+            ),
+            ("/data/viewer/id", json!("U_other")),
+        ] {
+            transport.thread = initial.clone();
+            *transport.thread.pointer_mut(pointer).unwrap() = replacement;
+            assert_eq!(
+                execute_with(&fixture.0, "origin", &plan, &mut transport)
+                    .unwrap_err()
+                    .kind,
+                "hostingWriteRefused",
+                "{pointer}"
+            );
+            assert!(transport.writes.is_empty());
+        }
+        transport.thread = initial;
+        transport.response = json!({"data":{"resolveReviewThread":{"thread":{"id":"PRRT_owned","isResolved":true}}},
+            "errors":[{"message":"opaque provider detail"}]});
+        assert_eq!(
+            execute_with(&fixture.0, "origin", &plan, &mut transport)
+                .unwrap_err()
+                .kind,
+            "hostingWriteUncertain"
+        );
+        assert_eq!(transport.writes.len(), 1);
+    }
+
+    #[test]
+    fn reply_checks_the_parent_account_and_head_and_only_posts_the_reviewed_body() {
+        let fixture = Fixture::new();
+        let mut transport = fixture.transport();
+        let before = fixture.state();
+        let request = HostedWriteRequest::Reply {
+            number: 7,
+            expected_head_oid: transport.head.clone(),
+            expected_account_id: "501".into(),
+            comment_id: "31".into(),
+            body: "Reviewed <reply>\nsecond line".into(),
+        };
+        let prepare = |transport: &mut OwnedTransport| {
+            prepare_with(&fixture.0, "origin", request.clone(), transport)
+        };
+        let plan = prepare(&mut transport).unwrap();
+        assert_eq!(plan.reply_target.as_ref().unwrap().body, "Original parent");
+        assert!(transport.writes.is_empty());
+        let execute =
+            |transport: &mut OwnedTransport| execute_with(&fixture.0, "origin", &plan, transport);
+
+        transport.actor_id = 502;
+        assert!(execute(&mut transport).is_err());
+        transport.actor_id = 501;
+        transport.comment["body"] = json!("Edited parent");
+        assert!(execute(&mut transport).is_err());
+        transport.comment["body"] = json!("Original parent");
+        transport.comment["in_reply_to_id"] = json!(30);
+        assert!(execute(&mut transport).is_err());
+        transport.comment["in_reply_to_id"] = Value::Null;
+        transport.comment["pull_request_url"] =
+            json!("https://api.github.com/repos/team/upstream/pulls/8");
+        assert!(execute(&mut transport).is_err());
+        transport.comment["pull_request_url"] =
+            json!("https://api.github.com/repos/team/upstream/pulls/7");
+        let head = std::mem::replace(&mut transport.head, "c".repeat(40));
+        assert!(execute(&mut transport).is_err());
+        transport.head = head;
+        assert!(transport.writes.is_empty());
+
+        transport.response = json!({"id":32,"in_reply_to_id":31,"body":"Reviewed <reply>\nsecond line",
+            "user":{"login":transport.actor,"id":transport.actor_id},"pull_request_url":transport.comment["pull_request_url"]});
+        let receipt = execute(&mut transport).unwrap();
+        assert_eq!(
+            receipt.url,
+            "https://github.com/team/upstream/pull/7#discussion_r32"
+        );
+        assert_eq!(
+            transport.writes,
+            [(
+                "POST".into(),
+                "repos/team/upstream/pulls/7/comments/31/replies".into(),
+                json!({"body":"Reviewed <reply>\nsecond line"})
+            )]
+        );
+        assert_eq!(fixture.state(), before);
+    }
+
+    #[test]
+    fn reply_with_a_mismatched_response_is_uncertain_without_a_second_post() {
+        let fixture = Fixture::new();
+        let mut transport = fixture.transport();
+        let plan = prepare_with(
+            &fixture.0,
+            "origin",
+            HostedWriteRequest::Reply {
+                number: 7,
+                expected_head_oid: transport.head.clone(),
+                expected_account_id: "501".into(),
+                comment_id: "31".into(),
+                body: "Owned reply".into(),
+            },
+            &mut transport,
+        )
+        .unwrap();
+        transport.response = json!({"id":32,"in_reply_to_id":30,"body":"Owned reply",
+            "user":{"login":transport.actor,"id":transport.actor_id},"pull_request_url":transport.comment["pull_request_url"]});
+        let error = execute_with(&fixture.0, "origin", &plan, &mut transport).unwrap_err();
+        assert_eq!(error.kind, "hostingWriteUncertain");
+        assert_eq!(transport.writes.len(), 1);
+    }
+
+    #[test]
+    fn file_comment_requires_a_unique_unchanged_file_and_publishes_only_at_file_scope() {
+        let fixture = Fixture::new();
+        let before = fixture.state();
+        let mut transport = fixture.transport();
+        let request = HostedWriteRequest::FileComment {
+            number: 7,
+            expected_head_oid: transport.head.clone(),
+            files_page: 2,
+            path: "dir/file.txt".into(),
+            expected_blob_oid: "d".repeat(40),
+            line: None,
+            suggestion: false,
+            body: "Whole file <comment>".into(),
+        };
+        let prepare = |transport: &mut OwnedTransport| {
+            prepare_with(&fixture.0, "origin", request.clone(), transport)
+        };
+        transport.move_base_on_file_read = true;
+        assert!(prepare(&mut transport).is_err());
+        transport.move_base_on_file_read = false;
+        let plan = prepare(&mut transport).unwrap();
+        let execute =
+            |transport: &mut OwnedTransport| execute_with(&fixture.0, "origin", &plan, transport);
+        let files = transport.files.clone();
+        transport.files[0]["status"] = json!("removed");
+        assert!(execute(&mut transport).is_err());
+        transport.files[0]["status"] = json!("renamed");
+        transport.files[0]["sha"] = json!("f".repeat(40));
+        assert!(execute(&mut transport).is_err());
+        transport.files = json!([files[0], files[0]]);
+        assert!(execute(&mut transport).is_err());
+        transport.files = files;
+        assert!(transport.writes.is_empty());
+        transport.response = json!({"id":33,"original_commit_id":transport.head,"path":"dir/file.txt","subject_type":"file",
+            "body":"Whole file <comment>","user":{"login":transport.actor,"id":transport.actor_id},
+            "pull_request_url":"https://api.github.com/repos/team/upstream/pulls/7"});
+        let receipt = execute(&mut transport).unwrap();
+        assert_eq!(
+            receipt.url,
+            "https://github.com/team/upstream/pull/7#discussion_r33"
+        );
+        assert_eq!(
+            transport.writes,
+            [(
+                "POST".into(),
+                "repos/team/upstream/pulls/7/comments".into(),
+                json!({"body":"Whole file <comment>","path":"dir/file.txt","commit_id":transport.head,"subject_type":"file"})
+            )]
+        );
+        assert_eq!(fixture.state(), before);
+    }
+
+    #[test]
+    fn line_comment_revalidates_the_added_line_and_sends_only_one_right_side_anchor() {
+        let fixture = Fixture::new();
+        let mut transport = fixture.transport();
+        let file = &mut transport.files[0];
+        file["patch"] = json!("@@ -6,2 +6,2 @@\n keep\n-old\n+added");
+        file["additions"] = json!(1);
+        file["deletions"] = json!(1);
+        let request = |line| HostedWriteRequest::FileComment {
+            number: 7,
+            expected_head_oid: fixture.git(&["rev-parse", "HEAD"]),
+            files_page: 2,
+            path: "dir/file.txt".into(),
+            expected_blob_oid: "d".repeat(40),
+            line: Some(HostedCommentAnchor {
+                line,
+                side: hosting::HostedCommentSide::Right,
+                start_line: None,
+            }),
+            suggestion: false,
+            body: "Line review".into(),
+        };
+        assert!(prepare_with(&fixture.0, "origin", request(6), &mut transport).is_err());
+        let plan = prepare_with(&fixture.0, "origin", request(7), &mut transport).unwrap();
+        assert_eq!(plan.line_excerpt.as_deref(), Some("added"));
+        let patch = std::mem::replace(
+            &mut transport.files[0]["patch"],
+            json!("@@ -6,2 +6,2 @@\n keep\n-old"),
+        );
+        assert!(execute_with(&fixture.0, "origin", &plan, &mut transport).is_err());
+        assert!(transport.writes.is_empty());
+        transport.files[0]["patch"] = patch;
+        transport.response = json!({"id":33,"original_commit_id":transport.head,"path":"dir/file.txt","subject_type":"line",
+            "body":"Line review","user":{"login":transport.actor,"id":transport.actor_id},"original_line":7,"side":"RIGHT",
+            "pull_request_url":"https://api.github.com/repos/team/upstream/pulls/7"});
+        let receipt = execute_with(&fixture.0, "origin", &plan, &mut transport).unwrap();
+        assert_eq!(
+            receipt.url,
+            "https://github.com/team/upstream/pull/7#discussion_r33"
+        );
+        assert_eq!(
+            transport.writes,
+            [(
+                "POST".into(),
+                "repos/team/upstream/pulls/7/comments".into(),
+                json!({"body":"Line review","path":"dir/file.txt","commit_id":transport.head,"subject_type":"line","line":7,"side":"RIGHT"})
+            )]
+        );
+    }
+
+    #[test]
+    fn removed_file_comment_checks_the_old_side_and_rejects_mismatched_receipts() {
+        use hosting::HostedCommentSide::{Left, Right};
+        let fixture = Fixture::new();
+        let before = fixture.state();
+        let mut transport = fixture.transport();
+        let file = &mut transport.files[0];
+        file["status"] = json!("removed");
+        file["patch"] = json!("@@ -1,2 +0,0 @@\n-first\n-removed");
+        file["additions"] = json!(0);
+        file["deletions"] = json!(2);
+        let request = |side| HostedWriteRequest::FileComment {
+            number: 7,
+            expected_head_oid: fixture.git(&["rev-parse", "HEAD"]),
+            files_page: 2,
+            path: "dir/file.txt".into(),
+            expected_blob_oid: "d".repeat(40),
+            line: Some(HostedCommentAnchor {
+                line: 2,
+                side,
+                start_line: None,
+            }),
+            suggestion: false,
+            body: "Review removal".into(),
+        };
+        assert!(prepare_with(&fixture.0, "origin", request(Right), &mut transport).is_err());
+        let plan = prepare_with(&fixture.0, "origin", request(Left), &mut transport).unwrap();
+        assert_eq!(plan.line_excerpt.as_deref(), Some("removed"));
+        transport.files[0]["patch"] = json!("@@ -1,2 +0,0 @@\n-first\n-different");
+        assert!(execute_with(&fixture.0, "origin", &plan, &mut transport).is_err());
+        assert!(transport.writes.is_empty());
+        transport.files[0]["patch"] = json!("@@ -1,2 +0,0 @@\n-first\n-removed");
+        transport.response = json!({"id":33,"original_commit_id":transport.head,"path":"dir/file.txt","subject_type":"line",
+            "body":"Review removal","user":{"login":transport.actor,"id":transport.actor_id},"original_line":2,"side":"RIGHT",
+            "pull_request_url":"https://api.github.com/repos/team/upstream/pulls/7"});
+        let err = execute_with(&fixture.0, "origin", &plan, &mut transport).unwrap_err();
+        assert_eq!(err.kind, uncertain().kind);
+        assert_eq!(transport.writes.len(), 1);
+        assert_eq!(
+            transport.writes[0].2,
+            json!({"body":"Review removal","path":"dir/file.txt","commit_id":transport.head,"subject_type":"line","line":2,"side":"LEFT"})
+        );
+        assert_eq!(fixture.state(), before);
+    }
+
+    #[test]
+    fn line_range_revalidates_the_complete_patch_and_its_receipt_endpoints() {
+        use hosting::HostedCommentSide::{Left, Right};
+        let fixture = Fixture::new();
+        let mut transport = fixture.transport();
+        let patch = format!(
+            "@@ -6,3 +6,6 @@\n-old\n+one\n+{}suffix\n+three\n keep\n+isolated\n tail",
+            "x".repeat(80)
+        );
+        let file = &mut transport.files[0];
+        file["patch"] = json!(patch);
+        file["additions"] = json!(4);
+        file["deletions"] = json!(1);
+        let request = |start, end, side| HostedWriteRequest::FileComment {
+            number: 7,
+            expected_head_oid: fixture.git(&["rev-parse", "HEAD"]),
+            files_page: 2,
+            path: "dir/file.txt".into(),
+            expected_blob_oid: "d".repeat(40),
+            line: Some(HostedCommentAnchor {
+                line: end,
+                side,
+                start_line: Some(start),
+            }),
+            suggestion: false,
+            body: "Review these lines".into(),
+        };
+        for invalid in [
+            request(6, 6, Right),
+            request(6, 10, Right),
+            request(6, 8, Left),
+        ] {
+            assert!(prepare_with(&fixture.0, "origin", invalid, &mut transport).is_err());
+        }
+        let plan =
+            prepare_with(&fixture.0, "origin", request(6, 8, Right), &mut transport).unwrap();
+        assert_eq!(
+            plan.line_excerpt,
+            Some(format!("6: one\n7: {}\n8: three", "x".repeat(80)))
+        );
+        transport.files[0]["patch"] = json!(patch.replace("suffix", "changed after the excerpt"));
+        assert!(execute_with(&fixture.0, "origin", &plan, &mut transport).is_err());
+        assert!(transport.writes.is_empty());
+        transport.files[0]["patch"] = json!(patch);
+        transport.response = json!({"id":33,"original_commit_id":transport.head,"path":"dir/file.txt","subject_type":"line",
+            "body":"Review these lines","user":{"login":transport.actor,"id":transport.actor_id},"original_line":8,"side":"RIGHT",
+            "original_start_line":6,"start_side":"LEFT","pull_request_url":"https://api.github.com/repos/team/upstream/pulls/7"});
+        let err = execute_with(&fixture.0, "origin", &plan, &mut transport).unwrap_err();
+        assert_eq!(err.kind, uncertain().kind);
+        assert_eq!(transport.writes.len(), 1);
+        assert_eq!(
+            transport.writes[0].2,
+            json!({"body":"Review these lines","path":"dir/file.txt","commit_id":transport.head,"subject_type":"line",
+                "line":8,"side":"RIGHT","start_line":6,"start_side":"RIGHT"})
+        );
+    }
+
+    #[test]
+    fn suggestions_are_right_side_only_and_send_one_exact_fenced_replacement() {
+        use hosting::HostedCommentSide::{Left, Right};
+        let fixture = Fixture::new();
+        let before = fixture.state();
+        let mut transport = fixture.transport();
+        transport.files[0]["patch"] = json!("@@ -7 +7,2 @@\n-old\n+one\n+two");
+        transport.files[0]["additions"] = json!(2);
+        transport.files[0]["deletions"] = json!(1);
+        let request = |side: Option<hosting::HostedCommentSide>, body: &str| {
+            HostedWriteRequest::FileComment {
+                number: 7,
+                expected_head_oid: fixture.git(&["rev-parse", "HEAD"]),
+                files_page: 2,
+                path: "dir/file.txt".into(),
+                expected_blob_oid: "d".repeat(40),
+                line: side.map(|side| HostedCommentAnchor {
+                    line: 8,
+                    side,
+                    start_line: Some(7),
+                }),
+                suggestion: true,
+                body: body.into(),
+            }
+        };
+        for invalid in [
+            request(None, "text"),
+            request(Some(Left), "text"),
+            request(Some(Right), "text\n  ```\n@mention"),
+        ] {
+            assert!(prepare_with(&fixture.0, "origin", invalid, &mut transport).is_err());
+        }
+        assert!(transport.reads.is_empty());
+        let replacement = "  <strong>Owned</strong>\n\tsecond";
+        let expected = "```suggestion\n  <strong>Owned</strong>\n\tsecond\n```";
+        let plan = prepare_with(
+            &fixture.0,
+            "origin",
+            request(Some(Right), replacement),
+            &mut transport,
+        )
+        .unwrap();
+        assert!(transport.writes.is_empty());
+        transport.response = json!({"id":33,"original_commit_id":transport.head,"path":"dir/file.txt","subject_type":"line",
+            "body":expected,"user":{"login":transport.actor,"id":transport.actor_id},"original_line":8,"side":"RIGHT",
+            "original_start_line":7,"start_side":"RIGHT","pull_request_url":"https://api.github.com/repos/team/upstream/pulls/7"});
+        assert!(execute_with(&fixture.0, "origin", &plan, &mut transport).is_ok());
+        assert_eq!(
+            transport.writes,
+            [(
+                "POST".into(),
+                "repos/team/upstream/pulls/7/comments".into(),
+                json!({"body":expected,"path":"dir/file.txt","commit_id":transport.head,"subject_type":"line",
+                     "line":8,"side":"RIGHT","start_line":7,"start_side":"RIGHT"})
+            )]
+        );
+        assert_eq!(fixture.state(), before);
     }
 
     #[test]

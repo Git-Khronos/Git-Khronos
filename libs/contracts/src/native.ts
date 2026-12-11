@@ -305,6 +305,9 @@ export type HostedAccount = { host: string; id: string; login: string }
 export type HostedClonePlan = { account: HostedAccount; repository: HostedRepositoryIdentity; transport: HostedCloneTransport; url: string; parentPath: string; folder: string; destination: string; branch: string | null; depth: number | null; recurseSubmodules: boolean; sparseDirectories: string[] | null; deferBlobs: boolean }
 export type HostedCloneRequest = { fullName: string; repositoryId: string; accountId: string; transport: HostedCloneTransport; parentPath: string; folder: string; branch: string | null; depth: number | null; recurseSubmodules: boolean; sparseDirectories: string[] | null; deferBlobs?: boolean }
 export type HostedCloneTransport = "https" | "ssh"
+export type HostedCommentAnchor = { line: number; side: HostedCommentSide; startLine: number | null }
+export type HostedCommentLine = { line: number; side: HostedCommentSide; rangeStart: number; excerpt: string }
+export type HostedCommentSide = "LEFT" | "RIGHT"
 export type HostedEntry = { number: string; title: string; state: string; author: string; url: string; branch: string; commitOid: string; body: string;
 /**
  * Workflow rows only: GitHub's positive attempt number, when reported.
@@ -325,7 +328,12 @@ export type HostedForkRepository = { id: string; fullName: string; ownerId: stri
 export type HostedForkRequest = { sourceFullName: string; sourceRepositoryId: string; accountId: string; destinationOwner: string; name: string; defaultBranchOnly: boolean }
 export type HostedForkSelection = { sourceFullName: string; sourceRepositoryId: string; accountId: string; forkFullName: string; forkRepositoryId: string; forkOwnerId: string }
 export type HostedForkStatus = { id: string; phase: HostedForkPhase; intent: HostedForkIntent; serverReplyReceived: boolean; observedRepositoryId: string | null; repository: HostedForkRepository | null; headOid: string | null; notice: string | null }
+export type HostedInlineComment = { id: string; author: string; path: string; body: string; bodyTruncated: boolean; line: number | null; side: string | null; fileComment: boolean; replyTo: string | null; suggestion: HostedInlineSuggestion | null }
+export type HostedInlineCommentPage = { account: string; accountId: string; comments: HostedInlineComment[]; page: number; mayHaveMore: boolean }
+export type HostedInlineCommentQuery = { pullNumber: number; headOid: string; page: number; expectedAccountId: string | null }
+export type HostedInlineSuggestion = { startLine: number; endLine: number; replacement: string; url: string }
 export type HostedMergeMethod = "merge" | "squash" | "rebase"
+export type HostedReplyTarget = { author: string; path: string; body: string; updatedAt: string }
 export type HostedRepository = { id: string; ownerId: string; owner: string; name: string; fullName: string; url: string; cloneHttps: string | null; cloneSsh: string | null; description: string | null; defaultBranch: string | null; private: boolean | null; archived: boolean | null; disabled: boolean | null; fork: boolean | null; parent: HostedRepositoryIdentity | null; source: HostedRepositoryIdentity | null; canPull: boolean | null; canPush: boolean | null; forkingAllowed: boolean | null }
 export type HostedRepositoryAffiliation = "accessible" | "owned" | "collaborating" | "organizationMember"
 export type HostedRepositoryDirection = "ascending" | "descending"
@@ -338,13 +346,19 @@ export type HostedRepositoryVisibility = "all" | "public" | "private"
 export type HostedReview = { headOid: string; baseBranch: string; headBranch: string; files: HostedReviewFile[]; reviews: HostedReviewStatus[]; checks: HostedReviewStatus[]; filesMayHaveMore: boolean; reviewsMayHaveMore: boolean; checksMayHaveMore: boolean; statusesMayHaveMore: boolean; legacyState: string | null; legacyStatuses: HostedReviewStatus[]; currentReviews: HostedReviewDecision[]; query: HostedReviewQuery; sections: HostedReviewSections; warnings: string[] }
 export type HostedReviewDecision = { name: string; state: string; commitOid: string; submittedAt: string }
 export type HostedReviewEvent = "approve" | "requestChanges" | "comment"
-export type HostedReviewFile = { path: string; state: string; additions: number; deletions: number; patch: string | null }
+export type HostedReviewFile = { path: string; state: string; additions: number; deletions: number; patch: string | null; commentBlobOid: string | null; commentLines: HostedCommentLine[] }
 export type HostedReviewQuery = { filesPage: number; reviewsPage: number; checksPage: number; statusesPage: number }
 export type HostedReviewSections = { files: boolean; reviews: boolean; checks: boolean; statuses: boolean }
 export type HostedReviewStatus = { name: string; state: string; body: string }
-export type HostedWritePlan = { repository: string; actor: string; actorId: string; sourceRepository: string | null; headOid: string; baseOid: string; baseBranch: string; request: HostedWriteRequest }
+export type HostedSuggestionReceipt = { path: string; status: WorkingFileWriteStatus; warning: string | null }
+export type HostedSuggestionReview = { path: string; headOid: string; reference: string; startLine: number; endLine: number; original: string; replacement: string }
+export type HostedSuggestionSelection = { number: number; headOid: string; accountId: string; commentId: string }
+export type HostedThreadPage = { account: string; accountId: string; threads: HostedThreadSummary[]; nextCursor: string | null }
+export type HostedThreadQuery = { pullNumber: number; headOid: string; cursor: string | null; expectedAccountId: string | null }
+export type HostedThreadSummary = { id: string; path: string; line: number | null; resolved: boolean; outdated: boolean; canChangeState: boolean; author: string | null; url: string | null }
+export type HostedWritePlan = { repository: string; actor: string; actorId: string; sourceRepository: string | null; headOid: string; baseOid: string; baseBranch: string; replyTarget: HostedReplyTarget | null; threadTarget: HostedThreadSummary | null; lineExcerpt: string | null; request: HostedWriteRequest }
 export type HostedWriteReceipt = { repository: string; number: number; url: string; actor: string; commitOid: string; notice: string | null }
-export type HostedWriteRequest = { kind: "createPull"; headRemote: string; headBranch: string; baseBranch: string; title: string; body: string; draft: boolean } | { kind: "review"; number: number; expectedHeadOid: string; event: HostedReviewEvent; body: string } | { kind: "merge"; number: number; expectedHeadOid: string; method: HostedMergeMethod; title: string; body: string }
+export type HostedWriteRequest = { kind: "createPull"; headRemote: string; headBranch: string; baseBranch: string; title: string; body: string; draft: boolean } | { kind: "review"; number: number; expectedHeadOid: string; event: HostedReviewEvent; body: string } | { kind: "reply"; number: number; expectedHeadOid: string; expectedAccountId: string; commentId: string; body: string } | { kind: "threadState"; number: number; expectedHeadOid: string; viewerId: string; threadId: string; resolve: boolean } | { kind: "fileComment"; number: number; expectedHeadOid: string; filesPage: number; path: string; expectedBlobOid: string; line: HostedCommentAnchor | null; suggestion?: boolean; body: string } | { kind: "merge"; number: number; expectedHeadOid: string; method: HostedMergeMethod; title: string; body: string }
 export type HostingPage = { repository: string; entries: HostedEntry[];
 /**
  * This API page was full; additional records may exist.
@@ -450,6 +464,7 @@ export type PreparedHostedClone = { token: string; plan: HostedClonePlan }
 export type PreparedHostedFork = { token: string; plan: HostedForkPlan }
 export type PreparedHostedForkRemote = { token: string; plan: HostedForkRemotePlan }
 export type PreparedHostedWrite = { token: string; plan: HostedWritePlan }
+export type PreparedLocalHostedSuggestion = { token: string; review: HostedSuggestionReview }
 export type PreparedReset = ({ headOid: string; headReference: string | null; targetOid: string; mode: string; paths: string[] }) & { token: string }
 export type PullCheckout = { headOid: string | null; branch: string | null }
 /**
@@ -602,7 +617,7 @@ export type SubmoduleTrackingBranchResult = { path: string; name: string; previo
 export type SubmoduleUrlSync = { path: string; expectedDeclaredUrl: string; expectedRegisteredUrl: string }
 export type SubmoduleUrlSyncResult = { path: string; name: string; previousRegisteredUrl: string; registeredUrl: string; remoteName: string | null; previousRemoteUrl: string | null; remoteUrl: string | null }
 export type SubtreeSplitReview = { headOid: string; headRef: string; treeOid: string; prefix: string; branch: string }
-export type SystemInfo = { appVersion: string; gitVersion: string | null; gitSupported: boolean; minimumGitVersion: string; windowsSubsystemForLinux: boolean; windowsInteropAvailable: boolean; repositoryFileCreationAvailable: boolean; repositoryFileMoveAvailable: boolean; stashHunkAvailable: boolean; experimentalEarlyStatus: boolean }
+export type SystemInfo = { appVersion: string; gitVersion: string | null; gitSupported: boolean; minimumGitVersion: string; windowsSubsystemForLinux: boolean; windowsInteropAvailable: boolean; repositoryFileCreationAvailable: boolean; repositoryFileMoveAvailable: boolean; stashHunkAvailable: boolean; hostedSuggestionLocalAvailable: boolean; experimentalEarlyStatus: boolean }
 export type SystemMailDeliveryReview = { token: string; envelope: MailDeliveryEnvelope }
 export type Tag = { fullName: string; name: string; oid: string }
 export type TagDetails = { name: string; oid: string; annotated: boolean; message: string | null; taggerName: string | null; taggerEmail: string | null; taggedAt: string | null }
@@ -879,6 +894,8 @@ export const preview_merge: (args: { repoId: string; request: MergePreviewReques
 export const compare_branches: (args: { repoId: string; target: string; source: string }) => Promise<BranchComparison> = /* @__PURE__ */ __bindCommand__("compare_branches");
 export const load_hosting_page: (args: { repoId: string; remote: string; section: HostingSection; query?: HostingQuery | null; operationId: string }) => Promise<HostingPage> = /* @__PURE__ */ __bindCommand__("load_hosting_page");
 export const load_hosted_review: (args: { repoId: string; remote: string; pullNumber: number; expectedHeadOid: string; query?: HostedReviewQuery | null; operationId: string }) => Promise<HostedReview> = /* @__PURE__ */ __bindCommand__("load_hosted_review");
+export const load_hosted_inline_comments: (args: { repoId: string; remote: string; query: HostedInlineCommentQuery; operationId: string }) => Promise<HostedInlineCommentPage> = /* @__PURE__ */ __bindCommand__("load_hosted_inline_comments");
+export const load_hosted_threads: (args: { repoId: string; remote: string; query: HostedThreadQuery; operationId: string }) => Promise<HostedThreadPage> = /* @__PURE__ */ __bindCommand__("load_hosted_threads");
 export const list_ci_providers: (args: { repoId: string; remote: string }) => Promise<CiProviderInfo[]> = /* @__PURE__ */ __bindCommand__("list_ci_providers");
 export const load_ci_runs: (args: { repoId: string; remote: string; provider: CiProviderId; query?: CiRunsQuery | null; operationId: string }) => Promise<CiRunsPage> = /* @__PURE__ */ __bindCommand__("load_ci_runs");
 export const load_ci_run_details: (args: { repoId: string; remote: string; provider: CiProviderId; selection: CiRunSelection; page: number; operationId: string }) => Promise<CiRunDetails> = /* @__PURE__ */ __bindCommand__("load_ci_run_details");
@@ -908,6 +925,9 @@ export const execute_hosted_fork_remote: (args: { repoId: string; contextId: str
 export const discard_hosted_fork_remote: (args: { repoId: string; contextId: string; token: string }) => Promise<boolean> = /* @__PURE__ */ __bindCommand__("discard_hosted_fork_remote");
 export const execute_hosted_write: (args: { repoId: string; token: string; operationId: string }) => Promise<HostedWriteReceipt> = /* @__PURE__ */ __bindCommand__("execute_hosted_write");
 export const discard_hosted_write_plan: (args: { repoId: string; token: string }) => Promise<boolean> = /* @__PURE__ */ __bindCommand__("discard_hosted_write_plan");
+export const prepare_local_hosted_suggestion: (args: { repoId: string; remote: string; selection: HostedSuggestionSelection; operationId: string }) => Promise<PreparedLocalHostedSuggestion> = /* @__PURE__ */ __bindCommand__("prepare_local_hosted_suggestion");
+export const apply_local_hosted_suggestion: (args: { repoId: string; token: string; operationId: string }) => Promise<HostedSuggestionReceipt> = /* @__PURE__ */ __bindCommand__("apply_local_hosted_suggestion");
+export const discard_local_hosted_suggestion: (args: { repoId: string; token: string }) => Promise<boolean> = /* @__PURE__ */ __bindCommand__("discard_local_hosted_suggestion");
 export const prepare_merge_rebase: (args: { repoId: string; source: string; target: string }) => Promise<MergeRebasePlan> = /* @__PURE__ */ __bindCommand__("prepare_merge_rebase");
 export const execute_merge_rebase: (args: { repoId: string; request: MergeRebaseRequest }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("execute_merge_rebase");
 export const export_diff_patch: (args: { repoId: string; staged: boolean; paths: string[]; destination: string }) => Promise<number> = /* @__PURE__ */ __bindCommand__("export_diff_patch");
@@ -1203,6 +1223,8 @@ export type CommandMap = {
   compare_branches: typeof compare_branches;
   load_hosting_page: typeof load_hosting_page;
   load_hosted_review: typeof load_hosted_review;
+  load_hosted_inline_comments: typeof load_hosted_inline_comments;
+  load_hosted_threads: typeof load_hosted_threads;
   list_ci_providers: typeof list_ci_providers;
   load_ci_runs: typeof load_ci_runs;
   load_ci_run_details: typeof load_ci_run_details;
@@ -1232,6 +1254,9 @@ export type CommandMap = {
   discard_hosted_fork_remote: typeof discard_hosted_fork_remote;
   execute_hosted_write: typeof execute_hosted_write;
   discard_hosted_write_plan: typeof discard_hosted_write_plan;
+  prepare_local_hosted_suggestion: typeof prepare_local_hosted_suggestion;
+  apply_local_hosted_suggestion: typeof apply_local_hosted_suggestion;
+  discard_local_hosted_suggestion: typeof discard_local_hosted_suggestion;
   prepare_merge_rebase: typeof prepare_merge_rebase;
   execute_merge_rebase: typeof execute_merge_rebase;
   export_diff_patch: typeof export_diff_patch;

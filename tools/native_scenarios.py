@@ -2401,6 +2401,11 @@ def workspace_center_workflows(driver, fixtures, original_repository, report):
 
 def hosted_paging_and_decisions(driver, fixtures, original_repository, report):
     repository = fixtures.repository("hosted-paging", commits=1)
+    suggested_file = repository / "owned.txt"
+    original_suggested_text = "one\ntwo\nthree\nfour\nfive\nold 6\nold 7\neight\n"
+    suggested_file.write_text(original_suggested_text)
+    fixtures.git(repository, "add", "--", "owned.txt")
+    fixtures.git(repository, "commit", "-m", "Owned review source")
     request_log = fixtures.hosting_gate / "requests.jsonl"
     request_start = len(request_log.read_text().splitlines()) if request_log.exists() else 0
     fixtures.git(repository, "remote", "add", "origin", "https://github.com/owned-fixture/native-repo.git")
@@ -2452,7 +2457,7 @@ def hosted_paging_and_decisions(driver, fixtures, original_repository, report):
             report["scenarios"].append("native-hosted-page-cancellation-reaps-owned-cli")
         finally:
             hold.unlink(missing_ok=True)
-        config.write_text(json.dumps({"repository": "owned-fixture/native-repo", "oid": oid, "partial": True}))
+        config.write_text(json.dumps({"repository": "owned-fixture/native-repo", "oid": oid, "partial": True, "allowInline": True}))
         partial = driver.invoke("load_hosted_review", repoId=repo_id, remote="origin", pullNumber=1,
                                 expectedHeadOid=oid, operationId=str(uuid.uuid4()))
         assert not partial["sections"]["checks"] and partial["sections"]["statuses"]
@@ -2470,12 +2475,238 @@ def hosted_paging_and_decisions(driver, fixtures, original_repository, report):
         assert driver.script("return document.querySelector('gk-hosting-panel').textContent.includes('APPROVED')")
         driver.click_text('gk-hosting-panel button', 'Next changed files page')
         driver.wait("return document.querySelector('gk-hosting-panel')?.textContent.includes('second.txt')")
-        driver.click_text('gk-workspace-center header button', 'Close')
+        assert not any('/comments?' in line for line in request_log.read_text().splitlines()[request_start:])
+        inline = 'gk-hosted-inline-comments'
+        driver.click_scrolled_text(inline + ' summary', 'Inline review comments', wait_for_ready=True)
+        driver.click_scrolled_text(inline + ' button', 'Load inline review comments', wait_for_ready=True)
+        driver.wait(f"return document.activeElement === document.querySelector('{inline} [role=status]') && document.activeElement.textContent.includes('2 comments')")
+        assert driver.script(f"""const panel = document.querySelector('{inline}');
+          return panel.textContent.includes('Head line 7') && panel.textContent.includes('No line on the inspected commit')
+            && panel.querySelector('blockquote')?.textContent.includes('<b>owned inline comment</b>')
+            && !panel.querySelector('blockquote b');""")
+        report["scenarios"].append("native-hosted-inline-comments-explicit-load-plain-text-and-head-location")
+        read_config = config.read_text()
+        try:
+            suggestion_config = dict(json.loads(read_config), incomingSuggestion=True)
+            config.write_text(json.dumps(suggestion_config))
+            driver.click_scrolled_text(inline + ' button', 'Reload inline review comments', wait_for_ready=True)
+            driver.wait(f"return document.querySelector('{inline} [role=status]')?.textContent.includes('3 comments')")
+            assert driver.script(f"""const panel = document.querySelector('{inline}');
+              return panel.textContent.includes('Head lines 6–7')
+                && panel.querySelector('pre code')?.textContent === '  first\\n\\t<b>owned replacement</b>'
+                && !panel.querySelector('pre b')
+                && !!panel.querySelector('[aria-label="Open suggestion #9007199254740993 on GitHub"]');""")
+            for attempt in ("changed-source", "verified"):
+                driver.click_scrolled_text(inline + ' button', 'Review local application', wait_for_ready=True)
+                region = inline + ' [aria-label="Review local suggestion"]'
+                driver.wait(f"""return document.activeElement === document.querySelector('{region}')
+                    || !!document.querySelector('{inline} [role=alert]');""")
+                error = driver.script(f"return document.querySelector('{inline} [role=alert]')?.textContent ?? null")
+                assert error is None, error
+                assert driver.script(f"""return document.querySelector('{region} [aria-label="Original lines"] code')
+                  ?.textContent === 'old 6\\nold 7\\n';""")
+                assert suggested_file.read_text() == original_suggested_text
+                if attempt == "changed-source":
+                    config.write_text(json.dumps(dict(suggestion_config, incomingSuggestionBody="```suggestion\nchanged\n```")))
+                driver.click_scrolled_text(region + ' button', 'Apply to working file', wait_for_ready=True)
+                if attempt == "changed-source":
+                    driver.wait(f"return document.querySelector('{inline} [role=alert]')?.textContent.includes('changed after review')")
+                    assert suggested_file.read_text() == original_suggested_text
+                    config.write_text(json.dumps(suggestion_config))
+                    report["scenarios"].append("native-hosted-local-suggestion-refuses-provider-edit-after-review")
+                else:
+                    driver.wait(f"return document.querySelector('{inline}')?.textContent.includes('Suggestion saved to the working file only')")
+                    assert suggested_file.read_text() == "one\ntwo\nthree\nfour\nfive\n  first\n\t<b>owned replacement</b>\neight\n"
+                    assert fixtures.git(repository, "rev-parse", "HEAD") == oid
+                    assert (repository / ".git/index").read_bytes() == before_index
+                    report["scenarios"].append("native-hosted-local-suggestion-replaces-exact-range-without-staging-or-provider-write")
+        finally:
+            suggested_file.write_text(original_suggested_text)
+            config.write_text(read_config)
+        driver.click_scrolled_text(inline + ' button', 'Reload inline review comments', wait_for_ready=True)
+        driver.wait(f"return document.querySelector('{inline} [role=status]')?.textContent.includes('2 comments')")
+        report["scenarios"].append("native-hosted-incoming-suggestion-shows-exact-literal-code-and-current-range")
         assert fixtures.git(repository, "show-ref") == before_refs
         assert (repository / ".git/index").read_bytes() == before_index
         requests = [json.loads(line) for line in request_log.read_text().splitlines()[request_start:]]
         assert requests and all(item["method"] == "GET" and item["cwd"] != str(repository) for item in requests)
         report["scenarios"].append("native-hosted-dialog-paging-and-partial-status-preserve-git-state")
+        write_config = dict(json.loads(read_config), allowWrites=True)
+        before_bytes = (repository / "fixture.txt").read_bytes()
+        try:
+            config.write_text(json.dumps(write_config))
+            submission = 'gk-hosted-write-panel'
+            assert driver.script(f"return document.querySelectorAll('{inline} button[aria-label^=\"Reply to comment\"]').length") == 1
+            driver.click_scrolled_text(inline + ' button', 'Reply', wait_for_ready=True)
+            driver.wait("return document.activeElement?.id === 'hosted-write-body'")
+            element = driver.request("POST", driver.path("element"), {"using": "css selector", "value": "#hosted-write-body"})
+            input_path = driver.path(f"element/{next(iter(element.values()))}/value")
+            driver.request("POST", input_path, {"text": "<i>Owned inline reply</i>"})
+            driver.key('\ue007')
+            driver.request("POST", input_path, {"text": "Second line"})
+            prepare_label = 'Prepare submission preview'
+            send_label = 'Send reply to comment #31'
+            driver.click_scrolled_text(submission + ' button', prepare_label, wait_for_ready=True)
+            driver.wait("return document.activeElement?.hasAttribute('data-write-preview')")
+            assert driver.script(f"""const panel = document.querySelector('{submission}');
+              return panel.textContent.includes('<b>owned inline comment</b>')
+                && panel.textContent.includes('<i>Owned inline reply</i>') && !panel.querySelector('pre b, pre i');""")
+            config.write_text(json.dumps(dict(write_config, parentBody="Parent edited after review")))
+            driver.click_scrolled_text(submission + ' button', send_label, wait_for_ready=True)
+            driver.wait("return !!document.querySelector('gk-hosted-write-panel [data-write-error]')")
+            assert not any(json.loads(line)["method"] == "POST" for line in request_log.read_text().splitlines()[request_start:])
+            report["scenarios"].append("native-hosted-inline-reply-refuses-a-parent-edit-without-dispatch")
+            driver.click_scrolled_text(submission + ' button', prepare_label, wait_for_ready=True)
+            driver.wait("return document.activeElement?.hasAttribute('data-write-preview') && document.activeElement.textContent.includes('Parent edited after review')")
+            driver.click_scrolled_text(submission + ' button', send_label, wait_for_ready=True)
+            driver.wait("return document.activeElement?.hasAttribute('data-write-receipt')")
+            requests = [json.loads(line) for line in request_log.read_text().splitlines()[request_start:]]
+            writes = [item for item in requests if item["method"] != "GET"]
+            assert len(writes) == 1 and writes[0]["method"] == "POST"
+            assert writes[0]["endpoint"] == "repos/owned-fixture/native-repo/pulls/1/comments/31/replies"
+            assert writes[0]["payload"] == {"body": "<i>Owned inline reply</i>\nSecond line"}
+            assert writes[0]["cwd"] != str(repository)
+            assert fixtures.git(repository, "show-ref") == before_refs
+            assert (repository / ".git/index").read_bytes() == before_index
+            assert (repository / "fixture.txt").read_bytes() == before_bytes
+            report["scenarios"].append("native-hosted-inline-reply-previews-and-posts-exactly-once")
+            def open_changed_file():
+                driver.click_scrolled_text(submission + ' button', 'Close submission', wait_for_ready=True)
+                driver.click_scrolled_text('gk-hosting-panel button', 'Load from GitHub', wait_for_ready=True)
+                driver.click_scrolled_text('gk-hosting-panel button', 'Inspect #1', wait_for_ready=True)
+                driver.click_scrolled_text('gk-hosting-panel button', 'Next changed files page', wait_for_ready=True)
+                driver.wait("return document.querySelector('gk-hosting-panel')?.textContent.includes('second.txt')")
+                driver.click_scrolled_text('gk-hosting-panel details summary', 'second.txt · modified · +2 −1', wait_for_ready=True)
+
+            open_changed_file()
+            driver.click_scrolled_text('gk-hosting-panel button[aria-label="Comment on file second.txt"]', 'Comment on file', wait_for_ready=True)
+            driver.wait("return document.activeElement?.id === 'hosted-write-body'")
+            element = driver.request("POST", driver.path("element"), {"using": "css selector", "value": "#hosted-write-body"})
+            driver.request("POST", driver.path(f"element/{next(iter(element.values()))}/value"),
+                           {"text": "<b>Owned file comment</b>"})
+            driver.click_scrolled_text(submission + ' button', prepare_label, wait_for_ready=True)
+            driver.wait("return document.activeElement?.hasAttribute('data-write-preview') && document.activeElement.textContent.includes('Entire file on pull request #1: second.txt')")
+            driver.click_scrolled_text(submission + ' button', 'Publish file comment on #1', wait_for_ready=True)
+            driver.wait("return document.activeElement?.hasAttribute('data-write-receipt')")
+            requests = [json.loads(line) for line in request_log.read_text().splitlines()[request_start:]]
+            writes = [item for item in requests if item["method"] != "GET"]
+            assert len(writes) == 2 and writes[-1]["method"] == "POST"
+            assert writes[-1]["endpoint"] == "repos/owned-fixture/native-repo/pulls/1/comments"
+            assert writes[-1]["payload"] == {"body": "<b>Owned file comment</b>", "path": "second.txt",
+                                             "commit_id": oid, "subject_type": "file"}
+            assert fixtures.git(repository, "show-ref") == before_refs
+            assert (repository / ".git/index").read_bytes() == before_index
+            assert (repository / "fixture.txt").read_bytes() == before_bytes
+            report["scenarios"].append("native-hosted-review-publishes-a-file-comment-from-page-two")
+            for count, (kind, side, body, excerpt, line_range, suggestion) in enumerate((
+                ("added", "RIGHT", "Owned line comment", "owned", False, False),
+                ("removed", "LEFT", "Owned removed line comment", "old", False, False),
+                ("added", "RIGHT", "Owned range comment", "7: owned\n8: second", True, False),
+                ("added", "RIGHT", "  replacement\n  second line", "7: owned\n8: second", True, True),
+            ), 3):
+                open_changed_file()
+                action = "Suggest a change" if suggestion else f"Comment on {kind} line"
+                driver.click_scrolled_text(f'gk-hosting-panel button[aria-label="{action} in second.txt"]',
+                                           action, wait_for_ready=True)
+                driver.wait("return document.activeElement?.id === 'hosted-write-line' && document.activeElement.value === ''")
+                driver.key('\ue015')
+                driver.key('\ue004')
+                driver.wait("return document.querySelector('#hosted-write-line')?.value === '7'")
+                if line_range:
+                    driver.wait("const end = document.querySelector('#hosted-write-end-line'); if (!end) return false; end.focus(); return document.activeElement === end && end.value === ''")
+                    driver.key('\ue015')
+                    driver.key('\ue004')
+                    driver.wait("return document.querySelector('#hosted-write-end-line')?.value === '8'")
+                element = driver.request("POST", driver.path("element"), {"using": "css selector", "value": "#hosted-write-body"})
+                input_path = driver.path(f"element/{next(iter(element.values()))}/value")
+                for index, line in enumerate(body.split("\n")):
+                    if index:
+                        driver.key('\ue007')
+                    driver.request("POST", input_path, {"text": line})
+                driver.click_scrolled_text(submission + ' button', prepare_label, wait_for_ready=True)
+                anchor = f"{kind.capitalize()} lines 7–8" if line_range else f"{kind.capitalize()} line 7"
+                driver.wait(f"""return document.activeElement?.hasAttribute('data-write-preview')
+                    && document.activeElement.textContent.replace(/\\s+/g, ' ').includes({json.dumps(anchor + ' on pull request #1')})
+                    && document.activeElement.querySelector('pre')?.textContent === {json.dumps(excerpt)}""")
+                if suggestion:
+                    preview = driver.script("""const panel = document.querySelector('[data-write-preview]');
+                      return {headings: Array.from(panel.querySelectorAll('h4'), element => element.textContent),
+                        text: Array.from(panel.querySelectorAll('pre'), element => element.textContent)};
+                    """)
+                    assert "Proposed replacement" in preview["headings"], preview
+                    assert preview["text"] == [excerpt, body], preview
+                requests = [json.loads(line) for line in request_log.read_text().splitlines()[request_start:]]
+                assert sum(item["method"] != "GET" for item in requests) == count - 1
+                publish = "Publish suggestion on #1" if suggestion else "Publish line comment on #1"
+                driver.click_scrolled_text(submission + ' button', publish, wait_for_ready=True)
+                driver.wait("return document.activeElement?.hasAttribute('data-write-receipt')")
+                requests = [json.loads(line) for line in request_log.read_text().splitlines()[request_start:]]
+                writes = [item for item in requests if item["method"] != "GET"]
+                assert len(writes) == count and writes[-1]["method"] == "POST"
+                assert writes[-1]["endpoint"] == "repos/owned-fixture/native-repo/pulls/1/comments"
+                expected = {"body": f"```suggestion\n{body}\n```" if suggestion else body,
+                            "path": "second.txt", "commit_id": oid,
+                            "subject_type": "line", "line": 8 if line_range else 7, "side": side}
+                if line_range:
+                    expected.update(start_line=7, start_side=side)
+                assert writes[-1]["payload"] == expected
+                assert fixtures.git(repository, "show-ref") == before_refs
+                assert (repository / ".git/index").read_bytes() == before_index
+                assert (repository / "fixture.txt").read_bytes() == before_bytes
+                scenario = ("native-hosted-review-publishes-replacement-suggestion" if suggestion
+                            else "native-hosted-review-selects-and-publishes-one-range" if line_range
+                            else f"native-hosted-review-selects-and-publishes-one-{kind}-line")
+                report["scenarios"].append(scenario)
+        finally:
+            config.write_text(read_config)
+        thread_config = dict(json.loads(read_config), allowThreads=True, allowThreadWrites=True)
+        config.write_text(json.dumps(thread_config))
+        driver.click_scrolled_text('gk-hosting-panel button', 'Load from GitHub', wait_for_ready=True)
+        driver.click_scrolled_text('gk-hosting-panel button', 'Inspect #1', wait_for_ready=True)
+        threads = 'gk-hosted-review-threads'
+        driver.click_scrolled_text(threads + ' summary', 'Review conversations', wait_for_ready=True)
+        assert all(json.loads(line)["endpoint"] != "graphql"
+                   for line in request_log.read_text().splitlines()[request_start:])
+        driver.click_scrolled_text(threads + ' button', 'Load review conversations', wait_for_ready=True)
+        driver.wait(f"return document.activeElement === document.querySelector('{threads} [role=status]') && document.querySelector('{threads} li')?.textContent.includes('Line 7')")
+        assert driver.script(f"return document.querySelector('{threads} li strong').textContent") == "Open"
+        driver.click_scrolled_text(threads + ' button', 'Next review conversations page', wait_for_ready=True)
+        driver.wait(f"return document.querySelector('{threads} li')?.textContent.includes('Outdated')")
+        assert driver.script(f"return document.querySelector('{threads} li strong').textContent") == "Resolved"
+        assert not driver.script(f"return document.querySelector('{threads} li').textContent.includes('Line 7')")
+        calls = [json.loads(line) for line in request_log.read_text().splitlines()[request_start:]]
+        assert [call["payload"]["variables"]["after"] for call in calls if call["endpoint"] == "graphql"] == [None, "owned-next"]
+        assert fixtures.git(repository, "show-ref") == before_refs
+        assert (repository / ".git/index").read_bytes() == before_index
+        assert (repository / "fixture.txt").read_bytes() == before_bytes
+        report["scenarios"].append("native-hosted-review-conversations-load-and-page-on-demand")
+        driver.click_scrolled_text(threads + ' button', 'Reopen conversation', wait_for_ready=True)
+        driver.wait("return document.activeElement?.id === 'hosted-write-heading'")
+        driver.click_scrolled_text(submission + ' button', prepare_label, wait_for_ready=True)
+        driver.wait("return document.activeElement?.hasAttribute('data-write-preview') && document.activeElement.textContent.includes('Resolved → Open')")
+        config.write_text(json.dumps(dict(thread_config, threadPermission=False)))
+        driver.click_scrolled_text(submission + ' button', 'Reopen conversation on #1', wait_for_ready=True)
+        driver.wait("return document.querySelector('gk-hosted-write-panel [data-write-error]')?.textContent.includes('permission changed')")
+
+        def thread_mutations():
+            return [item["payload"]["variables"] for line in request_log.read_text().splitlines()[request_start:]
+                    if (item := json.loads(line))["endpoint"] == "graphql"
+                    and item["payload"]["query"].lstrip().startswith("mutation ")]
+
+        assert thread_mutations() == []
+        report["scenarios"].append("native-hosted-review-refuses-lost-conversation-permission")
+        config.write_text(json.dumps(thread_config))
+        driver.click_scrolled_text(submission + ' button', prepare_label, wait_for_ready=True)
+        driver.wait("return document.activeElement?.hasAttribute('data-write-preview')")
+        driver.click_scrolled_text(submission + ' button', 'Reopen conversation on #1', wait_for_ready=True)
+        driver.wait("return document.activeElement?.hasAttribute('data-write-receipt')")
+        assert thread_mutations() == [{"id": "PRRT_old"}]
+        assert json.loads((fixtures.hosting_gate / "write-state.json").read_text())["threads"] == {"PRRT_old": False}
+        assert fixtures.git(repository, "show-ref") == before_refs
+        assert (repository / ".git/index").read_bytes() == before_index
+        assert (repository / "fixture.txt").read_bytes() == before_bytes
+        report["scenarios"].append("native-hosted-review-reopens-one-exact-conversation")
+        driver.click_text('gk-workspace-center header button', 'Close')
     finally:
         driver.script("document.querySelector('gk-workspace-center header button')?.click()")
         fixtures.git(repository, "remote", "remove", "origin")

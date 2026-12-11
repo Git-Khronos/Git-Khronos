@@ -1,5 +1,8 @@
 use super::*;
-use git_khronos_git_core::{HostedWritePlan, HostedWriteReceipt, HostedWriteRequest};
+use git_khronos_git_core::{
+    HostedSuggestionPlan, HostedSuggestionReceipt, HostedSuggestionReview,
+    HostedSuggestionSelection, HostedWritePlan, HostedWriteReceipt, HostedWriteRequest,
+};
 use std::time::{Duration, Instant};
 
 const PLAN_LIFETIME: Duration = Duration::from_secs(15 * 60);
@@ -126,6 +129,117 @@ pub fn discard_hosted_write_plan(
     }
 }
 
+pub(super) struct CachedSuggestion {
+    repo_id: String,
+    plan: HostedSuggestionPlan,
+    created: Instant,
+}
+
+#[derive(Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PreparedLocalHostedSuggestion {
+    token: String,
+    review: HostedSuggestionReview,
+}
+
+fn suggestion_unavailable() -> AppError {
+    AppError {
+        kind: "staleHostedSuggestion".into(),
+        message: "The local suggestion review is no longer available.".into(),
+        hint: Some("Check the working file before preparing another review.".into()),
+    }
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub async fn prepare_local_hosted_suggestion(
+    repo_id: String,
+    remote: String,
+    selection: HostedSuggestionSelection,
+    operation_id: String,
+    app: AppHandle,
+) -> Result<PreparedLocalHostedSuggestion, AppError> {
+    let (cancellation, _operation) = register_active_operation(&app, operation_id)?;
+    let read = cancellation.clone();
+    let plan = with_repository_background_read(repo_id.clone(), app.clone(), move |path| {
+        git_khronos_git_core::prepare_hosted_suggestion(path, &remote, selection, &read)
+    })
+    .await?;
+    let mut random = [0_u8; 16];
+    getrandom::fill(&mut random).map_err(|_| suggestion_unavailable())?;
+    let token: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+    let state = app.state::<AppState>();
+    let mut plans = state.hosted_suggestion_plans.lock().map_err(state_error)?;
+    plans.retain(|_, cached| cached.repo_id != repo_id && cached.created.elapsed() < PLAN_LIFETIME);
+    if cancellation.is_cancelled() || plans.len() >= 8 || plans.contains_key(&token) {
+        return Err(suggestion_unavailable());
+    }
+    let review = plan.review.clone();
+    plans.insert(
+        token.clone(),
+        CachedSuggestion {
+            repo_id,
+            plan,
+            created: Instant::now(),
+        },
+    );
+    Ok(PreparedLocalHostedSuggestion { token, review })
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub async fn apply_local_hosted_suggestion(
+    repo_id: String,
+    token: String,
+    operation_id: String,
+    app: AppHandle,
+) -> Result<HostedSuggestionReceipt, AppError> {
+    let (cancellation, operation) = register_active_operation(&app, operation_id)?;
+    let cached = {
+        let state = app.state::<AppState>();
+        let mut plans = state.hosted_suggestion_plans.lock().map_err(state_error)?;
+        if !plans.get(&token).is_some_and(|cached| {
+            cached.repo_id == repo_id && cached.created.elapsed() < PLAN_LIFETIME
+        }) {
+            return Err(suggestion_unavailable());
+        }
+        plans.remove(&token).ok_or_else(suggestion_unavailable)?
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let _operation = operation;
+        let state = app.state::<AppState>();
+        let session = repository_session(&repo_id, &state)?;
+        let verified = session.with_read_policy(|| {
+            cached
+                .plan
+                .revalidate_provider(&session.path, &cancellation)
+        })?;
+        let _repository = session.operation.lock().map_err(state_error)?;
+        session.with_read_policy(|| verified.apply_local(&session.path, &cancellation))
+    })
+    .await
+    .map_err(background_task_error)?
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub fn discard_local_hosted_suggestion(
+    repo_id: String,
+    token: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<bool, AppError> {
+    let mut plans = state.hosted_suggestion_plans.lock().map_err(state_error)?;
+    if plans
+        .get(&token)
+        .is_some_and(|cached| cached.repo_id == repo_id)
+    {
+        plans.remove(&token);
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,6 +256,10 @@ mod tests {
                 head_oid: "a".repeat(40),
                 base_oid: "b".repeat(40),
                 base_branch: "main".into(),
+                reply_target: None,
+                thread_target: None,
+                line_excerpt: None,
+                line_patch_fingerprint: None,
                 request: HostedWriteRequest::Review {
                     number: 1,
                     expected_head_oid: "a".repeat(40),

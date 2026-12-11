@@ -1,5 +1,40 @@
 # Informational sources
 
+## GitHub inline review comments
+
+- [GitHub REST API for pull request review comments](https://docs.github.com/en/rest/pulls/comments)
+- [GitHub's guide to pull request comments and suggestions](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/commenting-on-a-pull-request)
+- [GitHub's guide to applying suggestions](https://docs.github.com/en/pull-requests/how-tos/review-pull-requests/incorporating-feedback-in-your-pull-request)
+- [GitHub Flavored Markdown fenced code blocks](https://github.github.com/gfm/#fenced-code-blocks)
+- [Pyor's documented `suggestion` fence example](https://pyor.review/blog/github-suggested-changes)
+
+Used for the read endpoint, bounded page parameters, the distinction
+between comment text, file scope and positions on a particular commit,
+replies addressed to an existing top-level comment, and new comments using
+`subject_type: file`, added lines on the `RIGHT` side, or removed lines on
+the `LEFT` side. The documented `start_line` and `start_side` anchor the
+beginning of a multi-line comment. The
+[pull request files endpoint](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests-files)
+defines the changed-file identity and paging bounds.
+Suggestions use a fenced replacement on the reviewed added lines; the app
+publishes the comment, not a commit applying it. Incoming standalone
+suggestions can link to the comment for apply in the provider's interface.
+The single-comment endpoint rechecks these anchors before the independently
+implemented local working-file edit. That edit does not use or attempt to
+reconstruct GitHub's suggestion application.
+No provider source code or interface assets were copied.
+
+## GitHub review conversations
+
+- [GitHub GraphQL public schema](https://docs.github.com/en/graphql/overview/public-schema)
+- [GitHub GraphQL pull requests reference](https://docs.github.com/en/graphql/reference/pulls)
+
+Used for cursor paging over `PullRequest.reviewThreads`, node identity,
+outdated and resolved state, and the optional first comment identifier.
+The same schema defines `viewerCanResolve`, `viewerCanUnresolve` and the
+`resolveReviewThread` and `unresolveReviewThread` mutations.
+No provider source code or interface assets were copied.
+
 ## Extract directory history
 
 - [Git's `git subtree` manual](https://raw.githubusercontent.com/git/git/master/contrib/subtree/git-subtree.adoc)

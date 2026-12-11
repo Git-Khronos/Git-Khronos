@@ -1852,7 +1852,7 @@ def main():
         "commit-preview-performance", "wrapped-diff-performance", "cold-start-performance",
         "watcher-checkout", "watcher-reftable", "watcher-worktree-reopen", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "first-status", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
-        "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-clone", "hosted-fork-ui", "hosted-fork-remote", "ci-runs", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history",
+        "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-clone", "hosted-fork-ui", "hosted-fork-remote", "hosted-inline-comments", "ci-runs", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history",
         "commit-responsiveness", "history-control-responsiveness", "local-mutation-responsiveness", "ignore-responsiveness", "conflict-navigation", "conflict-draft-copy", "conflict-reuse-preferences", "revision-comparison", "comparison-patch", "branch-picker-exact", "previous-branch", "tag-preview", "history-depth", "repository-file-filter", "git-command-workflows", "git-command-workflows-ui",
     )
     forced_inherited = ("environment",)
@@ -2295,7 +2295,7 @@ def main():
             if args.suite in ("full", "environment"):
                 application_env.update(fixtures.terminal_environment())
                 application_env.update(fixtures.history_environment())
-            if args.suite in ("full", "environment", "hosted-clone", "hosted-fork-ui", "hosted-fork-remote", "ci-runs"):
+            if args.suite in ("full", "environment", "hosted-clone", "hosted-fork-ui", "hosted-fork-remote", "hosted-inline-comments", "ci-runs"):
                 application_env.update(fixtures.hosting_environment(application_env.get("PATH")))
             if args.suite in ("repository-open-scope", "checkout-snapshot", "checkout-responsiveness", "comparison-responsiveness", "merge-rebase-review",
                               "stash-responsiveness", "commit-responsiveness", "history-control-responsiveness",
@@ -2429,6 +2429,11 @@ def main():
                 repository = fixtures.repository()
                 repo_id = open_ui(driver, repository)
                 hosted_workflow_jobs(driver, fixtures, repository, report)
+            elif args.suite == "hosted-inline-comments":
+                from native_scenarios import hosted_paging_and_decisions
+                repository = fixtures.repository()
+                repo_id = open_ui(driver, repository)
+                hosted_paging_and_decisions(driver, fixtures, repository, report)
             elif args.suite == "hosted-clone":
                 from native_scenarios import hosted_repository_discovery_and_clone
                 repository = fixtures.repository()

@@ -187,17 +187,25 @@ pub use hosted_repositories::{
     HostedRepositoryQuery, HostedRepositorySort, HostedRepositoryVisibility,
     inspect_hosted_repository, load_hosted_repository_page,
 };
+mod hosted_suggestion_apply;
+mod hosting_threads;
 mod hosting_writes;
 pub use ci::{
     CiProviderId, CiProviderInfo, CiRun, CiRunStatus, CiRunsPage, CiRunsQuery, list_ci_providers,
     load_ci_run_details, load_ci_runs,
 };
-pub use hosting::{
-    CiJob, CiRunDetails, CiRunSelection, CiStep, HostedEntry, HostedReview, HostedReviewDecision,
-    HostedReviewFile, HostedReviewQuery, HostedReviewSections, HostedReviewStatus, HostingPage,
-    HostingQuery, HostingSection, HostingState, load_hosted_review, load_hosted_workflow_jobs,
-    load_hosting_page,
+pub use hosted_suggestion_apply::{
+    HostedSuggestionPlan, HostedSuggestionReceipt, HostedSuggestionReview,
+    HostedSuggestionSelection, prepare_hosted_suggestion,
 };
+pub use hosting::{
+    CiJob, CiRunDetails, CiRunSelection, CiStep, HostedEntry, HostedInlineCommentPage,
+    HostedInlineCommentQuery, HostedReview, HostedReviewDecision, HostedReviewFile,
+    HostedReviewQuery, HostedReviewSections, HostedReviewStatus, HostingPage, HostingQuery,
+    HostingSection, HostingState, load_hosted_inline_comments, load_hosted_review,
+    load_hosted_workflow_jobs, load_hosting_page,
+};
+pub use hosting_threads::{HostedThreadPage, HostedThreadQuery, load_hosted_threads};
 pub use hosting_writes::{
     HostedMergeMethod, HostedReviewEvent, HostedWritePlan, HostedWriteReceipt, HostedWriteRequest,
     execute_hosted_write, prepare_hosted_write,

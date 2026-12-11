@@ -2,8 +2,10 @@
 //! No credentials are returned to the renderer or written by this module.
 use super::*;
 use serde_json::Value;
+use std::collections::BTreeSet;
 
 const LIMIT: usize = 50;
+pub(crate) const MAX_CHANGED_FILE_PAGE: u32 = 3000 / LIMIT as u32;
 const OUTPUT_LIMIT: usize = 2 * 1024 * 1024;
 const MAX_RUN_ATTEMPT: u64 = 10_000;
 const MAX_JOB_PAGE: u32 = 10_000;
@@ -113,6 +115,58 @@ pub struct HostedReviewFile {
     pub additions: u32,
     pub deletions: u32,
     pub patch: Option<String>,
+    pub comment_blob_oid: Option<String>,
+    pub comment_lines: Vec<HostedCommentLine>,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HostedCommentLine {
+    pub line: u32,
+    pub side: HostedCommentSide,
+    pub range_start: u32,
+    pub excerpt: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum HostedCommentSide {
+    Left,
+    Right,
+}
+
+impl HostedCommentSide {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Left => "LEFT",
+            Self::Right => "RIGHT",
+        }
+    }
+}
+
+pub(crate) fn changed_file_endpoint(repository: &str, number: u32, page: u32) -> String {
+    format!("repos/{repository}/pulls/{number}/files?per_page={LIMIT}&page={page}")
+}
+
+pub(crate) fn file_comment_path_valid(path: &str) -> bool {
+    path.len() <= 4096
+        && !path.chars().any(char::is_control)
+        && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
+}
+
+pub(crate) fn comment_blob_oid(file: &Value) -> Option<&str> {
+    if !matches!(
+        file["status"].as_str(),
+        Some("added" | "modified" | "renamed" | "copied" | "changed" | "removed")
+    ) || !file["filename"]
+        .as_str()
+        .is_some_and(file_comment_path_valid)
+    {
+        return None;
+    }
+    file["sha"]
+        .as_str()
+        .filter(|oid| crate::validate_commit_oid(oid).is_ok())
 }
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -140,6 +194,329 @@ pub struct HostedReview {
     pub query: HostedReviewQuery,
     pub sections: HostedReviewSections,
     pub warnings: Vec<String>,
+}
+
+pub(crate) fn comment_lines(file: &Value) -> Option<Vec<HostedCommentLine>> {
+    const MAX_PATCH_BYTES: usize = 128 * 1024;
+    const MAX_LINES_PER_SIDE: u64 = 100;
+    const NO_NEWLINE: &str = "\\ No newline at end of file";
+
+    fn range(text: &str) -> Option<(u32, u32)> {
+        let (start, count) = text.split_once(',').unwrap_or((text, "1"));
+        let start = start.parse::<u32>().ok()?;
+        let count = count.parse::<u32>().ok()?;
+        (count == 0 || start > 0).then_some((start, count))
+    }
+
+    let patch = file["patch"]
+        .as_str()
+        .filter(|patch| patch.len() <= MAX_PATCH_BYTES)?;
+    let mut records = patch.split_terminator('\n').peekable();
+    let (mut previous_old_end, mut previous_new_end) = (0, 0);
+    let (mut additions, mut deletions) = (0u64, 0u64);
+    let mut options = Vec::new();
+    while let Some(header) = records.next() {
+        let (ranges, context) = header.strip_prefix("@@ -")?.split_once(" @@")?;
+        if !context.is_empty() && !context.starts_with([' ', '\t']) {
+            return None;
+        }
+        let (old, new) = ranges.split_once(" +")?;
+        let (mut old_line, mut old_left) = range(old)?;
+        let (mut new_line, mut new_left) = range(new)?;
+        if old_line < previous_old_end
+            || new_line < previous_new_end
+            || (old_left == 0 && new_left == 0)
+        {
+            return None;
+        }
+        previous_old_end = old_line.checked_add(old_left)?;
+        previous_new_end = new_line.checked_add(new_left)?;
+        let mut run = None;
+        while old_left != 0 || new_left != 0 {
+            let record = records.next()?;
+            let (prefix, content) = record.split_at_checked(1)?;
+            let target = match prefix {
+                " " => {
+                    old_left = old_left.checked_sub(1)?;
+                    new_left = new_left.checked_sub(1)?;
+                    old_line += 1;
+                    new_line += 1;
+                    None
+                }
+                "-" => {
+                    old_left = old_left.checked_sub(1)?;
+                    deletions += 1;
+                    let line = old_line;
+                    old_line += 1;
+                    (deletions <= MAX_LINES_PER_SIDE).then_some((line, HostedCommentSide::Left))
+                }
+                "+" => {
+                    new_left = new_left.checked_sub(1)?;
+                    additions += 1;
+                    let line = new_line;
+                    new_line += 1;
+                    (additions <= MAX_LINES_PER_SIDE).then_some((line, HostedCommentSide::Right))
+                }
+                _ => return None,
+            };
+            if let Some((line, side)) = target {
+                let range_start = match run {
+                    Some((previous, start)) if previous == side => start,
+                    _ => line,
+                };
+                run = Some((side, range_start));
+                options.push(HostedCommentLine {
+                    line,
+                    side,
+                    range_start,
+                    excerpt: content.trim().chars().take(80).collect(),
+                });
+            } else {
+                run = None;
+            }
+            if records.peek() == Some(&NO_NEWLINE) {
+                records.next();
+            }
+        }
+    }
+    (file["additions"].as_u64() == Some(additions)
+        && file["deletions"].as_u64() == Some(deletions)
+        && !(file["status"].as_str() == Some("removed") && additions > 0)
+        && !(file["status"].as_str() == Some("added") && deletions > 0))
+        .then_some(options)
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HostedInlineComment {
+    pub id: String,
+    pub author: String,
+    pub path: String,
+    pub body: String,
+    pub body_truncated: bool,
+    pub line: Option<u32>,
+    pub side: Option<String>,
+    pub file_comment: bool,
+    pub reply_to: Option<String>,
+    pub suggestion: Option<HostedInlineSuggestion>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HostedInlineSuggestion {
+    pub start_line: u32,
+    pub end_line: u32,
+    pub replacement: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HostedInlineCommentPage {
+    pub account: String,
+    pub account_id: String,
+    pub comments: Vec<HostedInlineComment>,
+    pub page: u32,
+    pub may_have_more: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HostedInlineCommentQuery {
+    pub pull_number: u32,
+    pub head_oid: String,
+    pub page: u32,
+    pub expected_account_id: Option<String>,
+}
+
+pub fn load_hosted_inline_comments(
+    path: &Path,
+    remote: &str,
+    query: &HostedInlineCommentQuery,
+    cancellation: &CancellationToken,
+) -> Result<HostedInlineCommentPage, AppError> {
+    let repository = repository_for_remote(path, remote)?;
+    let page = git_cancellation::inspect_within(Duration::from_secs(25), || {
+        inline_comments_from(&repository, query, |endpoint| {
+            request(endpoint, cancellation)
+        })
+    })?;
+    if repository_for_remote(path, remote)? != repository {
+        return Err(AppError::new(
+            "hostingStale",
+            "The selected remote changed while loading comments.",
+            None,
+        ));
+    }
+    Ok(page)
+}
+
+pub(super) fn inline_suggestion(
+    row: &Value,
+    body: &str,
+    line: u32,
+    url: impl FnOnce() -> String,
+) -> Option<HostedInlineSuggestion> {
+    use super::hosting_writes::{SUGGESTION_PREFIX, SUGGESTION_SUFFIX, suggestion_valid};
+    let start_line = match (&row["start_line"], &row["start_side"]) {
+        (Value::Null, Value::Null) => line,
+        (start, side) if side.as_str() == Some("RIGHT") => {
+            let start = u32::try_from(start.as_u64()?).ok()?;
+            if start == 0 || start >= line {
+                return None;
+            }
+            start
+        }
+        _ => return None,
+    };
+    let body = body.strip_suffix('\n').unwrap_or(body);
+    let replacement = body
+        .strip_prefix(SUGGESTION_PREFIX)?
+        .strip_suffix(SUGGESTION_SUFFIX)?;
+    suggestion_valid(replacement).then(|| HostedInlineSuggestion {
+        start_line,
+        end_line: line,
+        replacement: replacement.into(),
+        url: url(),
+    })
+}
+
+fn inline_comments_from(
+    repository: &str,
+    query: &HostedInlineCommentQuery,
+    mut fetch: impl FnMut(&str) -> Result<Value, AppError>,
+) -> Result<HostedInlineCommentPage, AppError> {
+    const PAGE_SIZE: usize = 20;
+    const BODY_LIMIT: usize = 4096;
+    if query.pull_number == 0
+        || !valid_oid(&query.head_oid)
+        || query.page == 0
+        || query.page > 1000
+        || (query.page != 1 && query.expected_account_id.is_none())
+    {
+        return Err(AppError::new(
+            "hostingRequest",
+            "Choose a valid pull request and comment page.",
+            None,
+        ));
+    }
+    let account = |value: &Value| {
+        let login = value["login"]
+            .as_str()
+            .filter(|login| {
+                !login.is_empty()
+                    && login.len() <= 100
+                    && login
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+            })
+            .map(str::to_owned)
+            .ok_or_else(|| {
+                AppError::new(
+                    "hostingResponse",
+                    "GitHub did not report the authenticated account.",
+                    None,
+                )
+            })?;
+        Ok::<_, AppError>((number(value, "id")?, login))
+    };
+    let stale = || {
+        AppError::new(
+            "hostingStale",
+            "The pull request head or GitHub account changed. Reload the pull request and its comments.",
+            None,
+        )
+    };
+    let prefix = format!("repos/{repository}/pulls/{}", query.pull_number);
+    let (account_id, _) = account(&fetch("user")?)?;
+    if query
+        .expected_account_id
+        .as_ref()
+        .is_some_and(|expected| expected != &account_id)
+        || fetch(&prefix)?["head"]["sha"].as_str() != Some(&query.head_oid)
+    {
+        return Err(stale());
+    }
+    let response = fetch(&format!(
+        "{prefix}/comments?sort=created&direction=asc&per_page={PAGE_SIZE}&page={}",
+        query.page,
+    ))?;
+    let rows = records(&response)?;
+    if rows.len() > PAGE_SIZE {
+        return Err(AppError::new(
+            "hostingLimit",
+            "The comment page exceeded the preview limit.",
+            None,
+        ));
+    }
+    let mut ids = BTreeSet::new();
+    let comments = rows
+        .iter()
+        .map(|row| {
+            let id = number(row, "id")?;
+            let path = row["path"]
+                .as_str()
+                .filter(|path| !path.is_empty() && path.len() <= 4096);
+            let Some(path) = path.filter(|_| ids.insert(id.clone())) else {
+                return Err(AppError::new(
+                    "hostingResponse",
+                    "GitHub returned an invalid comment path or duplicate identifier.",
+                    None,
+                ));
+            };
+            let file_comment = row["subject_type"].as_str() == Some("file");
+            let current = row["commit_id"].as_str() == Some(&query.head_oid);
+            let side = row["side"]
+                .as_str()
+                .filter(|side| matches!(*side, "LEFT" | "RIGHT"));
+            let line = row["line"]
+                .as_u64()
+                .and_then(|line| u32::try_from(line).ok())
+                .filter(|line| *line > 0 && current && !file_comment && side.is_some());
+            let body = row["body"].as_str().unwrap_or_default();
+            let end = body.floor_char_boundary(body.len().min(BODY_LIMIT));
+            let reply_to = row["in_reply_to_id"]
+                .as_u64()
+                .filter(|id| *id != 0)
+                .map(|id| id.to_string());
+            let suggestion = line
+                .filter(|_| {
+                    side == Some("RIGHT") && end == body.len() && row["in_reply_to_id"].is_null()
+                })
+                .and_then(|line| {
+                    inline_suggestion(row, body, line, || {
+                        format!(
+                            "https://github.com/{repository}/pull/{}#discussion_r{id}",
+                            query.pull_number
+                        )
+                    })
+                });
+            Ok(HostedInlineComment {
+                id,
+                author: bounded_text(&row["user"], "login"),
+                path: path.into(),
+                body: body[..end].into(),
+                body_truncated: end != body.len(),
+                line,
+                side: line.and(side).map(str::to_owned),
+                file_comment,
+                reply_to,
+                suggestion,
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let head = fetch(&prefix)?;
+    let (final_account_id, login) = account(&fetch("user")?)?;
+    if head["head"]["sha"].as_str() != Some(&query.head_oid) || account_id != final_account_id {
+        return Err(stale());
+    }
+    Ok(HostedInlineCommentPage {
+        account: login,
+        account_id,
+        comments,
+        page: query.page,
+        may_have_more: rows.len() == PAGE_SIZE && query.page < 1000,
+    })
 }
 pub(crate) fn repository_for_remote(path: &Path, remote: &str) -> Result<String, AppError> {
     let remotes = read_remotes(path)?;
@@ -309,9 +686,10 @@ fn load_review_from(
     }
     let mut warnings = Vec::new();
     let files = review_section(
-        fetch(&format!(
-            "{prefix}/files?per_page={LIMIT}&page={}",
-            query.files_page
+        fetch(&changed_file_endpoint(
+            repository,
+            pull_number,
+            query.files_page,
         ))
         .and_then(|value| paged_records(value, None)),
         "Changed files",
@@ -378,20 +756,26 @@ fn load_review_from(
         files: files
             .iter()
             .take(LIMIT)
-            .map(|file| HostedReviewFile {
-                path: text(file, "filename"),
-                state: text(file, "status"),
-                additions: file
-                    .get("additions")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0)
-                    .min(u32::MAX as u64) as u32,
-                deletions: file
-                    .get("deletions")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0)
-                    .min(u32::MAX as u64) as u32,
-                patch: file.get("patch").and_then(Value::as_str).map(str::to_owned),
+            .map(|file| {
+                let comment_blob_oid = if query.files_page <= MAX_CHANGED_FILE_PAGE {
+                    comment_blob_oid(file).map(str::to_owned)
+                } else {
+                    None
+                };
+                let comment_lines = if comment_blob_oid.is_some() {
+                    comment_lines(file).unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                HostedReviewFile {
+                    path: text(file, "filename"),
+                    state: text(file, "status"),
+                    additions: file["additions"].as_u64().unwrap_or(0).min(u32::MAX as u64) as u32,
+                    deletions: file["deletions"].as_u64().unwrap_or(0).min(u32::MAX as u64) as u32,
+                    patch: file["patch"].as_str().map(str::to_owned),
+                    comment_blob_oid,
+                    comment_lines,
+                }
             })
             .collect(),
         reviews: reviews
@@ -1101,6 +1485,135 @@ fn load_workflow_jobs_for_remote(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn inline_comments_keep_literal_text_and_only_locate_the_inspected_commit() {
+        let head = "a".repeat(40);
+        let query = HostedInlineCommentQuery {
+            pull_number: 12,
+            head_oid: head.clone(),
+            page: 2,
+            expected_account_id: Some("45".into()),
+        };
+        let mut endpoints = Vec::new();
+        let result = inline_comments_from("team/project", &query, |endpoint| {
+            endpoints.push(endpoint.to_owned());
+            Ok(match endpoint {
+                "user" => json!({"login": "tester", "id": 45}),
+                "repos/team/project/pulls/12" => json!({"head": {"sha": head}}),
+                "repos/team/project/pulls/12/comments?sort=created&direction=asc&per_page=20&page=2" => json!([
+                    {"id": 100, "path": "dir/file.rs", "commit_id": head, "line": 7, "side": "LEFT", "body": "<b>literal</b>"},
+                    {"id": 101, "path": "old.rs", "commit_id": "b".repeat(40), "line": 2, "original_line": 1, "side": "RIGHT", "in_reply_to_id": 100, "body": "é".repeat(2500)},
+                    {"id": 102, "path": "file.rs", "commit_id": head, "line": 1, "side": "RIGHT", "subject_type": "file"}
+                ]),
+                _ => panic!("unexpected endpoint {endpoint}"),
+            })
+        }).unwrap();
+        assert_eq!(endpoints.len(), 5);
+        assert_eq!(result.account, "tester");
+        assert_eq!(result.page, 2);
+        assert_eq!(result.comments[0].line, Some(7));
+        assert_eq!(result.comments[0].side.as_deref(), Some("LEFT"));
+        assert_eq!(result.comments[0].body, "<b>literal</b>");
+        assert_eq!(result.comments[1].line, None);
+        assert_eq!(result.comments[1].reply_to.as_deref(), Some("100"));
+        assert!(result.comments[1].body_truncated);
+        assert_eq!(result.comments[2].line, None);
+        assert!(result.comments[2].file_comment);
+    }
+
+    #[test]
+    fn incoming_suggestions_require_a_complete_current_head_top_level_range() {
+        let head = "a".repeat(40);
+        let query = HostedInlineCommentQuery {
+            pull_number: 12,
+            head_oid: head.clone(),
+            page: 1,
+            expected_account_id: None,
+        };
+        let mut valid = json!({
+            "id": 9007199254740993_u64, "path": "src/file.rs", "commit_id": head,
+            "line": 8, "side": "RIGHT", "start_line": 6, "start_side": "RIGHT",
+            "body": "```suggestion\n  first\n\t<b>literal</b>\n```",
+            "html_url": "https://not-github.example"
+        });
+        let mut rows = vec![valid.clone()];
+        let variants = [
+            ("commit_id", json!("b".repeat(40))),
+            ("in_reply_to_id", json!(1)),
+            ("side", json!("LEFT")),
+            ("start_side", json!("LEFT")),
+            ("start_line", json!(8)),
+            ("subject_type", json!("file")),
+            (
+                "body",
+                json!("```suggestion\nx\n```\n```suggestion\ny\n```"),
+            ),
+            (
+                "body",
+                json!(format!("```suggestion\n{}\n```", "x".repeat(4096))),
+            ),
+        ];
+        for (index, (key, value)) in variants.into_iter().enumerate() {
+            let mut row = valid.clone();
+            row["id"] = json!(index + 1);
+            row[key] = value;
+            rows.push(row);
+        }
+        valid["id"] = json!(99);
+        valid["start_line"] = Value::Null;
+        valid["start_side"] = Value::Null;
+        valid["body"] = json!("```suggestion\n\n```\n");
+        rows.push(valid);
+        let result = inline_comments_from("team/project", &query, |endpoint| {
+            Ok(match endpoint {
+                "user" => json!({"login": "tester", "id": 45}),
+                "repos/team/project/pulls/12" => json!({"head": {"sha": head}}),
+                _ => json!(rows),
+            })
+        })
+        .unwrap();
+        let suggestion = result.comments[0].suggestion.as_ref().unwrap();
+        assert_eq!((suggestion.start_line, suggestion.end_line), (6, 8));
+        assert_eq!(suggestion.replacement, "  first\n\t<b>literal</b>");
+        assert_eq!(
+            suggestion.url,
+            "https://github.com/team/project/pull/12#discussion_r9007199254740993"
+        );
+        assert!(
+            result.comments[1..result.comments.len() - 1]
+                .iter()
+                .all(|row| row.suggestion.is_none())
+        );
+        let empty = result.comments.last().unwrap().suggestion.as_ref().unwrap();
+        assert_eq!((empty.start_line, empty.end_line), (8, 8));
+        assert!(empty.replacement.is_empty());
+    }
+
+    #[test]
+    fn inline_comments_refuse_changed_account_or_head_without_returning_the_page() {
+        let query = HostedInlineCommentQuery {
+            pull_number: 12,
+            head_oid: "a".repeat(40),
+            page: 2,
+            expected_account_id: Some("45".into()),
+        };
+        for (initial_account, final_account, final_head, expected_loads) in
+            [(46, 46, "a", 0), (45, 46, "a", 1), (45, 45, "b", 1)]
+        {
+            let mut loads = 0;
+            let error = inline_comments_from("team/project", &query, |endpoint| {
+                Ok(match endpoint {
+                    "user" => json!({"login": "tester", "id": if loads == 0 { initial_account } else { final_account }}),
+                    "repos/team/project/pulls/12" => json!({"head": {"sha": if loads == 0 { "a" } else { final_head }.repeat(40)}}),
+                    _ if endpoint.contains("/comments?") => { loads += 1; json!([]) }
+                    _ => panic!("unexpected endpoint {endpoint}"),
+                })
+            }).unwrap_err();
+            assert_eq!(error.kind, "hostingStale");
+            assert_eq!(loads, expected_loads);
+        }
+    }
     #[test]
     fn only_explicit_public_github_remotes_can_select_an_api_repository() {
         for url in [
@@ -1346,6 +1859,46 @@ mod tests {
                 .any(|(key, value)| key == "GH_DEBUG" && value.is_none())
         );
     }
+    #[test]
+    fn line_targets_require_complete_hunks_and_keep_each_side_separate() {
+        use HostedCommentSide::{Left, Right};
+        let patch = "@@ -4,3 +4,4 @@ context\n keep\n-old\n+new\n+\n tail\n@@ -12 +13 @@\n-away\n+next\n\\ No newline at end of file";
+        let mut file = json!({"patch": patch, "additions": 3, "deletions": 2});
+        let targets = comment_lines(&file).unwrap();
+        assert_eq!(
+            targets
+                .iter()
+                .map(|line| (line.side, line.line, line.excerpt.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                (Left, 5, "old"),
+                (Right, 5, "new"),
+                (Right, 6, ""),
+                (Left, 12, "away"),
+                (Right, 13, "next")
+            ]
+        );
+        for invalid in [
+            patch.split("\n@@ -12").next().unwrap(),
+            "@@ -4,3 +4,4 @@\n keep\n-old\n+new",
+            "@@ -4,2 +4,2 @@\n-old\n+new\n more\n@@ -4 +4,2 @@\n-away\n+next\n+next",
+        ] {
+            file["patch"] = json!(invalid);
+            assert!(comment_lines(&file).is_none());
+        }
+    }
+
+    #[test]
+    fn a_deletion_block_does_not_consume_the_added_line_budget() {
+        let patch = format!("@@ -1,101 +1 @@\n{}+new", "-old\n".repeat(101));
+        let lines =
+            comment_lines(&json!({"patch": patch, "additions": 1, "deletions": 101})).unwrap();
+        assert_eq!(lines.len(), 101);
+        assert_eq!(lines[99].line, 100);
+        assert_eq!(lines[100].side, HostedCommentSide::Right);
+        assert_eq!(lines[100].line, 1);
+    }
+
     #[test]
     fn review_inspection_captures_commit_scoped_checks_and_marks_incomplete_provider_patches() {
         let oid = "a".repeat(40);

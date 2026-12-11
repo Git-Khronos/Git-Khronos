@@ -22,6 +22,20 @@ async function create(page: Page) {
   await form.getByLabel('Description', { exact: true }).fill('<script>Original text</script>\nSecond line');
   return { dialog, form };
 }
+async function openInline(page: Page) {
+  const dialog = await inspect(page);
+  const comments = dialog.locator('gk-hosted-inline-comments');
+  const disclosure = comments.getByText('Inline review comments', { exact: true });
+  await disclosure.click();
+  await comments.getByRole('button', { name: 'Load inline review comments', exact: true }).click();
+  const reply = comments.getByRole('button', { name: 'Reply to comment #31', exact: true });
+  await expect(comments.getByRole('button', { name: /^Reply to comment/ })).toHaveCount(1);
+  await reply.click();
+  const form = dialog.getByRole('region', { name: 'Hosted submission', exact: true });
+  const text = form.getByLabel('Reply text', { exact: true });
+  await expect(text).toBeFocused();
+  return { comments, disclosure, reply, form, text };
+}
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.commit-row').first()).toBeVisible();
@@ -35,20 +49,44 @@ test.beforeEach(async ({ page }) => {
     const fixture = { calls: [] as any[], plans: {} as Record<string, any>, actor: 'owned-author', head: 'a'.repeat(40),
       next: 1, applied: 0, uncertain: false, holdPrepare: false, holdSubmit: false, cancelAck: true,
       finishPrepare: null as (() => void) | null, finishSubmit: null as (() => void) | null };
+    const conversation = { id: 'PRRT_owned', path: 'file.ts', line: 7, resolved: false,
+      outdated: false, canChangeState: true, author: 'another-author', url: 'https://github.com/team/repo/pull/12#discussion_r31' };
     (window as any).__writes = fixture;
     (window as any).__TAURI_INTERNALS__ = { invoke: async (command: string, args: any) => {
       fixture.calls.push({ command, args });
       if (command === 'load_hosting_page') return { repository: 'team/repo', page: 1, nextPage: null, mayHaveMore: false,
         entries: [{ number: '12', title: 'Owned request', state: 'open', author: 'another-author', url: 'https://github.com/team/repo/pull/12', branch: 'feature', commitOid: fixture.head, body: 'Original change' }] };
       if (command === 'load_hosted_review') return { headOid: fixture.head, headBranch: 'feature', baseBranch: 'main',
-        query: { filesPage: 1, reviewsPage: 1, checksPage: 1, statusesPage: 1 },
-        sections: { files: true, reviews: true, checks: true, statuses: true }, warnings: [], files: [], reviews: [], currentReviews: [], checks: [],
-        legacyState: 'pending', legacyStatuses: [], filesMayHaveMore: false, reviewsMayHaveMore: false, checksMayHaveMore: false, statusesMayHaveMore: false };
+        query: args.query,
+        sections: { files: true, reviews: true, checks: true, statuses: true }, warnings: [], reviews: [], currentReviews: [], checks: [],
+        files: args.query.filesPage === 1 ? [
+          { path: 'src/owned.ts', state: 'renamed', additions: 1, deletions: 1, patch: null, commentBlobOid: 'd'.repeat(40), commentLines: [] },
+          { path: 'src/deleted.ts', state: 'removed', additions: 0, deletions: 1, patch: '@@ -1 +0,0 @@\n-removed',
+            commentBlobOid: 'f'.repeat(40), commentLines: [{ line: 1, side: 'LEFT', rangeStart: 1, excerpt: 'removed' }] },
+        ] : [{ path: 'other.ts', state: 'modified', additions: 3, deletions: 1, patch: null, commentBlobOid: 'e'.repeat(40),
+          commentLines: [{ line: 7, side: 'LEFT', rangeStart: 7, excerpt: '<b>removed</b>' },
+            { line: 7, side: 'RIGHT', rangeStart: 7, excerpt: '<b>added</b>' },
+            { line: 8, side: 'RIGHT', rangeStart: 7, excerpt: 'second' },
+            { line: 10, side: 'RIGHT', rangeStart: 10, excerpt: '' }] }],
+        legacyState: 'pending', legacyStatuses: [], filesMayHaveMore: args.query.filesPage === 1, reviewsMayHaveMore: false, checksMayHaveMore: false, statusesMayHaveMore: false };
+      if (command === 'load_hosted_inline_comments') {
+        const parent = { id: '31', path: 'file.ts', author: 'another-author', body: '<b>Original parent</b>',
+          line: 7, side: 'RIGHT', fileComment: false, bodyTruncated: false, replyTo: null, suggestion: null };
+        return { account: fixture.actor, accountId: '501', page: args.query.page, mayHaveMore: args.query.page === 1,
+          comments: args.query.page === 1 ? [parent, { ...parent, id: '32', replyTo: '31' }] : [] };
+      }
+      if (command === 'load_hosted_threads') return { account: fixture.actor, accountId: 'U_owned',
+        nextCursor: args.query.cursor ? null : 'owned-next', threads: [{ ...conversation }] };
       if (command === 'prepare_hosted_write') {
         if (args.request.expectedHeadOid && args.request.expectedHeadOid !== fixture.head) throw { kind: 'hostingWriteRefused', message: 'The pull request changed. Reload hosted records.', hint: null };
         const preview = { token: `owned-${fixture.next++}`, plan: { repository: 'team/repo', actor: fixture.actor, actorId: '501',
           sourceRepository: args.request.kind === 'createPull' ? 'person/fork' : null, headOid: fixture.head, baseOid: 'b'.repeat(40),
-          baseBranch: args.request.baseBranch ?? 'main', request: structuredClone(args.request) } };
+          baseBranch: args.request.baseBranch ?? 'main',
+          lineExcerpt: args.request.line?.startLine === 7 ? '7: <b>added</b>\n8: second'
+            : args.request.line?.line === 7 ? (args.request.line.side === 'LEFT' ? '<b>removed</b>' : '<b>added</b>') : null,
+          replyTarget: args.request.kind === 'reply' ? { author: 'another-author', path: 'file.ts', body: '<b>Original parent</b>', updatedAt: '2026-01-01T00:00:00Z' } : null,
+          threadTarget: args.request.kind === 'threadState' ? { ...conversation } : null,
+          request: structuredClone(args.request) } };
         fixture.plans[preview.token] = structuredClone(preview);
         if (fixture.holdPrepare) return new Promise(resolve => fixture.finishPrepare = () => resolve(preview));
         return preview;
@@ -72,6 +110,231 @@ test.beforeEach(async ({ page }) => {
       return null;
     } };
   });
+});
+
+test('conversation resolution needs a fresh preview and paging retires prior consent', async ({ page }) => {
+  const dialog = await inspect(page);
+  const threads = dialog.locator('gk-hosted-review-threads');
+  const resolve = threads.getByRole('button', { name: 'Resolve conversation', exact: true });
+  const form = dialog.getByRole('region', { name: 'Hosted submission', exact: true });
+  await threads.getByText('Review conversations', { exact: true }).click();
+  await threads.getByRole('button', { name: 'Load review conversations', exact: true }).click();
+  await resolve.click();
+  await expect(form.getByRole('heading', { name: 'Resolve a conversation on #12' })).toBeFocused();
+  await expect(form.locator('textarea')).toHaveCount(0);
+  await form.getByRole('button', { name: 'Prepare submission preview' }).click();
+  await expect(form.locator('[data-write-preview]')).toBeFocused();
+  await expect(form).toContainText('Open → Resolved');
+  await expect(form).toContainText('owned-author');
+  expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(0);
+  await threads.getByRole('button', { name: 'Next review conversations page' }).click();
+  await expect(form).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => (window as any).__writes.calls
+    .filter((call: any) => call.command === 'discard_hosted_write_plan').map((call: any) => call.args.token))).toEqual(['owned-1']);
+  await resolve.click();
+  await form.getByRole('button', { name: 'Prepare submission preview' }).click();
+  await form.getByRole('button', { name: 'Resolve conversation on #12', exact: true }).click();
+  await expect(form.locator('[data-write-receipt]')).toBeFocused();
+  const calls = await page.evaluate(() => (window as any).__writes.calls);
+  expect(calls.filter((call: any) => call.command === 'prepare_hosted_write').at(-1).args.request).toEqual({
+    kind: 'threadState', number: 12, expectedHeadOid: 'a'.repeat(40), viewerId: 'U_owned', threadId: 'PRRT_owned', resolve: true,
+  });
+  expect(calls.filter((call: any) => call.command === 'execute_hosted_write').map((call: any) => call.args.token)).toEqual(['owned-2']);
+});
+
+test('inline replies preview the current parent and account before sending plain text once', async ({ page }) => {
+  const { form, text } = await openInline(page);
+  await text.fill('<em>Exact reply</em>\nsecond line');
+  await form.getByRole('button', { name: 'Prepare submission preview' }).click();
+  await expect(form.locator('[data-write-preview]')).toBeFocused();
+  await expect(form).toContainText('Pull request #12');
+  await expect(form).toContainText('owned-author');
+  await expect(form).toContainText('<b>Original parent</b>');
+  await expect(form).toContainText('<em>Exact reply</em>');
+  await expect(form.locator('pre b, pre em')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(0);
+  expect(await page.evaluate(() => (window as any).__writes.calls.find((call: any) => call.command === 'prepare_hosted_write').args.request)).toEqual({
+    kind: 'reply', number: 12, expectedHeadOid: 'a'.repeat(40), expectedAccountId: '501', commentId: '31',
+    body: '<em>Exact reply</em>\nsecond line',
+  });
+  await form.getByRole('button', { name: 'Send reply to comment #31', exact: true }).click();
+  await expect(form.locator('[data-write-receipt]')).toBeFocused();
+  expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(1);
+});
+
+test('changing inline page discards a prepared reply without dispatching', async ({ page }) => {
+  const { comments, reply, form, text } = await openInline(page);
+  await form.getByRole('button', { name: 'Close submission' }).click();
+  await expect(reply).toBeFocused();
+  await reply.click();
+  await text.fill('Unsent reply');
+  await form.getByRole('button', { name: 'Prepare submission preview' }).click();
+  await expect(form.locator('[data-write-preview]')).toBeFocused();
+  await comments.getByRole('button', { name: 'Next inline review comments page' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(comments.getByRole('status')).toContainText('page 2');
+  const calls = await page.evaluate(() => (window as any).__writes.calls.map((call: any) => call.command));
+  expect(calls).toContain('discard_hosted_write_plan');
+  expect(calls).not.toContain('execute_hosted_write');
+});
+
+test('a file comment stays bound to its changed-file page and needs explicit confirmation', async ({ page }) => {
+  const dialog = await inspect(page);
+  const selectFile = async (path: string) => {
+    await dialog.locator('summary').filter({ hasText: path }).click();
+    const opener = dialog.getByRole('button', { name: `Comment on file ${path}`, exact: true });
+    await opener.press('Enter');
+    const form = dialog.getByRole('region', { name: 'Hosted submission', exact: true });
+    const input = form.getByLabel('File comment text', { exact: true });
+    await expect(input).toBeFocused();
+    await input.fill('Whole file <comment>');
+    await form.getByRole('button', { name: 'Prepare submission preview' }).click();
+    await expect(form.locator('[data-write-preview]')).toBeFocused();
+    await expect(form).toContainText(`Entire file on pull request #12: ${path}`);
+    return form;
+  };
+  await dialog.locator('summary').filter({ hasText: 'src/deleted.ts' }).click();
+  await expect(dialog.getByRole('button', { name: 'Comment on file src/deleted.ts', exact: true })).toHaveCount(0);
+  const oldForm = await selectFile('src/owned.ts');
+  await dialog.getByRole('button', { name: 'Next changed files page' }).click();
+  await expect(oldForm).toHaveCount(0);
+  const form = await selectFile('other.ts');
+  const requests = await page.evaluate(() => (window as any).__writes.calls
+    .filter((call: any) => call.command === 'prepare_hosted_write').map((call: any) => call.args.request));
+  expect(requests[1]).toEqual({ kind: 'fileComment', number: 12, expectedHeadOid: 'a'.repeat(40), filesPage: 2,
+    path: 'other.ts', expectedBlobOid: 'e'.repeat(40), line: null, body: 'Whole file <comment>' });
+  expect(await page.evaluate(() => Object.keys((window as any).__writes.plans))).toEqual(['owned-2']);
+  expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(0);
+  await form.getByRole('button', { name: 'Publish file comment on #12', exact: true }).click();
+  await expect(form.locator('[data-write-receipt]')).toBeFocused();
+  expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(1);
+});
+
+test('an added-line comment requires a line selection and previews its precise anchor', async ({ page }) => {
+  const dialog = await inspect(page);
+  await dialog.locator('summary').filter({ hasText: 'src/owned.ts' }).click();
+  await expect(dialog.getByRole('button', { name: 'Comment on file src/owned.ts', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /^Comment on added line in/ })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Next changed files page' }).click();
+  await dialog.locator('summary').filter({ hasText: 'other.ts' }).click();
+  await dialog.getByRole('button', { name: 'Comment on added line in other.ts', exact: true }).press('Enter');
+  const form = dialog.getByRole('region', { name: 'Hosted submission', exact: true });
+  const lines = form.getByRole('combobox', { name: 'Added line', exact: true });
+  const prepare = form.getByRole('button', { name: 'Prepare submission preview' });
+  await expect(lines).toBeFocused();
+  await form.getByLabel('Line comment text').fill('Review the added line');
+  await expect(prepare).toBeDisabled();
+  await lines.selectOption('7');
+  await prepare.click();
+  await expect(form.locator('[data-write-preview]')).toBeFocused();
+  await expect(form).toContainText('Added line 7 on pull request #12');
+  await expect(form).toContainText('<b>added</b>');
+  await expect(form.locator('pre b')).toHaveCount(0);
+  await form.getByRole('button', { name: 'Edit request' }).click();
+  await expect(lines).toBeFocused();
+  await expect(lines).toHaveValue('7');
+  await prepare.click();
+  expect(await page.evaluate(() => (window as any).__writes.calls
+    .filter((call: any) => call.command === 'prepare_hosted_write').at(-1).args.request)).toMatchObject({
+    kind: 'fileComment', path: 'other.ts', line: { line: 7, side: 'RIGHT', startLine: null }, filesPage: 2, expectedHeadOid: 'a'.repeat(40),
+  });
+  await form.getByRole('button', { name: 'Publish line comment on #12' }).click();
+  await expect(form.locator('[data-write-receipt]')).toBeFocused();
+  expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(1);
+});
+
+test('a removed-line comment never selects the overlapping added line or publishes on selection', async ({ page }) => {
+  const dialog = await inspect(page);
+  await dialog.locator('summary').filter({ hasText: 'src/deleted.ts' }).click();
+  await expect(dialog.getByRole('button', { name: 'Comment on removed line in src/deleted.ts', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Comment on added line in src/deleted.ts', exact: true })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Next changed files page' }).click();
+  await dialog.locator('summary').filter({ hasText: 'other.ts' }).click();
+  const opener = dialog.getByRole('button', { name: 'Comment on removed line in other.ts', exact: true });
+  await opener.press('Enter');
+  const form = dialog.getByRole('region', { name: 'Hosted submission', exact: true });
+  const lines = form.getByRole('combobox', { name: 'Removed line', exact: true });
+  await expect(lines).toBeFocused();
+  await expect(lines.locator('option')).toHaveText(['Choose a removed line', '7: <b>removed</b>']);
+  await form.getByLabel('Line comment text').fill('Review the removal');
+  await lines.selectOption('7');
+  await form.getByRole('button', { name: 'Prepare submission preview' }).click();
+  await expect(form.locator('[data-write-preview]')).toBeFocused();
+  await expect(form).toContainText('Removed line 7 on pull request #12');
+  await expect(form).toContainText('<b>removed</b>');
+  await expect(form.locator('pre b')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__writes.calls
+    .find((call: any) => call.command === 'prepare_hosted_write').args.request)).toMatchObject({
+    kind: 'fileComment', path: 'other.ts', line: { line: 7, side: 'LEFT', startLine: null }, filesPage: 2,
+  });
+  expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(0);
+  await form.getByRole('button', { name: 'Publish line comment on #12' }).click();
+  await expect(form.locator('[data-write-receipt]')).toBeFocused();
+  expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(1);
+});
+
+test('a range stays within its diff block, resets on start change, and previews both lines', async ({ page }) => {
+  const dialog = await inspect(page);
+  await dialog.getByRole('button', { name: 'Next changed files page' }).click();
+  await dialog.locator('summary').filter({ hasText: 'other.ts' }).click();
+  await dialog.getByRole('button', { name: 'Comment on added line in other.ts', exact: true }).press('Enter');
+  const form = dialog.getByRole('region', { name: 'Hosted submission', exact: true });
+  const start = form.getByRole('combobox', { name: 'Added line', exact: true });
+  const end = form.getByRole('combobox', { name: 'End line (optional)', exact: true });
+  await expect(end).toHaveCount(0);
+  await start.selectOption('7');
+  await expect(end.locator('option')).toHaveText(['Comment on one line', '8: second']);
+  await end.selectOption('8');
+  await start.selectOption('10');
+  await expect(end).toHaveCount(0);
+  await start.selectOption('7');
+  await expect(end).toHaveValue('');
+  await end.selectOption('8');
+  await form.getByLabel('Line comment text').fill('Review both lines');
+  await form.getByRole('button', { name: 'Prepare submission preview' }).click();
+  await expect(form.locator('[data-write-preview]')).toBeFocused();
+  await expect(form).toContainText('Added lines 7–8 on pull request #12');
+  await expect(form.locator('pre').first()).toHaveText('7: <b>added</b> 8: second');
+  expect(await page.evaluate(() => (window as any).__writes.calls
+    .find((call: any) => call.command === 'prepare_hosted_write').args.request.line)).toEqual({
+    startLine: 7, line: 8, side: 'RIGHT',
+  });
+  expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(0);
+  await form.getByRole('button', { name: 'Publish line comment on #12' }).click();
+  await expect(form.locator('[data-write-receipt]')).toBeFocused();
+  expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(1);
+});
+
+test('a suggestion previews literal replacement code and requires a separate publish action', async ({ page }) => {
+  const dialog = await inspect(page);
+  await dialog.locator('summary').filter({ hasText: 'src/deleted.ts' }).click();
+  await expect(dialog.getByRole('button', { name: 'Suggest a change in src/deleted.ts', exact: true })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Next changed files page' }).click();
+  await dialog.locator('summary').filter({ hasText: 'other.ts' }).click();
+  await dialog.getByRole('button', { name: 'Suggest a change in other.ts', exact: true }).press('Enter');
+  const form = dialog.getByRole('region', { name: 'Hosted submission', exact: true });
+  const lines = form.getByRole('combobox', { name: 'Added line', exact: true });
+  const code = form.getByRole('textbox', { name: 'Replacement code' });
+  const replacement = '  <em>new</em>\n\tsecond';
+  await expect(lines).toBeFocused();
+  await code.fill(replacement);
+  await expect(form.getByRole('button', { name: 'Prepare submission preview' })).toBeDisabled();
+  await lines.selectOption('7');
+  await form.getByRole('combobox', { name: 'End line (optional)', exact: true }).selectOption('8');
+  await form.getByRole('button', { name: 'Prepare submission preview' }).click();
+  await expect(form.locator('[data-write-preview]')).toBeFocused();
+  await expect(form).toContainText('Added lines 7–8 on pull request #12');
+  await expect(form).toContainText('This does not apply the replacement.');
+  expect(await form.locator('pre').last().textContent()).toBe(replacement);
+  await expect(form.locator('pre em')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__writes.calls
+    .find((call: any) => call.command === 'prepare_hosted_write').args.request)).toMatchObject({
+    kind: 'fileComment', suggestion: true, line: { startLine: 7, line: 8, side: 'RIGHT' }, body: replacement,
+  });
+  expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(0);
+  await form.getByRole('button', { name: 'Publish suggestion on #12' }).click();
+  await expect(form.locator('[data-write-receipt]')).toBeFocused();
+  expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(1);
 });
 
 test('fork draft creation previews the account and exact text before a single immutable submission', async ({ page }) => {

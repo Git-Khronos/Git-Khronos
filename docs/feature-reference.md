@@ -1356,6 +1356,51 @@ for the **CI/CD** view (one tab per detected provider; GitHub Actions today).
   contexts for the captured head commit. Lists and detail sections have explicit
   page controls (50 records per page), with open/closed/all list filters. Missing
   permissions are reported independently for each inspection section.
+- **Inline review comments → Load inline review comments** reads a separate
+  20-comment page for the inspected GitHub pull request. Paging stays bound to
+  the inspected head and authenticated account; the result names that account.
+  Comments are plain text. A position is shown only when the provider supplies
+  it for the inspected commit; older comments are not repositioned. Complete
+  standalone suggestions on the head side show the reported line range and
+  literal replacement text. **Open suggestion on GitHub** opens the exact
+  comment for provider-side review or apply; it does not change local Git
+  state. **Review local application** on Linux compares the original and
+  replacement lines before editing one working file. It requires a local
+  branch at the exact open PR head, a regular tracked file with matching
+  committed and working bytes, no staged change for that path, and
+  UTF-8 with LF and a final newline. The file is limited to 1 MiB and the
+  reviewed range to 100 lines and 16 KiB of original text. Nothing is staged,
+  committed, pushed, or marked resolved. This uses the reported head-side
+  lines, not GitHub's suggestion applicability status. Other or truncated
+  comment bodies stay plain text. **Reply**
+  is available on top-level comments. Its preview shows the current parent,
+  submitting account and exact reply text. The app rechecks the target before
+  sending. To start a thread at file scope, expand an eligible changed file
+  and choose **Comment on file**. The preview names the path, pull request and
+  account; publication is tied to the inspected head and exact file version.
+  Removed files and files without a verifiable version are excluded from
+  whole-file comments. **Comment on added line** and **Comment on removed line**
+  offer up to 100 lines per side from a complete textual patch up to 128 KiB,
+  including deletions in a removed file when the provider supplies its version
+  and patch. Choose a line, then optionally an end line in the same contiguous
+  run of changes on that side. The preview shows the selected line or interval
+  and its excerpts. Ranges cannot cross context lines or diff blocks.
+  **Suggest a change** uses an added line or range and publishes nonempty
+  replacement code as a GitHub suggestion. Enter the code without Markdown
+  fences. The preview preserves indentation and shows the replacement as
+  plain text. Publishing does not apply the suggestion; apply it on GitHub
+  with the required permissions. If line anchors cannot be verified, whole-file
+  comments remain available for eligible files.
+- **Review conversations → Load review conversations** lists open and resolved
+  GitHub conversations, including those marked outdated by GitHub. It loads
+  up to 20 threads at a time for the inspected head and account, separately
+  from the inline comment list. **Open on GitHub** jumps to the conversation
+  when the provider supplies a comment identifier. When GitHub grants
+  permission, choose **Resolve conversation** or **Reopen conversation**,
+  preview the account and state change, then confirm. The app checks the
+  thread, head and permission again before sending. GitHub does not offer a
+  conditional state change, so another reviewer can still act between that
+  check and submission. No local Git state changes.
 - Hosted submissions can create a pull request (including forks and drafts),
   submit a review comment, approval or change request, and merge with merge,
   squash or rebase. Prepare a preview first and review its account, repositories,

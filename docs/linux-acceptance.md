@@ -2129,6 +2129,33 @@ selection, review and clone without contacting GitHub. The suite checks that
 the selected directories are present, an excluded blob remains missing, and
 a remote refusing the partial clone leaves the new repository without checkout.
 
+## Focused GitHub inline comments
+
+Run `--suite hosted-inline-comments --headless` with the package and its
+expected SHA-256. The private fixture CLI handles all GitHub requests. The
+suite exercises the real disclosure and load controls, verifies no comment
+request before explicit loading, and checks plain-text content and the
+distinction between current and historical line positions. It also exercises
+the reply form with trusted input, refuses a changed parent without a POST,
+and verifies one exact reply to the reviewed parent. It then publishes a
+whole-file comment from the second changed-files page without a line target,
+then selects added and removed lines at the same line number by keyboard
+and verifies the exact right-side and left-side anchors separately. It also
+selects a consecutive added-line range and checks both endpoints and sides.
+The same trusted-input flow verifies that a replacement is posted as one
+suggestion with the exact code, indentation and range. For an incoming
+suggestion, it reviews the exact original bytes, refuses a provider edit
+after review, and applies the unchanged suggestion to one real working file
+without changing HEAD or the index or writing to GitHub.
+Finally, the conversation disclosure makes no GraphQL request until loaded
+explicitly. The fixture checks the pinned credential, bounded query and cursor,
+and the app shows an open conversation and a resolved, outdated conversation
+without presenting its old line as current.
+The test then previews reopening that conversation, checks no mutation is
+sent if GitHub revokes permission, and verifies that a fresh preview sends
+one mutation for the exact provider thread identifier.
+The hosted submissions themselves do not change local Git state.
+
 ## Focused tracked-file search
 
 Run the focused extracted-package profile:

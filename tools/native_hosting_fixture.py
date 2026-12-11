@@ -32,7 +32,7 @@ def fork_repository(config):
 
 
 def response(endpoint, config, state=None):
-    if endpoint == "user" and (config.get("allowWrites") or config.get("allowDiscovery") or config.get("allowForks")):
+    if endpoint == "user" and (config.get("allowWrites") or config.get("allowDiscovery") or config.get("allowForks") or config.get("allowInline")):
         return {"login": acting_account(config), "id": acting_account_id(config)}
     parsed = urlsplit(endpoint)
     prefix = "repos/" + config["repository"]
@@ -99,9 +99,33 @@ def response(endpoint, config, state=None):
     if route == "/pulls/1":
         return pull_record(config, 1)
     if route == "/pulls/1/files":
-        return [{"filename": "owned.txt" if page == 1 else "second.txt", "status": "modified", "additions": 1, "deletions": 0, "patch": "@@ -1 +1 @@\n-old\n+owned"}]
+        return [{"filename": "owned.txt" if page == 1 else "second.txt", "sha": config.get("fileBlobOid", "d" * 40),
+                 "status": "modified", "additions": 1 if page == 1 else 2, "deletions": 1,
+                 "patch": "@@ -7 +7 @@\n-old\n+owned" if page == 1 else "@@ -7 +7,2 @@\n-old\n+owned\n+second"}]
     if route == "/pulls/1/reviews":
         return [{"user": {"login": "owned-reviewer"}, "state": "APPROVED", "commit_id": oid, "submitted_at": "2026-01-01T00:00:00Z"}]
+    if route == "/pulls/comments/31" and config.get("allowInline") and config.get("allowWrites"):
+        return {"id": 31, "path": "owned.txt", "body": config.get("parentBody", "<b>owned inline comment</b>"),
+                "user": {"login": "owned-reviewer"}, "updated_at": "2026-01-01T00:00:00Z",
+                "pull_request_url": f"https://api.github.com/{prefix}/pulls/1"}
+    suggestion = {"id": 9007199254740993, "path": "owned.txt", "start_line": 6, "start_side": "RIGHT",
+                  "line": 7, "side": "RIGHT", "commit_id": oid, "user": {"login": "owned-reviewer"},
+                  "body": config.get("incomingSuggestionBody", "```suggestion\n  first\n\t<b>owned replacement</b>\n```"),
+                  "pull_request_url": f"https://api.github.com/{prefix}/pulls/1"}
+    if route == "/pulls/comments/9007199254740993" and config.get("incomingSuggestion"):
+        return suggestion
+    if route == "/pulls/1/comments" and config.get("allowInline"):
+        if query != {"sort": ["created"], "direction": ["asc"], "per_page": ["20"], "page": [str(page)]}:
+            raise ValueError("Invalid owned inline comment page")
+        comments = [
+            {"id": 31, "path": "owned.txt", "line": 7, "side": "RIGHT", "commit_id": oid,
+             "user": {"login": "owned-reviewer"}, "body": "<b>owned inline comment</b>"},
+            {"id": 32, "path": "old.txt", "line": 3, "side": "LEFT", "commit_id": "b" * 40,
+             "user": {"login": "owned-reviewer"}, "body": "Owned historical comment", "in_reply_to_id": 31},
+        ]
+        if config.get("incomingSuggestion"):
+            comments.append(suggestion)
+        return comments
     if route == f"/commits/{oid}/check-runs":
         if config.get("partial"):
             raise PermissionError("Owned private diagnostic must stay hidden")
@@ -173,6 +197,39 @@ def write_response(method, endpoint, payload, config, state):
     if config.get("denyBeforeWrite"):
         raise PermissionError("Owned private provider refusal before write")
     prefix = "repos/" + config["repository"] + "/pulls"
+    if method == "POST" and endpoint == prefix + "/1/comments" and config.get("allowInline"):
+        line_scope = payload.get("subject_type") == "line"
+        removed = payload.get("body") == "Owned removed line comment"
+        suggested = "```suggestion\n  replacement\n  second line\n```"
+        suggestion = payload.get("body") == suggested
+        line_range = suggestion or payload.get("body") == "Owned range comment"
+        body = suggested if suggestion else "Owned range comment" if line_range else "Owned removed line comment" if removed else "Owned line comment"
+        expected = {"body": body if line_scope else "<b>Owned file comment</b>", "path": "second.txt",
+                    "commit_id": config["oid"], "subject_type": "line" if line_scope else "file"}
+        if line_scope:
+            expected.update(line=8 if line_range else 7, side="LEFT" if removed else "RIGHT")
+            if line_range:
+                expected.update(start_line=7, start_side="RIGHT")
+        if payload != expected:
+            raise ValueError("Unexpected owned file comment")
+        result = {"id": 900 + len(state.get("fileComments", [])), "path": payload["path"], "body": payload["body"],
+                  "subject_type": expected["subject_type"], "original_commit_id": config["oid"],
+                  "user": {"login": acting_account(config), "id": acting_account_id(config)},
+                  "pull_request_url": f"https://api.github.com/{prefix}/1"}
+        if line_scope:
+            result.update(original_line=expected["line"], line=expected["line"], side=expected["side"])
+            if line_range:
+                result.update(original_start_line=7, start_line=7, start_side="RIGHT")
+        state.setdefault("fileComments", []).append(result)
+        return result
+    if method == "POST" and endpoint == prefix + "/1/comments/31/replies" and config.get("allowInline"):
+        if payload != {"body": "<i>Owned inline reply</i>\nSecond line"}:
+            raise ValueError("Unexpected owned inline reply")
+        result = {"id": 800 + len(state.get("replies", [])), "in_reply_to_id": 31, "body": payload["body"],
+                  "user": {"login": acting_account(config), "id": acting_account_id(config)},
+                  "pull_request_url": f"https://api.github.com/{prefix}/1"}
+        state.setdefault("replies", []).append(result)
+        return result
     if method == "POST" and endpoint == prefix:
         source_owner, source_name = config.get("sourceRepository", config["repository"]).split("/")
         if payload.get("head") != source_owner + ":" + config.get("headBranch", "feature") or payload.get("head_repo") != source_name or payload.get("base") != config.get("baseBranch", "main"):
@@ -198,22 +255,79 @@ def write_response(method, endpoint, payload, config, state):
     raise ValueError("Unowned write endpoint or method")
 
 
+def review_thread_node(thread_id, config, state):
+    resolved = state.get("threads", {}).get(thread_id, thread_id == "PRRT_old")
+    permitted = config.get("threadPermission", True)
+    return {"id": thread_id, "path": "owned.txt", "line": 7, "isResolved": resolved,
+            "isOutdated": thread_id == "PRRT_old",
+            "viewerCanResolve": permitted and not resolved, "viewerCanUnresolve": permitted and resolved,
+            "comments": {"nodes": [{"fullDatabaseId": "9007199254740993", "author": {"login": "owned-reviewer"}}]}}
+
+
+def review_threads(payload, config, state):
+    owner, name = config["repository"].split("/")
+    document = payload["query"].lstrip()
+    variables = payload["variables"]
+    if not os.environ.get("GH_TOKEN", "").startswith("owned-token-"):
+        raise ValueError("Unpinned conversation request")
+    viewer = {"id": f"U_{acting_account_id(config)}", "login": acting_account(config)}
+    if document.startswith("query KhronosReviewThread("):
+        thread_id = variables.get("id")
+        if thread_id not in ("PRRT_open", "PRRT_old") or variables != {"id": thread_id}:
+            raise ValueError("Unowned conversation target")
+        node = review_thread_node(thread_id, config, state)
+        node["pullRequest"] = {"number": 1, "headRefOid": config["oid"], "baseRefOid": config["oid"],
+                               "baseRefName": "main", "repository": {"nameWithOwner": config["repository"]}}
+        return {"data": {"viewer": viewer, "node": node}}
+    cursor = variables.get("after")
+    if (not document.startswith("query KhronosReviewThreads(")
+            or variables != {"owner": owner, "name": name, "number": 1, "first": 20, "after": cursor}
+            or cursor not in (None, "owned-next")):
+        raise ValueError("Unowned conversation query")
+    thread = review_thread_node("PRRT_open" if cursor is None else "PRRT_old", config, state)
+    return {"data": {"viewer": viewer,
+                     "repository": {"nameWithOwner": config["repository"], "pullRequest": {
+                         "number": 1, "headRefOid": config["oid"], "reviewThreads": {
+                             "pageInfo": {"hasNextPage": cursor is None, "endCursor": "owned-next" if cursor is None else None},
+                             "nodes": [thread]}}}}}
+
+
+def change_thread(payload, config, state):
+    document = payload["query"].lstrip()
+    resolve = document.startswith("mutation KhronosResolveThread(")
+    action = "resolveReviewThread" if resolve else "unresolveReviewThread"
+    thread_id = payload["variables"].get("id")
+    if (not (resolve or document.startswith("mutation KhronosReopenThread("))
+            or f"{action}(input: {{threadId: $id}})" not in document
+            or payload["variables"] != {"id": thread_id} or thread_id not in ("PRRT_open", "PRRT_old")
+            or not os.environ.get("GH_TOKEN", "").startswith("owned-token-")):
+        raise ValueError("Unowned conversation mutation")
+    current = review_thread_node(thread_id, config, state)
+    if not current["viewerCanResolve" if resolve else "viewerCanUnresolve"]:
+        raise ValueError("Conversation permission or starting state does not match")
+    state.setdefault("threads", {})[thread_id] = resolve
+    return {"data": {action: {"thread": {"id": thread_id, "isResolved": resolve}}}}
+
+
 def main(argv):
     gate = Path(os.environ["KHRONOS_NATIVE_HOSTING_GATE"])
     config = json.loads((gate / "config.json").read_text())
     if argv == ["auth", "token", "--hostname", "github.com"]:
-        if not (config.get("allowWrites") or config.get("allowDiscovery") or config.get("allowForks")):
+        if not (config.get("allowWrites") or config.get("allowDiscovery") or config.get("allowForks")
+                or config.get("allowThreads") or config.get("incomingSuggestion")):
             raise ValueError("Fixture authentication is disabled")
         print("owned-token-" + config.get("actor", "owned-author"))
         return
     if len(argv) not in (8, 10) or argv[:4] != ["api", "--hostname", "github.com", "--method"] or argv[5:7] != ["-H", "Accept: application/vnd.github+json"]:
         raise ValueError("Only an explicit owned API request is allowed")
     method, endpoint = argv[4], argv[7]
-    writing = method in ("POST", "PUT") and len(argv) == 10 and argv[8:] == ["--input", "-"] and (config.get("allowWrites") or config.get("allowForks"))
-    if not writing and (method != "GET" or len(argv) != 8):
+    with_input = len(argv) == 10 and argv[8:] == ["--input", "-"]
+    graphql = method == "POST" and endpoint == "graphql" and with_input and config.get("allowThreads")
+    writing = method in ("POST", "PUT") and endpoint != "graphql" and with_input and (config.get("allowWrites") or config.get("allowForks"))
+    if not (writing or graphql) and (method != "GET" or len(argv) != 8):
         raise ValueError("Unowned write request")
     payload = None
-    if writing:
+    if writing or graphql:
         raw = sys.stdin.buffer.read(1024 * 1024 + 1)
         if len(raw) > 1024 * 1024:
             raise ValueError("Owned fixture payload limit exceeded")
@@ -226,7 +340,17 @@ def main(argv):
     (gate / "started").write_text(str(os.getpid()))
     while (gate / "hold").exists() and (writing or not config.get("holdWritesOnly")):
         time.sleep(.02)
-    if writing:
+    if graphql:
+        state_path = gate / "write-state.json"
+        state = json.loads(state_path.read_text()) if state_path.exists() else {}
+        if payload["query"].lstrip().startswith("mutation "):
+            if not config.get("allowThreadWrites"):
+                raise ValueError("Fixture conversation writes are disabled")
+            result = change_thread(payload, config, state)
+            state_path.write_text(json.dumps(state))
+        else:
+            result = review_threads(payload, config, state)
+    elif writing:
         state_path = gate / "write-state.json"
         state = json.loads(state_path.read_text()) if state_path.exists() else {}
         result = write_response(method, endpoint, payload, config, state)

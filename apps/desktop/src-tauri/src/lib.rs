@@ -156,6 +156,7 @@ struct AppState {
     discard_plans: Mutex<HashMap<String, (String, DiscardPlan)>>,
     reset_plans: Mutex<HashMap<String, (String, git_khronos_git_core::ResetPlan)>>,
     hosted_write_plans: Mutex<HashMap<String, hosting_commands::CachedPlan>>,
+    hosted_suggestion_plans: Mutex<HashMap<String, hosting_commands::CachedSuggestion>>,
     hosted_fork_reviews: Mutex<HashMap<String, fork_commands::CachedReview>>,
     hosted_fork_remote_plans: Mutex<
         HashMap<String, fork_remote_commands::Cached<git_khronos_git_core::HostedForkRemotePlan>>,
@@ -283,6 +284,7 @@ struct SystemInfo {
     repository_file_creation_available: bool,
     repository_file_move_available: bool,
     stash_hunk_available: bool,
+    hosted_suggestion_local_available: bool,
     experimental_early_status: bool,
 }
 
@@ -316,6 +318,7 @@ fn system_info() -> SystemInfo {
         repository_file_creation_available: cfg!(windows),
         repository_file_move_available: git_khronos_git_core::file_move::AVAILABLE,
         stash_hunk_available: cfg!(all(target_os = "linux", target_arch = "x86_64")),
+        hosted_suggestion_local_available: cfg!(target_os = "linux"),
         experimental_early_status: std::env::var_os("GIT_KHRONOS_EXPERIMENT_EARLY_STATUS")
             .is_some_and(|value| value == "1"),
     }
@@ -2191,6 +2194,40 @@ async fn load_hosted_review(
             &query.unwrap_or_default(),
             &cancellation,
         )
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn load_hosted_inline_comments(
+    repo_id: String,
+    remote: String,
+    query: git_khronos_git_core::HostedInlineCommentQuery,
+    operation_id: String,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::HostedInlineCommentPage, AppError> {
+    let (cancellation, lease) = register_active_operation(&app, operation_id)?;
+    with_repository_background_read(repo_id, app, move |path| {
+        let _lease = lease;
+        git_khronos_git_core::load_hosted_inline_comments(path, &remote, &query, &cancellation)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn load_hosted_threads(
+    repo_id: String,
+    remote: String,
+    query: git_khronos_git_core::HostedThreadQuery,
+    operation_id: String,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::HostedThreadPage, AppError> {
+    let (cancellation, lease) = register_active_operation(&app, operation_id)?;
+    with_repository_background_read(repo_id, app, move |path| {
+        let _lease = lease;
+        git_khronos_git_core::load_hosted_threads(path, &remote, &query, &cancellation)
     })
     .await
 }
@@ -5526,6 +5563,8 @@ macro_rules! desktop_commands {
             compare_branches,
             load_hosting_page,
             load_hosted_review,
+            load_hosted_inline_comments,
+            load_hosted_threads,
             list_ci_providers,
             load_ci_runs,
             load_ci_run_details,
@@ -5555,6 +5594,9 @@ macro_rules! desktop_commands {
             fork_remote_commands::discard_hosted_fork_remote,
             hosting_commands::execute_hosted_write,
             hosting_commands::discard_hosted_write_plan,
+            hosting_commands::prepare_local_hosted_suggestion,
+            hosting_commands::apply_local_hosted_suggestion,
+            hosting_commands::discard_local_hosted_suggestion,
             prepare_merge_rebase,
             execute_merge_rebase,
             export_diff_patch,

@@ -54,11 +54,12 @@ tests, run `node tools/state-machine-index.mjs --command open_repository`.
 | `F61` | `checkout_commit`, `cherry_pick_commits`, `revert_commit` |
 | `F15`, `N04` | `integrate_branch`, `continue_merge`, `abort_merge`, `prepare_interactive_rebase`, `execute_interactive_rebase`, `compare_rebase_revisions`, `continue_rebase`, `begin_rebase_split`, `prepare_merge_rebase`, `execute_merge_rebase`, `skip_rebase`, `abort_rebase` |
 | `F58` | `preview_merge`, `compare_branches` |
-| `F28` | `load_hosting_page`, `load_hosted_review` |
+| `F28` | `load_hosting_page`, `load_hosted_review`, `load_hosted_inline_comments`, `load_hosted_threads` |
 | `F28a` | `list_ci_providers`, `load_ci_runs`, `load_ci_run_details` |
 | `F20`, `N05` | `load_branch_workflow`, `prepare_branch_workflow`, `execute_branch_workflow`, `discard_branch_workflow_plan`, `control_branch_workflow_finish` |
 | `F30` | `load_hosted_repositories`, `inspect_hosted_repository`, `prepare_hosted_clone`, `execute_hosted_clone`, `discard_hosted_clone_plan` |
 | `F29` | `prepare_hosted_write`, `execute_hosted_write`, `discard_hosted_write_plan` |
+| `F29a` | `prepare_local_hosted_suggestion`, `apply_local_hosted_suggestion`, `discard_local_hosted_suggestion` |
 | `F31`, `N07` | `load_hosted_forks`, `inspect_hosted_fork`, `prepare_hosted_fork`, `execute_hosted_fork`, `list_hosted_fork_requests`, `load_hosted_fork_request`, `reconcile_hosted_fork`, `prepare_hosted_fork_acknowledgement`, `execute_hosted_fork_acknowledgement`, `discard_hosted_fork_review` |
 | `F32` | `prepare_hosted_fork_remote`, `execute_hosted_fork_remote`, `discard_hosted_fork_remote` |
 | `F22`, `N18` | `export_diff_patch`, `review_diff_patch`, `import_diff_patch`, `export_revision_patch`, `review_git_bundle_export_range`, `export_git_bundle`, `review_git_bundle`, `import_git_bundle` |

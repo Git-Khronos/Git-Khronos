@@ -18,7 +18,7 @@ test.beforeEach(async ({ page }) => {
     const git = app.git;
     git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer test' }));
     git.repositories.update((items: any[]) => items.map(repo => ({ ...repo, remotes: [{ name: 'origin', fetchUrl: 'git@github.com:team/repo.git', pushUrl: 'git@github.com:fork/repo.git' }] })));
-    const fixture = { calls: [] as any[], hold: false, jobsHold: false, jobsFail: false, fail: false, partial: false, emptyIssuesFirst: false, finish: null as (() => void) | null };
+    const fixture = { calls: [] as any[], hold: false, jobsHold: false, inlineHold: false, inlineSuggestion: false, threadsHold: false, jobsFail: false, fail: false, partial: false, emptyIssuesFirst: false, finish: null as (() => void) | null };
     (window as any).__hosting = fixture;
     (window as any).__TAURI_INTERNALS__ = { invoke: async (command: string, args: any) => {
       fixture.calls.push({ command, args });
@@ -42,12 +42,41 @@ test.beforeEach(async ({ page }) => {
         return { headOid: args.expectedHeadOid, baseBranch: 'main', headBranch: 'feature', query,
           sections: { files: true, reviews: true, checks: !fixture.partial, statuses: !fixture.partial },
           warnings: fixture.partial ? ['Check runs could not be loaded.', 'Commit status contexts could not be loaded.'] : [],
-          files: [{ path: query.filesPage === 1 ? 'file.ts' : 'file-page-2.ts', state: 'modified', additions: 1, deletions: 2, patch: null }],
+          files: [{ path: query.filesPage === 1 ? 'file.ts' : 'file-page-2.ts', state: 'modified', additions: 1, deletions: 2, patch: null, commentBlobOid: null, commentLines: [] }],
           reviews: [{ name: 'reviewer', state: 'CHANGES_REQUESTED', body: 'Test the edge case' }],
           currentReviews: [{ name: 'reviewer', state: 'APPROVED', commitOid: 'b'.repeat(40), submittedAt: '2026-10-31T00:00:00Z' }],
           checks: fixture.partial ? [] : [{ name: 'unit', state: 'completed · failure', body: '' }],
           legacyStatuses: fixture.partial ? [] : [{ name: 'external-ci', state: 'failure', body: 'Owned failed status' }], legacyState: fixture.partial ? null : 'failure',
           filesMayHaveMore: query.filesPage < 2, reviewsMayHaveMore: query.reviewsPage < 2, checksMayHaveMore: query.checksPage < 2, statusesMayHaveMore: query.statusesPage < 2 };
+      }
+      if (command === 'load_hosted_inline_comments') {
+        const page = args.query.page;
+        const result = { account: 'fixture-reader', accountId: '791', page, mayHaveMore: page === 1,
+          comments: [{ id: `${page}`, author: 'reviewer', path: 'file.ts',
+            body: page === 1 ? '<b>literal review text</b>' : 'Comment on old revision',
+            line: page === 1 ? 7 : null, side: page === 1 ? 'RIGHT' : null,
+            bodyTruncated: false, fileComment: false, replyTo: page === 1 ? null : '1',
+            suggestion: page === 1 && fixture.inlineSuggestion ? {
+              startLine: 5, endLine: 7, replacement: '  <i>replacement</i>\n\tsecond line',
+              url: 'https://github.com/team/repo/pull/12#discussion_r1',
+            } : null }] };
+        if (fixture.inlineHold) return new Promise(resolve => fixture.finish = () => resolve(result));
+        return result;
+      }
+      if (command === 'prepare_local_hosted_suggestion') return {
+        token: 'owned-local-token', review: { path: 'file.ts', headOid: args.selection.headOid,
+          reference: 'refs/heads/feature', startLine: 5, endLine: 7, original: 'old\nold\nold\n',
+          replacement: '  <i>replacement</i>\n\tsecond line' },
+      };
+      if (command === 'apply_local_hosted_suggestion') return { path: 'file.ts', status: 'saved', warning: null };
+      if (command === 'discard_local_hosted_suggestion') return true;
+      if (command === 'load_hosted_threads') {
+        const second = args.query.cursor === 'next-cursor';
+        const result = { account: 'fixture-reader', accountId: 'U_reader', nextCursor: second ? null : 'next-cursor',
+          threads: [{ id: second ? 'PRRT_second' : 'PRRT_first', path: second ? 'old.ts' : '<b>literal.ts</b>',
+            line: second ? null : 7, resolved: second, outdated: second, canChangeState: false, author: 'reviewer', url: null }] };
+        if (fixture.threadsHold) return new Promise(resolve => fixture.finish = () => resolve(result));
+        return result;
       }
       if (command === 'load_ci_run_details') {
         if (fixture.jobsFail) throw { kind: 'hostingUnavailable', message: 'GitHub data could not be loaded.', hint: null };
@@ -67,6 +96,94 @@ test.beforeEach(async ({ page }) => {
       return null;
     } };
   });
+});
+
+test('inline review comments load on demand, page with the same account, and discard a closed request', async ({ page }) => {
+  const dialog = await open(page);
+  const comments = dialog.locator('gk-hosted-inline-comments');
+  const disclosure = comments.getByText('Inline review comments', { exact: true });
+  const load = comments.getByRole('button', { name: 'Load inline review comments', exact: true });
+  const calls = () => page.evaluate(() => (window as any).__hosting.calls.filter((call: any) => call.command === 'load_hosted_inline_comments'));
+  await dialog.getByRole('button', { name: 'Load from GitHub', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Inspect #12', exact: true }).click();
+  await disclosure.click();
+  expect(await calls()).toHaveLength(0);
+  await page.evaluate(() => (window as any).__hosting.inlineHold = true);
+  await load.click();
+  await disclosure.click();
+  await page.evaluate(() => {
+    const fixture = (window as any).__hosting;
+    fixture.inlineHold = false;
+    fixture.finish();
+  });
+
+  await disclosure.click();
+  await expect(comments.getByRole('listitem')).toHaveCount(0);
+  await load.click();
+  await expect(comments.getByRole('status')).toBeFocused();
+  await expect(comments.getByRole('listitem')).toContainText('Head line 7');
+  await expect(comments.getByRole('listitem')).toContainText('<b>literal review text</b>');
+  await expect(comments.locator('blockquote b')).toHaveCount(0);
+  await comments.getByRole('button', { name: 'Next inline review comments page' }).click();
+  await expect(comments.getByRole('listitem')).toContainText('No line on the inspected commit');
+  expect((await calls()).at(-1).args.query).toEqual({ pullNumber: 12, headOid: 'a'.repeat(40), page: 2, expectedAccountId: '791' });
+});
+
+test('a current incoming suggestion shows its literal replacement and opens only that GitHub comment', async ({ page }) => {
+  const dialog = await open(page);
+  const comments = dialog.locator('gk-hosted-inline-comments');
+  await page.evaluate(() => (window as any).__hosting.inlineSuggestion = true);
+  await dialog.getByRole('button', { name: 'Load from GitHub', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Inspect #12', exact: true }).click();
+  await comments.getByText('Inline review comments', { exact: true }).click();
+  await comments.getByRole('button', { name: 'Load inline review comments', exact: true }).click();
+  await expect(comments.getByRole('listitem')).toContainText('Head lines 5–7');
+  expect(await comments.locator('pre code').textContent()).toBe('  <i>replacement</i>\n\tsecond line');
+  await expect(comments.locator('pre i')).toHaveCount(0);
+  await comments.getByRole('button', { name: 'Open suggestion #1 on GitHub', exact: true }).click();
+  const calls = await page.evaluate(() => (window as any).__hosting.calls);
+  expect(calls.filter((call: any) => call.command === 'open_external_url').map((call: any) => call.args.url))
+    .toEqual(['https://github.com/team/repo/pull/12#discussion_r1']);
+  expect(calls.filter((call: any) => /execute|apply|prepare_hosted_write/.test(call.command))).toEqual([]);
+  await comments.getByRole('button', { name: 'Next inline review comments page' }).click();
+  await expect(comments.getByRole('listitem')).toContainText('No line on the inspected commit');
+  await expect(comments.getByRole('button', { name: 'Open suggestion #1 on GitHub', exact: true })).toHaveCount(0);
+});
+
+test('local suggestion confirmation uses the native token and a page change retires consent', async ({ page }) => {
+  await page.evaluate(() => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    app.git.systemInfo.update((info: any) => ({ ...info, hostedSuggestionLocalAvailable: true }));
+    app.git.repositories.update((items: any[]) => items.map(repo => ({ ...repo, headOid: 'a'.repeat(40) })));
+    (window as any).__hosting.inlineSuggestion = true;
+  });
+  const dialog = await open(page);
+  const comments = dialog.locator('gk-hosted-inline-comments');
+  const review = comments.getByRole('region', { name: 'Review local suggestion', exact: true });
+  const prepare = comments.getByRole('button', { name: 'Review suggestion #1 locally', exact: true });
+  const calls = (command: string) => page.evaluate(name => (window as any).__hosting.calls.filter((call: any) => call.command === name), command);
+  await dialog.getByRole('button', { name: 'Load from GitHub', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Inspect #12', exact: true }).click();
+  await comments.getByText('Inline review comments', { exact: true }).click();
+  await comments.getByRole('button', { name: 'Load inline review comments', exact: true }).click();
+  await prepare.click();
+  await expect(review).toBeFocused();
+  await expect(review.locator('[aria-label="Original lines"]')).toContainText('old');
+  await comments.getByRole('button', { name: 'Next inline review comments page' }).click();
+  await expect(review).toHaveCount(0);
+  expect(await calls('discard_local_hosted_suggestion')).toHaveLength(1);
+  expect(await calls('apply_local_hosted_suggestion')).toHaveLength(0);
+  await comments.getByRole('button', { name: 'Previous inline review comments page' }).click();
+  await prepare.click();
+  await review.getByRole('button', { name: 'Apply to working file', exact: true }).click();
+  await expect.poll(async () => (await calls('apply_local_hosted_suggestion')).length).toBe(1);
+  expect((await calls('prepare_local_hosted_suggestion'))[0].args.selection).toEqual({
+    number: 12, headOid: 'a'.repeat(40), accountId: '791', commentId: '1',
+  });
+  const executed = (await calls('apply_local_hosted_suggestion'))[0].args;
+  expect(executed.token).toBe('owned-local-token');
+  expect(Object.keys(executed).sort()).toEqual(['operationId', 'repoId', 'token']);
+  await expect(review).toHaveCount(0);
 });
 
 test('only explicit loads contact GitHub and inspections bind to the captured PR head', async ({ page }) => {
@@ -90,6 +207,43 @@ test('only explicit loads contact GitHub and inspections bind to the captured PR
   await dialog.getByLabel('Hosted section', { exact: true }).selectOption('issues');
   await expect(inspection).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Inspect #12', exact: true })).toHaveCount(0);
+});
+
+test('review conversations load independently, page by cursor and retire on close', async ({ page }) => {
+  const dialog = await open(page);
+  const threads = dialog.locator('gk-hosted-review-threads');
+  const disclosure = threads.getByText('Review conversations', { exact: true });
+  const load = threads.getByRole('button', { name: 'Load review conversations', exact: true });
+  const requests = () => page.evaluate(() => (window as any).__hosting.calls
+    .filter((call: any) => call.command === 'load_hosted_threads').map((call: any) => call.args.query));
+  await dialog.getByRole('button', { name: 'Load from GitHub', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Inspect #12', exact: true }).click();
+  await disclosure.click();
+  expect(await requests()).toHaveLength(0);
+  await page.evaluate(() => (window as any).__hosting.threadsHold = true);
+  await load.click();
+  await expect(threads.getByRole('status')).toContainText('Loading');
+  await disclosure.click();
+  await expect.poll(() => page.evaluate(() => (window as any).__hosting.calls
+    .some((call: any) => call.command === 'cancel_git_operation'))).toBeTruthy();
+  await page.evaluate(() => {
+    const fixture = (window as any).__hosting;
+    fixture.threadsHold = false;
+    fixture.finish();
+  });
+  await disclosure.click();
+  await expect(threads.getByRole('listitem')).toHaveCount(0);
+  await load.click();
+  await expect(threads.getByRole('status')).toBeFocused();
+  await expect(threads.getByRole('listitem')).toContainText('Open · <b>literal.ts</b> · Line 7');
+  await expect(threads.getByRole('button', { name: 'Resolve conversation', exact: true })).toHaveCount(0);
+  await expect(threads.locator('li b')).toHaveCount(0);
+  await threads.getByRole('button', { name: 'Next review conversations page' }).click();
+  await expect(threads.getByRole('listitem')).toContainText('Resolved · Outdated · old.ts');
+  expect((await requests()).at(-1)).toEqual({ pullNumber: 12, headOid: 'a'.repeat(40), cursor: 'next-cursor', expectedAccountId: 'U_reader' });
+  await threads.getByRole('button', { name: 'Previous review conversations page' }).click();
+  await expect(threads.getByRole('listitem')).toContainText('Line 7');
+  expect((await requests()).at(-1)).toMatchObject({ cursor: null, expectedAccountId: 'U_reader' });
 });
 
 test('reports provider failures without substituting empty success', async ({ page }) => {

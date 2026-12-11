@@ -1,12 +1,14 @@
 import { HostedPagerComponent } from './hosted-pager.component';
+import { HostedInlineCommentsComponent } from './hosted-inline-comments.component';
+import { HostedReviewThreadsComponent } from './hosted-review-threads.component';
 import { HostedWritePanelComponent, type HostedWriteIntent } from './hosted-write-panel.component';
-import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, effect, inject, signal } from '@angular/core';
-import { ipc, type HostedEntry, type HostedReview, type HostingPage, type HostingSection, type HostingState, type HostedReviewQuery } from '@git-khronos/contracts';
+import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { ipc, type HostedCommentSide, type HostedEntry, type HostedReview, type HostedReviewFile, type HostingPage, type HostingSection, type HostingState, type HostedReviewQuery } from '@git-khronos/contracts';
 import { GitKhronosService } from './git-khronos.service';
 
 @Component({
   selector: 'gk-hosting-panel',
-  imports: [HostedPagerComponent, HostedWritePanelComponent],
+  imports: [HostedPagerComponent, HostedWritePanelComponent, HostedInlineCommentsComponent, HostedReviewThreadsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h3>Reviews and checks</h3>
@@ -52,6 +54,10 @@ import { GitKhronosService } from './git-khronos.service';
           <gk-hosted-pager label="review history" [page]="review.query.reviewsPage" [more]="review.reviewsMayHaveMore" [disabled]="busy() || git.busy()" (pageChange)="reviewPage('reviewsPage', $event)" />
           @for (item of review.reviews; track $index) { <article><strong>{{ item.name }} · {{ item.state }}</strong><pre>{{ item.body }}</pre></article> } @empty { <p>No review events on this page.</p> }
         }
+        <gk-hosted-inline-comments [remote]="remote()" [pullNumber]="+reviewNumber()" [headOid]="review.headOid"
+          [disabled]="busy() || git.busy()" (reply)="openReply($event, review)" (replyRetired)="retireReply()" />
+        <gk-hosted-review-threads [remote]="remote()" [pullNumber]="+reviewNumber()" [headOid]="review.headOid"
+          [disabled]="busy() || git.busy()" (stateChange)="openThreadState($event, review)" (stateChangeRetired)="retireThreadState()" />
         <h4>Checks at this head commit</h4>
         @if (review.sections.checks) {
           <gk-hosted-pager label="check runs" [page]="review.query.checksPage" [more]="review.checksMayHaveMore" [disabled]="busy() || git.busy()" (pageChange)="reviewPage('checksPage', $event)" />
@@ -68,6 +74,22 @@ import { GitKhronosService } from './git-khronos.service';
           <gk-hosted-pager label="changed files" [page]="review.query.filesPage" [more]="review.filesMayHaveMore" [disabled]="busy() || git.busy()" (pageChange)="reviewPage('filesPage', $event)" />
           @for (file of review.files; track file.path) { <details><summary>{{ file.path }} · {{ file.state }} · +{{ file.additions }} −{{ file.deletions }}</summary>
             @if (file.patch) { <pre>{{ file.patch }}</pre> } @else { <p>No textual patch supplied by the provider. Open GitHub for the complete file.</p> }
+            @if (file.commentBlobOid && !git.browserPreview()) {
+              @if (file.state !== 'removed') {
+                <button type="button" [disabled]="busy() || git.busy()" [attr.aria-label]="'Comment on file ' + file.path"
+                  (click)="openFileComment(file, review)">Comment on file</button>
+              }
+              @if (fileCommentSides().get(file)?.has('RIGHT')) {
+                <button type="button" [disabled]="busy() || git.busy()" [attr.aria-label]="'Comment on added line in ' + file.path"
+                  (click)="openFileComment(file, review, 'RIGHT')">Comment on added line</button>
+                <button type="button" [disabled]="busy() || git.busy()" [attr.aria-label]="'Suggest a change in ' + file.path"
+                  (click)="openFileComment(file, review, 'RIGHT', true)">Suggest a change</button>
+              }
+              @if (fileCommentSides().get(file)?.has('LEFT')) {
+                <button type="button" [disabled]="busy() || git.busy()" [attr.aria-label]="'Comment on removed line in ' + file.path"
+                  (click)="openFileComment(file, review, 'LEFT')">Comment on removed line</button>
+              }
+            }
           </details> } @empty { <p>No changed files on this page.</p> }
           @if (review.filesMayHaveMore) { <p>More files may exist. Use Next changed files page to continue.</p> }
         }
@@ -98,13 +120,17 @@ export class HostingPanelComponent implements OnDestroy {
   readonly review = signal<{ key: string; value: HostedReview } | null>(null);
   readonly reviewNumber = signal('');
   readonly writeIntent = signal<HostedWriteIntent | null>(null);
+  private readonly submission = viewChild(HostedWritePanelComponent);
   private writeOpener: HTMLElement | null = null;
   private operation: { id: string; cancelled: boolean } | null = null;
   private destroyed = false;
   readonly remotes = computed(() => (this.git.repository()?.remotes ?? []).filter(remote => /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)/.test(remote.fetchUrl)));
-  private readonly key = computed(() => JSON.stringify([this.git.activeRepositoryId(), this.remote(), this.remotes().find(remote => remote.name === this.remote())?.fetchUrl, this.section(), this.state()]));
+  private readonly key = computed(() => JSON.stringify([this.git.activeRepositoryReadScope(), this.remote(), this.remotes().find(remote => remote.name === this.remote())?.fetchUrl, this.section(), this.state()]));
   readonly visiblePage = computed(() => this.page()?.key === this.key() ? this.page()!.value : null);
   readonly visibleReview = computed(() => this.review()?.key === this.key() ? this.review()!.value : null);
+  readonly fileCommentSides = computed(() => new Map(
+    this.visibleReview()?.files.map(file => [file, new Set(file.commentLines.map(line => line.side))]),
+  ));
   readonly entries = computed(() => {
     const query = this.query().trim().toLocaleLowerCase();
     return (this.visiblePage()?.entries ?? []).filter(item => !query || `${item.number} ${item.title} ${item.author} ${item.state} ${item.branch}`.toLocaleLowerCase().includes(query));
@@ -112,6 +138,12 @@ export class HostingPanelComponent implements OnDestroy {
   constructor() {
     effect(() => { const remotes = this.remotes(); if (!remotes.some(remote => remote.name === this.remote())) this.remote.set(remotes.find(remote => remote.name === 'origin')?.name ?? remotes[0]?.name ?? ''); });
     effect(() => { this.key(); this.error.set(''); this.writeIntent.set(null); if (this.operation) { this.operation.cancelled = true; void ipc.cancel_git_operation({ operationId: this.operation.id }).catch(() => undefined); } });
+    effect(() => {
+      this.git.activeCheckoutScope();
+      untracked(() => {
+        this.retireTargetedWrite();
+      });
+    });
   }
   private async run(action: (repoId: string, id: string) => Promise<void>): Promise<void> {
     const repoId = this.git.activeRepositoryId();
@@ -132,6 +164,7 @@ export class HostingPanelComponent implements OnDestroy {
   }
   async load(page = 1): Promise<void> {
     if (this.busy() || this.git.busy()) return;
+    this.retireTargetedWrite();
     this.selectedReview = null;
     const state = this.state();
     const key = this.key(), remote = this.remote(), section = this.section();
@@ -143,6 +176,7 @@ export class HostingPanelComponent implements OnDestroy {
   }
   async inspect(entry: HostedEntry, query: HostedReviewQuery = { filesPage: 1, reviewsPage: 1, checksPage: 1, statusesPage: 1 }): Promise<void> {
     if (this.busy() || this.git.busy() || !this.visiblePage()?.entries.includes(entry) || this.section() !== 'pullRequests') return;
+    this.retireTargetedWrite();
     this.selectedReview = entry;
     const key = this.key(), remote = this.remote(); this.review.set(null); this.reviewNumber.set(entry.number);
     await this.run(async (repoId, id) => {
@@ -154,10 +188,49 @@ export class HostingPanelComponent implements OnDestroy {
     const review = this.visibleReview(), entry = this.selectedReview;
     if (review && entry && !this.busy() && !this.git.busy()) void this.inspect(entry, { ...review.query, [field]: page });
   }
-  openWrite(kind: HostedWriteIntent['kind'], headOid = ''): void {
+  openWrite(kind: Exclude<HostedWriteIntent['kind'], 'reply' | 'fileComment' | 'threadState'>, headOid = ''): void {
     if (this.busy() || this.git.busy() || !this.remote()) return;
     this.writeOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     this.writeIntent.set({ kind, number: kind === 'createPull' ? 0 : Number(this.reviewNumber()), headOid });
+  }
+  openReply(target: { commentId: string; accountId: string }, review: HostedReview): void {
+    if (this.busy() || this.git.busy() || !this.remote() || this.visibleReview() !== review) return;
+    this.openTargetedWrite({ kind: 'reply', number: Number(this.reviewNumber()), headOid: review.headOid, ...target });
+  }
+  openThreadState(target: { threadId: string; viewerId: string; resolve: boolean }, review: HostedReview): void {
+    if (this.busy() || this.git.busy() || this.git.browserPreview() || !this.remote() || this.visibleReview() !== review) return;
+    this.openTargetedWrite({ kind: 'threadState', number: Number(this.reviewNumber()), headOid: review.headOid, ...target });
+  }
+  openFileComment(file: HostedReviewFile, review: HostedReview, side: HostedCommentSide | null = null, suggestion = false): void {
+    if (this.busy() || this.git.busy() || this.git.browserPreview() || !this.remote()
+      || this.visibleReview() !== review || !review.files.includes(file) || !file.commentBlobOid
+      || (side === null && file.state === 'removed') || (suggestion && side !== 'RIGHT')) return;
+    const lineOptions = side === null ? null : file.commentLines.filter(option => option.side === side);
+    if (lineOptions?.length === 0) return;
+    this.openTargetedWrite({ kind: 'fileComment', number: Number(this.reviewNumber()), headOid: review.headOid,
+      filesPage: review.query.filesPage, path: file.path, blobOid: file.commentBlobOid,
+      lineOptions, suggestion });
+  }
+  private openTargetedWrite(intent: HostedWriteIntent): void {
+    this.writeOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.writeIntent.set(intent);
+    setTimeout(() => {
+      if (!this.destroyed && this.writeIntent() === intent) {
+        const field = intent.kind === 'threadState' ? '#hosted-write-heading' :
+          intent.kind === 'fileComment' && intent.lineOptions ? '#hosted-write-line' : '#hosted-write-body';
+        this.host.nativeElement.querySelector<HTMLElement>(field)?.focus();
+      }
+    });
+  }
+  retireReply(): void {
+    if (this.writeIntent()?.kind === 'reply' && !this.submission()?.submitting()) this.writeIntent.set(null);
+  }
+  retireThreadState(): void {
+    if (this.writeIntent()?.kind === 'threadState' && !this.submission()?.submitting() && !this.submission()?.receipt()) this.writeIntent.set(null);
+  }
+  private retireTargetedWrite(): void {
+    const kind = this.writeIntent()?.kind;
+    if (kind === 'fileComment' || kind === 'reply' || kind === 'threadState') this.writeIntent.set(null);
   }
   closeWrite(): void {
     this.writeIntent.set(null);
