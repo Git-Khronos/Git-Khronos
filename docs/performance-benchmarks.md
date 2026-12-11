@@ -1025,6 +1025,29 @@ or change timer policy based on this follow-up.
 Exact runner receipts, raw and symbolized perf captures and phase
 alignment: `target/local-review/wslg-timer-renderer-armed-Am6DUt/`.
 
+#### Cold qualification after warm LFS deferral
+
+The original unprofiled runner compared the same historical baseline
+(`782de013…`) with `e1fb5ac7…`, which retains the cold-start policy
+and additionally defers the LFS executable lookup in the first active
+saved workspace switch. All 60 launches produced valid WSLg receipts
+(30 per package per size, 1,000 dirty files, 1920 × 1187 CSS viewport
+at 1.3×, owned socket `235:12` versus live `40:12`). The independent
+replay confirmed runner exit **3**: the 100k graph gate missed.
+
+| Commits | First graph frame p95: baseline → candidate | First changed-file frame p95: baseline → candidate |
+|---:|---:|---:|
+| 20,000 | 1,820 → 1,557 ms (−14.4%, pass) | 4,498 → 1,998 ms (−55.6%, pass) |
+| 100,000 | 1,651 → 1,786 ms (+8.1%, fail) | 4,553 → 2,242 ms (−50.8%, pass) |
+
+The two slowest 100k candidate graphs were already late before status
+dispatch. Their native repository-open workers took 56 and 46 ms;
+native status-ready to renderer continuation took 32 and 165 ms.
+This comparison does not isolate a cold regression from the warm
+change. Keep early status **off**; the separate warm-switch result
+does not depend on it. Exact source, pinned inputs, raw runs and
+independent replay: `target/local-review/wslg-warm-lfs-deferral-package-YaXmGx/`.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
