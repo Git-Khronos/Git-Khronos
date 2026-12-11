@@ -2833,6 +2833,34 @@ def autosquash_amend_message(driver, fixtures, report):
         assert fixtures.git(repository, "rev-parse", "HEAD") != original_tip
         assert repo_id
         report["scenarios"].append("native-ui-autosquash-amend-replaces-message-and-combines-tree")
+
+        before = fixtures.git(repository, "rev-parse", "HEAD")
+        driver.click_visible('[aria-label="Commit actions for Replacement subject"]')
+        driver.click_scrolled_text('.context-menu [role="menuitem"]', 'Edit history from this commit…',
+                                   wait_for_ready=True)
+        driver.wait("return document.querySelectorAll('.interactive-rebase [data-rebase-oid]').length === 2")
+        driver.script("""const row = document.querySelector('.interactive-rebase [data-rebase-oid]');
+            const action = row.querySelector('select');
+            action.value = 'reword';
+            action.dispatchEvent(new Event('change', {bubbles: true}));""")
+        driver.wait("return !!document.querySelector('.interactive-rebase textarea')")
+        driver.script("""const editor = document.querySelector('.interactive-rebase textarea');
+            editor.value = 'Reworded for range comparison';
+            editor.dispatchEvent(new Event('input', {bubbles: true}));""")
+        driver.click_scrolled_text('.interactive-rebase button.primary', 'Start Rebase', wait_for_ready=True)
+        driver.wait("return document.querySelector('.activity-status')?.textContent.includes('Rebase complete')")
+        after = fixtures.git(repository, "rev-parse", "HEAD")
+        assert before != after
+        driver.click_visible('.activity-status')
+        driver.click_visible('#activity-tab-repository')
+        driver.click_scrolled_text('gk-activity-log-drawer .rebase-comparison-toggle',
+                                   'Compare before and after rebase', wait_for_ready=True)
+        result = driver.wait("""return document.querySelector('pre[aria-label="Rebase range diff"]')?.textContent""")
+        assert 'Replacement subject' in result and 'Reworded for range comparison' in result, result
+        assert fixtures.git(repository, "rev-parse", "HEAD") == after
+        assert fixtures.git(repository, "status", "--porcelain") == ''
+        driver.click_visible('[aria-label="Close Activity Logs"]')
+        report["scenarios"].append("native-interactive-rebase-compares-captured-history-without-changing-git")
         return repository, repo_id
     except Exception:
         driver.screenshot(Path(report["artifactsDirectory"]) / "autosquash-amend-message-failure.png")

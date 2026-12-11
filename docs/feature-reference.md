@@ -1074,6 +1074,18 @@ commit gains that captured commit as its parent, destinations inside the
 reviewed history are refused and the destination reference never moves. Broader
 autosquash variants remain unfinished.
 
+**Activity Logs → Application → Support diagnostics** shows a copyable
+summary of the app, runtime and Git compatibility. It excludes repository
+paths, remote URLs, branch names, activity messages and Git error output.
+
+After an interactive rebase completes without pausing, open **Activity Logs →
+Repository → Compare before and after rebase** on the completion entry. Git
+compares the old and new committed series using the base and tip IDs captured
+for that operation, not the current positions of branches. It runs only when
+requested and does not change Git data or fetch missing objects. The comparison
+supports 1–50 ordinary commits per side and is not offered for an empty
+resulting series, whole-history rebases or rebases completed after a stop.
+
 Cherry-pick and revert confirmations for a **single merge commit** require an
 explicit 1-based mainline parent. Cherry-pick applies the merge difference
 relative to that parent as a new single-parent commit; revert reverses that

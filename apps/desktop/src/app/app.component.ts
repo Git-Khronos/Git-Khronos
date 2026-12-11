@@ -9799,7 +9799,7 @@ export class AppComponent implements OnInit, OnDestroy {
       message: step.action === 'reword' ? step.message.trim() : null,
     }));
     this.closeInteractiveRebase();
-    await this.git.executeInteractiveRebase(state.source, state.target, steps, state.tips, state.selectionOids, state.root, state.ontoOid);
+    await this.git.executeInteractiveRebase(state.source, state.target, steps, state.tips, state.selectionOids, state.root, state.ontoOid, state.base);
     if (state.checkoutScope === this.git.activeRepositoryReadScope() && this.repositoryOperation().rebaseInProgress) this.selectWip();
   }
 

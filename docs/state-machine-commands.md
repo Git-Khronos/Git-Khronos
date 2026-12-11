@@ -52,7 +52,7 @@ tests, run `node tools/state-machine-index.mjs --command open_repository`.
 | `F24` | `submodule_state_review`, `sync_submodule_url`, `set_submodule_tracking_branch`, `checkout_recorded_submodule_commit`, `deinit_submodule`, `remove_submodule`, `add_submodule`, `initialize_submodule`, `initialize_all_submodules`, `update_submodule`, `update_all_submodules` |
 | `F26` | `inspect_repository_integrity`, `perform_repository_maintenance`, `collect_repository_objects` |
 | `F61` | `checkout_commit`, `cherry_pick_commits`, `revert_commit` |
-| `F15`, `N04` | `integrate_branch`, `continue_merge`, `abort_merge`, `prepare_interactive_rebase`, `execute_interactive_rebase`, `continue_rebase`, `begin_rebase_split`, `prepare_merge_rebase`, `execute_merge_rebase`, `skip_rebase`, `abort_rebase` |
+| `F15`, `N04` | `integrate_branch`, `continue_merge`, `abort_merge`, `prepare_interactive_rebase`, `execute_interactive_rebase`, `compare_rebase_revisions`, `continue_rebase`, `begin_rebase_split`, `prepare_merge_rebase`, `execute_merge_rebase`, `skip_rebase`, `abort_rebase` |
 | `F58` | `preview_merge`, `compare_branches` |
 | `F28` | `load_hosting_page`, `load_hosted_review` |
 | `F28a` | `list_ci_providers`, `load_ci_runs`, `load_ci_run_details` |

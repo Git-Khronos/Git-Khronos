@@ -5,10 +5,45 @@
     (pointerdown)="startResize($event)" (pointermove)="resize($event)" (pointerup)="finishResize($event)"
     (pointercancel)="finishResize($event)" (keydown)="resizeWithKeyboard($event)" (dblclick)="resetHeight()"></div>
   <header><span class="activity-drawer-mark"><gk-icon name="activity" [size]="15" /></span><div class="activity-drawer-title"><strong>Activity Logs</strong><small>Real-time operation history</small></div><div class="activity-drawer-size-controls" role="group" aria-label="Activity log size"><button type="button" title="Make Activity Logs shorter" aria-label="Make Activity Logs shorter" [disabled]="height() <= minimumHeight()" (click)="stepHeight(-40)"><gk-icon name="chevron-down" [size]="12" /></button><button type="button" title="Make Activity Logs taller" aria-label="Make Activity Logs taller" [disabled]="height() >= maximumHeight()" (click)="stepHeight(40)"><gk-icon name="chevron-up" [size]="12" /></button></div><button class="activity-drawer-close" type="button" title="Close Activity Logs" aria-label="Close Activity Logs" (click)="closed.emit()"><gk-icon name="x" [size]="13" /></button></header>
-  <nav role="tablist" aria-label="Activity log scope" (keydown)="handleTabKey($event)"><button id="activity-tab-application" type="button" role="tab" data-activity-tab="application" aria-controls="activity-log-panel" [attr.aria-selected]="tab() === 'application'" [attr.tabindex]="tab() === 'application' ? 0 : -1" [class.active]="tab() === 'application'" (click)="tab.set('application')">Application@if (counts().application) { <b>{{ counts().application > 99 ? '99+' : counts().application }}</b> }</button><button id="activity-tab-repository" type="button" role="tab" data-activity-tab="repository" aria-controls="activity-log-panel" [attr.aria-selected]="tab() === 'repository'" [attr.tabindex]="tab() === 'repository' ? 0 : -1" [class.active]="tab() === 'repository'" (click)="tab.set('repository')" [disabled]="!git.activeRepositoryId()">Repository@if (counts().repository) { <b>{{ counts().repository > 99 ? '99+' : counts().repository }}</b> }</button><span></span><button class="clear-logs" type="button" [disabled]="!visibleLogs().length" (click)="clear()">Clear</button></nav>
+  <nav role="tablist" aria-label="Activity log scope" (keydown)="handleTabKey($event)"><button id="activity-tab-application" type="button" role="tab" data-activity-tab="application" aria-controls="activity-log-panel" [attr.aria-selected]="tab() === 'application'" [attr.tabindex]="tab() === 'application' ? 0 : -1" [class.active]="tab() === 'application'" (click)="selectTab('application')">Application@if (counts().application) { <b>{{ counts().application > 99 ? '99+' : counts().application }}</b> }</button><button id="activity-tab-repository" type="button" role="tab" data-activity-tab="repository" aria-controls="activity-log-panel" [attr.aria-selected]="tab() === 'repository'" [attr.tabindex]="tab() === 'repository' ? 0 : -1" [class.active]="tab() === 'repository'" (click)="selectTab('repository')" [disabled]="!git.activeRepositoryId()">Repository@if (counts().repository) { <b>{{ counts().repository > 99 ? '99+' : counts().repository }}</b> }</button><span></span><button class="clear-logs" type="button" [disabled]="!visibleLogs().length" (click)="clear()">Clear</button></nav>
   <div id="activity-log-panel" class="activity-lines" role="tabpanel" [attr.aria-labelledby]="tab() === 'application' ? 'activity-tab-application' : 'activity-tab-repository'">
+    @if (tab() === 'application' && diagnostics(); as text) {
+      <details #diagnosticDetails class="activity-diagnostics" (toggle)="!diagnosticDetails.open && retireDiagnosticCopy()">
+        <summary>Support diagnostics</summary>
+        <p>Only app and Git compatibility information. No repository paths, remotes, or log messages.</p>
+        <textarea #diagnosticText aria-label="Support diagnostic summary" readonly rows="7" [value]="text"></textarea>
+        <button type="button" class="activity-inline-action" (click)="copyDiagnostics(diagnosticText)">Copy diagnostic summary</button>
+        <p role="status">{{ diagnosticFeedback() }}</p>
+      </details>
+    }
     @for (entry of visibleLogs(); track entry.id) {
-      <div class="activity-line {{ entry.status }}"><time>{{ entry.timestamp | date: 'HH:mm:ss.SSS' }}</time><i aria-hidden="true"></i><span><strong>{{ entry.description }}</strong>@if (entry.detail) { <small>{{ entry.detail }}</small> }</span><code><b>{{ statusLabel(entry.status) }}</b>@if (entry.durationMs !== null) { <span>{{ entry.durationMs }} ms</span> }</code></div>
+      @let result = visibleComparison()?.entry === entry ? visibleComparison() : null;
+      <div class="activity-line {{ entry.status }}">
+        <time>{{ entry.timestamp | date: 'HH:mm:ss.SSS' }}</time><i aria-hidden="true"></i>
+        <span>
+          <strong>{{ entry.description }}</strong>
+          @if (entry.detail) { <small>{{ entry.detail }}</small> }
+          @if (entry.rebaseComparison && !git.browserPreview()) {
+            <button type="button" class="activity-inline-action rebase-comparison-toggle" [attr.aria-expanded]="!!result"
+              [attr.aria-controls]="result ? 'rebase-comparison-' + entry.id : null" (click)="compareRebase(entry)">
+              {{ result?.phase === 'failed' ? 'Retry comparison' : result ? 'Hide rebase comparison' : 'Compare before and after rebase' }}
+            </button>
+          }
+        </span>
+        <code><b>{{ statusLabel(entry.status) }}</b>@if (entry.durationMs !== null) { <span>{{ entry.durationMs }} ms</span> }</code>
+        @if (result) {
+          <div class="activity-rebase-comparison" [id]="'rebase-comparison-' + entry.id">
+            @switch (result.phase) {
+              @case ('loading') { <p role="status">Comparing captured Git revisions…</p> }
+              @case ('failed') { <p role="alert">{{ result.text }}</p> }
+              @case ('ready') {
+                <p role="status">Comparison ready. No Git data changed.</p>
+                <pre tabindex="0" aria-label="Rebase range diff">{{ result.text }}</pre>
+              }
+            }
+          </div>
+        }
+      </div>
     } @empty { <div class="activity-empty"><gk-icon name="activity" [size]="26" /><strong>No activity yet</strong><small>{{ tab() === 'application' ? 'Application events' : 'Git operations for this repository' }} will appear here.</small></div> }
   </div>
 </section>

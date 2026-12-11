@@ -19,7 +19,8 @@ test.beforeEach(async ({ page }) => {
       .slice(0, 3).reverse();
     const tips = { sourceOid: clean.headOid, targetOid: clean.headOid };
     const fixture = { original: clean, commits, tips, calls: [] as any[], deferred: false,
-      finish: null as (() => void) | null, refused: false };
+      finish: null as (() => void) | null, refused: false, newHead: null as string | null,
+      comparisons: [] as ((text: string) => void)[] };
     (window as any).__selectedRebase = fixture;
     app.commitMessage.set('Retained unrelated draft');
     (window as any).__TAURI_INTERNALS__ = {
@@ -43,7 +44,10 @@ test.beforeEach(async ({ page }) => {
           if (fixture.deferred) return new Promise(resolve => { fixture.finish = () => resolve(plan); });
           return Promise.resolve(plan);
         }
-        if (command === 'execute_interactive_rebase') return Promise.resolve(fixture.original);
+        if (command === 'execute_interactive_rebase') {
+          return Promise.resolve(fixture.newHead ? { ...fixture.original, headOid: fixture.newHead } : fixture.original);
+        }
+        if (command === 'compare_rebase_revisions') return new Promise<string>(resolve => fixture.comparisons.push(resolve));
         if (command === 'refresh_repository_status') return Promise.resolve(fixture.original.status);
         if (command === 'refresh_repository') return Promise.resolve(fixture.original);
         return Promise.reject(new Error(`Unexpected command ${command}`));
@@ -68,6 +72,36 @@ async function requestRoot(page: Page): Promise<void> {
   await page.locator('.branch-item').filter({ hasText: branch }).first().click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Edit entire history, including root…', exact: true }).click();
 }
+
+test('completed selected rebase compares its reviewed endpoints on demand and drops retired replies', async ({ page }) => {
+  const { repoId, previousTip, currentTip } = await page.evaluate(() => {
+    const fixture = (window as any).__selectedRebase;
+    fixture.newHead = 'f'.repeat(40);
+    return { repoId: fixture.original.id, previousTip: fixture.tips.sourceOid, currentTip: fixture.newHead };
+  });
+  await requestSelection(page);
+  const dialog = page.getByRole('dialog', { name: 'Interactive rebase', exact: true });
+  await dialog.getByRole('button', { name: 'Start Rebase', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole('button', { name: /^Open Activity Logs/ }).click();
+  const logs = page.getByRole('region', { name: 'Activity logs' });
+  await logs.getByRole('tab', { name: /^Repository/ }).click();
+  const button = logs.getByRole('button', { name: 'Compare before and after rebase' });
+  const calls = () => page.evaluate(() => (window as any).__selectedRebase.calls.filter((call: any) => call.command === 'compare_rebase_revisions'));
+  expect(await calls()).toEqual([]);
+  await button.press('Enter');
+  await expect(logs.getByRole('status')).toContainText('Comparing captured Git revisions');
+  expect(await calls()).toEqual([{ command: 'compare_rebase_revisions', args: {
+    repoId, comparison: { previousBase: 'a'.repeat(40), previousTip, currentBase: 'a'.repeat(40), currentTip },
+  } }]);
+  await logs.getByRole('tab', { name: /^Application/ }).click();
+  await page.evaluate(() => (window as any).__selectedRebase.comparisons[0]('retired reply'));
+  await logs.getByRole('tab', { name: /^Repository/ }).click();
+  await expect(logs).not.toContainText('retired reply');
+  await button.click();
+  await page.evaluate(() => (window as any).__selectedRebase.comparisons[1]('Topic before → Topic after'));
+  await expect(logs.getByLabel('Rebase range diff')).toHaveText('Topic before → Topic after');
+});
 
 test('whole-history review explicitly includes root with no unchanged base and sends only root IPC', async ({ page }) => {
   await requestRoot(page);

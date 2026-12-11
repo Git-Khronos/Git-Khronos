@@ -2844,6 +2844,19 @@ async fn compare_mail_patch_revisions(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
+async fn compare_rebase_revisions(
+    repo_id: String,
+    comparison: git_khronos_git_core::RebaseComparison,
+    app: AppHandle,
+) -> Result<String, AppError> {
+    with_repository_background(repo_id, app, move |path| {
+        git_khronos_git_core::compare_rebase_revisions(path, &comparison)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
 async fn check_mail_patch_whitespace(
     repo_id: String,
     request: git_khronos_git_core::MailPatchRequest,
@@ -5563,6 +5576,7 @@ macro_rules! desktop_commands {
             confirm_system_mail_delivery,
             discard_mail_delivery_review,
             compare_mail_patch_revisions,
+            compare_rebase_revisions,
             check_mail_patch_whitespace,
             check_kernel_mail_patches,
             suggest_kernel_mail_recipients,

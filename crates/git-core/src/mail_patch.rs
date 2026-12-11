@@ -1107,6 +1107,115 @@ pub fn check_mail_patch_whitespace(
     })
 }
 
+const MAX_COMPARED_COMMITS: usize = 50;
+
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RebaseComparison {
+    pub previous_base: String,
+    pub previous_tip: String,
+    pub current_base: String,
+    pub current_tip: String,
+}
+
+fn range_diff_refused(message: &str) -> AppError {
+    AppError::new(
+        "rangeDiffRefused",
+        message,
+        Some("Compare a smaller linear series, or inspect the revisions in local Git."),
+    )
+}
+
+/// Compare captured endpoints without resolving moving refs or fetching objects.
+pub fn compare_rebase_revisions(
+    path: &Path,
+    comparison: &RebaseComparison,
+) -> Result<String, AppError> {
+    let pairs = [
+        (&comparison.previous_base, &comparison.previous_tip),
+        (&comparison.current_base, &comparison.current_tip),
+    ];
+    for (base, tip) in pairs {
+        validate_commit_oid(base)?;
+        validate_commit_oid(tip)?;
+    }
+    git_cancellation::inspect_within(Duration::from_secs(20), || {
+        without_lazy_fetch(|| {
+            exchange_files::require_local_exchange_objects(path)?;
+            let previous = linear_range(path, pairs[0].0, pairs[0].1)?;
+            let current = linear_range(path, pairs[1].0, pairs[1].1)?;
+            read_range_diff(path, &previous, &current)?
+                .ok_or_else(|| range_diff_refused("The range diff exceeds the display limit."))
+        })
+    })
+}
+
+fn linear_range(path: &Path, base: &str, tip: &str) -> Result<String, AppError> {
+    let base = base.to_ascii_lowercase();
+    let tip = tip.to_ascii_lowercase();
+    let range = format!("{base}..{tip}");
+    let limit = format!("--max-count={}", MAX_COMPARED_COMMITS + 1);
+    let (output, truncated) = run_git_with_stdout_limit(
+        path,
+        &[
+            "--no-replace-objects",
+            "rev-list",
+            "--parents",
+            "--reverse",
+            &limit,
+            &range,
+            "--",
+        ],
+        8192,
+    )?;
+    ensure_success("read the captured rebase range", &output)?;
+    let output = String::from_utf8_lossy(&output.stdout);
+    let mut parent = base.as_str();
+    let mut count = 0;
+    for entry in output.lines() {
+        let mut fields = entry.split_whitespace();
+        let commit = fields.next().unwrap_or_default();
+        if fields.next() != Some(parent) || fields.next().is_some() {
+            return Err(range_diff_refused(
+                "The captured commits are not a linear series.",
+            ));
+        }
+        parent = commit;
+        count += 1;
+    }
+    if truncated || count == 0 || count > MAX_COMPARED_COMMITS || parent != tip {
+        return Err(range_diff_refused(
+            "Compare between 1 and 50 commits on either side.",
+        ));
+    }
+    Ok(range)
+}
+
+fn read_range_diff(path: &Path, previous: &str, current: &str) -> Result<Option<String>, AppError> {
+    let (output, truncated) = run_git_with_stdout_limit(
+        path,
+        &[
+            "--no-replace-objects",
+            "range-diff",
+            "--no-color",
+            "--no-dual-color",
+            "--no-notes",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--creation-factor=60",
+            previous,
+            current,
+            "--",
+        ],
+        128 * 1024,
+    )?;
+    if truncated {
+        return Ok(None);
+    }
+    ensure_success("compare the reviewed patch revisions", &output)?;
+    Ok(Some(String::from_utf8_lossy(&output.stdout).into_owned()))
+}
+
 /// Show Git's human-readable comparison; it is not a patch to apply.
 pub fn compare_mail_patch_revisions(
     path: &Path,
@@ -1114,7 +1223,6 @@ pub fn compare_mail_patch_revisions(
     previous_base: &str,
     previous_tip: &str,
 ) -> Result<String, AppError> {
-    const MAX_COMPARED_COMMITS: usize = 50;
     validate_commit_oid(previous_base)?;
     validate_commit_oid(previous_tip)?;
     if request.oids.len() > MAX_COMPARED_COMMITS {
@@ -1172,30 +1280,9 @@ pub fn compare_mail_patch_revisions(
                 ));
             }
             let current = format!("{current_base}..{current_tip}");
-            let (output, truncated) = run_git_with_stdout_limit(
-                path,
-                &[
-                    "--no-replace-objects",
-                    "range-diff",
-                    "--no-color",
-                    "--no-dual-color",
-                    "--no-notes",
-                    "--no-ext-diff",
-                    "--no-textconv",
-                    "--creation-factor=60",
-                    &previous,
-                    &current,
-                    "--",
-                ],
-                128 * 1024,
-            )?;
-            ensure_success("compare the reviewed patch revisions", &output)?;
-            if truncated {
-                return Err(refused(
-                    "The range diff exceeds the display limit. Compare a smaller series.",
-                ));
-            }
-            Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+            read_range_diff(path, &previous, &current)?.ok_or_else(|| {
+                refused("The range diff exceeds the display limit. Compare a smaller series.")
+            })
         })
     })
 }
@@ -2535,6 +2622,45 @@ if grep -q '^Subject: .*Refused' "$out.last"; then exit 67; fi
                 .is_err()
         );
         assert_eq!(Fixture::head(&fixture.source), new);
+        assert!(Fixture::output(&fixture.source, &["status", "--porcelain"]).is_empty());
+    }
+
+    #[test]
+    fn rebase_range_diff_compares_captured_history_even_after_head_moves() {
+        let fixture = Fixture::new();
+        let base = fixture.commit("base", b"root", "Base");
+        let old = fixture.commit("topic", b"reviewed work", "Topic before");
+        Fixture::git(&fixture.source, &["checkout", "--detach", &base]);
+        let onto = fixture.commit("onto", b"new base", "New base");
+        let new = fixture.commit("topic", b"reviewed work", "Topic after");
+        let head = fixture.commit("elsewhere", b"unrelated", "Not in the review");
+        let mut comparison = RebaseComparison {
+            previous_base: base.clone(),
+            previous_tip: old,
+            current_base: onto.clone(),
+            current_tip: new,
+        };
+        let report = compare_rebase_revisions(&fixture.source, &comparison).unwrap();
+        assert!(
+            report.contains("Topic before") && report.contains("Topic after"),
+            "{report}"
+        );
+        assert!(!report.contains("Not in the review"));
+        comparison.current_tip = onto;
+        assert_eq!(
+            compare_rebase_revisions(&fixture.source, &comparison)
+                .unwrap_err()
+                .kind,
+            "rangeDiffRefused"
+        );
+        comparison.current_base = comparison.previous_tip.clone();
+        assert_eq!(
+            compare_rebase_revisions(&fixture.source, &comparison)
+                .unwrap_err()
+                .kind,
+            "rangeDiffRefused"
+        );
+        assert_eq!(Fixture::head(&fixture.source), head);
         assert!(Fixture::output(&fixture.source, &["status", "--porcelain"]).is_empty());
     }
 

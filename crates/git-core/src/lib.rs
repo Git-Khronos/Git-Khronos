@@ -237,12 +237,12 @@ pub use mail_patch::{
     KernelMailRecipientSuggestions, MailDeliveryEnvelope, MailDeliveryMessage, MailPatchAction,
     MailPatchCommit, MailPatchEntry, MailPatchImportRequest, MailPatchImportReview,
     MailPatchMessagePreview, MailPatchProgress, MailPatchRecipients, MailPatchRequest,
-    MailPatchReview, MailPatchWhitespaceReport, MailSmtpTls, MailSmtpTransport,
+    MailPatchReview, MailPatchWhitespaceReport, MailSmtpTls, MailSmtpTransport, RebaseComparison,
     check_kernel_mail_patches, check_mail_patch_whitespace, compare_mail_patch_revisions,
-    control_mail_patch, export_mail_patch, export_mail_patch_files, import_mail_patch,
-    preview_mail_patch_message, review_mail_delivery_envelope, review_mail_patch_export,
-    review_mail_patch_export_with_cover, review_mail_patch_export_with_version,
-    review_mail_patch_import, review_mail_patch_submission,
+    compare_rebase_revisions, control_mail_patch, export_mail_patch, export_mail_patch_files,
+    import_mail_patch, preview_mail_patch_message, review_mail_delivery_envelope,
+    review_mail_patch_export, review_mail_patch_export_with_cover,
+    review_mail_patch_export_with_version, review_mail_patch_import, review_mail_patch_submission,
     review_mail_patch_submission_with_notes, suggest_kernel_mail_recipients,
 };
 #[cfg(unix)]

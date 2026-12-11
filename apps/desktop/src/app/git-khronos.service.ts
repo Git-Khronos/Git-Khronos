@@ -8,7 +8,7 @@ import type { RepositoryFileActionLifecycle } from './repository-file-actions';
 import type { PullStrategy } from './pull-strategy';
 import { Injectable, computed, signal, type OnDestroy, type WritableSignal } from '@angular/core';
 import { isTauri } from '@tauri-apps/api/core';
-import { ipc, type BranchComparison } from '@git-khronos/contracts';
+import { ipc, type BranchComparison, type RebaseComparison } from '@git-khronos/contracts';
 import { invokeCommand, type SnapshotCommand, type StatusCommand, type MutationOptions, type CommandArgs } from '@git-khronos/contracts';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import type {
@@ -130,7 +130,8 @@ interface BackgroundFetchFailure {
   readonly requiresFetchAll: boolean;
 }
 
-export type ActivityReporter = (message: string) => void;
+export type ActivityReporter = (message: string, rebaseComparison?: RebaseComparison) => void;
+type MutationCompletion = string | { description: string; rebaseComparison: RebaseComparison };
 
 interface WorkingTreeMutationResult {
   succeeded: boolean;
@@ -246,6 +247,7 @@ export interface ActivityLogEntry {
   detail: string | null;
   operationId: string | null;
   cancelable: boolean;
+  rebaseComparison?: RebaseComparison;
 }
 
 export interface RepositoryWorkspace {
@@ -2308,11 +2310,21 @@ export class GitKhronosService implements OnDestroy {
     selectionOids?: string[],
     root = false,
     ontoOid?: string,
+    previousBase?: string,
   ): Promise<void> {
     await this.mutate(
       'execute_interactive_rebase',
       ontoOid ? `Replaying history on ${source} onto ${ontoOid.slice(0, 8)}…` : root ? `Editing entire history on ${source}…` : selectionOids ? `Editing selected history on ${source}…` : `Rebasing ${source} onto ${target}…`,
-      snapshot => this.rebaseActivity(snapshot),
+      snapshot => {
+        const description = this.rebaseActivity(snapshot);
+        const currentBase = ontoOid ?? (selectionOids ? previousBase : reviewedTips.targetOid);
+        if (root || !previousBase || !currentBase || !snapshot.headOid
+          || snapshot.headOid === currentBase || snapshot.headOid === reviewedTips.sourceOid || snapshot.status.branch !== source
+          || repositoryOperationState(snapshot.status).rebaseInProgress) return description;
+        return { description, rebaseComparison: {
+          previousBase, previousTip: reviewedTips.sourceOid, currentBase, currentTip: snapshot.headOid,
+        } };
+      },
       { source, target, steps, reviewedTips, ...(selectionOids ? { selectionOids } : {}), ...(root ? { root: true } : {}), ...(ontoOid ? { ontoOid } : {}) },
     );
   }
@@ -3754,7 +3766,7 @@ export class GitKhronosService implements OnDestroy {
   private async mutate<K extends RepositoryMutationCommand>(
     command: K,
     pending: string,
-    done: string | ((snapshot: RepositorySnapshot, outcome: RemoteCheckoutOutcome | null) => string),
+    done: string | ((snapshot: RepositorySnapshot, outcome: RemoteCheckoutOutcome | null) => MutationCompletion),
     ...options: MutationOptions<K>
   ): Promise<'success' | 'error' | 'cancelled' | undefined> {
     return (await this.mutateWithResult(command, pending, done, ...options))?.status;
@@ -3764,7 +3776,7 @@ export class GitKhronosService implements OnDestroy {
   private async mutateWithResult<K extends RepositoryMutationCommand>(
     command: K,
     pending: string,
-    done: string | ((snapshot: RepositorySnapshot, outcome: RemoteCheckoutOutcome | null) => string),
+    done: string | ((snapshot: RepositorySnapshot, outcome: RemoteCheckoutOutcome | null) => MutationCompletion),
     ...options: MutationOptions<K>
   ): Promise<MutationResult | null> {
     const repo = this.repository();
@@ -3776,7 +3788,7 @@ export class GitKhronosService implements OnDestroy {
     repo: RepositorySnapshot,
     command: K,
     pending: string,
-    done: string | ((snapshot: RepositorySnapshot, outcome: RemoteCheckoutOutcome | null) => string),
+    done: string | ((snapshot: RepositorySnapshot, outcome: RemoteCheckoutOutcome | null) => MutationCompletion),
     ...options: MutationOptions<K>
   ): Promise<MutationResult> {
     const [extra = {}, preserveConflictOnFailure = false] = options;
@@ -3878,8 +3890,10 @@ export class GitKhronosService implements OnDestroy {
           ignoreFailure = this.formatError(error);
           throw error;
         }
-        report(preparedMerge ? `${PREPARED_MERGE_LABEL} · ${this.pathLabel(repo.path)}`
-          : typeof done === 'function' ? done(snapshot, checkoutOutcome) : done);
+        const completion = preparedMerge ? `${PREPARED_MERGE_LABEL} · ${this.pathLabel(repo.path)}`
+          : typeof done === 'function' ? done(snapshot, checkoutOutcome) : done;
+        if (typeof completion === 'string') report(completion);
+        else report(completion.description, matchingSnapshot ? completion.rebaseComparison : undefined);
       }, repo.id, operationId, true, true, {
         announceFailure: () => !expectedBranchRefusal(),
         captureFailure: detail => { reported.failure = detail; },
@@ -4164,15 +4178,17 @@ export class GitKhronosService implements OnDestroy {
     this.operations.start(id, repositoryId, operationId);
     this.error.set(null);
     this.activity.set(label);
-    const report: ActivityReporter = message => {
+    let rebaseComparison: RebaseComparison | undefined;
+    const report: ActivityReporter = (message, comparison) => {
       description = message;
+      rebaseComparison = comparison;
       this.activity.set(message);
     };
     const finishHistoryBarrier = changesHistory ? this.beginHistoryBarrier() : null;
     try {
       if (changesHistory && this.historyLoadsInFlight.size) await Promise.all(this.historyLoadsInFlight);
       await action(report);
-      this.finishActivity(id, 'success', description, startedAt, null);
+      this.finishActivity(id, 'success', description, startedAt, null, rebaseComparison);
       return 'success';
     } catch (error: unknown) {
       const shouldAnnounceFailure = typeof announceFailure === 'function' ? announceFailure() : announceFailure;
@@ -4216,6 +4232,7 @@ export class GitKhronosService implements OnDestroy {
     description: string,
     startedAt: number,
     detail: string | null,
+    rebaseComparison?: RebaseComparison,
   ): void {
     this.activityLogs.update((entries) => entries.map((entry) => entry.id === id ? {
       ...entry,
@@ -4223,6 +4240,7 @@ export class GitKhronosService implements OnDestroy {
       durationMs: Date.now() - startedAt,
       status,
       detail,
+      ...(rebaseComparison ? { rebaseComparison } : {}),
     } : entry));
   }
 

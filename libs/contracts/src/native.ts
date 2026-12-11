@@ -461,6 +461,7 @@ export type RasterMetadata = { mime: string;
  * Encoded dimensions; the browser may apply EXIF orientation when displaying.
  */
 width: number; height: number }
+export type RebaseComparison = { previousBase: string; previousTip: string; currentBase: string; currentTip: string }
 export type RebaseSplitStatus = { preparing: boolean; partCount: number; treeMatches: boolean }
 export type ReconcileForkRequest = { connectionId: string; recordId: string; expectedRevision: string; operationId: string }
 /**
@@ -928,6 +929,7 @@ export const prepare_system_mail_delivery: (args: { repoId: string; request: Mai
 export const confirm_system_mail_delivery: (args: { repoId: string; token: string; operationId?: string | null }) => Promise<number> = /* @__PURE__ */ __bindCommand__("confirm_system_mail_delivery");
 export const discard_mail_delivery_review: (args: { repoId: string; token: string }) => Promise<boolean> = /* @__PURE__ */ __bindCommand__("discard_mail_delivery_review");
 export const compare_mail_patch_revisions: (args: { repoId: string; request: MailPatchRequest; previousBase: string; previousTip: string }) => Promise<string> = /* @__PURE__ */ __bindCommand__("compare_mail_patch_revisions");
+export const compare_rebase_revisions: (args: { repoId: string; comparison: RebaseComparison }) => Promise<string> = /* @__PURE__ */ __bindCommand__("compare_rebase_revisions");
 export const check_mail_patch_whitespace: (args: { repoId: string; request: MailPatchRequest }) => Promise<MailPatchWhitespaceReport> = /* @__PURE__ */ __bindCommand__("check_mail_patch_whitespace");
 export const check_kernel_mail_patches: (args: { repoId: string; request: MailPatchRequest; trustCheckout: boolean }) => Promise<MailPatchWhitespaceReport> = /* @__PURE__ */ __bindCommand__("check_kernel_mail_patches");
 export const suggest_kernel_mail_recipients: (args: { repoId: string; request: MailPatchRequest; trustCheckout: boolean }) => Promise<KernelMailRecipientSuggestions> = /* @__PURE__ */ __bindCommand__("suggest_kernel_mail_recipients");
@@ -1251,6 +1253,7 @@ export type CommandMap = {
   confirm_system_mail_delivery: typeof confirm_system_mail_delivery;
   discard_mail_delivery_review: typeof discard_mail_delivery_review;
   compare_mail_patch_revisions: typeof compare_mail_patch_revisions;
+  compare_rebase_revisions: typeof compare_rebase_revisions;
   check_mail_patch_whitespace: typeof check_mail_patch_whitespace;
   check_kernel_mail_patches: typeof check_kernel_mail_patches;
   suggest_kernel_mail_recipients: typeof suggest_kernel_mail_recipients;

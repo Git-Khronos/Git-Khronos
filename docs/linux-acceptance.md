@@ -2105,6 +2105,8 @@ The same suite exercises **Stash Hunk** through trusted inputs. It cancels
 once with Escape, then confirms the second hunk of a nested two-hunk file and checks
 the stored Git tree, remaining hunk, untouched sibling files, index entries,
 and unchanged HEAD.
+It also copies the support summary to the private session clipboard and
+verifies that repository paths and filenames are excluded.
 The exact-artifact Ubuntu 24.04 CI job also runs this suite.
 
 ## Focused patch export

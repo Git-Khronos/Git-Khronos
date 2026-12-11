@@ -9,6 +9,7 @@ from native_worktree_scenarios import checkout_footprint
 
 def stash_hunk_scope(driver, fixtures, report):
     from native_acceptance import open_ui
+    from native_clipboard_fixture import assert_private_clipboard
 
     repository = fixtures.repository('stash-hunk-scope', commits=1)
     relative = 'packages/core/fixture.txt'
@@ -54,6 +55,17 @@ def stash_hunk_scope(driver, fixtures, report):
     )
     report['scenarios'].append('native-nested-hunk-stash-keeps-other-hunks-index-and-untracked-files')
 
+    driver.click_visible('.activity-status')
+    driver.click_visible('#activity-tab-application')
+    driver.click_visible('.activity-diagnostics summary')
+    summary = driver.wait("""return document.querySelector('.activity-diagnostics[open] textarea')?.value;""")
+    assert 'Git: ' + fixtures.git(repository, 'version').split()[2] in summary, summary
+    assert 'Stash hunk: Available' in summary, summary
+    assert str(repository) not in summary and edited.name not in summary, summary
+    driver.click_scrolled_text('.activity-diagnostics button', 'Copy diagnostic summary', wait_for_ready=True)
+    driver.wait("return document.querySelector('.activity-diagnostics [role=status]')?.textContent.includes('summary copied');")
+    assert_private_clipboard(driver, summary, '.activity-diagnostics')
+    report['scenarios'].append('native-support-diagnostics-copy-compatibility-without-repository-data')
     return repository, repo_id
 
 

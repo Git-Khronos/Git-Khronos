@@ -20,6 +20,11 @@
   .activity-drawer > nav button.active > b { background: color-mix(in srgb, var(--accent) 28%, var(--overlay-icon)); color: color-mix(in srgb, var(--accent) 68%, white); }
   .activity-drawer > nav span { flex: 1; }.activity-drawer > nav button.clear-logs { border: 0; color: var(--overlay-muted); font-weight: 500; }.activity-drawer > nav button.clear-logs:hover:not(:disabled) { color: var(--overlay-strong); }
   .activity-lines { flex: 1; overflow: auto; padding: 5px 0; font-family: "SFMono-Regular", Consolas, monospace; }
+  .activity-diagnostics { padding: 4px 11px; border-bottom: 1px solid var(--overlay-divider); color: var(--overlay-text); font: var(--font-size-caption)/1.4 ui-sans-serif, system-ui, sans-serif; }
+  .activity-diagnostics summary { min-block-size: 24px; align-content: center; cursor: pointer; }
+  .activity-diagnostics p { margin: 4px 0; color: var(--overlay-muted); }
+  .activity-diagnostics textarea { display: block; box-sizing: border-box; inline-size: 100%; margin: 6px 0; padding: 6px; border: 1px solid var(--overlay-control-border); border-radius: 4px; background: var(--surface); color: var(--overlay-text); font: var(--font-size-caption)/1.4 monospace; resize: vertical; }
+  .activity-diagnostics button { min-block-size: 24px; }
   .activity-line { min-height: 34px; display: grid; grid-template-columns: 80px 9px minmax(0, 1fr) 94px; align-items: start; gap: 8px; padding: 6px 11px; border-bottom: 1px solid var(--overlay-divider); color: var(--overlay-list-text); }
   .activity-line:hover { background: var(--overlay-list-hover); }.activity-line time { color: var(--overlay-muted); font-size: 12px; }.activity-line > i { width: 7px; height: 7px; margin-top: 3px; border-radius: 50%; background: var(--orange); box-shadow: 0 0 0 2px color-mix(in srgb, var(--orange) 18%, transparent); }
   .activity-line.success > i { background: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent); }.activity-line.error > i { background: var(--danger); box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 18%, transparent); }.activity-line.cancelled > i { background: var(--overlay-muted); box-shadow: 0 0 0 2px color-mix(in srgb, var(--overlay-muted) 18%, transparent); }
@@ -27,5 +32,13 @@
   .activity-line > code { display: flex; min-width: 0; flex-direction: column; align-items: end; gap: 1px; color: var(--overlay-muted); font-size: 12px; text-align: right; white-space: nowrap; }
   .activity-line > code > b { color: var(--overlay-muted); font: 700 var(--font-size-caption)/1.2 ui-sans-serif, system-ui, sans-serif; }.activity-line > code > span { color: var(--overlay-muted-low); font-size: 11px; font-variant-numeric: tabular-nums; }
   .activity-line.running > code > b { color: var(--orange); }.activity-line.success > code > b { color: var(--accent); }.activity-line.error > code > b { color: var(--danger); }.activity-line.cancelled > code > b { color: var(--overlay-muted); }
+  .activity-inline-action { align-self: start; padding: 3px 6px; border-radius: 3px; background: var(--overlay-control); color: var(--overlay-text); font-size: var(--font-size-caption); text-align: left; }
+  .activity-inline-action:hover { background: var(--overlay-hover); }
+  .activity-inline-action:focus-visible, .activity-rebase-comparison pre:focus-visible { outline: 2px solid var(--purple); outline-offset: -2px; }
+  .activity-rebase-comparison { grid-column: 1 / -1; min-width: 0; padding: 8px; border-radius: 4px; background: var(--surface); }
+  .activity-rebase-comparison p { margin: 0; font: var(--font-size-caption)/1.4 ui-sans-serif, system-ui, sans-serif; }
+  .activity-rebase-comparison [role="alert"] { color: var(--danger); }
+  .activity-rebase-comparison pre { max-height: 240px; overflow: auto; margin: 6px 0 0; font-size: var(--font-size-caption); }
   .activity-empty { height: 100%; display: grid; place-items: center; align-content: center; gap: 5px; color: var(--overlay-muted); }.activity-empty gk-icon { color: var(--overlay-muted-low); }.activity-empty strong { color: var(--overlay-text); font: var(--font-size-body) ui-sans-serif, system-ui, sans-serif; }.activity-empty small { font: var(--font-size-caption) ui-sans-serif, system-ui, sans-serif; }
+  .activity-diagnostics + .activity-empty { height: auto; min-height: 100px; }
 }
