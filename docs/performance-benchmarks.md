@@ -326,6 +326,43 @@ Qualification and replay: `target/local-review/wslg-early-status-JMMmve/`.
 Separate clock, DOM and CPU diagnostics:
 `target/local-review/restore-delivery-diagnostics-poQ3my/`.
 
+#### Painted-layer attribution follow-up
+
+Use `qualification-repeat/comparison.json`, not the rejected initial cohort.
+The exact baseline and candidate archives are retained under
+`target/local-review/roadmap-rerere-setting-TN9wic/` and
+`target/local-review/roadmap-early-status-jaXKjT/`, respectively. Both
+record the same source commit with **different** source patches. Check the
+archive digests against the qualification receipts, not the package version.
+
+The graph-filter diagnostic recorded selector counts and whether the override
+stylesheet was inserted. It did **not** record computed filter values or
+associate the sampled WebKit render layer with a DOM node. In the slow
+override run the last selector count before the renderer continuation was
+16 highlighted rows, 24 dimmed rows and one selected or hovered author-icon
+match, sampled about 478 ms after native readiness. Those counts describe DOM
+state, not which node was being painted. In particular, the selector list did
+not cover the graph scrollbar marker's `::before` or filters outside graph
+rows. Neither is implicated just by being outside that list.
+
+For the next diagnostic, first reproduce with the exact archived candidate
+in a fresh owned WSL2 distro. Record the device/inode of both Wayland sockets
+and stop before launching if they match or isolation cannot be verified.
+Use the existing clock alignment, CPU sampling and delayed
+`arm_webkit_profile.py` attachment. Identify the filtered node, generated
+pseudo-element, or layer in that same slow interval. For any one-selector
+override, record both the original and overridden computed value (including
+the pseudo-element argument where applicable), matching nodes, and unchanged
+state/opacity. Collect computed styles at bounded milestones in separate
+diagnostic runs; a later snapshot alone cannot establish what was painted
+while the renderer thread was busy. A fast override run without a reproduced
+control stall is inconclusive. Keep these profiles out of the qualification
+cohort.
+
+The follow-up session could not provision the isolated distro: Windows
+interop rejected `wsl.exe` with `Exec format error` and the visible WSLg
+socket resolved to the live display. No new run or attribution was made.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
