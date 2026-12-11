@@ -401,6 +401,11 @@ Saved startup has three independent milestones, not one ready flag:
 `startup-failures.spec.ts` holds replies to distinguish module ready from
 graph mounted, and visible history from usable file rows. These are ordering
 checks, not startup timings.
+The startup placeholder names the saved checkout at the front of the active
+restore order. Its polite status updates when that checkout fails and the
+next one is tried, without moving focus from the repository launcher action.
+This feedback observes the existing restore state; it does not dispatch reads
+or change the saved order.
 
 The first usable snapshot may omit tags. Its full metadata read stays pending
 while a status read or foreground action is active, with at most one deferred

@@ -77,6 +77,7 @@ import {
 } from './operation-history';
 import { FAVORITE_REPOSITORIES_KEY, toggleFavoriteRepository } from './repository-favorites';
 import { reorderRepositoryTabs } from './repository-tabs';
+import { repositoryLocationLabel } from './repository-location';
 import { reconcileCommitHistory } from './commit-history';
 import {
   predictDiscardPath,
@@ -468,6 +469,22 @@ export class GitKhronosService implements OnDestroy {
   readonly savedRepositoryRestorePaths = computed(() => {
     const restoration = this.repositoryRestoration();
     return restoration?.workspaceId === this.activeWorkspaceId() ? restoration.paths() : EMPTY_RESTORE_PATHS;
+  });
+  readonly startupRepositoryLabel = computed(() => {
+    if (!this.restoringStartupRepository()) return null;
+    const workspace = this.activeWorkspace();
+    if (!workspace) return null;
+    const restoration = this.repositoryRestoration();
+    const states = restoration?.workspaceId === workspace.id ? restoration.paths() : null;
+    const pending = (path: string) => !states || states.get(path) === 'opening';
+    const paths = workspace.repositoryPaths;
+    const active = workspace.activeRepositoryPath;
+    const target = active && paths.includes(active) && pending(active) ? active : paths.find(pending);
+    if (!target) return null;
+    const label = this.pathLabel(target);
+    return paths.length === 1 ? label : repositoryLocationLabel(
+      { path: target, label }, paths.map(path => ({ path, label: this.pathLabel(path) })),
+    );
   });
   private tagDetailsRequest = 0;
   private readonly previewBisectStarts = new Map<string, { head: string; branch: string | null }>();

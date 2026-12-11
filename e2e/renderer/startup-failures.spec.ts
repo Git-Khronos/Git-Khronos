@@ -90,7 +90,9 @@ test('preserves saved repository paths and reports when none can be restored', a
 
 type StartupLfsOutcome = 'available' | 'missing' | 'failed';
 
-async function holdSavedRepositoryStartup(page: Page, holdStatus = false, earlyStatus = false, lfsOutcome?: StartupLfsOutcome) {
+async function holdSavedRepositoryStartup(
+  page: Page, holdStatus = false, earlyStatus = false, lfsOutcome?: StartupLfsOutcome, fallbackPath?: string,
+) {
   await page.goto('/');
   await expect(page.locator('.commit-row').first()).toBeVisible();
   const snapshot = await page.evaluate(() => ({
@@ -99,11 +101,13 @@ async function holdSavedRepositoryStartup(page: Page, holdStatus = false, earlyS
     path: '/owned/startup-project',
     name: 'startup-project',
   }));
-  await page.addInitScript(({ repository, holdStatus, earlyStatus, lfsOutcome }) => {
+  await page.addInitScript(({ repository, holdStatus, earlyStatus, lfsOutcome, fallbackPath }) => {
     const scope = window as any;
     const fixture: any = { mounts: 0, calls: [] };
     scope.__savedStartup = fixture;
-    const workspace = { id: 'default', name: 'Default', repositoryPaths: [repository.path], activeRepositoryPath: repository.path };
+    const workspace = { id: 'default', name: 'Default',
+      repositoryPaths: fallbackPath ? [fallbackPath, repository.path] : [repository.path],
+      activeRepositoryPath: repository.path };
     localStorage.setItem('git-khronos.workspaces.v1', JSON.stringify([workspace]));
     localStorage.setItem('git-khronos.recent-repositories.v1', JSON.stringify([repository.path]));
     new MutationObserver(records => {
@@ -126,8 +130,10 @@ async function holdSavedRepositoryStartup(page: Page, holdStatus = false, earlyS
         if (command === 'repository_link_read_policies') return Promise.resolve({});
         if (command === 'open_repository') return new Promise((resolve, reject) => {
           fixture.success = () => {
+            const target = args.path === repository.path
+              ? repository : { ...repository, path: args.path, name: args.path.split('/').at(-1) };
             const opened = holdStatus || lfsOutcome
-              ? { ...repository, status: { ...repository.status, filesUnscanned: true } } : repository;
+              ? { ...target, status: { ...target.status, filesUnscanned: true } } : target;
             resolve(lfsOutcome ? { ...opened, lfs: { ...opened.lfs, enabled: true, available: false, version: null,
               trackedFiles: null, pointerFiles: null,
               ...(args.deferLfsAvailability === true ? { availabilityUnchecked: true } : {}),
@@ -170,7 +176,7 @@ async function holdSavedRepositoryStartup(page: Page, holdStatus = false, earlyS
         return Promise.resolve(null);
       },
     };
-  }, { repository: snapshot, holdStatus, earlyStatus, lfsOutcome });
+  }, { repository: snapshot, holdStatus, earlyStatus, lfsOutcome, fallbackPath });
   await page.reload();
   await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.start)).toBe('function');
 }
@@ -197,6 +203,27 @@ test('restores a saved repository without mounting the welcome launcher', { tag:
   await expect(page.locator('#saved-repository-restore-warning')).toBeEmpty();
   expect((await phases()).slice(-3)).toEqual(['repository-open-start', 'repository-open-ready', 'repository-active']);
   expect(await page.evaluate(() => (window as any).__savedStartup.mounts)).toBe(0);
+});
+
+test('names the saved checkout and announces a fallback without moving focus', async ({ page }) => {
+  const fallbackPath = '/owned/fallback-checkout';
+  await holdSavedRepositoryStartup(page, false, false, undefined, fallbackPath);
+  const status = page.locator('.saved-startup').getByRole('status');
+  const launcher = page.getByRole('button', { name: 'Show repository launcher' });
+  await expect(status).toHaveText('Opening startup-project…');
+  await launcher.focus();
+  await page.evaluate(() => (window as any).__savedStartup.start());
+  const attempts = () => page.evaluate(() => (window as any).__savedStartup.calls
+    .filter((call: { command: string }) => call.command === 'open_repository')
+    .map((call: { args: { path: string } }) => call.args.path));
+  await expect.poll(attempts).toEqual(['/owned/startup-project']);
+  await page.evaluate(() => (window as any).__savedStartup.failure());
+  await expect.poll(attempts).toEqual(['/owned/startup-project', fallbackPath]);
+  await expect(status).toHaveText('Opening fallback-checkout…');
+  await expect(launcher).toBeFocused();
+  await page.evaluate(() => (window as any).__savedStartup.success());
+  await expect(page.locator('.commit-row').first()).toBeVisible();
+  await expect(status).toHaveCount(0);
 });
 
 test('measures startup status dispatch separately from its reply', async ({ page }) => {

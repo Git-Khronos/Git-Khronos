@@ -1379,6 +1379,29 @@ Exact archives, self-checking hold replay, raw samples and field order:
 `target/local-review/wslg-status-clock-control-Sz4ny2/` and
 `target/local-review/wslg-status-clock-live-2jEK4o/`.
 
+#### Feedback while a saved checkout opens
+
+On the exact `b6bd139c…` archive, an isolated WSLg pilot observed
+two ordinary restores and two with the saved repository-open reply
+deliberately held per fixture size. The hold was 650–651 ms after the
+native reply reached the diagnostic callback. At 100k the opening
+placeholder was observed in the DOM 280–301 ms after window map.
+The placeholder offered the repository launcher, but described the
+target generically and had no live status region. After checkout
+activation the working-directory control said “Loading changes…”
+before it showed the confirmed 1,000-file count; it did not report
+a false clean tree in any run.
+
+The renderer now names the pending checkout in that existing placeholder
+and provides a polite status update if restore moves to another saved
+checkout. The focused launcher action keeps focus. This is a feedback
+change, not a startup speedup: the observations are DOM milestones, not
+physical paint, and the deliberately held restores are not timing
+qualification. See [the restore feedback issue](https://github.com/Git-Khronos/Git-Khronos/issues/5).
+
+Pinned archive, source receipt, held-reply replay and DOM results:
+`target/local-review/wslg-restore-feedback-abtkHi/`.
+
 #### Timing the native system-info command
 
 Eight unprofiled cold launches per fixture size used a checksum-pinned
