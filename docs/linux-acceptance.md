@@ -156,6 +156,41 @@ the distribution's Git LFS; release-only snapshot and publisher tests use
 the pinned JSON-capable Git LFS. The release evidence artifact names and
 the package checksum requirement are unchanged.
 
+### Published 0.2.0 install, launch, and removal
+
+The [hosted v0.2.0 candidate run](https://github.com/Git-Khronos/Git-Khronos/actions/runs/47716236498)
+passed all 52 installed checks. Each required scenario's receipt
+identifies that installed package, not an extracted or test-key build.
+The installed archive's SHA-256 matches the publisher-signed release:
+`a821c7bc502501005eaddb8b2cb0aa56d2fc563665504be483490258c9ab433c`.
+
+A second, independent run verified the publisher signature and used
+that unchanged archive for the complete package lifecycle. Debian 12
+and 13 and Ubuntu 24.04 and 26.04 passed on disposable containers.
+Ubuntu 22.04 passed in the documented conditional Jammy environment
+with the distribution WebKit and newer Git 2.56.1 from the
+[Git project's signed PPA](https://git-scm.com/install/linux).
+The stock Jammy image could not satisfy the dependencies. Do not list
+this as an unconditional Jammy install or change a user's repositories.
+
+Each passing lane checked the installed executable and desktop entry
+against the archive, validated the launcher, and observed rendered
+windows from both the desktop-entry and command-line paths on a
+private Xvfb display. The installed ELF resolved its required libraries
+to packages in the container; this was not a license or corresponding-source
+review of those OS libraries. APT removal removed the executable,
+launcher and package notices; `dpkg --audit` was clean. The owned
+checkout's HEAD, status, index and dirty file matched before launch
+and after removal. No host package state or display was used.
+
+Exact archive, container image IDs, logs and retained scripts:
+`target/local-review/publisher-installed-lifecycle-iPVkV2/`.
+This verifies the lifecycle portion of
+[#9](https://github.com/Git-Khronos/Git-Khronos/issues/9) on the already
+published bytes. Source and notice review under
+[#8](https://github.com/Git-Khronos/Git-Khronos/issues/8) is separate
+and still open; a future publisher archive requires its own checks.
+
 Desktop CI compiles the pinned Tauri WebDriver bridge once in the same Jammy
 image, in parallel with the package. Each extracted-package lane requires the
 tool job to pass, verifies the downloaded bridge against its SHA-256 manifest,
