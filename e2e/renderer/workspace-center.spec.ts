@@ -1915,7 +1915,7 @@ for (const timing of ['before confirmation', 'while waiting to dispatch'] as con
       const review = component.pendingFileDelete();
       let release!: () => void;
       const loading = new Promise<void>(resolve => { release = resolve; });
-      app.git.historyLoadsInFlight.add(loading);
+      app.git.historyLoadsInFlight.set(loading, first);
       const started = timing === 'while waiting to dispatch' ? component.deleteFile(review) : null;
       app.git.activateRepository('clean-repo');
       app.git.activateRepository(first);
@@ -1938,7 +1938,7 @@ test('a queued tracked deletion cannot dispatch after a branch change at the rev
     const git = component.git;
     let resume!: () => void;
     const loading = new Promise<void>(resolve => { resume = resolve; });
-    git.historyLoadsInFlight.add(loading);
+    git.historyLoadsInFlight.set(loading, git.activeRepositoryId());
     const deletion = component.deleteFile(component.pendingFileDelete());
     git.repositories.update((repos: any[]) => repos.map(r => r.id === git.activeRepositoryId()
       ? { ...r, status: { ...r.status, branch: 'sibling' } } : r));
