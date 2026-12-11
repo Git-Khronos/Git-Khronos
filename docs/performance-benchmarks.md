@@ -602,6 +602,45 @@ to address this new tail. Exact receipts, raw driver logs, comparison,
 and independent p95 and phase replay:
 `target/local-review/wslg-next-owner-sD8MuF/`.
 
+#### Pre-graph sampling follow-up
+
+The post-filter qualification's 100k graph regression was concentrated
+in the tail. The graph median was 1,249 → 1,191 ms, while p95 moved from
+1,808 to 2,358 ms. In the two slowest candidate launches, the longest
+Git command before the graph callback was only 6 and 13 ms. By the
+workspace-import **start** mark, the two runs had already accumulated
+559 and 738 ms more latency than the candidate median at that mark.
+They were also slow after repository activation; neither speeding up
+the dynamic import alone nor tuning `git status` is supported by this
+evidence. The history panel, viewport, and first graph row arrived
+on the same observer tick and cannot subdivide that DOM interval.
+
+The next diagnostic used the same extracted `0d0ac593…` archive,
+20k then 100k order, and a distinct owned WSLg socket (`235:12`
+versus live `40:12`). The pre-status perf arm was limited to the
+100k restore and required sustained WebKit main-thread CPU after
+the GTK map. Twelve restores were recorded. In the slowest capture
+the graph callback took 2,238 ms; repository-open took 632 ms and
+overlapped 475 ms of native main-thread CPU within 606 ms of
+observed counters. After repository activation, the WebKit main
+thread used 295 ms of CPU within 307 ms of observed counters
+before graph DOM. These intervals describe activity, not which work
+blocked which thread. Of 25 pre-graph perf samples, 22 had stacks
+and none showed `CSSFilterRenderer::apply`.
+
+A second, earlier arm sampled both native and WebKit main threads in
+six separate restores. It did not reproduce that long open interval
+(138–206 ms); the ten native pre-graph samples therefore do not
+identify the cause of the 632 ms recurrence. The two diagnostic
+cohorts cannot be pooled into the rollout comparison. The next
+target is to split repository-open timing at its native IPC
+entry/ready boundary, and keep the early bootstrap, graph DOM,
+and first graph callback clocks separate. No startup behavior or
+rollout decision changed.
+
+Pinned source receipt, separate armed profiles, raw clocks, and
+offline phase analysis: `target/local-review/wslg-pregraph-MBwqRB/`.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
