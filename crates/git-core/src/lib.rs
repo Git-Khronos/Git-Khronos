@@ -7770,6 +7770,10 @@ pub fn move_head_if_current(
     reset_to_commit(path, target_oid, "soft")
 }
 
+// A selected merge shows what changed on its receiving branch. Use the same
+// parent for the file list, line counts and patch, regardless of Git config.
+const COMMIT_INSPECTOR_MERGE_DIFF: &str = "--diff-merges=first-parent";
+
 pub fn commit_details(path: &Path, oid: &str) -> Result<CommitDetails, AppError> {
     validate_commit_oid(oid)?;
     let rename_limit = format!("-l{COMMIT_RENAME_LIMIT}");
@@ -7808,6 +7812,7 @@ pub fn commit_details(path: &Path, oid: &str) -> Result<CommitDetails, AppError>
             "diff-tree",
             "--root",
             "--no-commit-id",
+            COMMIT_INSPECTOR_MERGE_DIFF,
             "--raw",
             "--no-abbrev",
             "-r",
@@ -7828,6 +7833,7 @@ pub fn commit_details(path: &Path, oid: &str) -> Result<CommitDetails, AppError>
             "diff-tree",
             "--root",
             "--no-commit-id",
+            COMMIT_INSPECTOR_MERGE_DIFF,
             "--numstat",
             "-r",
             "-z",
@@ -7950,6 +7956,7 @@ pub fn commit_file_diff(
         "--literal-pathspecs",
         "show",
         "--format=",
+        COMMIT_INSPECTOR_MERGE_DIFF,
         "--no-ext-diff",
         "--no-textconv",
         "--no-color",

@@ -712,6 +712,14 @@ metadata and rename paths, historical blame filenames, parent lookup, and
 explicit direct-tree versus unique-merge-base comparisons. Implementation and
 tests were written independently; no third-party code or assets were copied.
 
+## Merge commit inspection
+
+- [Git 2.39 diff formatting](https://git-scm.com/docs/git-log/2.39.0#_diff_formatting)
+
+Used for the first-parent comparison of a merge result in the commit
+inspector. The command integration and real-repository regression tests
+are original; no source code copied.
+
 ## Standard Git authentication
 
 Sources:

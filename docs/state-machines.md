@@ -723,6 +723,11 @@ commit file list and a comparison with partial line counts retain distinct
 notices; the shared renderer does not treat uncounted comparison files as
 binary or hide their diff actions.
 
+For a selected merge, native Git compares the result tree with its first
+parent (the receiving branch before the merge). The commit file list, line
+statistics and individual patches use that same base. A merge that records
+ancestry without changing that tree legitimately has no changed files.
+
 ### Repository change notifications
 
 Filesystem notifications and explicit file-tool change notices request a

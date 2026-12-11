@@ -67,6 +67,80 @@ impl Drop for Repository {
     }
 }
 
+#[test]
+fn merge_commit_inspection_reports_changes_from_the_receiving_parent() {
+    let repo = Repository::new();
+    repo.write("base.txt", b"before merge\n");
+    repo.write("old[ab].txt", b"rename this without changing the content\n");
+    repo.commit("Base");
+    repo.git(&["switch", "-c", "side"]);
+    repo.write("base.txt", b"after merge\n");
+    repo.git(&["mv", "--", "old[ab].txt", "new[ab].txt"]);
+    repo.write("branch-only.txt", b"added on the side\n");
+    repo.commit("Side adds, edits and renames files");
+
+    repo.git(&["switch", "main"]);
+    repo.write(
+        "main-only.txt",
+        b"already present on the receiving branch\n",
+    );
+    repo.commit("Advance receiving branch");
+    repo.git(&["merge", "--no-ff", "-m", "Merge side", "side"]);
+    let merge = String::from_utf8(repo.git(&["rev-parse", "HEAD"]))
+        .unwrap()
+        .trim()
+        .to_owned();
+    repo.git(&["config", "log.diffMerges", "separate"]);
+
+    let details = commit_details(&repo.0, &merge).unwrap();
+    assert!(!details.files_truncated);
+    assert_eq!(details.files.len(), 3);
+    let added = details
+        .files
+        .iter()
+        .find(|f| f.path == "branch-only.txt")
+        .unwrap();
+    assert_eq!((added.additions, added.deletions), (Some(1), Some(0)));
+    let modified = details.files.iter().find(|f| f.path == "base.txt").unwrap();
+    assert_eq!((modified.additions, modified.deletions), (Some(1), Some(1)));
+    let renamed = details
+        .files
+        .iter()
+        .find(|f| f.path == "new[ab].txt")
+        .unwrap();
+    assert_eq!(renamed.previous_path.as_deref(), Some("old[ab].txt"));
+    let patch = commit_file_diff(&repo.0, &merge, &modified.path, None).unwrap();
+    assert!(patch.patch.contains("-before merge\n"));
+    assert!(patch.patch.contains("+after merge\n"));
+    assert!(!patch.patch.contains("diff --cc"));
+    let patch = commit_file_diff(
+        &repo.0,
+        &merge,
+        &renamed.path,
+        renamed.previous_path.as_deref(),
+    )
+    .unwrap();
+    assert!(patch.patch.contains("rename from old[ab].txt"));
+    assert!(patch.patch.contains("rename to new[ab].txt"));
+
+    repo.git(&["switch", "-c", "unmerged-content"]);
+    repo.write("excluded.txt", b"intentionally not included in the merge\n");
+    repo.commit("Unmerged content");
+    repo.git(&["switch", "main"]);
+    repo.git(&[
+        "merge",
+        "-s",
+        "ours",
+        "-m",
+        "Record ancestor only",
+        "unmerged-content",
+    ]);
+    let empty_merge = String::from_utf8(repo.git(&["rev-parse", "HEAD"])).unwrap();
+    let empty = commit_details(&repo.0, empty_merge.trim()).unwrap();
+    assert!(!empty.files_truncated);
+    assert!(empty.files.is_empty());
+}
+
 fn assert_bulk_index_operation_preserves_conflict(
     operation: impl FnOnce(&Path) -> Result<(), AppError>,
     conflicted_path: &str,
