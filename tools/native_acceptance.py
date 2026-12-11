@@ -1447,7 +1447,7 @@ def terminal_csp_rendering(driver, report):
     """)
     assert not unnonced_loaded, "Unnonced style element was allowed by CSP"
     driver.screenshot(Path(report["artifactsDirectory"]) / "terminal-csp.png")
-    driver.click('gk-terminal-panel [title="Close terminal tab"]')
+    driver.click('gk-terminal-panel .terminal-tab-close')
     driver.wait("return !document.querySelector('gk-terminal-panel')")
     report["terminalRender"] = probe
     report["scenarios"].append("native-terminal-csp-font-and-colors")

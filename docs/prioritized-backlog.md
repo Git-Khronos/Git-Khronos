@@ -235,7 +235,7 @@ The parity audit calls out discovery of commands and shortcuts rather than assum
 
 **Acceptance:** Provide a keyboard-openable searchable reference sourced from the actual registered bindings; flag conflicts and distinguish selection-specific actions.
 
-**Evidence:** [git-feature-parity.md · U01](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L449) · **Dependencies:** None.
+**Evidence:** [Packaged shortcut reference](linux-acceptance.md#registered-keyboard-shortcut-reference-and-independent-terminal-chords) · [git-feature-parity.md · U01](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L449) · **Dependencies:** None.
 
 ### GK-B012
 

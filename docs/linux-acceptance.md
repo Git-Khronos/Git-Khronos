@@ -6222,3 +6222,24 @@ The package, install and AT-SPI receipts, speech and synthesized audio
 are in the `staging-focus/` subdirectory of the same evidence directory.
 The guest was shut down. This qualifies the tested installed Linux Orca
 journey only, not Windows, WSLg, braille, or human listening.
+
+## Registered keyboard shortcut reference and independent terminal chords
+
+For [#13](https://github.com/Git-Khronos/Git-Khronos/issues/13), the
+extracted amd64 Debian archive from implementation commit `05d27421`
+(SHA-256 `7c7f4be7cf2384b86ba440f6925d72c18b26914e0b70f7330abfa88379c0719f`)
+passed all 92 `setup-keyboard` scenarios using WebKitGTK on a private Xvfb
+display. Trusted input opened the reference, found Ctrl+F9 by chord,
+and closed the dialog without changing Git or submitting its commit draft.
+With xterm focused, Ctrl+F9 and Ctrl+Shift+F9 opened and closed a terminal
+tab without changing the open repository tab or checkout. Ctrl+Shift+T
+remains the repository reopen shortcut.
+
+The registry has no duplicate logical or physical chords on either platform
+profile. The 23 focused unit checks, 44 Chromium shortcut/terminal/workspace
+checks, and 311 native-harness unit checks passed. The macOS profile checks
+used a renderer platform override, not a macOS native app. The earlier native
+attempts encountered a stale tooltip selector and an updater trust expectation
+that did not match the archive. The corrected run used the same package and
+declared its existing publisher trust. Build receipt, exact package, and
+reports: `target/local-review/shortcut-registry-13-Nny6Hs/`.

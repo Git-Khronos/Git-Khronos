@@ -976,7 +976,7 @@ class TerminalCspTests(unittest.TestCase):
         self.assertIn(b"CSP_BG", command)
         self.assertEqual(driver.click.call_args_list, [
             call('[title="Open repository terminal (Alt+T or Ctrl+`)"]'),
-            call('gk-terminal-panel [title="Close terminal tab"]'),
+            call('gk-terminal-panel .terminal-tab-close'),
         ])
         driver.screenshot.assert_called_once_with(Path("/native-fixture/terminal-csp.png"))
         self.assertEqual(report["terminalRender"], self.probe)

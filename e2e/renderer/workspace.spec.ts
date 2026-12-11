@@ -417,7 +417,7 @@ test('jumps between shortcut categories in compact windows', async ({ page }) =>
   await expect(search).toBeFocused();
   await expect(dialog.locator(':scope > footer')).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Repository' })).toHaveCSS('font-size', '13px');
-  await expect(dialog.getByText('Undo repository action', { exact: true })).toHaveCSS('font-size', '13px');
+  await expect(dialog.locator('dt').filter({ hasText: 'Undo repository action' })).toHaveCSS('font-size', '13px');
   await expect(dialog.getByRole('button', { name: 'Repository' })).toHaveAttribute('aria-current', 'location');
   const dialogMetrics = await dialog.evaluate((element) => ({
     bottom: element.getBoundingClientRect().bottom,
@@ -5874,9 +5874,9 @@ test('shows shortcuts for the active desktop platform', async ({ page }) => {
   await expect(dialog.getByText('F11', { exact: true })).toBeVisible();
   await expect(dialog.getByText('Undo repository action')).toBeVisible();
   await expect(dialog.getByText('Redo repository action')).toBeVisible();
-  await expect(dialog.getByText('Stage selected file', { exact: true })).toBeVisible();
-  await expect(dialog.getByText('Unstage selected file', { exact: true })).toBeVisible();
-  await expect(dialog.getByText('Close focused panel', { exact: true })).toBeVisible();
+  await expect(dialog.locator('dt').filter({ hasText: /\bStage selected file\b/ })).toBeVisible();
+  await expect(dialog.locator('dt').filter({ hasText: 'Unstage selected file' })).toBeVisible();
+  await expect(dialog.locator('dt').filter({ hasText: 'Close focused panel' })).toBeVisible();
   await expect(dialog.getByText('First commit', { exact: true }).locator('..').locator('kbd')).toHaveText(['Ctrl', 'Home']);
   await expect(dialog.getByText('Last commit', { exact: true }).locator('..').locator('kbd')).toHaveText(['Ctrl', 'End']);
 
@@ -6043,8 +6043,8 @@ test('uses familiar macOS graph boundary shortcuts', async ({ page }) => {
 
   await page.keyboard.press('Meta+/');
   const dialog = page.getByRole('dialog', { name: 'Keyboard Shortcuts' });
-  await expect(dialog.getByText('First commit', { exact: true }).locator('..').locator('kbd')).toHaveText(['⌘', '↑']);
-  await expect(dialog.getByText('Last commit', { exact: true }).locator('..').locator('kbd')).toHaveText(['⌘', '↓']);
+  await expect(dialog.getByText('First commit', { exact: true }).locator('..').locator('kbd')).toHaveText(['⌘', 'Home', '⌘', '↑']);
+  await expect(dialog.getByText('Last commit', { exact: true }).locator('..').locator('kbd')).toHaveText(['⌘', 'End', '⌘', '↓']);
 });
 
 test('closes only the focused workspace panel with Escape', async ({ page }) => {
