@@ -1119,6 +1119,40 @@ Pinned archives, symbolized profiles, host counters and joined
 asset receipts: `target/local-review/wslg-pre-session-graph-aCQqoR/`
 and `target/local-review/wslg-native-resource-clock-GKfyHd/`.
 
+#### Narrow checks for the graph DOM-to-frame gap
+
+The longer measured gap does not by itself establish more rendering
+work. On the history-fence qualification, the 100k candidate's graph
+DOM was observed earlier in 12 of 15 balanced blocks (median block
+difference −73 ms), and its graph frame callback was earlier in
+11 blocks (−39 ms). The gap between the two observations grew by
+37 ms at the median. These are separate block summaries, not
+additive.
+
+A separate same-package (`057abf8a…`) diagnostic varied only the
+`backdrop-filter` on the visible working-directory inspector
+header. In four style-verification launches, both the loading and
+settled header went from computed `blur(8px)` to `none`; matching
+dimensions, sticky position, background and shadow were unchanged.
+The 16 interleaved timing launches did not read computed styles
+until after the timed frames. At 100k, median graph DOM-to-frame was
+**153 → 155 ms** and launch-to-graph was **940 → 955 ms**; both
+metrics got worse in all four balanced blocks. This did not help
+the measured path. Leave the styling unchanged.
+
+A second diagnostic forwarded and timed only the repository tab
+strip's original synchronous geometry getters. None ran between
+repository activation and the graph frame in any of four launches
+at either size. Six getter calls were seen outside that window per
+restore; they were below clock resolution except for one 1 ms
+observation. This does not support changing tab overflow logic for
+the cold-frame gap. These were isolated diagnostics with early
+status off, not qualification runs.
+
+Exact archives, computed values, input receipts and phase replay:
+`target/local-review/wslg-inspector-backdrop-ADEu4g/` and
+`target/local-review/wslg-tab-layout-probe-Xai5U0/`.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
