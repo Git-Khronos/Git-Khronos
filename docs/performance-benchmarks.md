@@ -1383,6 +1383,34 @@ Clock-aligned profiles and same-package CSS treatment:
 comparison, native visual checks, checksums and source:
 `target/local-review/wslg-welcome-gradient-package-fXsKuD/`.
 
+#### Switching while a history page is outstanding
+
+On the same extracted gradient package (`38c4990b…`), a trusted End
+key started a real native history-page request for the active workspace.
+The diagnostic held delivery of that one decoded response, without
+changing it, until a trusted keyboard switch to a different, uncached
+100k checkout. It varied only whether to release the response on the
+next timer turn or after a requested 750 ms hold. Early status was off.
+
+In four interleaved WSLg launches, destination open dispatch came
+**1–2 ms after release in every run**. Input-to-destination HEAD frame
+callbacks were 223 and 234 ms in the immediate-release controls, and
+934 and 943 ms in the delayed arm. This establishes that an unrelated
+renderer page response can gate a destination open, even after its
+real native page is ready. It does not show how often users hit that
+overlap: all four native page request-to-decoded-response times were
+35–112 ms, and the diagnostic deliberately held them past that.
+
+Do not remove the wait globally. Native resolves aliases to a shared
+checkout session, and resetting a shared cursor before its outstanding
+page settles can lose history. A candidate would need to distinguish
+unrelated sessions using native identity, preserve same-session
+ordering, and prevent a late source-page error from surfacing in the
+destination. No production behavior changed.
+
+Exact archives, trusted input receipts and clock replay:
+`target/local-review/wslg-history-barrier-91ileC/`.
+
 ## Switching from history to changed files
 
 A separate warm-switch diagnostic used the same extracted `890ce2ed`
