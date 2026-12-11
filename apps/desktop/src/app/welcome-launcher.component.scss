@@ -2,7 +2,30 @@
    scope also reaches the workspace menu from the shell’s template. */
 :where(gk-welcome-launcher) {
   .brand { display: flex; flex: none; align-items: center; gap: 12px; font-size: 17px; font-weight: 800; letter-spacing: -.02em; white-space: nowrap; }
-  .welcome { position: relative; height: 100%; min-height: 0; overflow: auto; padding: 28px clamp(28px, 6vw, 92px) 64px; background: radial-gradient(circle at 50% -20%, #34315b 0, transparent 45%), var(--bg); }
+  .welcome {
+    position: relative;
+    height: 100%;
+    min-height: 0;
+    overflow: auto;
+    padding: 28px clamp(28px, 6vw, 92px) 64px;
+    // Draw the two ambient glows directly. Blurring separate layers can
+    // block WebKit's main thread while it is waiting to deliver a repository reply.
+    background:
+      radial-gradient(circle 420px at calc(92% - 180px) 180px,
+        color-mix(in srgb, var(--purple) 4.4%, transparent),
+        color-mix(in srgb, var(--purple) 3.6%, transparent) 100px,
+        color-mix(in srgb, var(--purple) 2.1%, transparent) 180px,
+        color-mix(in srgb, var(--purple) .8%, transparent) 260px,
+        color-mix(in srgb, var(--purple) .2%, transparent) 340px, transparent),
+      radial-gradient(circle 390px at calc(14% + 130px) calc(42% + 130px),
+        color-mix(in srgb, var(--teal) 3.1%, transparent),
+        color-mix(in srgb, var(--teal) 2.5%, transparent) 85px,
+        color-mix(in srgb, var(--teal) 1.4%, transparent) 155px,
+        color-mix(in srgb, var(--teal) .5%, transparent) 230px,
+        color-mix(in srgb, var(--teal) .1%, transparent) 310px, transparent),
+      radial-gradient(circle at 50% -20%, #34315b 0, transparent 45%),
+      var(--bg);
+  }
   .welcome-nav { position: relative; z-index: 10; display: flex; align-items: center; justify-content: space-between; }
   .welcome-controls { display: flex; align-items: center; gap: 13px; }
   .welcome-action { height: 31px; display: flex; align-items: center; gap: 7px; padding: 0 10px; border: 1px solid var(--border); border-radius: 5px; background: color-mix(in srgb, var(--surface) 82%, transparent); color: var(--muted); font-size: 12px; }
@@ -21,9 +44,6 @@
     .welcome-nav .brand > span:last-child { display: none; }
     .welcome-workspace-control .workspace-toggle { max-width: 145px; }
   }
-  .ambient { position: absolute; border-radius: 50%; filter: blur(100px); opacity: .055; pointer-events: none; }
-  .ambient-one { width: 360px; height: 360px; right: 8%; top: 0; background: var(--purple); }
-  .ambient-two { width: 260px; height: 260px; left: 14%; top: 42%; background: var(--teal); }
   .welcome-launcher { position: relative; z-index: 1; max-width: 760px; margin: clamp(52px, 9vh, 96px) auto 52px; padding: 26px; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--surface) 92%, transparent); box-shadow: 0 20px 54px #05050a40; }
   .welcome-launcher-heading { display: flex; align-items: center; gap: 14px; }
   .welcome-launcher-mark { width: 46px; height: 46px; display: grid; flex: 0 0 auto; place-items: center; border-radius: 9px; background: #292742; color: var(--accent); box-shadow: inset 0 0 0 1px #ffffff0a; }

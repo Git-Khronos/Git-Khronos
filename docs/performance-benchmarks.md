@@ -1221,6 +1221,55 @@ Exact package/source digests, trusted inputs, native clocks, fixture
 wrapper audit and rejected preflights:
 `target/local-review/wslg-warm-workspace-lfs-G6nFMF/`.
 
+#### Welcome launcher software blur
+
+The first uncached switch briefly mounts Welcome while the source
+workspace is no longer active. A scoped observer of the destination's
+exact `open_repository` response split native command-ready, HTTP
+headers, parsed JSON, exact HEAD DOM insertion and its frame callback.
+The first response carried 40 commit summaries; the graph model took
+about 1 ms. In two separate profiled launches, command-ready to
+headers took 131 and 135 ms; the WebKit web-process main thread used
+about 100 ms of CPU within each sampled interval. Gaussian-blur code
+was present in 20 of the 23 time-aligned stacks. These stacks do not
+identify individual DOM nodes by themselves.
+
+An unprofiled, interleaved eight-launch comparison on the **same**
+extracted archive (`dd5dc4bd…`) changed only the computed filter on
+`.ambient-one` and `.ambient-two` inside the transient launcher. Both
+decorations still mounted with the same dimensions, display and
+opacity; the runtime probe verified `blur(100px)` versus `none`.
+Native command-ready to headers fell from **177 to 4 ms** median,
+and trusted input to the destination HEAD frame callback fell from
+**400 to 255 ms** median. Cached return was nearly unchanged
+(119 versus 117 ms). This isolates a **warm-switch** bottleneck, not
+the cold-restore color-matrix stall or graph scrolling. Early status
+was off; these are diagnostics, not rollout qualification.
+
+The replacement draws both glows as static radial backgrounds, without
+the two filtered elements or any change to repository activation. In
+unmodified packaged WebKitGTK, both themes kept the same viewport,
+scroll extents, launcher and primary-button bounds and focus behavior
+at the two tested display sizes. The mean RGB screenshot difference
+was below 0.2 per channel on an 8-bit scale in all four comparisons.
+The WebKit launcher tests and the extracted-package first-status
+acceptance (including an external HEAD change during the read) passed.
+
+A separate unprofiled, interleaved comparison of the extracted
+replacement (`38c4990b…`) against the earlier package (`dd5dc4bd…`)
+reproduced the warm gain across four launches per archive: median
+trusted input to the destination HEAD frame callback **380 → 256 ms**
+(−33%; ranges 353–614 and 235–295 ms). Open-ready to headers was
+**150 → 34 ms**. The packages also differ outside the launcher;
+the same-package filter comparison above, not this package-level
+number alone, links the delay to the two decorations.
+
+Clock-aligned profiles and same-package CSS treatment:
+`target/local-review/wslg-warm-renderer-phases-TEoSJn/` and
+`target/local-review/wslg-warm-launcher-paint-vV4MKL/`. Packaged
+comparison, native visual checks, checksums and source:
+`target/local-review/wslg-welcome-gradient-package-fXsKuD/`.
+
 ## Switching from history to changed files
 
 A separate warm-switch diagnostic used the same extracted `890ce2ed`
