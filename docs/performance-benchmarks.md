@@ -624,5 +624,16 @@ match would miss further edits to already modified files. Keep
 native Git authoritative and preserve the existing visit and checkout
 guards. This was not a startup-tail or WSLg qualification run.
 
-Exact archive, source receipt, runner, summary, and raw traces:
+A standalone Git-only replay on a separate synthetic fixture held
+999 tracked modifications and one staged addition fixed. Disabling
+rename detection produced byte-identical numstat records on that
+fixture, but the ten timings per arm were noisy and overlapped
+(231–448 ms with detection, 160–429 ms without). In a separately
+traced baseline invocation, Git's two rename regions accounted for
+about 0.1 ms of 328 ms total. This does not support removing rename
+detection: the fixture contains no renames and removing it would
+change the meaning of counts in other repositories. The expensive
+untraced portions of the command remain to be attributed.
+
+Exact archive, source receipt, runners, summary, and raw traces:
 `target/local-review/graph-to-files-IA29nM/`.
