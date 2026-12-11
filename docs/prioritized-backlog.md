@@ -225,7 +225,7 @@ The structural audit is not assistive-technology qualification on a real desktop
 
 **Acceptance:** With Orca, open an owned checkout, navigate graph and changes, stage a file, and cancel a destructive review; record focus, speech and any blocking gaps.
 
-**Evidence:** [ROADMAP.md](../ROADMAP.md#linux-daily-driver-beta--in-progress) · **Dependencies:** None.
+**Evidence:** [Installed Orca daily-driver journey](linux-acceptance.md#installed-orca-daily-driver-journey), with packaged retests of the discard announcement and staging focus fixes · **Dependencies:** None.
 
 ### GK-B011
 

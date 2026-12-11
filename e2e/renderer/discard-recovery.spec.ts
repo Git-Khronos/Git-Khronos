@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const path = 'apps/desktop/src/app/app.component.html';
+const isFileReviewChunk = (source: string): boolean =>
+  source.includes('FileConfirmationDetailsComponent') && source.includes('blocked-discard-choice');
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -663,8 +665,7 @@ for (const mode of ['load', 'cancel', 'failure'] as const) {
     await page.route('**/chunk-*.js', async route => {
       const response = await route.fetch();
       const text = await response.text();
-      const reviewChunk = text.includes('FileConfirmationDetailsComponent')
-        && text.includes('Discard only the selected hunk');
+      const reviewChunk = isFileReviewChunk(text);
       if (reviewChunk && mode === 'failure') await route.abort();
       else {
         if (reviewChunk) await new Promise<void>(resolve => { release = resolve; });
@@ -1162,7 +1163,7 @@ test('offers a fresh root-file preview after blocking a mixed discard request', 
   await page.route('**/chunk-*.js', async route => {
     const response = await route.fetch();
     const text = await response.text();
-    if (text.includes('FileConfirmationDetailsComponent') && text.includes('Discard only the selected hunk')) {
+    if (isFileReviewChunk(text)) {
       await new Promise<void>(resolve => { releaseReview = resolve; });
     }
     await route.fulfill({ response, body: text });

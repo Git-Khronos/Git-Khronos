@@ -6180,7 +6180,7 @@ the working-directory and file controls. Enter on **Stage alpha-stage.txt**
 staged only those bytes; the second file remained unstaged and both work
 files and HEAD were unchanged. The stage button then disappeared and
 AT-SPI reported no focused control; the user had to resume navigation
-with Tab or Shift+Tab. Staging focus continuity remains unqualified.
+with Tab or Shift+Tab on that archive.
 
 Enter on the named discard action for `beta-keep.txt` focused Cancel.
 Orca initially announced the path and Cancel but omitted the operation
@@ -6203,3 +6203,22 @@ file's discard button after Escape. The same index, working bytes, HEAD,
 and absence of recovery captures held again. The focused renderer check
 passed too. The guest was shut down. This verifies the single-file dialog
 label fix, not staging focus recovery or other assistive technologies.
+
+The staging-focus candidate from `0548f74f` (SHA-256
+`50fd6cbf54ff6a8de624fa2ba035ac2fbda5fe1cd69df61aaac26d92e2b0d1a9`)
+was installed and the running executable was checked against the archive
+in the same disposable guest. Enter on **Unstage alpha-stage.txt** moved
+focus to **Stage alpha-stage.txt** in Unstaged files; Enter there moved
+focus back to **Unstage alpha-stage.txt** in Staged files. Orca spoke the
+matching control on both transitions. Git reported exactly the expected
+staged and unstaged paths after each action. Both working files and HEAD
+stayed unchanged.
+
+The same package also announced the discard operation and `beta-keep.txt`,
+focused Cancel, and returned focus to its discard button on Escape with
+no writes or capture. The 91 renderer checks passed; those cover collapsed
+destination fallback and a user moving focus during an in-flight reply.
+The package, install and AT-SPI receipts, speech and synthesized audio
+are in the `staging-focus/` subdirectory of the same evidence directory.
+The guest was shut down. This qualifies the tested installed Linux Orca
+journey only, not Windows, WSLg, braille, or human listening.
