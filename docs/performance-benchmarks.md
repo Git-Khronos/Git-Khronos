@@ -1284,6 +1284,22 @@ so no production styling changed.
 Exact archive, source receipt, computed styles and timing replay:
 `target/local-review/wslg-lane-skip-no-highlight-r3aIDN/`.
 
+The SVG-only follow-up used **private Xvfb**, not WSLg, so no windows
+appeared on the working desktop. On exact archive `34ec8da3…`, it
+changed only `display` on the lane SVG. In four preflight launches the
+SVG became hidden while an author or stash marker and a sibling data
+cell remained visible. Cell, row and container dimensions, scroll
+extent, path counts and mounted row counts matched. The 12 interleaved
+timing launches did not read styles within the measured interval.
+
+At 100k graph DOM-to-frame medians were 142 → 137.5 ms, but the
+three block changes were +1, −37 and +2 ms. Hiding the SVG alone
+did not consistently shorten this interval under Xvfb. That does not
+rule out a Wayland-specific cost or establish that a different lane
+descendant is the bottleneck. No production styling changed.
+Exact archive, computed styles and timing replay:
+`target/local-review/xvfb-graph-svg-skip-vIbzKs/`.
+
 #### Attempting to skip offscreen rows only
 
 A separate preflight on `057abf8a…` set `content-visibility:auto`
