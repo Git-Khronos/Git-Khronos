@@ -313,14 +313,15 @@ inside that interval. The profiler attached after the slowdown began, so
 these stacks describe the sampled portion, not the full interval or all
 slow launches.
 
-An exploratory 16-run A/B on the same extracted package suppressed only
-graph-row CSS `filter` rules in the second arm, without changing highlight
-state or dimming opacity. At 100,000 commits the native-ready-to-renderer
-median was 27 ms with the original styles and 36 ms with the override
-(eight restores per arm). The override still had a 3,078 ms stall, with
-software CSS-filter painting in 21 of 24 sampled stacks in that interval.
-The trial neither identifies the remaining painted element nor supports a
-graph-row-only change as a startup fix. No production styling changed.
+An exploratory 16-run A/B on the same extracted package **attempted** to
+suppress graph-row CSS `filter` rules. At 100,000 commits the
+native-ready-to-renderer medians were 27 and 36 ms (eight restores per arm).
+A run in the intended override arm had a 3,078 ms stall, with software
+CSS-filter painting in 21 of 24 sampled stacks. A subsequent computed-style
+check found that the package's Content Security Policy (CSP) blocked the
+inline stylesheet. The stall and profile are still evidence of software
+filter work, but the timing comparison cannot test the effect of suppressing
+graph-row filters. No production styling changed.
 
 Qualification and replay: `target/local-review/wslg-early-status-JMMmve/`.
 Separate clock, DOM and CPU diagnostics:
@@ -359,9 +360,73 @@ while the renderer thread was busy. A fast override run without a reproduced
 control stall is inconclusive. Keep these profiles out of the qualification
 cohort.
 
-The follow-up session could not provision the isolated distro: Windows
-interop rejected `wsl.exe` with `Exec format error` and the visible WSLg
-socket resolved to the live display. No new run or attribution was made.
+The first follow-up could not invoke `wsl.exe` directly. A subsequent
+session provisioned `GK-WSLg-Layer-ezknUc` through the WSL init launcher
+without changing host interop settings. The owned socket was `235:12` in
+the recorded test blocks, distinct from the live `40:12` socket. Eight
+extracted-package controls used the pinned candidate (`fa723a28…`) and
+the same WebKitGTK build ID as the retained profile. They reported
+8–29 ms from native status readiness to renderer continuation at 100k;
+none reproduced the seconds-long stall or armed the profiler.
+
+Replaying the original `<style>` injection on that package recorded an
+inline `style-src-elem` violation and a null stylesheet. The sampled
+highlighted SVG path still computed `brightness(1.2)`; the selected
+author icon still computed `saturate(1.08)`. In a separate check, a
+constructed CSSOM stylesheet set both to `none` and also changed the
+sampled dimmed branch column and graph cell from `saturate(0.55)` and
+`saturate(0.3)` to `none`, respectively. Their opacity stayed at 0.62
+and 0.38. These computed values came from a forced-state check after
+the file list appeared, with transitions suppressed only for the check
+in both arms. No natural startup sample hit those selectors in the
+style-verification pair. This validates the diagnostic mechanism without
+changing the packaged CSP; it does not identify a painted layer or test
+latency.
+
+A separate stimulus test dispatched one synthetic `mouseenter` to a
+commit row during cold restore. Both arms used the same event, activating
+23 dimmed graph cells and corresponding highlight state at 100k. In
+original/override/override/original order, the native-ready waits were
+1,492 / 699 / 861 / 1,382 ms. Only the dimmed graph-cell `filter` was
+suppressed in the override; startup samples verified `none` on those
+cells and still showed filters on the branch columns and highlighted paths.
+Timed profiles reproduced the software CSS-filter path, including in the
+861 ms override run. This implicates graph-cell filtering as one cost in
+the stimulated workload, not as the only cost or the cause of the
+unmodified cold-restore tail.
+
+The matching Ubuntu debug artifact symbolized the filter stacks but did
+not expose the `WebCore::RenderLayer` type in GDB. A separate read-only
+capture used the build-ID-matched call site and two agreeing reads of
+the active layer pointer. In the deliberately stimulated 100k stall,
+the layer was a `span.branch-column.leading-branch-column` under a
+`.commit-row.branch-dimmed` (fixture commit `6890dc72…`). The 20k capture
+identified `span.graph-cell.multi-lane`. The debugger attached after the
+CPU trigger; its pause is not included in the timing comparisons. These
+are direct paint-owner observations under stimulus, not attribution of
+the naturally occurring historical tail.
+
+In a second interleaved stimulus comparison, suppressing the branch-column
+`filter` alone cut the 100k waits from 1,411–1,492 ms to 634–673 ms (two
+restores per arm). The computed-style samples verified both that the
+branch-column filter was removed and that graph-cell and highlighted-path
+filters remained. The branch-column and graph-cell tests therefore isolate
+two contributors to the stimulated tail without changing the highlight
+state or dimming opacity.
+
+Holding the branch-column override constant and varying only the graph-cell
+filter reduced the remaining 100k waits from 741 and 1,072 ms to 42 and
+31 ms in a separate interleaved comparison. With only the branch-column
+override, all nine sampled stacks in the 1,072 ms interval still showed
+software CSS-filter painting. With both overrides the highlighted-path
+filter remained and the dimmed rows still had the same state and settled
+opacity. These short diagnostic cohorts establish the two-filter mechanism
+under the stimulus, not the distribution or root cause of the historical
+no-input restore tail.
+
+Evidence and scripts:
+`target/local-review/wslg-layer-attribution-ezknUc/`. No production
+optimization was made and the qualification result is unchanged.
 
 ### Deferred graph viewport measurement trial
 
