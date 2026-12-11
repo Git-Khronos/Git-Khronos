@@ -1091,9 +1091,12 @@ The installed `first-status` release check holds the initial complete
 file scan while history is usable. It requires a loading state instead of
 false zeroes, then checks both real recaps and an unchanged Git footprint.
 
-Both sides share a status scan capped at 4 MiB of stdout. If that scan is incomplete,
-neither side reports a total. Each summary counts at most 2,000 entries
-with 4 MiB of numstat output per side. The 16 MiB direct-read budget is
+Both sides share a status scan capped at 4 MiB of stdout. A truncated
+scan is not used as a path list: the staged side falls back to the
+index diff, and the unstaged side verifies unmerged paths separately
+before scanning tracked and untracked changes. A failed status scan
+fails the read. Each summary counts at most 2,000 entries with 4 MiB
+of numstat output per side. The 16 MiB direct-read budget is
 charged against the opened untracked files, not their earlier status snapshot;
 files too large to count are disclosed as partial. Direct readers refuse
 symlink substitutions rather than opening their targets. The recap gives

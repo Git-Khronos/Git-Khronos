@@ -678,3 +678,42 @@ preserve file-list readiness, and do not cache exact counts from path
 and status equality alone. Replay scripts, fixture receipts, archived
 package reference, and checked traces are in
 `target/local-review/unstaged-recap-7vlCKY/`.
+
+#### Distinct blobs and the staged recap wait
+
+A follow-up replaced the repeated base blob with 998 distinct one-line
+blobs of three sizes. The owned fixture kept either all 998 loose or
+packed exactly 499 of them. The file names, Git commit IDs and requested
+line totals matched across layouts, and the packing step left the index
+untouched. The app again came from the exact `890ce2ed` archive
+(`0d0ac593…`) on private Xvfb with early status off. Two loose / mixed /
+mixed / loose blocks produced 32 warm 100k returns per layout. All
+64 returns reported the exact expected totals and left the checkout
+unchanged.
+
+| Base-object layout | First file rows, median (range) | Both exact recaps, median (range) | Unstaged Git command, median (range) |
+| --- | ---: | ---: | ---: |
+| 998 loose | 36 ms (15–147) | 187.5 ms (143–281) | 153.6 ms (112.6–218.7) |
+| 499 loose / 499 packed | 62.5 ms (16–123) | 169.5 ms (122–264) | 120.0 ms (92.7–266.9) |
+
+Frame callbacks measure the first two columns; Git Trace2 measures the
+last column, which includes startup and both fixture sizes. The Git
+command median fell in all four adjacent layout comparisons. Time to
+both visible totals fell in only two of four, so the end-to-end result
+is not a reliable speedup.
+
+At 100k, staged and unstaged Git processes could be uniquely paired by
+nearest start within 40 ms in both directions. All 83 pairs completed
+successfully, and the staged process finished first in all 83. Its lead
+was 152.2 ms median (110.6–195.9) with loose base objects and 117.9 ms
+(90.2–196.2) with the mixed layout. This is Git process finish time,
+not renderer delivery. The current native command joins both results
+before returning, so the staged label cannot benefit from that lead
+today. The next app experiment should measure whether delivering one
+completed side early helps without starting another Git read, slowing
+either file rows or the final totals, or accepting an obsolete result
+after a visit, checkout, or content change. Keep the 100k WSLg startup
+qualification separate.
+
+Same-archive checks, source and fixture receipts, and Trace2 pairing:
+`target/local-review/unstaged-recap-mixed-xRclZ6/`.
