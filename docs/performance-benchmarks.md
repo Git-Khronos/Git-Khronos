@@ -1353,6 +1353,32 @@ and `target/local-review/wslg-status-completion-verified-cGrU7b/`.
 Keep stack attribution bounded by the recorded phases and keep this
 instrumentation out of rollout qualification.
 
+#### Calibrating the post-status capture
+
+A positive control on `057abf8a…` deliberately ran one bounded 850 ms
+renderer task immediately after status dispatch. It did not change the
+native request. A separate replay verified that native status finished
+inside the injected task in all eight restores and the renderer
+continued 696–763 ms after native readiness. The sampler became eligible
+205–224 ms after native readiness. In the four perf-enabled restores it
+captured 21–24 stacks inside the verified interval; the replay excluded
+the stacks collected after continuation. In the other four restores
+eligibility was recorded without starting perf. This proves capture of a
+known, CPU-bound delay, not reproduction of the historical stall.
+
+The next 12 launches used exact package `b6bd139c…` (source
+`89909031…`) with no injected delay or style override, early status off,
+and perf configured to stop once continuation was observed. All 24
+restores reported the phase signals. At 100k the longest delivery
+interval was 101 ms; the WebKit main thread was busy throughout the
+76 ms covered by in-interval CPU samples. No restore was eligible to
+attach. This diagnostic did not reproduce the seconds-long stall and
+does not identify a production change to make.
+
+Exact archives, self-checking hold replay, raw samples and field order:
+`target/local-review/wslg-status-clock-control-Sz4ny2/` and
+`target/local-review/wslg-status-clock-live-2jEK4o/`.
+
 #### Timing the native system-info command
 
 Eight unprofiled cold launches per fixture size used a checksum-pinned
