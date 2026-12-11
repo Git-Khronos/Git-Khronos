@@ -79,7 +79,7 @@
     } @else if (action.kind === 'discard') {
       <p>{{ action.untracked ? 'Delete this untracked file from disk.' : 'Replace the working copy with the staged version.' }} A recovery capture must be saved before discarding. Use Undo or Recovery History to restore it.</p>
     } @else if (action.kind === 'discard-hunk') {
-      <p>Discard only the selected hunk from the working copy. Other staged and unstaged changes remain intact, and Undo can restore it.</p>
+      <p>Discard only hunk {{ (action.hunkIndex ?? 0) + 1 }} from the working copy. Other staged and unstaged changes remain intact. Use Undo or Recovery History to restore it.</p>
     } @else if (action.kind === 'stash-hunk') {
       <p>Save hunk {{ (action.hunkIndex ?? 0) + 1 }} to Stashes before removing it from the working file. Other changes and the index are left alone.</p>
     } @else if (action.kind === 'discard-lines') {
@@ -98,8 +98,8 @@
         <p>The rule may also ignore other untracked files in this directory and its subdirectories.{{ action.untracked ? '' : ' Other tracked files stay tracked.' }}</p>
       }
     }
-    @if ((action.kind === 'discard-hunk' || action.kind === 'discard-lines') && action.path.includes('/')) {
-      <p>This action currently supports only files directly in the repository root. Files in subdirectories are refused because their parent directories could move outside the worktree during the operation.</p>
+    @if (action.kind === 'discard-lines' && action.path.includes('/')) {
+      <p>Discarding individual lines is available only for files in the repository root.</p>
     }
     @if (action.recovery; as recovery) {
       @if (recovery.stateWarning) { <p role="alert">{{ recovery.stateWarning }}</p> }

@@ -543,3 +543,57 @@ def diff_line_selection(driver, fixtures, report):
     stage_after_patch_like_source_text(driver, fixtures, report)
     unterminated_final_line_actions(driver, fixtures, report)
     return discard_with_compact_blank_context(driver, fixtures, report)
+
+
+def nested_hunk_discard(driver, fixtures, report):
+    repository = fixtures.repository("nested-hunk-discard", 2)
+    relative = "src/deep/résumé notes.txt"
+    edited = repository / relative
+    sibling = edited.with_name("sibling.txt")
+    edited.parent.mkdir(parents=True)
+    baseline = "".join(f"line {number:02}\n" for number in range(1, 25)).encode()
+    edited.write_bytes(baseline)
+    sibling.write_bytes(b"baseline sibling\n")
+    fixtures.git(repository, "add", "--", relative, str(sibling.relative_to(repository)))
+    fixtures.git(repository, "commit", "-qm", "Before nested hunk discard")
+    staged = baseline.replace(b"line 08", b"staged eight")
+    edited.write_bytes(staged)
+    fixtures.git(repository, "add", "--", relative)
+    remaining = staged.replace(b"line 18", b"keep eighteen")
+    working = remaining.replace(b"line 02", b"discard two")
+    edited.write_bytes(working)
+    sibling.write_bytes(b"keep sibling\n")
+    index = (repository / ".git/index").read_bytes()
+    head = fixtures.git(repository, "rev-parse", "HEAD")
+
+    def assert_state(expected):
+        assert edited.read_bytes() == expected
+        assert sibling.read_bytes() == b"keep sibling\n"
+        assert (repository / ".git/index").read_bytes() == index
+        assert fixtures.git(repository, "rev-parse", "HEAD") == head
+
+    repo_id = open_ui(driver, repository)
+    driver.click_visible(".wip-nav")
+    driver.click_visible(f'[aria-label="View changes in {relative}"]')
+    driver.click_visible('[data-diff-mode="hunk"]')
+    action = '[data-diff-hunk="0"] .focus-hunk-actions button.discard'
+    driver.click_scrolled_text(action, "Discard Hunk", wait_for_ready=True)
+    driver.wait("return document.querySelector('#file-confirmation-operation')?.textContent === 'Discard hunk';")
+    assert_state(working)
+    driver.click_scrolled_text(".confirmation-dialog .confirm-action", "Discard hunk", wait_for_ready=True)
+    driver.wait("""return !!document.querySelector('.toolbar .tool-button[title^="Undo Discard Hunk"]:not(:disabled)');""")
+    assert_state(remaining)
+    report["scenarios"].append("native-ui-discards-only-the-selected-nested-hunk-and-keeps-index-bytes")
+
+    driver.restart_application()
+    repo_id = open_ui(driver, repository)
+    captures = driver.invoke("load_discard_recoveries", repoId=repo_id)
+    assert len(captures) == 1, captures
+    capture = captures[0]
+    assert capture["paths"] == [relative] and not capture["restored"], capture
+    assert not capture["pathsError"] and capture["contentSha256"], capture
+    driver.invoke("apply_saved_discard", repoId=repo_id, id=capture["id"], reverse=False,
+                  expectedSha256=capture["contentSha256"])
+    assert_state(working)
+    report["scenarios"].append("native-nested-hunk-capture-recovers-exact-bytes-after-restart")
+    return repository, repo_id

@@ -1337,9 +1337,16 @@ pub fn prepare_partial_discard_with_preview(
     #[cfg(target_os = "linux")]
     {
         if !guarded_leaf(file) {
-            return Err(unsafe_discard(
-                "Partial discard is available only for worktree-root files. Files in subdirectories cannot be safely changed because their parent directories may move outside the worktree.",
-            ));
+            if lines.is_some() || !cfg!(target_arch = "x86_64") {
+                return Err(unsafe_discard(
+                    "Only whole hunks can be discarded in subdirectories, using the guarded Linux x86-64 worktree writer.",
+                ));
+            }
+            if expected_patch.is_none() {
+                return Err(unsafe_discard(
+                    "Open a fresh diff before discarding a hunk in a subdirectory.",
+                ));
+            }
         }
         prepare_guarded_text_selection(path, file, hunk_index, lines, expected_patch)
     }
@@ -1354,6 +1361,11 @@ fn prepare_guarded_text_selection(
     expected_patch: Option<&str>,
 ) -> Result<DiscardPlan, AppError> {
     let mut plan = prepare_discard(path, Some(vec![file.to_owned()]))?;
+    if plan.preview.paths != [file] {
+        return Err(unsafe_discard(
+            "The reviewed hunk must identify exactly one eligible file.",
+        ));
+    }
     if plan.preview.untracked > 0 {
         return Err(AppError::new(
             "untrackedPartialDiscardUnsupported",
@@ -5636,7 +5648,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn individual_and_partial_nested_discards_are_refused_before_capture() {
+    fn individual_and_partial_nested_symlink_discards_are_refused_before_capture() {
         for tracked_nested in [false, true] {
             let repository = Repository::new();
             repository.baseline();
@@ -5660,15 +5672,11 @@ mod tests {
             assert_eq!(error.kind, "repositoryFileRefused");
             assert!(error.message.contains(nested));
 
-            let error = prepare_partial_discard(&repository.0, nested, 0, None)
-                .err()
-                .expect("partial discard should refuse nested files");
+            let error =
+                prepare_partial_discard_with_preview(&repository.0, nested, 0, None, Some(""))
+                    .err()
+                    .expect("partial discard should refuse nested symlinks");
             assert_eq!(error.kind, "repositoryFileRefused");
-            assert!(
-                error
-                    .message
-                    .contains("parent directories may move outside")
-            );
             assert_eq!(fs::read(repository.0.join(nested)).unwrap(), contents);
             assert_eq!(fs::read(repository.0.join(".git/index")).unwrap(), index);
             assert!(
@@ -6545,6 +6553,106 @@ mod tests {
                 changed
             );
         }
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn nested_hunk_discard_preserves_other_edits_and_recovers_reviewed_bytes() {
+        let repository = Repository::new();
+        let file = "src/deep/résumé notes.txt";
+        let original = (1..=24)
+            .map(|line| format!("line {line}\n"))
+            .collect::<String>();
+        repository.write(file, original.as_bytes());
+        repository.write("src/sibling.txt", b"baseline sibling\n");
+        stage_all(&repository.0).unwrap();
+        commit(&repository.0, "Original").unwrap();
+
+        let staged = original.replace("line 8\n", "staged eight\n");
+        repository.write(file, staged.as_bytes());
+        stage_all(&repository.0).unwrap();
+        let remaining = staged.replace("line 17\n", "keep seventeen\n");
+        let working = remaining.replace("line 2\n", "discard two\n");
+        repository.write(file, working.as_bytes());
+        repository.write("src/sibling.txt", b"keep sibling\n");
+        let index = fs::read(repository.0.join(".git/index")).unwrap();
+        let head = discard_checkout(&repository.0).unwrap();
+        let displayed = working_tree_file_diff(&repository.0, file, false).unwrap();
+        assert_eq!(displayed.patch.matches("@@ -").count(), 2);
+
+        for (lines, expected) in [
+            (Some(&[0][..]), Some(displayed.patch.as_str())),
+            (None, None),
+        ] {
+            let result =
+                prepare_partial_discard_with_preview(&repository.0, file, 0, lines, expected);
+            assert_eq!(result.err().unwrap().kind, "repositoryFileRefused");
+        }
+
+        let plan = prepare_partial_discard_with_preview(
+            &repository.0,
+            file,
+            0,
+            None,
+            Some(&displayed.patch),
+        )
+        .unwrap();
+        let id = execute_discard(&repository.0, &plan).unwrap();
+        assert_eq!(
+            fs::read(repository.0.join(file)).unwrap(),
+            remaining.as_bytes()
+        );
+        assert_eq!(fs::read(repository.0.join(".git/index")).unwrap(), index);
+        drop(plan);
+        let saved = discarded_change_recoveries(&repository.0).unwrap();
+        assert_eq!(saved.len(), 1);
+        recover_discarded_changes(&repository.0, &id, false).unwrap();
+        assert_eq!(
+            fs::read(repository.0.join(file)).unwrap(),
+            working.as_bytes()
+        );
+        assert_eq!(
+            fs::read(repository.0.join("src/sibling.txt")).unwrap(),
+            b"keep sibling\n"
+        );
+        assert_eq!(fs::read(repository.0.join(".git/index")).unwrap(), index);
+        assert_eq!(discard_checkout(&repository.0).unwrap(), head);
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn nested_hunk_discard_refuses_drift_without_publishing_a_capture() {
+        let repository = Repository::new();
+        let file = "src/deep/file.txt";
+        repository.write(file, b"baseline\n");
+        stage_all(&repository.0).unwrap();
+        commit(&repository.0, "Original").unwrap();
+        repository.write(file, b"reviewed\n");
+        let displayed = working_tree_file_diff(&repository.0, file, false).unwrap();
+        let prepare = || {
+            prepare_partial_discard_with_preview(
+                &repository.0,
+                file,
+                0,
+                None,
+                Some(&displayed.patch),
+            )
+        };
+        let plan = prepare().unwrap();
+        repository.write(file, b"new edit\n");
+        let index = fs::read(repository.0.join(".git/index")).unwrap();
+        assert_eq!(prepare().err().unwrap().kind, "staleDiffSelection");
+        assert_eq!(
+            execute_discard(&repository.0, &plan).unwrap_err().kind,
+            "staleDiscard"
+        );
+        assert_eq!(fs::read(repository.0.join(file)).unwrap(), b"new edit\n");
+        assert_eq!(fs::read(repository.0.join(".git/index")).unwrap(), index);
+        assert!(
+            discarded_change_recoveries(&repository.0)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
