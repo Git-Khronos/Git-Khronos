@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { prepareRustNotices } from './prepare-rust-notices.mjs';
+import { prepareRustNotices, rustToolchainNotices } from './prepare-rust-notices.mjs';
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'git-khronos-notice-preparation-'));
@@ -71,4 +72,54 @@ test('missing upstream terms and incomplete graphs fail package preparation', t 
   assert.throws(() => prepareRustNotices(options), /No upstream license/);
   f.metadata.resolve.nodes.pop();
   assert.throws(() => prepareRustNotices(options), /Incomplete dependency closure/);
+});
+
+function toolchainFixture(t) {
+  const f = fixture(t);
+  const root = join(f.root, 'owned-sysroot', 'share', 'doc', 'rust');
+  mkdirSync(join(root, 'licenses'), { recursive: true });
+  const upstream = {
+    'COPYRIGHT-library.html': '<p>Owned fixture library copyright</p>\r\n',
+    'licenses/Apache-2.0.txt': 'Owned fixture Apache terms\n',
+    'licenses/MIT.txt': 'Owned fixture MIT terms\r\n',
+  };
+  for (const [file, text] of Object.entries(upstream)) writeFileSync(join(root, file), text);
+  const commit = 'a'.repeat(40);
+  const run = (binary, args, { cwd }) => {
+    assert.equal(binary, 'owned-rustc');
+    assert.equal(cwd, f.root);
+    return args[0] === '-vV' ? `release: 1.100.1\ncommit-hash: ${commit}\n` : join(f.root, 'owned-sysroot');
+  };
+  return { ...f, docRoot: root, upstream, commit, collect: () => rustToolchainNotices(f.root, { rustc: 'owned-rustc', run }) };
+}
+
+test('keeps compiler distribution notices byte-identical and identity separate from registry notices', t => {
+  const f = toolchainFixture(t);
+  const toolchain = f.collect();
+  assert.equal(toolchain.commit, f.commit);
+  assert.match(toolchain.sourceArchive, /\/rustc-1\.100\.1-src\.tar\.xz$/);
+  assert.match(toolchain.sourceTree, new RegExp(`/${f.commit}/library$`));
+  assert.equal(toolchain.notices.length, Object.keys(f.upstream).length);
+  for (const { file, sha256, text } of toolchain.notices) {
+    assert.equal(text, f.upstream[file]);
+    assert.equal(sha256, createHash('sha256').update(text).digest('hex'));
+  }
+  const output = prepareRustNotices({ repositoryRoot: f.root, target: f.target, run: f.run, toolchain });
+  const decoded = gunzipSync(output).toString('utf8');
+  assert.ok(!decoded.includes(f.root));
+  assert.deepEqual(JSON.parse(decoded).toolchain, toolchain);
+  assert.equal(JSON.parse(decoded).packages.length, 1);
+});
+
+test('refuses incomplete, linked, or non-text toolchain notices', { skip: process.platform === 'win32' }, t => {
+  const f = toolchainFixture(t);
+  const copyright = join(f.docRoot, 'COPYRIGHT-library.html');
+  const mit = join(f.docRoot, 'licenses/MIT.txt');
+  rmSync(mit);
+  assert.throws(f.collect, /stable Rust toolchain notice files/);
+  symlinkSync(copyright, mit);
+  assert.throws(f.collect, /stable Rust toolchain notice files/);
+  rmSync(mit);
+  writeFileSync(mit, Buffer.from([0]));
+  assert.throws(f.collect, /stable Rust toolchain notice files/);
 });

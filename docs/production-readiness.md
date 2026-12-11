@@ -5025,3 +5025,32 @@ availability or approval of corresponding-source arrangements. Keep
 
 Exact replay, compressed map, extraction trace, independent reconciliation
 and checksums: `target/local-review/native-link-inventory-OKSBLl/`.
+
+#### Include the pinned Rust standard-library notices
+
+The Linux packaging hook now includes a separate toolchain section in
+`rust-dependency-notices.json.gz`. It records the Rust release and
+commit, the official [toolchain source archive](https://forge.rust-lang.org/infra/other-installation-methods.html#source-code)
+and commit-specific library tree, and the original standard-library
+copyright HTML and companion license texts with their SHA-256 digests.
+It reads the same compiler's sysroot and refuses to generate the
+payload if the expected notices are missing or invalid. No sysroot
+paths are shipped in the catalog.
+
+The new local Debian candidate
+(`99a4945cb7ed62701575616d1304ce36e2635aece99a71774777c8e325692caf`)
+preserves the 463 registry entries and adds all 13 toolchain notice
+files from Rust 1.100.1, commit `20ddd01716a87c0fcf06ae4752d85a4abc15bcdf`.
+All 13 extracted texts and hashes matched the installed compiler
+distribution. The official source tarball matched its published
+checksum and contained the same compiler commit and the standard-library
+source trees checked. The package passed 262 packaging tests and 22
+private-display smoke scenarios without installation.
+This adds distribution provenance and notices
+without calling them an exact linked-component list or a complete
+corresponding-source review. Native vendored code and the wider
+release source-availability review remain open under
+[#8](https://github.com/Git-Khronos/Git-Khronos/issues/8).
+
+Checksums, source metadata, package and independent extraction:
+`target/local-review/rust-toolchain-package-notices-CL093c/`.

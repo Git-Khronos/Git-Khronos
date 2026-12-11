@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { prepareRustNotices } from './prepare-rust-notices.mjs';
+import { prepareRustNotices, rustToolchainNotices } from './prepare-rust-notices.mjs';
 import { prepareFrontendNotices } from './prepare-frontend-notices.mjs';
 
 const toolsDirectory = dirname(fileURLToPath(import.meta.url));
@@ -15,7 +15,10 @@ const rendererDirectory = join(repositoryRoot, 'dist', 'apps', 'desktop');
 
 // Compute the entire catalog before replacing any generated asset. Missing or
 // changed upstream terms must fail bundling, never retain an earlier catalog.
-const rustNotices = prepareRustNotices({ repositoryRoot, target: process.env.TAURI_ENV_TARGET_TRIPLE });
+const rustNotices = prepareRustNotices({
+  repositoryRoot, target: process.env.TAURI_ENV_TARGET_TRIPLE,
+  toolchain: rustToolchainNotices(repositoryRoot),
+});
 const frontendNotices = prepareFrontendNotices(join(rendererDirectory, '3rdpartylicenses.txt'), { repositoryRoot, rendererDirectory });
 await mkdir(outputDirectory, { recursive: true });
 await writeFile(join(outputDirectory, 'rust-dependency-notices.json.gz'), rustNotices);
