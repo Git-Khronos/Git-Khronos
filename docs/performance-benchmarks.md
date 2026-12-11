@@ -1170,6 +1170,27 @@ work occupied the thread or when the compositor presented a frame.
 Exact archives, callback timestamps and process counter replay:
 `target/local-review/wslg-first-graph-frame-clock-zreUmq/`.
 
+As a separate same-archive diagnostic (`057abf8a…`, early status
+off), a CSSOM override applied only `visibility: hidden` to the graph
+viewport. Four preflight launches verified the computed visibility
+on the viewport and an actual commit row. Measured row dimensions,
+scroll extent and mounted row counts matched the visible controls.
+The 12 interleaved timing launches verified the override after the
+callbacks and recorded a matching row before the graph callback,
+without reading row geometry during the timed window.
+
+At 100k, median graph DOM-to-frame went from **126 to 163 ms** with
+the graph hidden, and launch-to-frame went from **978 to 1,008 ms**.
+The phase got worse in two of three balanced blocks; it did not
+consistently improve at 20k either. The interval can persist without
+the graph rows being drawn. This does not isolate a cost within
+layout or script, rule out other painted layers, or explain the
+historical seconds-long stall. The diagnostic deliberately hides
+the graph; it is not an optimization and no app styling changed.
+
+Exact archive, style checks and timing replay:
+`target/local-review/wslg-first-graph-visibility-KRoY0W/`.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
