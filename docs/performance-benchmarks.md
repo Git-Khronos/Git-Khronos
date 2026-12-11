@@ -1083,6 +1083,17 @@ No production styling changed.
 Computed style evidence and trusted bursts:
 `target/local-review/graph-wheel-layer-hint-upEhg7/`.
 
+The repeat kept ancestry highlighting on and used two interleaved
+four-launch blocks, with 16 bursts per position and arm on the same
+archive. The pooled median worst gap was 56 → 54 ms over rows and
+46 → 42 ms at the edge. The row median improved in only two of four
+adjacent comparisons (71.5 → 59, 66 → 59, 44.5 → 47.5, and
+47 → 49 ms). The number of gaps over 33 ms per row burst still had
+a median of eight. This does not confirm a repeatable improvement
+with highlighting on. Keep the existing layer hint and leave the
+wheel path unchanged until a stronger result. Evidence:
+`target/local-review/graph-wheel-layer-hint-on-fIAPnf/`.
+
 ## Switching from history to changed files
 
 A separate warm-switch diagnostic used the same extracted `890ce2ed`
