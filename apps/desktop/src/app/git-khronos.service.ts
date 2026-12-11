@@ -3,6 +3,7 @@ import { bisectPreviewHistory, sameBisectCandidate } from './bisect-candidate';
 import { PREPARED_MERGE_LABEL, repositoryOperationState } from './repository-operation';
 import { AsyncStateController } from './async-state';
 import { OperationTracker } from './operation-tracker';
+import { armStartupStatusTimerProbe, type StartupStatusTimerProbe } from './startup-status-timer-probe';
 import type { IncomingLinksController } from './incoming-links-controller';
 import type { RepositoryFileActionLifecycle } from './repository-file-actions';
 import type { PullStrategy } from './pull-strategy';
@@ -491,6 +492,7 @@ export class GitKhronosService implements OnDestroy {
     return (id ? this.deferredMetadataPhase(id) : undefined) ?? 'ready';
   });
   private readonly deferredMetadataTimers = new Map<string, Map<string, number>>();
+  private startupStatusTimerProbes?: Map<number, StartupStatusTimerProbe>;
 
   ngOnDestroy(): void {
     this.cancelRepositoryChangeRefreshes();
@@ -4688,6 +4690,8 @@ export class GitKhronosService implements OnDestroy {
     const timers = this.deferredMetadataTimers.get(workspaceId);
     const timer = timers?.get(repositoryId);
     if (!timers || timer === undefined) return;
+    this.startupStatusTimerProbes?.get(timer)?.('cancel');
+    this.startupStatusTimerProbes?.delete(timer);
     window.clearTimeout(timer);
     timers.delete(repositoryId);
     if (!timers.size) this.deferredMetadataTimers.delete(workspaceId);
@@ -4736,22 +4740,40 @@ export class GitKhronosService implements OnDestroy {
     const timers = this.deferredMetadataTimers.get(workspaceId) ?? new Map<string, number>();
     if (timers.has(repositoryId)) return;
     this.markStartupStatus(repositoryId, 'timer-scheduled');
+    const startup = this.startupStatusTrace;
+    const probe = startup?.repositoryId === repositoryId && startup.visit === this.workspaceVisit
+      ? armStartupStatusTimerProbe(delay) : undefined;
     const timer = window.setTimeout(async () => {
+      if (probe) {
+        probe('entry');
+        // The timer is retiring itself after delivery, not being cancelled.
+        this.startupStatusTimerProbes?.delete(timer);
+      }
       this.cancelDeferredMetadataTimer(repositoryId, workspaceId);
       const repository = this.repository();
       if (this.activeWorkspaceId() !== workspaceId || repository?.id !== repositoryId
-        || this.deferredMetadataPhase(repositoryId, workspaceId) !== 'loading') return;
+        || this.deferredMetadataPhase(repositoryId, workspaceId) !== 'loading') {
+        probe?.('stale');
+        return;
+      }
       this.markStartupStatus(repositoryId, 'timer-fired');
       const trace = this.startupStatusTrace;
       const early = this.systemInfo()?.experimentalEarlyStatus && trace?.repositoryId === repositoryId
         && trace.visit === this.workspaceVisit && trace.scope === this.activeCheckoutScope()
         && !trace.attempted && repository.status.filesUnscanned && !!repository.headOid;
-      if (this.liveRefreshes.has(repositoryId) || this.busy() || this.detailsBusy()
-        || (!early && this.historyLoading()) || this.changesLoading() || this.backgroundFetchBusy()) {
+      const blockedBy = this.liveRefreshes.has(repositoryId) ? 'live-refresh'
+        : this.busy() ? 'busy'
+        : this.detailsBusy() ? 'details'
+        : !early && this.historyLoading() ? 'history'
+        : this.changesLoading() ? 'changes'
+        : this.backgroundFetchBusy() ? 'fetch' : null;
+      if (blockedBy) {
+        probe?.('rearm', blockedBy);
         this.deferMetadataRefresh(repositoryId, { workspaceId });
         return;
       }
       if (early && trace && repository.headOid) {
+        probe?.('early-status');
         trace.attempted = true;
         const outcome = await this.readEarlyStartupStatus(repository, repository.headOid, trace);
         if (outcome !== 'failed') {
@@ -4763,6 +4785,7 @@ export class GitKhronosService implements OnDestroy {
       }
       const visit = this.workspaceVisit;
       const generation = this.statusGeneration(repositoryId);
+      probe?.('metadata');
       const refreshed = await this.refreshRepositoryInBackground(repositoryId);
       if (!refreshed && this.workspaceVisit === visit && this.activeRepositoryId() === repositoryId
         && this.repository()?.path === repository.path && this.statusGeneration(repositoryId) === generation
@@ -4771,6 +4794,7 @@ export class GitKhronosService implements OnDestroy {
         this.setDeferredMetadataState(repositoryId, 'failed', workspaceId);
       }
     }, delay);
+    if (probe) (this.startupStatusTimerProbes ??= new Map()).set(timer, probe);
     timers.set(repositoryId, timer);
     this.deferredMetadataTimers.set(workspaceId, timers);
   }

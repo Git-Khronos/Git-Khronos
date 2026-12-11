@@ -5289,6 +5289,14 @@ package in private Xvfb. The separate `--diagnose-startup-process-cpu` probe
 requires a cold-process launch and samples only the owned process tree.
 Neither probe measures paint; compare like-for-like samples.
 
+For late first-status dispatch, `--diagnose-startup-status-timers`
+requires an extracted, checksum-pinned `--startup-only` run. It records
+the requested delay and callback entry for each observed startup
+repository timer, then its first guard result, read intent, or
+cancellation. Keep these diagnostic runs separate from qualification.
+A report with `statusTimerAlreadyScheduledAtInstall` set, or without
+the first timer arm, cannot measure the first arm's lateness.
+
 An earlier archive (`fc0edb77…`) was used for the routine-action comparison:
 30 runs per graphics mode, 100,000 commits, private Xvfb. Its event-to-first-
 feedback p95 values are useful as a diagnostic, not default-mode qualification

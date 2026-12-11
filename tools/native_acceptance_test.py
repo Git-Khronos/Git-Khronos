@@ -29,6 +29,7 @@ from native_acceptance import (
     verified_installed_file, menu_tab_focus, probe_git_toolchain, probe_lfs_count_toolchain, restore_ui, seed_commit_draft,
     wait_webdriver_ready, webdriver_ports, probe_signed_tag_toolchain, probe_signed_commit_toolchain,
     headless_display_argument, startup_size_argument, verify_startup_size, verify_file_menu_zoom, STARTUP_GRAPH_PROBE,
+    STATUS_TIMER_PROBE_SETUP, STATUS_TIMER_PROBE_CAPTURE,
     captures_native_screenshots, performance_dirty_file_count, performance_render_overrides,
 )
 
@@ -187,23 +188,39 @@ class RepositoryRestoreTimingTests(unittest.TestCase):
             call.wait("return document.querySelectorAll('.commit-row[data-commit-oid]').length > 0", 60),
         ])
 
-    def test_graph_model_diagnostic_requires_an_extracted_pinned_cold_startup_run(self):
-        for arguments in (
+    def test_status_timer_diagnostic_is_installed_with_the_cold_graph_observer(self):
+        driver = MagicMock()
+        driver.restart_application.return_value = {"newPid": 2, "launchStartedMonotonic": 1.25}
+        restore_ui(driver, Path('/owned/checkout'), diagnose_startup=True, cold_process=True,
+                   startup_only=True, diagnose_status_timers=True)
+        self.assertEqual(driver.mock_calls, [
+            call.script(ANY, '/owned/checkout'),
+            call.restart_application(measure=False),
+            call.script(STATUS_TIMER_PROBE_SETUP + "\n" + STARTUP_GRAPH_PROBE + "\n" + STATUS_TIMER_PROBE_CAPTURE),
+            call.wait("return document.querySelectorAll('.commit-row[data-commit-oid]').length > 0", 60),
+        ])
+        self.assertLess(STATUS_TIMER_PROBE_SETUP.index("getEntriesByName('gk:startup:status-timer-scheduled'"),
+                        STATUS_TIMER_PROBE_SETUP.index("__ownedStartupStatusTimerTrace = true"))
+
+    def test_graph_model_and_timer_diagnostics_require_an_extracted_pinned_cold_startup_run(self):
+        invalid = (
             [],
             ["--describe-runner", "--suite", "large-repo-performance"],
             ["--suite", "large-repo-performance", "--headless", "--diagnose-startup",
              "--performance-cold-process", "--package", "/owned/khronos.deb",
              "--expect-package-sha256", "a" * 64],
             ["--suite", "large-repo-performance", "--startup-only", "--diagnose-startup"],
-        ):
-            with self.subTest(arguments=arguments), \
-                    patch("sys.argv", ["native_acceptance.py", "--diagnose-startup-graph-model", *arguments]), \
-                    patch("native_acceptance.Fixtures") as fixtures, \
-                    redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as failure:
-                main()
-            self.assertEqual(failure.exception.code, 2)
-            self.assertIn("requires an extracted pinned", stderr.getvalue())
-            fixtures.assert_not_called()
+        )
+        for flag in ("--diagnose-startup-graph-model", "--diagnose-startup-status-timers"):
+            for arguments in invalid:
+                with self.subTest(flag=flag, arguments=arguments), \
+                        patch("sys.argv", ["native_acceptance.py", flag, *arguments]), \
+                        patch("native_acceptance.Fixtures") as fixtures, \
+                        redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as failure:
+                    main()
+                self.assertEqual(failure.exception.code, 2)
+                self.assertIn("requires an extracted pinned", stderr.getvalue())
+                fixtures.assert_not_called()
 
 
 class AbstractDisplayTests(unittest.TestCase):
