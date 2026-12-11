@@ -515,3 +515,21 @@ set `--headless-display-size 2496x1664` to exercise a tall viewport. This uses
 a private virtual display rather than showing windows on their desktop. Do not
 pool these timings with live Wayland measurements, and arrange a separate
 uninterrupted session before repeating a foreground comparison.
+
+## Graph ancestry hover
+
+The graph now dims unrelated branch labels and lanes using their existing
+opacity instead of also applying a saturation filter to each group. This
+keeps lane colors, ancestry highlight state, and the selected-row exception.
+The [stimulated WSLg comparison](#painted-layer-attribution-follow-up)
+identified both filters as costly during graph highlighting. It did not
+identify the cause of the historical no-input startup tail.
+
+Four focused scenarios passed in each of Chromium and WebKit. A separate
+trusted pointer move on a restored 100,000-commit fixture verified the
+packaged WebKitGTK behavior on private Xvfb: graph paths remained visible,
+dimmed groups had the expected opacity and no filters, and moving away
+cleared the highlight. The exact extracted Debian archive
+(`0d0ac593…`), source patch, and results are in
+`target/local-review/graph-hover-paint-HEDzwK/`. This is a behavioral
+check, not a new WSLg speed measurement or startup qualification.

@@ -17,8 +17,9 @@
 .commit-row.branch-highlighted { background: var(--row-branch-highlighted); --row-surface: var(--row-branch-highlighted); }
 .commit-row.branch-highlighted .author-node { box-shadow: 0 0 0 2px var(--row-surface), 0 0 8px #54d6ad66; }
 .commit-row.branch-dimmed { background: var(--row-branch-dimmed); --row-surface: var(--row-branch-dimmed); }
-.commit-row.branch-dimmed .branch-column { opacity: .62; filter: saturate(.55); }
-.commit-row.branch-dimmed .graph-cell { opacity: .38; filter: saturate(.3); }
+/* Keep lane colors distinguishable without repainting these subtrees through a filter on hover. */
+.commit-row.branch-dimmed .branch-column { opacity: .62; }
+.commit-row.branch-dimmed .graph-cell { opacity: .38; }
 .commit-row.branch-dimmed .subject { opacity: .72; }
 .commit-row.branch-dimmed .commit-description,
 .commit-row.branch-dimmed .row-author,

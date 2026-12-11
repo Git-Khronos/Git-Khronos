@@ -8274,9 +8274,15 @@ test('highlights a hovered commit ancestry without losing graph topology', async
   await expect(unrelated).toHaveCSS('opacity', '1');
   await expect(unrelated.locator('.subject')).toHaveCSS('opacity', '0.72');
   await expect(unrelated.locator('.commit-description')).toHaveCSS('opacity', '0.86');
+  await expect(unrelated.locator('.branch-column')).toHaveCSS('opacity', '0.62');
   await expect(unrelated.locator('.graph-cell')).toHaveCSS('opacity', '0.38');
+  await expect(unrelated.locator('.branch-column')).toHaveCSS('filter', 'none');
+  await expect(unrelated.locator('.graph-cell')).toHaveCSS('filter', 'none');
 
   await page.mouse.move(0, 0);
+  await expect(unrelated).not.toHaveClass(/branch-dimmed/);
+  await expect(unrelated.locator('.branch-column')).toHaveCSS('opacity', '1');
+  await expect(unrelated.locator('.graph-cell')).toHaveCSS('opacity', '1');
   const graphBranch = unrelated.getByRole('button', { name: 'Graph reference feature/partial-staging, local branch' });
   await graphBranch.focus();
   await expect(graphBranch).toBeFocused();
@@ -8305,6 +8311,8 @@ test('keeps the selected commit distinct while previewing branch ancestry', asyn
   await expect(selected).toHaveClass(/branch-dimmed/);
   await expect(selected).toHaveCSS('opacity', '1');
   await expect(selected).toHaveCSS('filter', 'none');
+  await expect(selected.locator('.branch-column')).toHaveCSS('opacity', '1');
+  await expect(selected.locator('.graph-cell')).toHaveCSS('opacity', '1');
 });
 
 test('avoids transient graph flashes while crossing sidebar branches', async ({ page }) => {
