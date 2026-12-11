@@ -1048,6 +1048,43 @@ change. Keep early status **off**; the separate warm-switch result
 does not depend on it. Exact source, pinned inputs, raw runs and
 independent replay: `target/local-review/wslg-warm-lfs-deferral-package-YaXmGx/`.
 
+#### Cold qualification after narrowing the warm history wait
+
+The original unprofiled runner (`--qualify-early-status-wslg`)
+compared the same historical baseline (`782de013…`) with the package
+that narrows the active saved-workspace history wait (`057abf8a…`).
+All 60 launches produced valid WSLg receipts (30 per package per size,
+1,000 dirty files, 1920 × 1187 CSS viewport at 1.3×, owned socket
+`235:12` versus live `40:12`). The independent replay confirmed
+runner exit **3**. Do not enable early status.
+
+| Commits | First graph frame p95: baseline → candidate | First changed-file frame p95: baseline → candidate |
+|---:|---:|---:|
+| 20,000 | 1,150 → 1,319 ms (+14.7%, fail) | 1,421 → 1,620 ms (+14.0%, fail) |
+| 100,000 | 1,218 → 1,288 ms (+5.8%, fail) | 1,471 → 1,533 ms (+4.2%, fail) |
+
+The history wait change concerns an outstanding page from another
+workspace; this comparison does not isolate a cold regression from
+it. Both slowest candidate 100k graphs preceded status dispatch.
+At 100k, the candidate's median launch-to-graph time improved in
+11 of 15 balanced four-launch blocks, but graph DOM-to-frame time
+was slower in all 15, with a median block difference of **+37 ms**.
+That shorter phase also went the same direction in 14 of 15 blocks
+in the Welcome-gradient qualification and 13 of 15 in the warm LFS
+qualification. It merits separate attribution, not a conclusion
+about compositor paint or a reason to change Git.
+
+The preceding warm LFS qualification also had a late slowdown in
+both archives: 100k graph medians in the last 20 launches rose from
+1,077 to 1,603 ms for the baseline and 1,064 to 1,521 ms for the
+candidate, relative to the first 40 launches. Both periods were
+balanced between packages, and no launches were removed. The same
+shift is visible before workspace creation. These block comparisons
+are descriptive and do not replace the p95 gates.
+
+Package, raw launches and phase replay:
+`target/local-review/wslg-history-fence-candidate-ykM29d/`.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
