@@ -1295,6 +1295,36 @@ Pinned archives, style receipts, partial timing and timeout logs:
 `target/local-review/wslg-graph-offscreen-auto-Yi3QCa/`, and
 `target/local-review/wslg-graph-offscreen-neutral-dk23sA/`.
 
+#### Capturing post-status CPU without styling overrides
+
+The same `057abf8a…` archive ran on the owned WSLg display in two
+separate diagnostic cohorts: 12 cold launches with early status off
+and eight with it opted in. Within each cohort, only alternating
+balanced arms could start perf; both measured renderer CPU and GTK
+liveness. The trigger required at least 170 ms of WebKit main-thread
+CPU over at least 200 ms **after** native status was ready. The sampler
+retains its own final snapshot independently of the WebDriver milestone
+report, so a failed observation would not discard the CPU record.
+
+All 40 restores completed. At 100k, status-ready to renderer continuation
+was **2.2 ms median / 115 ms max** with early status off and **31 ms
+median / 47 ms max** in the opt-in cohort. These sequential cohorts
+are not a controlled flag comparison or a rollout run. In the slowest
+100k restore, with early status off, the renderer used 100 ms of CPU in
+the 101 ms covered by samples inside the delivery interval. Every perf
+stack collected in either cohort arrived **after** the renderer had
+already continued. Post-status CPU alone can trigger on subsequent work;
+do not use those stacks to explain delivery.
+
+The previous timeout and the historical seconds-long stall did not
+recur. A future trigger should also consume a phase-completion signal
+independent of WebDriver polling and use clock alignment to reject
+stacks outside the actual wait. No app behavior changed.
+
+Exact archive, source receipt, CPU samples and replay:
+`target/local-review/wslg-post-native-cpu-ZIbnQO/` and
+`target/local-review/wslg-post-native-optin-q3s4TN/`.
+
 #### Timing the native system-info command
 
 Eight unprofiled cold launches per fixture size used a checksum-pinned
