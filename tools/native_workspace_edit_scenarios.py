@@ -154,6 +154,60 @@ def reopen_workspace_tab(driver, fixtures, report):
     assert evidence['savedPathsAfterReopen'] == {primary['id']: primary['repositoryPaths'], other['id']: other['repositoryPaths']}
     assert [checkout_footprint(fixtures, repository) for repository in (first, middle, last)] == snapshots
     report['scenarios'].append('native-ui-reopen-closed-tab-restores-saved-slot-without-changing-git')
+
+    # Start on the active tab using only sequential native keyboard focus.
+    focused = '''
+      const node = document.activeElement;
+      return node?.matches('.repo-tab-main[role=tab]')
+        ? node.querySelector('.repo-tab-full-label').textContent.trim() : null;'''
+
+    def wait_focus(path):
+        driver.wait(f"return (() => {{ {focused} }})() === {json.dumps(path.name)}", 5)
+
+    def focus_active_tab(path):
+        for _ in range(90):
+            if driver.script(focused) == path.name:
+                return
+            driver.key('\ue004')
+        raise AssertionError(f'Native Tab did not reach active repository {path.name}')
+
+    def wait_workspace(workspace, tabs):
+        driver.wait("return document.querySelector('.workspace-toggle')?.getAttribute('aria-label') === "
+                    + json.dumps('Workspace: ' + workspace['name']))
+        wait_tabs(tabs)
+
+    ctrl, shift = '\ue009', '\ue008'
+    focus_active_tab(middle)
+    driver.key('\ue00e', modifiers=(ctrl, shift))  # Ctrl+Shift+PageUp
+    wait_tabs([middle, first, last])
+    wait_focus(middle)
+    reordered_paths = [str(path) for path in (middle, offline, first, last)]
+    assert memberships()[primary['id']] == reordered_paths, memberships()
+    report['scenarios'].append('native-keyboard-tab-reorder-keeps-focus-and-preserves-the-unavailable-saved-slot')
+
+    driver.key('w', modifiers=(ctrl,))
+    wait_tabs([first, last])
+    wait_focus(first)
+    driver.key('2', modifiers=(ctrl, shift))
+    wait_workspace(other, [middle])
+    driver.key('1', modifiers=(ctrl, shift))
+    wait_workspace(primary, [first, last])
+    focus_active_tab(first)
+    driver.key('t', modifiers=(ctrl, shift))
+    wait_tabs([middle, first, last])
+    wait_focus(middle)
+    driver.wait("return document.querySelector('.status-repository-path')?.textContent.trim() === " + json.dumps(str(middle)))
+    assert memberships() == {primary['id']: reordered_paths, other['id']: other['repositoryPaths']}
+    report['scenarios'].append('native-keyboard-close-and-reopen-after-workspace-visit-restore-tab-focus-and-slot')
+
+    restart = driver.restart_application()
+    wait_workspace(primary, [middle, first, last])
+    driver.wait("return document.querySelector('.status-repository-path')?.textContent.trim() === " + json.dumps(str(middle)))
+    assert memberships() == {primary['id']: reordered_paths, other['id']: other['repositoryPaths']}
+    assert [checkout_footprint(fixtures, repository) for repository in (first, middle, last)] == snapshots
+    evidence['keyboardOrderAfterRestart'] = memberships()
+    evidence['keyboardRestart'] = restart
+    report['scenarios'].append('native-keyboard-tab-order-and-selection-survive-process-restart-without-git-writes')
     return middle
 
 

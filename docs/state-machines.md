@@ -1989,6 +1989,12 @@ removes that checkout from the active workspace. Repository overview offers an
 explicit retry and a workspace-only removal for each unopened path. Removal
 revokes pending restoration for that exact path. A late native result cannot
 add it back, and the same path saved in another workspace is unaffected.
+The tab strip's keyboard close and reopen shortcuts return focus to the
+resulting selected tab when the action originated on the strip. A late
+reopen cannot take focus from a different owner. Focus work is scoped to the
+resulting repository visit; switching away and back does not revive it.
+Workspace-local reopen history restores the saved position without
+discarding unavailable saved paths.
 After an explicit open, the shell restores the new checkout's draft and
 view only when the successful reply still identifies the active checkout.
 Unrelated background errors do not decide whether to switch the draft.

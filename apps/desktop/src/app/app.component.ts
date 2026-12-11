@@ -5504,7 +5504,7 @@ export class AppComponent implements OnInit, OnDestroy {
     }
     if (matches('reopenRepo')) {
       event.preventDefault();
-      void this.reopenClosedRepository();
+      void this.reopenClosedRepository(target?.closest('.repo-tab-main, .repo-tab-close') ?? undefined);
       return;
     }
     if (matches('workspace')) {
@@ -5533,8 +5533,10 @@ export class AppComponent implements OnInit, OnDestroy {
       return;
     }
     if (matches('closeRepo') && this.git.activeRepositoryId()) {
+      const origin = target?.closest('.repo-tab-main, .repo-tab-close');
       event.preventDefault();
       this.closeRepository(this.git.activeRepositoryId()!);
+      if (origin) this.focusTabAfterShortcut(origin);
       return;
     }
     if (matches('favorite')) {
@@ -11724,7 +11726,7 @@ export class AppComponent implements OnInit, OnDestroy {
     }));
   }
 
-  protected async reopenClosedRepository(): Promise<void> {
+  protected async reopenClosedRepository(tabOrigin?: Element): Promise<void> {
     this.saveCommitDraft();
     if (!await this.git.reopenClosedRepository()) return;
     this.syncOpenTerminalToActiveRepository();
@@ -11733,6 +11735,19 @@ export class AppComponent implements OnInit, OnDestroy {
     this.loadGraphPreferences();
     const repositoryId = this.git.activeRepositoryId();
     if (repositoryId) this.revealRepositoryTab(repositoryId);
+    if (tabOrigin) this.focusTabAfterShortcut(tabOrigin);
+  }
+
+  private focusTabAfterShortcut(origin: Element): void {
+    const visit = this.git.activeRepositoryReadScope();
+    const repositoryId = this.git.activeRepositoryId();
+    afterNextRender(() => {
+      // The action owns tab focus, not a later workspace visit or focus the
+      // user moved elsewhere while the native reopen was pending.
+      if (visit !== this.git.activeRepositoryReadScope() || !this.canRestoreFocusFrom(origin)) return;
+      if (repositoryId) this.focusRepositoryTab(repositoryId);
+      else this.workspaceToggle()?.nativeElement.focus({ preventScroll: true });
+    }, { injector: this.injector });
   }
 
   protected closeTabOnMiddleClick(event: MouseEvent, repoId: string): void {

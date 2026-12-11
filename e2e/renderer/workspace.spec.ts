@@ -4408,6 +4408,52 @@ test('reopens the most recently closed repository tab', async ({ page }) => {
   await expect(page.locator('.repo-tab.active')).toContainText('git-khronos-partial-staging');
 });
 
+test('keyboard tab close and reopen move focus to the selected tab', async ({ page }) => {
+  await page.goto('/?worktree-tabs');
+  const tabs = page.locator('.repo-tab-main');
+  const original = tabs.nth(1);
+  await original.focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowRight');
+  await expect(original).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Control+w');
+  await expect(tabs).toHaveCount(1);
+  await expect(tabs.first()).toBeFocused();
+  await page.keyboard.press('Control+Shift+t');
+  await expect(tabs).toHaveCount(2);
+  await expect(original).toHaveAttribute('aria-selected', 'true');
+  await expect(original).toBeFocused();
+});
+
+test('a pending keyboard reopen does not steal focus after the user moves it', async ({ page }) => {
+  await page.goto('/?worktree-tabs');
+  const tabs = page.locator('.repo-tab-main');
+  await tabs.first().focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Control+w');
+  await expect(tabs).toHaveCount(1);
+  await expect(tabs.first()).toBeFocused();
+
+  await page.evaluate(() => {
+    const state = window as any;
+    const { git } = state.ng.getComponent(document.querySelector('gk-app'));
+    const original = git.reopenClosedRepository.bind(git);
+    git.reopenClosedRepository = async () => {
+      await new Promise<void>(resolve => { state.resumeTabReopen = resolve; });
+      return original();
+    };
+  });
+  await page.keyboard.press('Control+Shift+t');
+  await expect.poll(() => page.evaluate(() => typeof (window as any).resumeTabReopen)).toBe('function');
+  const filter = page.getByRole('searchbox', { name: 'Search loaded commits by message, SHA, or author' });
+  await filter.focus();
+  await expect(filter).toBeFocused();
+  await page.evaluate(() => (window as any).resumeTabReopen());
+  await expect(tabs).toHaveCount(2);
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(filter).toBeFocused();
+});
+
 test('offers a terminal handoff for new worktrees', async ({ page }) => {
   await page.goto('/?worktree-dialog');
   const dialog = page.getByRole('dialog', { name: 'Create Worktree' });
