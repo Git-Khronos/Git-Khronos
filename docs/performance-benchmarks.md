@@ -637,3 +637,44 @@ untraced portions of the command remain to be attributed.
 
 Exact archive, source receipt, runners, summary, and raw traces:
 `target/local-review/graph-to-files-IA29nM/`.
+
+### What the unstaged count was doing
+
+A Git-only replay of 999 tracked modifications and one staged addition
+used Git 2.56.1, with the same numstat flags as the recap. Sixteen
+untraced runs per arm gave a median of 56.2 ms for numstat on WSL ext4
+and 56.1 ms on tmpfs. Listing names instead still took 46.7 and 45.7 ms,
+respectively, and cannot produce the totals. Kernel CPU accounted for
+more time than user CPU in these samples. In a separate syscall-traced
+run, numstat made seven metadata calls, two opens, and one explicit read
+per modified working file. It also attempted 1,999 loose-object opens.
+Trace overhead was not included in the timing cohorts.
+
+Holding the path, index, input files, and output bytes fixed, packing
+the committed base blob removed those loose-object opens in the traced
+run. The standalone command's untraced median fell from 52.9 ms
+(47.2–66.8) to 26.0 ms (25.3–27.9), ten runs per layout. This fixture uses
+the same small base blob for nearly every changed path, so this is not a
+general estimate for other repositories. Neither switching to name-only
+output nor modifying the user's object storage is an app optimization.
+
+The same-archive WebKitGTK follow-up packed only that base blob in the
+owned fixture, with no change to the commit IDs, index contents within
+each run, dirty files, or native executable. Four private Xvfb processes
+ran in loose / packed / packed / loose order, with eight timed 100k
+returns per process after warm-up. All 32 measured returns delivered
+the expected staged and unstaged totals. Pooled median time to both
+exact recaps was 205.5 ms (142–366) loose and 143.5 ms (108–260) packed.
+The per-process medians were 153.0 / 175.0 / 114.5 / 262.5 ms in run
+order, so the first adjacent pair did not improve. Git Trace2 medians
+were 166.8 ms loose and 86.4 ms packed, pooled across startup and
+returns. These samples show that object layout matters to this fixture
+but do not establish a reliable app-level improvement. They are not
+WSLg startup qualification.
+
+The next recap benchmark should vary file contents and object layout
+rather than rely on one repeated blob. Keep native Git authoritative,
+preserve file-list readiness, and do not cache exact counts from path
+and status equality alone. Replay scripts, fixture receipts, archived
+package reference, and checked traces are in
+`target/local-review/unstaged-recap-7vlCKY/`.
