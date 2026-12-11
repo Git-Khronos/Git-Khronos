@@ -5054,3 +5054,38 @@ release source-availability review remain open under
 
 Checksums, source metadata, package and independent extraction:
 `target/local-review/rust-toolchain-package-notices-CL093c/`.
+
+#### Verify public source retrieval independently of the build cache
+
+An anonymous download of the
+[published v0.2.0 tag archive](https://github.com/Git-Khronos/Git-Khronos/archive/refs/tags/v0.2.0.tar.gz)
+matched all **1,278** file and symbolic-link entries of a local Git
+archive from publisher commit `6bf54407d8d463118763c16e141b0471dec37fbd`.
+The comparison included file modes, lockfiles, license, Rust toolchain
+pin, packaging scripts and the release workflow. The retrieved
+archive SHA-256 was
+`b5877f489696fe3c3195f677cd25972b71db99695caf266b89f63b8bb16c8a55`;
+this identifies the bytes retrieved, not the bytewise encoding of
+future server-generated archives.
+
+Separately, every one of the **165** positively mapped Rust registry
+origins from the local link replay was fetched anonymously from its
+versioned crates.io URL and matched the lockfile SHA-256. All **24**
+emitted frontend package archives in the later notice-enabled local
+candidate matched their pnpm SHA-512 integrity values when downloaded
+from the public npm registry. The immutable npm archive for
+`@tauri-apps/api@2.12.5` also contained the vendored tslib input with
+the exact SHA-256 recorded in the packaged frontend notices. This does
+not assign that embedded file the version of the standalone npm
+`tslib` package.
+
+The public tag result applies to the publisher commit; the linked
+crate and frontend results apply to the separately identified local
+candidates, not retroactively to the signed binary's linkage. The
+published and local lockfile entries checked here are the same, but
+matching lockfiles do not prove matching link output. These retrieval
+checks do not establish exhaustive vendored or distro-dependent source
+coverage or replace independent release review. Leave #8 open.
+
+Anonymous retrieval receipts, exact archive checksums, and downloads:
+`target/local-review/public-native-sources-aMjgEw/`.
