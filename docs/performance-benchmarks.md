@@ -717,3 +717,39 @@ qualification separate.
 
 Same-archive checks, source and fixture receipts, and Trace2 pairing:
 `target/local-review/unstaged-recap-mixed-xRclZ6/`.
+
+#### Earlier staged delivery prototype (not retained)
+
+A prototype sent the completed staged count on a channel scoped to the
+existing native request. It did not start a second Git read; the final
+response still contained both totals. Four focused Rust tests and 26
+Chromium recap tests passed, including progress arriving after a content or
+visit change and after the final response.
+
+The exact extracted baseline (`0d0ac593…`) and candidate
+(`c7a6a2b5…`) ran on private Xvfb with early status off. Two interleaved
+baseline / candidate / candidate / baseline blocks yielded 32 warm 100k
+returns per archive. Every return showed the expected totals and preserved
+the Git checkout. The timed 100k commit, base object set, and pack hash
+matched across every launch. The preceding 20k fixture had three pack
+byte layouts with the same object set; its startup times are excluded.
+
+| Frame callback from trusted click | Baseline median (range) | Candidate median (range) |
+| --- | ---: | ---: |
+| First staged and unstaged file rows | 63.5 ms (12–137) | 65.0 ms (15–114) |
+| Exact staged recap | 127.0 ms (111–414) | 119.5 ms (94–414) |
+| Both exact recaps | 127.0 ms (111–414) | 144.5 ms (125–665) |
+
+The candidate showed the staged count in an earlier frame than the
+unstaged count on 30 of 32 returns, with a paired median lead of 34.5 ms.
+That is an improvement in presentation order, not a 34.5 ms improvement
+against baseline. The staged label gained 7.5 ms at the pooled median,
+and the time to both totals got worse in three of four adjacent launch
+comparisons. The native unstaged diff median was similar (94.6 versus
+95.5 ms), but one candidate process had a much longer Git outlier.
+The timings do not establish that the channel caused the final delay.
+They also do not show enough user benefit to retain the extra delivery
+path. The prototype was reverted; this was not a WSLg startup qualification.
+
+Exact package, patch, test results and raw reports:
+`target/local-review/early-staged-93xFsu/`.
