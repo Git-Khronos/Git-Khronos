@@ -1157,6 +1157,16 @@ paths, lane continuity, and accessibility. No production styling
 changed. Exact computed styles and trusted input receipts:
 `target/local-review/graph-wheel-svg-paint-K5hFhz/`.
 
+Adding only an opacity compositing hint to those SVGs did not help.
+Computed `will-change` changed from `auto` to `opacity`, with SVGs,
+paths and nodes still visible and SVG opacity unchanged. In a separate
+eight-burst-per-position comparison with highlighting on, the
+median worst gap moved from 66 to 76 ms over rows and 54 to 55 ms
+at the edge. Both adjacent row comparisons got worse. The property
+check does not prove which layers WebKit allocated. This hint was
+not retained. Evidence:
+`target/local-review/graph-wheel-svg-compositing-xH9un9/`.
+
 ## Switching from history to changed files
 
 A separate warm-switch diagnostic used the same extracted `890ce2ed`
