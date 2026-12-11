@@ -1167,6 +1167,16 @@ check does not prove which layers WebKit allocated. This hint was
 not retained. Evidence:
 `target/local-review/graph-wheel-svg-compositing-xH9un9/`.
 
+Replacing highlighted edge filters with direct brighter stroke
+colors also did not help. An interleaved diagnostic verified the
+highlighted paths stayed visible and the replacement stroke channels
+matched the intended 1.2× brighten operation to within one 8-bit
+channel value. This fixture sampled paths, not merge arrowheads or
+caps. Median worst gaps moved from 71 to 100 ms over rows and
+61 to 77 ms at the edge; both adjacent row comparisons got worse.
+Keep the existing highlight treatment. Evidence:
+`target/local-review/graph-wheel-svg-lane-color-VxmZLm/`.
+
 ## Switching from history to changed files
 
 A separate warm-switch diagnostic used the same extracted `890ce2ed`
