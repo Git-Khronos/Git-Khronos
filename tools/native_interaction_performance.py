@@ -58,8 +58,29 @@ def observe_repository_switch(driver, selector, path, head):
         driver, event="click", target=selector,
         feedback=[".status-repository-path", str(path)],
         result=[f'.commit-row[data-commit-oid="{head}"]', None],
-        act=lambda: driver.click_visible(selector),
+        act=lambda: driver.click_performance_target(selector),
     )
+
+
+def observe_working_file(driver):
+    # An immediate selection and the right file's usable diff are separate.
+    # Scope both to the same literal fixture so a previous diff cannot win.
+    button = '.file-name-button[aria-label="View changes in fixture.txt"]'
+    target = f"#unstaged-files-list {button}"
+    assert not driver.script("""
+      return !!document.querySelector('.diff-workspace')
+        || !!document.querySelector(arguments[0])?.closest('.file-row.selected');
+    """, target)
+    sample = observe_action(
+        driver, event="click", target=target,
+        feedback=[f"#unstaged-files-list .file-row.selected {button}", None],
+        result=['.diff-workspace:has(.diff-file-identity[title="fixture.txt"]) .focus-diff-line.addition code',
+                "+replacement line"],
+        act=lambda: driver.click_performance_target(target),
+    )
+    driver.click_performance_target(".diff-back")
+    driver.wait("return !document.querySelector('.diff-workspace')")
+    return sample
 
 
 def measure_workspace_switches(driver, repository, other, head):
@@ -76,11 +97,11 @@ def measure_workspace_switches(driver, repository, other, head):
     driver.wait("return document.querySelector('.status-repository-path')?.textContent.trim() === " + json.dumps(str(other)))
 
     def open_menu(layout):
-        driver.click_visible(".workspace-toggle")
+        driver.click_performance_target(".workspace-toggle")
         return '.workspace-list [role=menuitemradio][aria-label^=' + json.dumps(layout["name"] + ",") + ']'
 
     uncached = observe_repository_switch(driver, open_menu(layouts[1]), repository, head)
-    driver.click_visible(open_menu(layouts[0]))
+    driver.click_performance_target(open_menu(layouts[0]))
     driver.wait("return document.querySelector('.status-repository-path')?.textContent.trim() === " + json.dumps(str(other)))
     cached = observe_repository_switch(driver, open_menu(layouts[1]), repository, head)
     return {"switchWorkspaceUncached": uncached, "switchWorkspaceCached": cached}
@@ -93,10 +114,13 @@ def measure_interactions(driver, fixtures, repository, other):
       localStorage.setItem('git-khronos.active-repository.v1', arguments[0]);""", str(repository), str(other))
     driver.reload()
     tabs = ".repo-tab-main[data-repository-tab-id]"
-    driver.wait(f"return document.querySelectorAll({json.dumps(tabs)}).length === 2 && !!document.querySelector('.commit-row')")
     inactive = tabs + '[aria-selected="false"]'
     head = fixtures.git(repository, "rev-parse", "HEAD").strip()
     alternate_head = fixtures.git(other, "rev-parse", "HEAD").strip()
+    initial_head = f'.commit-row[data-commit-oid="{head}"]'
+    driver.wait(f"""return document.querySelectorAll({json.dumps(tabs)}).length === 2
+      && document.querySelector('.status-repository-path')?.textContent.trim() === {json.dumps(str(repository))}
+      && !!document.querySelector({json.dumps(initial_head)});""")
     results = {
         "switchTab": observe_repository_switch(driver, inactive, other, alternate_head),
         "switchToHistoryTab": observe_repository_switch(driver, inactive, repository, head),
@@ -111,7 +135,7 @@ def measure_interactions(driver, fixtures, repository, other):
         act=lambda: driver.key("\ue015"),
     )
 
-    driver.click_visible(".wip-nav")
+    driver.click_performance_target(".wip-nav")
     filter_input = 'input[aria-label="Filter changed files"]'
     driver.wait(f"""const field = document.querySelector({json.dumps(filter_input)});
       if (!field?.getClientRects().length) return false;
@@ -126,6 +150,8 @@ def measure_interactions(driver, fixtures, repository, other):
     for key in "ixture.txt":
         driver.key(key)
 
+    results["openWorkingFile"] = observe_working_file(driver)
+
     operation = "button.activity-status"
     for verb, confirmation in (("Stage", "File staged"), ("Unstage", "File unstaged")):
         button = f'[aria-label="{verb} fixture.txt"]'
@@ -133,9 +159,10 @@ def measure_interactions(driver, fixtures, repository, other):
             driver, event="click", target=button,
             feedback=[operation + ".running", None],
             result=[operation + f'[aria-label="Open Activity Logs: {confirmation}"]', None],
-            act=lambda: driver.click_visible(button),
+            act=lambda: driver.click_performance_target(button),
         )
         cached = fixtures.git(repository, "diff", "--cached", "--", "fixture.txt")
         assert bool(cached) == (verb == "Stage"), (verb, cached)
+
     results.update(measure_workspace_switches(driver, repository, other, head))
     return results

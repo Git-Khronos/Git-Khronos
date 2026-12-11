@@ -23,7 +23,7 @@ STARTUP_ANCHOR = ["symbolic-ref", "--quiet", "--no-recurse", "HEAD"]
 STARTUP_STATUS = ["status", "--porcelain=v1", "-z", "--branch", "--untracked-files=normal"]
 INTERACTION_ACTIONS = {
     "typeFileFilter", "graphArrow", "switchTab", "switchToHistoryTab",
-    "switchWorkspaceUncached", "switchWorkspaceCached", "stage", "unstage",
+    "switchWorkspaceUncached", "switchWorkspaceCached", "stage", "unstage", "openWorkingFile",
 }
 
 

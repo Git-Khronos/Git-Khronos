@@ -724,6 +724,56 @@ class Driver:
         identifier = element["element-6066-11e4-a52e-4f735466cecf"]
         self.request("POST", self.path(f"element/{identifier}/click"), {})
 
+    def click_performance_target(self, selector):
+        """Use one verified native click at the WebKit target on private Xvfb."""
+        if not self.owned_display:
+            return self.click_visible(selector)
+
+        from native_pointer import owned_left_press
+
+        geometry = self.wait(f"""const matches = [...document.querySelectorAll({json.dumps(selector)})]
+          .filter(target => target.getClientRects().length && getComputedStyle(target).visibility === 'visible'
+            && !target.matches(':disabled') && !target.closest('[inert]'));
+          if (matches.length !== 1) return null;
+          const target = matches[0], rect = target.getBoundingClientRect();
+          const left = Math.max(0, rect.left), right = Math.min(innerWidth, rect.right);
+          const top = Math.max(0, rect.top), bottom = Math.min(innerHeight, rect.bottom);
+          const clientX = (left + right) / 2, clientY = (top + bottom) / 2;
+          if (left >= right || top >= bottom
+            || !target.contains(document.elementFromPoint(clientX, clientY))) return null;
+          return {{target, clientX, clientY, scale: devicePixelRatio, screenX, screenY}};""")
+        target = geometry.pop("target")
+        self.script("""const [target] = arguments;
+          const state = window.__ownedPerformanceClick = {target, delivered: false, actual: null};
+          state.listener = event => {
+            if (!event.isTrusted || event.button !== 0) return;
+            state.delivered = target.contains(event.target);
+            state.actual = {tag: event.target.tagName, label: event.target.getAttribute('aria-label'),
+              clientX: event.clientX, clientY: event.clientY};
+          };
+          document.addEventListener('click', state.listener, true);""", target)
+
+        def verify_target():
+            self.wait("const point = " + json.dumps(geometry) + """;
+              const node = window.__ownedPerformanceClick?.target;
+              return node?.isConnected && node.matches(':hover') && !node.matches(':disabled')
+                && !node.closest('[inert]') && point.scale === devicePixelRatio
+                && point.screenX === screenX && point.screenY === screenY
+                && node.contains(document.elementFromPoint(point.clientX, point.clientY));""",
+                      3)
+
+        try:
+            with owned_left_press(self.owned_display, self.owned_session_application_pid,
+                                  *private_pointer_point(geometry), verify_target=verify_target):
+                pass
+            observed = self.wait("return window.__ownedPerformanceClick?.actual;", 3)
+            if not self.script("return window.__ownedPerformanceClick?.delivered;"):
+                raise RuntimeError(f"Native click missed {selector}: {observed}")
+        finally:
+            self.script("""const state = window.__ownedPerformanceClick;
+              if (state) document.removeEventListener('click', state.listener, true);
+              delete window.__ownedPerformanceClick;""")
+
     def pointer_down(self, selector):
         element = self.request("POST", self.path("element"), {"using": "css selector", "value": selector})
         self.request("POST", self.path("actions"), {"actions": [{

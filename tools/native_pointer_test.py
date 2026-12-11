@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, call, patch
 
 from native_acceptance import Driver
-from native_pointer import _X11Pointer, owned_right_press
+from native_pointer import _X11Pointer, owned_left_press, owned_right_press
 from native_window_close import _WindowAttributes, owned_application_pid
 
 
@@ -46,6 +46,32 @@ class OwnedPointerTests(unittest.TestCase):
                 pass
         factory.assert_called_once_with(':93')
         self.assertEqual(pointer.button.call_args_list, [call(True), call(False)])
+
+    def test_left_button_requires_hover_validation_and_does_not_retry_press(self):
+        for can_click in (True, False):
+            with self.subTest(can_click=can_click):
+                mock = MagicMock()
+                pointer = mock.pointer
+                pointer.require_owned_window.return_value = 456
+                if not can_click:
+                    mock.verify_target.side_effect = RuntimeError('wrong hover')
+                with patch('native_pointer.os.getpgid', return_value=123), \
+                        patch('native_pointer._X11Pointer', return_value=pointer):
+                    if can_click:
+                        with owned_left_press(self.display, self.owner, 2, 3,
+                                              verify_target=mock.verify_target):
+                            pass
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, 'wrong hover'):
+                            with owned_left_press(self.display, self.owner, 2, 3,
+                                                  verify_target=mock.verify_target):
+                                self.fail('Pointer was pressed on the wrong target')
+                before_click = [call.pointer.move(2, 3),
+                                call.pointer.require_owned_window(2, 3, 789), call.verify_target()]
+                clicked = [call.pointer.require_owned_window(2, 3, 789),
+                           call.pointer.button(True, 1), call.pointer.button(False, 1)]
+                self.assertEqual(mock.mock_calls, before_click + (clicked if can_click else [])
+                                 + [call.pointer.close()])
 
     def test_releases_after_wait_failure_or_uncertain_press(self):
         for fail_press in (False, True):

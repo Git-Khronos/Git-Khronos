@@ -2181,3 +2181,31 @@ path and status, or revisiting the staged-only delivery experiment.
 
 Pinned archive, trusted-input receipts, paired Trace2 analysis and
 fixture digests: `target/local-review/recap-paired-current-zB3uRY/`.
+
+#### Trusted warm interactions on private Xvfb
+
+The element-click path on the zoomed WebView previously failed to
+deliver the intended clicks in the warm-interaction suite. The private
+Xvfb probe now checks the native pointer's target and verifies the
+trusted click. Three full launches of extracted package `34ec8da3…`
+(`d511618a`) passed at 20k and 100k commits, with 1,000 changed files
+and equivalent Git checkout state after the probes.
+
+| Trusted input to renderer observation, range of 3 samples | 20k | 100k |
+|---|---:|---:|
+| Open changed file → feedback | 15–19 ms | 16–18 ms |
+| Open changed file → expected diff line | 78–137 ms | 120–171 ms |
+| Return to history tab → destination HEAD | 114–139 ms | 121–164 ms |
+| Switch to uncached saved workspace → destination HEAD | 237–290 ms | 269–281 ms |
+| Switch to cached saved workspace → destination HEAD | 65–127 ms | 82–137 ms |
+
+The file selection gave prompt feedback even when the diff took longer.
+The uncached workspace switch was the slowest warm action measured.
+Its destination footer and graph were observed in the same frame; this
+doesn't establish whether the closing menu already gave earlier visible
+feedback. Next split restore, graph preparation and frame delivery before
+choosing a change. These ranges are not tail estimates, compositor paint,
+or WSLg qualification. No production code changed for this checkpoint.
+
+Package checksum, harness patch, successful and failed receipts, and
+same-package comparator check: `target/local-review/xvfb-warm-input-3Kc0wh/`.

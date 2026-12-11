@@ -5095,7 +5095,8 @@ window, Angular's after-render observation and the next frame callback. A large
 interval is not by itself evidence that Git or layout owns it. The existing
 500 ms graph and 750 ms line totals goals are optimization targets, not CI gates.
 Use `--performance-interactions` on the same large fixture to measure
-typing, keyboard graph navigation, tab switching, and stage/unstage. The suite
+typing, keyboard graph navigation, tab switching, opening a changed file, and
+stage/unstage. The suite
 reports visible feedback separately from the confirmed mutation result, and
 checks the Git index for stage/unstage. First feedback is whichever is
 observed first: the pending state or the confirmed result. A mutation
@@ -5105,6 +5106,11 @@ The switch probes cover both tab directions plus uncached and cached
 workspace visits. For a switch, the destination footer is feedback and the
 destination's own visible HEAD row is the result. Counting any visible
 commit row could mistake the old graph for the new one.
+For opening a changed file, row selection is feedback and the expected added
+line in that file's diff is the result. On private Xvfb the probe verifies the
+intended target under the native pointer before clicking and checks the
+resulting trusted click. This avoids measuring a neighboring control on a
+zoomed WebView. These DOM observations are not compositor paint timings.
 
 An interleaved comparison of `e133d8f` and `f133360` found that the
 newer package eliminated 6,000 token elements per layout. With two

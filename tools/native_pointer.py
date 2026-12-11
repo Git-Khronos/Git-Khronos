@@ -1,4 +1,4 @@
-"""Right-button input restricted to the acceptance harness's private Xvfb."""
+"""Pointer input restricted to the acceptance harness's private Xvfb."""
 import ctypes as c
 import ctypes.util
 import os
@@ -124,9 +124,9 @@ class _X11Pointer:
             raise RuntimeError('The pointer is not over the owned visible application window')
         return target
 
-    def button(self, pressed):
-        if not self.xtest.XTestFakeButtonEvent(self.display, 3, int(pressed), 0):
-            raise RuntimeError('The owned Xvfb right-button event could not be sent')
+    def button(self, pressed, button=3):
+        if not self.xtest.XTestFakeButtonEvent(self.display, button, int(pressed), 0):
+            raise RuntimeError(f'The owned Xvfb button {button} event could not be sent')
         self.sync()
 
 
@@ -146,8 +146,17 @@ def require_owned_xvfb(owned_display, input_kind):
     return display_name, server
 
 
-@contextmanager
 def owned_right_press(owned_display, resolve_session_owner, x, y):
+    return _owned_press(owned_display, resolve_session_owner, x, y, button=3)
+
+
+def owned_left_press(owned_display, resolve_session_owner, x, y, *, verify_target):
+    return _owned_press(owned_display, resolve_session_owner, x, y, button=1,
+                        verify_target=verify_target)
+
+
+@contextmanager
+def _owned_press(owned_display, resolve_session_owner, x, y, *, button, verify_target=None):
     """Press once on the owned app and always release, even after an uncertain press."""
     display_name, server = require_owned_xvfb(owned_display, 'pointer')
     pid = resolve_session_owner()
@@ -155,12 +164,17 @@ def owned_right_press(owned_display, resolve_session_owner, x, y):
     try:
         pointer.move(x, y)
         target = pointer.require_owned_window(x, y, pid)
+        if verify_target is not None:
+            verify_target()
+            if pointer.require_owned_window(x, y, pid) != target:
+                raise RuntimeError('The owned window changed before pointer input')
         if server.poll() is not None or resolve_session_owner() != pid:
             raise RuntimeError('The owned display or application changed before pointer input')
+        send = pointer.button if button == 3 else lambda pressed: pointer.button(pressed, button)
         try:
-            pointer.button(True)
+            send(True)
             yield {'pid': pid, 'windowId': target, 'x': x, 'y': y}
         finally:
-            pointer.button(False)
+            send(False)
     finally:
         pointer.close()
