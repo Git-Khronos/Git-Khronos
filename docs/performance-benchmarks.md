@@ -572,9 +572,57 @@ produced 44 → 66 ms (eight row-hit bursts per arm in each trial).
 The timing cohorts were not mixed with the profiled runs. No production
 styling, scroll handling, or pagination changed.
 
-Next, prototype suspending only the pointer-driven ancestry visuals
-during active scrolling while retaining the stored hover identity,
-keyboard-focused references, and the existing resume behavior. Repeat
-the trusted-wheel and selection checks before adopting it. The exact
-package, receipts, input traces, and CPU profiles are in
+The exact package, receipts, input traces, and CPU profiles are in
 `target/local-review/graph-wheel-QqD7Xv/`.
+
+A follow-up prototype suspended pointer-driven ancestry visuals during
+active scrolling, then restored them for the row under the pointer.
+It retained the logical hover commit and explicit reference highlighting.
+Fourteen Chromium/WebKit behavior checks and a separate trusted-wheel
+pause/resume check on the extracted Debian candidate passed. The
+interleaved timing comparison did not:
+
+| Private Xvfb pointer position | Baseline median peak (range) | Candidate median peak (range) |
+| --- | ---: | ---: |
+| Over a commit row | 48 ms (36–68) | 142 ms (112–269) |
+| At the list edge | 32 ms (29–56) | 38 ms (34–54) |
+
+Eight bursts per package per position, with identical trusted input and
+2,500 CSS pixels of travel. Although the candidate registered fewer
+separate gaps above 33 ms over rows, it had larger individual stalls in
+every row-over burst. The prototype was reverted; the production graph
+still holds pointer ancestry steady in motion. Those measurements do not
+isolate the cause of the candidate's new stalls. Exact packages, source
+patch and receipts are in `target/local-review/graph-scroll-hover-pause-n6SQMJ/`.
+
+## Switching from history to changed files
+
+A separate warm-switch diagnostic used the same extracted `890ce2ed`
+archive (`0d0ac593…`) on private Xvfb with early status off. After a
+restored 100,000-commit fixture settled, trusted clicks moved from the
+working-directory view to a commit and back. The two dirty-file sizes
+ran in 2 / 1,000 / 1,000 / 2 order, with eight measured returns per
+process after excluding its first return. Each return checked the
+native line totals; the test also verified the Git checkout footprint
+was unchanged.
+
+| Dirty files | Measured returns | First staged and unstaged rows, median (range) | Both exact recaps, median (range) | Paired time from rows to recaps, median (range) |
+| ---: | ---: | ---: | ---: | ---: |
+| 2 | 16 | 52 ms (11–65) | 89 ms (79–105) | 36 ms (29–89) |
+| 1,000 | 16 | 45.5 ms (12–100) | 177 ms (124–243) | 127.5 ms (57–184) |
+
+These are frame callbacks observing the DOM, not compositor paint
+timestamps. The larger fixture consistently took longer to produce
+exact recaps, not necessarily to show the file rows. Across startup
+and the repeated visits in these processes, Git Trace2 recorded the
+unstaged `diff --numstat` command at 0.9–9.1 ms with two dirty
+files and 87.5–186.5 ms with 1,000. These process timings are not
+paired with individual renderer intervals. They point to the
+unstaged scan as the next target for diagnosis, not to a demonstrated
+fix. In particular, reusing counts solely because path/status rows
+match would miss further edits to already modified files. Keep
+native Git authoritative and preserve the existing visit and checkout
+guards. This was not a startup-tail or WSLg qualification run.
+
+Exact archive, source receipt, runner, summary, and raw traces:
+`target/local-review/graph-to-files-IA29nM/`.
