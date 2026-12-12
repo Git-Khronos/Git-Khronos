@@ -1911,7 +1911,7 @@ def main():
         "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "workspace-restore", "editor-close", "working-file-editor", "editor-rewrite-reviews",
         "workspace-batch", "workspace-overview-parallel", "workspace-clone", "workspace-clone-options", "workspace-clone-recipe", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
-        "workspace-locate-nearby", "workspace-reopen", "workspace-draft-restart", "feature-rebase", "rebase-resume-comparison", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-hunk", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "nested-submodule-update", "sparse-checkout", "linked-sparse-checkout",
+        "workspace-locate-nearby", "workspace-locate-metadata", "workspace-reopen", "workspace-draft-restart", "feature-rebase", "rebase-resume-comparison", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-hunk", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "nested-submodule-update", "sparse-checkout", "linked-sparse-checkout",
         "stash-review", "stash-restore", "stash-selection", "stash-hunk-batch", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "mail-patch-restart", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "windowed-diff-keyboard", "large-diff-performance",
         "commit-preview-performance", "commit-diff-first-input", "graph-filter-wheel", "wrapped-diff-performance", "cold-start-performance", "virtual-frame-calibration", "signing-cancel", "signing-unavailable",
         "watcher-checkout", "watcher-reftable", "watcher-worktree-reopen", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "destructive-review-focus", "first-status", "first-status-visits", "repository-creation-scope",
@@ -2100,7 +2100,7 @@ def main():
         return
     if args.package is None:
         args.package = default_debian_archive(expected_package_name)
-    workspace_picker_suite = args.suite in ("workspace-locate", "workspace-bulk-locate", "workspace-locate-nearby")
+    workspace_picker_suite = args.suite in ("workspace-locate", "workspace-bulk-locate", "workspace-locate-nearby", "workspace-locate-metadata")
     owned_picker_suite = workspace_picker_suite or args.suite in (
         "repository-creation-scope", "workspace-clone", "workspace-clone-options", "workspace-clone-recipe", "bundle-incremental-export", "commit-source-zip", "kernel-submission",
     )
@@ -2134,7 +2134,7 @@ def main():
         and not args.inherited_git_environment
     ):
         parser.error(f"{args.suite} requires a checksum-pinned extracted package on private Xvfb")
-    if args.suite in ("mainline-replay", "merge-parent-inspector", "graph-filter-worktree", "combined-history-search", "sparse-changed-line-paging", "large-history-search-responsiveness", "large-history-search-cancellation", "paged-stage-feedback") and not (
+    if args.suite in ("mainline-replay", "merge-parent-inspector", "graph-filter-worktree", "combined-history-search", "sparse-changed-line-paging", "large-history-search-responsiveness", "large-history-search-cancellation", "paged-stage-feedback", "workspace-locate-metadata") and not (
         args.headless and not args.installed and expected_package_sha256 is not None
         and not args.inherited_git_environment
     ):
@@ -2524,6 +2524,7 @@ def main():
                 repository = locate_workspace_paths(
                     driver, fixtures, report, args.suite == "workspace-bulk-locate",
                     start_nearby=args.suite == "workspace-locate-nearby",
+                    reconcile_metadata=args.suite == "workspace-locate-metadata",
                 )
                 repo_id = driver.invoke("open_repository", path=str(repository))["id"]
             elif args.suite == "editor-rewrite-reviews":

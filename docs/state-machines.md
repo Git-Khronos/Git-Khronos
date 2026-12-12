@@ -355,9 +355,12 @@ picker. The hint does not open a checkout or change its saved membership.
 The folder picker and native open reply belong to the originating overview
 and workspace visit. Only a successful current reply can replace the old
 membership in its original slot, using the canonical path returned by Git
-and revoking any pending restore of the old path. An invalid folder or a
-canonical path already in the same workspace leaves membership alone.
-Other layouts are unchanged. `workspace-center.spec.ts` covers these replies,
+and revoking any pending restore of the old path. After a successful
+relocation, the canonical path inherits the retired path's display name
+unless it already has its own. Recent repositories retain the canonical
+entry only; reopen history for the originating workspace retires the old
+path. An invalid folder or a canonical path already in the same workspace
+leaves membership and these preferences alone. Other layouts are unchanged. `workspace-center.spec.ts` covers these replies,
 late picker cancellation and draft handoff.
 
 Bulk locate freezes the selected paths in layout order and prompts for

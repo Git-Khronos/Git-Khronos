@@ -795,13 +795,15 @@ async function chooseRelocationFolder(page: Page, path: string | null) {
 
 test('locates a moved checkout in its saved slot and revokes a late restore of the old path', async ({ page }) => {
   await installSavedPathPicker(page);
-  await page.evaluate(() => {
+  await page.evaluate(path => {
     const fixture = (window as any).__center;
     const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    git.repositoryAliases.set({ [path]: 'Moved project display name', '/owned/alpha': 'Alpha' });
+    git.recentPaths.set([path, '/owned/alpha', '/owned/new location']);
     git.incomingRepositoryLinksPending.set(true);
     fixture.restore = git.restoreRepositories();
     git.incomingRepositoryLinksPending.set(false);
-  });
+  }, movedPath);
   await expect.poll(() => page.evaluate(() => typeof (window as any).__center.restoreOld)).toBe('function');
   const dialog = await open(page);
   await dialog.getByRole('button', { name: 'Locate and open ' + movedPath, exact: true }).click();
@@ -820,6 +822,8 @@ test('locates a moved checkout in its saved slot and revokes a late restore of t
       other: workspaces.find((ws: any) => ws.id === 'other-layout').repositoryPaths,
       active: git.repository().path,
       tabs: git.repositories().map((repo: any) => repo.path),
+      aliases: JSON.parse(localStorage.getItem('git-khronos.repository-aliases.v1')!),
+      recent: JSON.parse(localStorage.getItem('git-khronos.recent-repositories.v1')!),
       calls: fixture.calls,
     };
   });
@@ -828,10 +832,12 @@ test('locates a moved checkout in its saved slot and revokes a late restore of t
     other: [movedPath],
     active: '/owned/new location',
     tabs: ['/owned/alpha', '/owned/new location', '/owned/beta'],
+    aliases: { '/owned/new location': 'Moved project display name', '/owned/alpha': 'Alpha' },
+    recent: ['/owned/new location', '/owned/alpha'],
     calls: [
       { command: 'open_repository', path: movedPath },
       { command: 'plugin:dialog|open', options: { directory: true, multiple: false, defaultPath: movedPath,
-        title: 'Locate the new folder for moved checkout' } },
+        title: 'Locate the new folder for Moved project display name' } },
       { command: 'open_repository', path: '/alias/selected folder' },
       { command: 'open_repository', path: '/saved/offline' },
     ],
@@ -842,8 +848,33 @@ test('locates a moved checkout in its saved slot and revokes a late restore of t
   await expect(page.getByRole('textbox', { name: 'Commit summary', exact: true })).toHaveValue('Workspace draft');
 });
 
+test('locating a checkout preserves its existing canonical display name over the retired name', async ({ page }) => {
+  await installSavedPathPicker(page);
+  await page.evaluate(path => {
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    git.repositoryAliases.set({ [path]: 'Old display name', '/owned/new location': 'Canonical display name' });
+    git.recentPaths.set([path, '/owned/new location']);
+  }, movedPath);
+  const dialog = await open(page);
+  const saved = dialog.getByRole('region', { name: 'Saved repositories not open' });
+  await saved.getByRole('button', { name: 'Locate and open ' + movedPath, exact: true }).click();
+  await chooseRelocationFolder(page, '/alias/selected folder');
+  await expect(saved.getByRole('status')).toContainText('Replaced the saved path with /owned/new location');
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Canonical display name', exact: false })).toBeVisible();
+  expect(await page.evaluate(() => ({
+    aliases: JSON.parse(localStorage.getItem('git-khronos.repository-aliases.v1')!),
+    recent: JSON.parse(localStorage.getItem('git-khronos.recent-repositories.v1')!),
+  }))).toEqual({ aliases: { '/owned/new location': 'Canonical display name' }, recent: ['/owned/new location'] });
+});
+
 test('keeps saved paths when relocation is cancelled, invalid, or resolves to another member', async ({ page }) => {
   await installSavedPathPicker(page);
+  await page.evaluate(path => {
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    git.repositoryAliases.set({ [path]: 'Unchanged display name' });
+    git.recentPaths.set([path, '/owned/alpha']);
+  }, movedPath);
   const dialog = await open(page);
   const saved = dialog.getByRole('region', { name: 'Saved repositories not open' });
   const locate = saved.getByRole('button', { name: 'Locate and open ' + movedPath, exact: true });
@@ -876,11 +907,13 @@ test('keeps saved paths when relocation is cancelled, invalid, or resolves to an
     const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
     return {
       paths: git.activeWorkspace().repositoryPaths, active: git.repository().path,
+      aliases: git.repositoryAliases(), recent: git.recentPaths(),
       opened: (window as any).__center.calls.filter((call: any) => call.command === 'open_repository').map((call: any) => call.path),
     };
   });
   expect(state).toEqual({
     paths: ['/owned/alpha', movedPath, '/saved/offline', '/owned/beta'], active: '/owned/alpha',
+    aliases: { [movedPath]: 'Unchanged display name' }, recent: [movedPath, '/owned/alpha'],
     opened: ['/not-a-repo', '/alias/duplicate', '/alias/another-saved'],
   });
 });

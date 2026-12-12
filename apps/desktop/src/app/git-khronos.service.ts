@@ -930,10 +930,11 @@ export class GitKhronosService implements OnDestroy {
       this.orderRestoredRepositoryTabs(savedPath, snapshot.path, savedOrder);
       this.setActiveRepository(snapshot.id);
       this.clearInspection();
-      this.remember(snapshot.path);
+      const retiredPath = replacement && savedPath !== snapshot.path ? savedPath : undefined;
+      this.remember(snapshot.path, retiredPath);
       this.persistOpenTabs({ canonical: { requested: savedPath, resolved: snapshot.path }, savedOrder, preserveSavedOrder: !!savedOrder });
       this.forgetClosedRepository(snapshot.path);
-      if (reopening && savedPath !== snapshot.path) this.forgetClosedRepository(savedPath);
+      if (retiredPath || reopening && savedPath !== snapshot.path) this.forgetClosedRepository(savedPath);
       report(`Opened ${snapshot.name}`);
     }, null, null, true, true, { announceFailure: !reviewedWorktree });
     if (opened.retired) return { status: 'cancelled', error: null };
@@ -3746,26 +3747,23 @@ export class GitKhronosService implements OnDestroy {
   removeRecentPath(path: string): void {
     const paths = this.recentPaths().filter((recent) => recent !== path);
     if (paths.length === this.recentPaths().length) return;
-    this.recentPaths.set(paths);
-    try {
-      localStorage.setItem(RECENTS_KEY, JSON.stringify(paths));
-    } catch {
-      // The current session still reflects the removal when storage is unavailable.
-    }
+    this.setRecentPaths(paths);
   }
 
   setRepositoryAlias(repoId: string, alias: string): void {
     const repository = this.repositories().find((candidate) => candidate.id === repoId);
     if (!repository) return;
+    const aliases = { ...this.repositoryAliases() };
     const normalized = alias.trim();
-    this.repositoryAliases.update((aliases) => {
-      const updated = { ...aliases };
-      if (normalized) updated[repository.path] = normalized;
-      else delete updated[repository.path];
-      return updated;
-    });
+    if (normalized) aliases[repository.path] = normalized;
+    else delete aliases[repository.path];
+    this.setRepositoryAliases(aliases);
+  }
+
+  private setRepositoryAliases(aliases: Record<string, string>): void {
+    this.repositoryAliases.set(aliases);
     try {
-      localStorage.setItem(REPOSITORY_ALIASES_KEY, JSON.stringify(this.repositoryAliases()));
+      localStorage.setItem(REPOSITORY_ALIASES_KEY, JSON.stringify(aliases));
     } catch {
       // Aliases remain available for this session when storage is unavailable.
     }
@@ -4506,8 +4504,18 @@ export class GitKhronosService implements OnDestroy {
     ].includes(command);
   }
 
-  private remember(path: string): void {
-    const paths = [path, ...this.recentPaths().filter((recent) => recent !== path)].slice(0, 8);
+  private remember(path: string, retiredPath?: string): void {
+    const existing = this.repositoryAliases();
+    if (retiredPath && existing[retiredPath]) {
+      const aliases = { ...existing };
+      aliases[path] ||= aliases[retiredPath];
+      delete aliases[retiredPath];
+      this.setRepositoryAliases(aliases);
+    }
+    this.setRecentPaths([path, ...this.recentPaths().filter(recent => recent !== path && recent !== retiredPath)].slice(0, 8));
+  }
+
+  private setRecentPaths(paths: string[]): void {
     this.recentPaths.set(paths);
     try {
       localStorage.setItem(RECENTS_KEY, JSON.stringify(paths));

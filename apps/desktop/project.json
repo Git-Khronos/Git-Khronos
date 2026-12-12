@@ -377,6 +377,11 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite worktree-reservation --headless" }
     },
+    "native-workspace-locate-metadata": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite workspace-locate-metadata --headless" }
+    },
     "native-workspace-bulk-locate": {
       "executor": "nx:run-commands",
       "cache": false,

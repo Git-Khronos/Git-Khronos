@@ -6,7 +6,7 @@ from native_worktree_scenarios import checkout_footprint
 from native_workspace_edit_scenarios import review_saved_repositories, wait_for_saved_restore_failures
 
 
-def locate_workspace_paths(driver, fixtures, report, batch, *, start_nearby=False):
+def locate_workspace_paths(driver, fixtures, report, batch, *, start_nearby=False, reconcile_metadata=False):
     active = fixtures.repository('workspace-locate-active', commits=2)
     if start_nearby:
         (fixtures.root / 'nearby').mkdir()
@@ -29,12 +29,19 @@ def locate_workspace_paths(driver, fixtures, report, batch, *, start_nearby=Fals
     saved = [str(path) for path in old_paths]
     primary = {'id': 'owned-locate', 'name': 'Owned relocation', 'repositoryPaths': saved, 'activeRepositoryPath': str(active)}
     other = {'id': 'other-locate', 'name': 'Other saved layouts', 'repositoryPaths': [str(first)], 'activeRepositoryPath': str(first)}
+    alias = 'Owned checkout display name'
+    preferences = {'aliases': {str(first): alias, str(active): 'Owned unrelated display name'},
+                   'recent': [str(first), str(active), str(actual[1]), str(last)]}
     driver.wait('return !!document.querySelector("gk-root")', 60)
     driver.script("""
       localStorage.clear();
       localStorage.setItem('git-khronos.workspaces.v1', JSON.stringify(arguments[0]));
       localStorage.setItem('git-khronos.active-workspace.v1', arguments[0][0].id);
-    """, [primary, other])
+      if (arguments[1]) {
+        localStorage.setItem('git-khronos.repository-aliases.v1', JSON.stringify(arguments[1].aliases));
+        localStorage.setItem('git-khronos.recent-repositories.v1', JSON.stringify(arguments[1].recent));
+      }
+    """, [primary, other], preferences if reconcile_metadata else None)
     driver.reload()
 
     def wait_active(path):
@@ -60,7 +67,7 @@ def locate_workspace_paths(driver, fixtures, report, batch, *, start_nearby=Fals
     else:
         choose = saved_region + ' button[aria-label=' + json.dumps(f'Locate and open {first}') + ']'
         driver.click_scrolled_text(choose, 'Locate and open…', wait_for_ready=True)
-        first_title = f'Locate the new folder for {first.name}'
+        first_title = f'Locate the new folder for {alias if reconcile_metadata else first.name}'
     evidence['pickerInputs'].append(respond_to_owned_picker(
         driver.owned_display, driver.owned_session_application_pid, first_title, fixtures.root, actual[1],
         from_initial_location=start_nearby))
@@ -79,12 +86,31 @@ def locate_workspace_paths(driver, fixtures, report, batch, *, start_nearby=Fals
                     + ')?.textContent.includes("Replaced the saved path with")')
 
     expected = {primary['id']: [str(active), str(actual[1]), str(next_path), str(last)], other['id']: [str(first)]}
+    def check_preferences(key):
+        observed = driver.script("""
+          return {aliases: JSON.parse(localStorage.getItem('git-khronos.repository-aliases.v1') ?? '{}'),
+            recent: JSON.parse(localStorage.getItem('git-khronos.recent-repositories.v1') ?? '[]'),
+            tab: document.querySelector('.repo-tab-main[aria-selected="true"] .repo-tab-full-label')
+              ?.textContent.trim()};
+        """)
+        evidence[key] = observed
+        assert observed == {'aliases': {str(actual[1]): alias, str(active): 'Owned unrelated display name'},
+                            'recent': [str(actual[1]), str(active), str(last)], 'tab': alias}, observed
+
     assert memberships() == expected
-    driver.reload()
+    if reconcile_metadata:
+        check_preferences('metadataAfterLocate')
+        evidence['restart'] = driver.restart_application()
+        assert evidence['restart']['oldPid'] != evidence['restart']['newPid']
+    else:
+        driver.reload()
     wait_active(actual[1])
     driver.wait('return document.querySelectorAll(".repo-tab-main[role=tab]").length === 2', 60)
     evidence['afterReload'] = memberships()
     assert evidence['afterReload'] == expected
+    if reconcile_metadata:
+        check_preferences('metadataAfterRestart')
+        report['scenarios'].append('native-locate-retains-display-name-and-canonical-recent-across-process-restart')
     assert [checkout_footprint(fixtures, repository, files) for repository in actual] == before
     evidence['checkoutsUnchanged'] = True
     if batch:
