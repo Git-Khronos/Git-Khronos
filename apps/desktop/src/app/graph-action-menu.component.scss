@@ -10,8 +10,8 @@
 :host > button:disabled { opacity: .38; }
 :host > button span { color: var(--accent); font-size: 13px; text-align: center; }
 :host > button.danger-item span { color: #ee879d; }
-:host > button .branch-push-target { min-width: 0; overflow-wrap: anywhere; color: inherit; font-size: inherit; text-align: left; }
-.branch-push-target small { display: block; color: var(--overlay-muted); }
+:host > button .branch-action-label { min-width: 0; overflow-wrap: anywhere; color: inherit; font-size: inherit; text-align: left; }
+.branch-action-label small { display: block; color: var(--overlay-muted); }
 .context-divider { height: 1px; margin: 5px 3px; background: #3b3a50; }
 .context-section-label {
   padding: 4px 9px 3px;

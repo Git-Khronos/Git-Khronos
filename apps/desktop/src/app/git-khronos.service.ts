@@ -2298,6 +2298,11 @@ export class GitKhronosService implements OnDestroy {
     return ipc.compare_branches({ repoId, target, source });
   }
 
+  async advanceBranch(args: Omit<CommandArgs<'fast_forward_local_branch'>, 'repoId'>): Promise<void> {
+    await this.mutate('fast_forward_local_branch', `Fast-forwarding ${args.branch}…`,
+      `Fast-forwarded ${args.branch} to ${args.currentBranch}`, args);
+  }
+
   async integrateBranch(
     name: string, strategy: 'merge' | 'ff-only' | 'squash' | 'rebase', review?: BranchIntegrationReview,
   ): Promise<void> {

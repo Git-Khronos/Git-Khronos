@@ -2577,57 +2577,59 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly preferencesDialogView = computed(() => ({
     preferencesSection: this.preferencesSection,
     appTheme: this.appTheme,
-    setAppTheme: this.setAppTheme.bind(this),
-    handleAppThemeKeydown: this.handleAppThemeKeydown.bind(this),
     showToolbarLabels: this.showToolbarLabels,
     showWorktreeTabGroups: this.showWorktreeTabGroups,
     sidebarVisible: this.sidebarVisible,
     detailsVisible: this.detailsVisible,
-    setUiPreference: this.setUiPreference.bind(this),
-    setPanelVisibility: this.setPanelVisibility.bind(this),
     graphDateFormat: this.graphDateFormat,
-    setGraphDateFormat: this.setGraphDateFormat.bind(this),
     authorMarkerStyle: this.authorMarkerStyle,
-    setAuthorMarkerStyle: this.setAuthorMarkerStyle.bind(this),
     highlightRelatedCommits: this.highlightRelatedCommits,
     showGraphScrollMarkers: this.showGraphScrollMarkers,
-    setGraphScrollMarkers: this.setGraphScrollMarkers.bind(this),
     smartBranchVisibility: this.smartBranchVisibility,
-    setSmartBranchVisibility: this.setSmartBranchVisibility.bind(this),
     showBranchColumn: this.showBranchColumn,
     showGraphColumn: this.showGraphColumn,
     showMessageColumn: this.showMessageColumn,
     showAuthorColumn: this.showAuthorColumn,
     showDateColumn: this.showDateColumn,
     showShaColumn: this.showShaColumn,
-    setGraphColumn: this.setGraphColumn.bind(this),
     workingTreeViewMode: this.workingTreeViewMode,
-    setWorkingTreeViewMode: this.setWorkingTreeViewMode.bind(this),
     autoFetchIntervalMinutes: this.autoFetchIntervalMinutes,
-    setAutoFetchInterval: this.setAutoFetchInterval.bind(this),
     sparseCheckoutPaths: this.sparseCheckoutPaths,
     sparseCheckoutIndex: this.sparseCheckoutIndex,
-    requestSparseCheckoutUpdate: this.requestSparseCheckoutUpdate.bind(this),
-    reapplySparseCheckout: this.reapplySparseCheckout.bind(this),
-    requestSparseCheckoutDisable: this.requestSparseCheckoutDisable.bind(this),
-    initializeLfs: this.initializeLfs.bind(this),
     lfsPattern: this.lfsPattern,
     lfsPatternLockable: this.lfsPatternLockable,
-    addLfsPattern: this.addLfsPattern.bind(this),
-    openLfsTracking: this.openLfsTracking.bind(this),
     diffFontSize: this.diffFontSize,
     diffTabSize: this.diffTabSize,
     diffWordWrap: this.diffWordWrap,
-    setDiffPreference: this.setDiffPreference.bind(this),
     terminalFontFamily: this.terminalFontFamily,
     terminalFontSize: this.terminalFontSize,
     terminalLineHeight: this.terminalLineHeight,
     terminalCursorStyle: this.terminalCursorStyle,
-    setTerminalPreference: this.setTerminalPreference.bind(this),
     resetUiConfirmation: this.resetUiConfirmation,
-    restoreInterfaceDefaults: this.restoreInterfaceDefaults.bind(this),
-    handlePreferencesTabKeydown: this.handlePreferencesTabKeydown.bind(this),
-    handleModalFocusKey: this.handleModalFocusKey.bind(this),
+    ...bindViewActions(this, {
+      setAppTheme: this.setAppTheme,
+      handleAppThemeKeydown: this.handleAppThemeKeydown,
+      setUiPreference: this.setUiPreference,
+      setPanelVisibility: this.setPanelVisibility,
+      setGraphDateFormat: this.setGraphDateFormat,
+      setAuthorMarkerStyle: this.setAuthorMarkerStyle,
+      setGraphScrollMarkers: this.setGraphScrollMarkers,
+      setSmartBranchVisibility: this.setSmartBranchVisibility,
+      setGraphColumn: this.setGraphColumn,
+      setWorkingTreeViewMode: this.setWorkingTreeViewMode,
+      setAutoFetchInterval: this.setAutoFetchInterval,
+      requestSparseCheckoutUpdate: this.requestSparseCheckoutUpdate,
+      reapplySparseCheckout: this.reapplySparseCheckout,
+      requestSparseCheckoutDisable: this.requestSparseCheckoutDisable,
+      initializeLfs: this.initializeLfs,
+      addLfsPattern: this.addLfsPattern,
+      openLfsTracking: this.openLfsTracking,
+      setDiffPreference: this.setDiffPreference,
+      setTerminalPreference: this.setTerminalPreference,
+      restoreInterfaceDefaults: this.restoreInterfaceDefaults,
+      handlePreferencesTabKeydown: this.handlePreferencesTabKeydown,
+      handleModalFocusKey: this.handleModalFocusKey,
+    }),
   }));
   private autoFetchTimer: ReturnType<typeof setTimeout> | null = null;
   private liveStatusTimer: ReturnType<typeof setTimeout> | null = null;
@@ -3947,18 +3949,20 @@ export class AppComponent implements OnInit, OnDestroy {
     undoShortcut: this.undoShortcut,
     redoShortcut: this.redoShortcut,
     windowsLauncherAvailable: this.windowsLauncherAvailable,
-    openRepositoryManager: this.openRepositoryManager.bind(this),
-    chooseRepository: this.chooseRepository.bind(this),
-    reopenClosedRepository: this.reopenClosedRepository.bind(this),
-    toggleTerminal: this.toggleTerminal.bind(this),
-    openFileTools: this.openFileTools.bind(this),
-    openEditorDraftRecovery: this.openEditorDraftRecovery.bind(this),
-    openRecoveryHistory: this.openRecoveryHistory.bind(this),
-    openCommandPalette: this.openCommandPalette.bind(this),
-    openKeyboardShortcuts: this.openKeyboardShortcuts.bind(this),
-    openPreferences: this.openPreferences.bind(this),
-    openWindowsLauncher: this.openWindowsLauncher.bind(this),
-    openApplicationUpdates: this.openApplicationUpdates.bind(this),
+    ...bindViewActions(this, {
+      openRepositoryManager: this.openRepositoryManager,
+      chooseRepository: this.chooseRepository,
+      reopenClosedRepository: this.reopenClosedRepository,
+      toggleTerminal: this.toggleTerminal,
+      openFileTools: this.openFileTools,
+      openEditorDraftRecovery: this.openEditorDraftRecovery,
+      openRecoveryHistory: this.openRecoveryHistory,
+      openCommandPalette: this.openCommandPalette,
+      openKeyboardShortcuts: this.openKeyboardShortcuts,
+      openPreferences: this.openPreferences,
+      openWindowsLauncher: this.openWindowsLauncher,
+      openApplicationUpdates: this.openApplicationUpdates,
+    }),
   }));
 
   protected readonly graphActionMenuView = computed(() => ({
@@ -3969,12 +3973,13 @@ export class AppComponent implements OnInit, OnDestroy {
     contextRenameName: this.contextRenameName,
     remoteUpstreamBranches: this.remoteUpstreamBranches,
     ...bindViewActions(this, {
-      canCreateContextWorktree: this.canCreateContextWorktree,
+      contextBranchAvailable: this.contextBranchAvailable,
       canEditContextCommitMessage: this.canEditContextCommitMessage,
       prepareContextCommitFixup: this.prepareContextCommitFixup,
       canStartBisectAt: this.canStartBisectAt,
       checkoutContextTarget: this.checkoutContextTarget,
       pushContextBranch: this.pushContextBranch,
+      advanceContextBranch: this.advanceContextBranch,
       closeContextBranchCreator: this.closeContextBranchCreator,
       compareContextCommitWithWorkingTree: this.compareContextCommitWithWorkingTree,
       compareContextReferenceWithWorkingTree: this.compareContextReferenceWithWorkingTree,
@@ -7310,7 +7315,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.worktreeDialogOpen.set(true);
   }
 
-  protected canCreateContextWorktree(): boolean {
+  protected contextBranchAvailable(): boolean {
     const menu = this.contextMenu();
     const repository = this.git.repository();
     if (!menu || menu.kind !== 'branch' || !repository || menu.repositoryId !== repository.id) return false;
@@ -7323,7 +7328,7 @@ export class AppComponent implements OnInit, OnDestroy {
   protected openContextWorktreeDialog(): void {
     const menu = this.contextMenu();
     const repository = this.git.repository();
-    if (!menu || menu.kind !== 'branch' || !repository || !this.canCreateContextWorktree()) return;
+    if (!menu || menu.kind !== 'branch' || !repository || !this.contextBranchAvailable()) return;
     const owner: RepositoryEditorOwner = { repositoryId: repository.id, repositoryPath: repository.path };
     this.worktreeEditorOwner.set(owner);
     this.worktreeDialogOpener = this.contextMenuReturnFocus ?? this.captureDialogOpener();
@@ -13657,20 +13662,22 @@ export class AppComponent implements OnInit, OnDestroy {
     recoveryBranchEntry: this.recoveryBranchEntry,
     recoveryBranchName: this.recoveryBranchName,
     recoveryBranchError: this.recoveryBranchError,
-    closeRecoveryHistory: this.closeRecoveryHistory.bind(this),
-    handleRecoveryHistoryKeydown: this.handleRecoveryHistoryKeydown.bind(this),
-    refreshRecoveryHistory: this.refreshRecoveryHistory.bind(this),
-    openSavedDiscardsFromHistory: this.openSavedDiscardsFromHistory.bind(this),
-    shortOid: this.shortOid.bind(this),
-    beginRecoveryCaptureAction: this.beginRecoveryCaptureAction.bind(this),
-    confirmRecoveryCaptureAction: this.confirmRecoveryCaptureAction.bind(this),
-    cancelRecoveryCaptureAction: this.cancelRecoveryCaptureAction.bind(this),
-    recoveryEntryInGraph: this.recoveryEntryInGraph.bind(this),
-    viewRecoveryEntry: this.viewRecoveryEntry.bind(this),
-    copyRecoveryOid: this.copyRecoveryOid.bind(this),
-    beginRecoveryBranch: this.beginRecoveryBranch.bind(this),
-    cancelRecoveryBranch: this.cancelRecoveryBranch.bind(this),
-    createRecoveryBranch: this.createRecoveryBranch.bind(this),
+    ...bindViewActions(this, {
+      closeRecoveryHistory: this.closeRecoveryHistory,
+      handleRecoveryHistoryKeydown: this.handleRecoveryHistoryKeydown,
+      refreshRecoveryHistory: this.refreshRecoveryHistory,
+      openSavedDiscardsFromHistory: this.openSavedDiscardsFromHistory,
+      shortOid: this.shortOid,
+      beginRecoveryCaptureAction: this.beginRecoveryCaptureAction,
+      confirmRecoveryCaptureAction: this.confirmRecoveryCaptureAction,
+      cancelRecoveryCaptureAction: this.cancelRecoveryCaptureAction,
+      recoveryEntryInGraph: this.recoveryEntryInGraph,
+      viewRecoveryEntry: this.viewRecoveryEntry,
+      copyRecoveryOid: this.copyRecoveryOid,
+      beginRecoveryBranch: this.beginRecoveryBranch,
+      cancelRecoveryBranch: this.cancelRecoveryBranch,
+      createRecoveryBranch: this.createRecoveryBranch,
+    }),
   }));
 
   protected async openRecoveryHistory(): Promise<void> {
@@ -15717,6 +15724,19 @@ export class AppComponent implements OnInit, OnDestroy {
     if (!menu || menu.kind !== 'branch' || !this.contextBranchUpstream(menu.label) || this.git.busy()) return;
     this.actionOverlays.close('context');
     await this.git.setBranchUpstream(menu.label, null);
+  }
+
+  // The selected row is the receiver here, unlike merge into the checkout.
+  protected async advanceContextBranch(menu: ContextMenuState): Promise<void> {
+    const pair = menu.integration;
+    if (!pair || !this.ownsLocalBranchMenu(menu) || this.git.busy()) return;
+    const available = this.contextBranchAvailable() && this.contextIntegrationMatches(pair);
+    this.dismissGraphActionMenu(true);
+    const { source, sourceOid, target, targetOid } = pair.review;
+    if (!available || sourceOid === targetOid) return;
+    await this.git.advanceBranch({
+      branch: source, expectedBranchOid: sourceOid, currentBranch: target, expectedHeadOid: targetOid,
+    });
   }
 
   protected async integrateContextBranch(

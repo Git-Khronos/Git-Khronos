@@ -599,6 +599,25 @@ The deferred presenter receives a read-only view and emits an action; the
 root checks the current repository scope before executing it. A late chunk
 does not reopen the menu or take focus away from another control.
 
+### Fast-forward a different local branch to the checkout
+
+The local branch menu labels both directions explicitly. With `dev`
+checked out, selecting `main` and choosing **Fast-forward main to dev**
+advances only the local `refs/heads/main`. The opposite action remains a
+checkout integration. Neither a commit menu nor a remote-tracking menu
+offers the new direction. There is no checkout, push, force, reset or
+merge fallback.
+
+The two actions reuse the same menu visit and pair of tips. For this
+direction the selected row is the receiver. An equal tip or a branch
+shown in another worktree disables the action. The renderer rechecks
+ownership, checkout, availability and both tips before dispatch. Native
+Git must independently verify the local branches, checkout identity,
+worktree occupancy and ancestry. The ref transaction checks HEAD and
+the receiver's old OID. It does not update the index, working files,
+upstream or remote. The application lock does not exclude external
+worktree changes or same-OID checkout switches after preflight.
+
 ### Push from a local branch menu
 
 Each destination in the local branch menu names the remote and same-name
@@ -2981,6 +3000,7 @@ under review to disambiguate. Test-only modules are evidence, not owners.
 | `F20`, `N05` | `branch_workflow_commands` | `branch_workflow`, `branch_workflow_finish` |
 | `F58` | — | `merge_preview` |
 | `F07`, `F58` | — | `branch_comparison` |
+| `F19` | — | `local_fast_forward` |
 | `F19`, `F61` | `reference_commands` | `original_references`, `reference_actions`, `reference_rename` |
 | `F46a` | — | `previous_branch` |
 | `F19a` | — | `remote_checkout` |

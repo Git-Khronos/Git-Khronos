@@ -52,6 +52,85 @@ async function openIntegrationMenu(page: Page) {
   return action;
 }
 
+async function openLocalFastForward(page: Page) {
+  await page.getByRole('button', { name: 'Local branch release', exact: true }).click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Actions for branch release', exact: true });
+  await expect(menu.getByRole('menuitem', { name: 'Fast-forward main to release', exact: true })).toBeEnabled();
+  const action = menu.getByRole('menuitem', { name: 'Fast-forward release to main', exact: true });
+  await expect(action).toBeEnabled();
+  return action;
+}
+
+function branchWrites(page: Page) {
+  return page.evaluate(() => (window as any).__contextBranchScope.calls.filter((call: any) =>
+    ['fast_forward_local_branch', 'integrate_branch', 'checkout_branch', 'checkout_commit', 'reset_to_commit',
+      'execute_prepared_reset', 'push_repository', 'force_push_repository', 'publish_branch'].includes(call.command)));
+}
+
+test('local fast-forward moves the selected branch to the checked-out tip without switching or publishing', async ({ page }) => {
+  const action = await openLocalFastForward(page);
+  const expected = await page.evaluate(() => {
+    const { repository } = (window as any).__contextBranchScope;
+    const release = repository.branches.find((branch: any) => branch.fullName === 'refs/heads/release');
+    return { repoId: repository.id, branch: 'release', expectedBranchOid: release.oid,
+      currentBranch: 'main', expectedHeadOid: repository.headOid };
+  });
+  expect(expected.expectedBranchOid).not.toBe(expected.expectedHeadOid);
+  await action.click();
+  await expect.poll(() => branchWrites(page)).toEqual([{ command: 'fast_forward_local_branch', args: expected }]);
+  await expect(action).toHaveCount(0);
+  await expect(page.locator('[aria-modal=true]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Local branch main, current/ })).toBeVisible();
+});
+
+for (const change of ['selected tip', 'HEAD', 'same-OID checkout', 'linked worktree', 'repository path']) {
+  test(`local fast-forward refuses an outgoing action after a changed ${change}`, async ({ page }) => {
+    const action = await openLocalFastForward(page);
+    await action.evaluate((button, change) => {
+      const { git, repository } = (window as any).__contextBranchScope;
+      git.repositories.update((items: any[]) => items.map(item => {
+        if (item.id !== repository.id) return item;
+        if (change === 'repository path') return { ...item, path: '/owned/changed-path' };
+        if (change === 'linked worktree') {
+          const release = item.branches.find((branch: any) => branch.name === 'release');
+          return { ...item, worktrees: item.worktrees.map((worktree: any) =>
+            worktree.current ? worktree : { ...worktree, branch: 'release', oid: release.oid }) };
+        }
+        if (change === 'same-OID checkout') {
+          const current = item.branches.find((branch: any) => branch.current);
+          return { ...item, status: { ...item.status, branch: 'other' },
+            branches: [...item.branches.map((branch: any) => branch.current ? { ...branch, current: false } : branch),
+              { ...current, name: 'other', fullName: 'refs/heads/other' }],
+            worktrees: item.worktrees.map((worktree: any) => worktree.current ? { ...worktree, branch: 'other' } : worktree),
+          };
+        }
+        const oid = 'b'.repeat(40);
+        const target = change === 'HEAD' ? 'main' : 'release';
+        return { ...item, headOid: change === 'HEAD' ? oid : item.headOid,
+          branches: item.branches.map((branch: any) => branch.name === target ? { ...branch, oid } : branch) };
+      }));
+      (button as HTMLButtonElement).click();
+    }, change);
+    await expect(action).toHaveCount(0);
+    expect(await branchWrites(page)).toEqual([]);
+  });
+}
+
+test('local fast-forward is disabled for an equal tip or a branch used by another worktree', async ({ page }) => {
+  await page.evaluate(() => {
+    const { git, repository } = (window as any).__contextBranchScope;
+    git.repositories.update((items: any[]) => items.map(item => item.id !== repository.id ? item : {
+      ...item, branches: item.branches.map((branch: any) => branch.name === 'release' ? { ...branch, oid: item.headOid } : branch),
+    }));
+  });
+  for (const name of ['release', 'feature/partial-staging']) {
+    await page.getByRole('button', { name: 'Local branch ' + name, exact: true }).click({ button: 'right' });
+    await expect(page.getByRole('menuitem', { name: 'Fast-forward ' + name + ' to main', exact: true })).toBeDisabled();
+    await page.keyboard.press('Escape');
+  }
+  expect(await branchWrites(page)).toEqual([]);
+});
+
 for (const side of ['source', 'head', 'checkout']) {
   test(`context menu integration refuses a changed ${side} before dispatch`, async ({ page }) => {
     const action = await openIntegrationMenu(page);

@@ -12717,3 +12717,183 @@ fn delete_stash_and_check_refusal(repository: &Repository) {
     assert_eq!(missing.kind, "staleStash");
     assert!(operation_recoveries(&repository.0).unwrap().is_empty());
 }
+
+fn fast_forward_fixture() -> (Repository, String, String) {
+    let repository = Repository::new();
+    let path = &repository.0;
+    let original = repository.oid();
+    create_branch(path, "dev").unwrap();
+    fs::write(path.join("file"), b"development\n").unwrap();
+    stage_all(path).unwrap();
+    commit(path, "Development").unwrap();
+    let head = repository.oid();
+    (repository, original, head)
+}
+
+#[test]
+fn fast_forward_local_branch_advances_only_the_selected_ref_and_its_reflog() {
+    let (repo, original, head) = fast_forward_fixture();
+    let path = &repo.0;
+    run_mutation(path, &["tag", "main", &original], "add same-name tag").unwrap();
+    run_mutation(
+        path,
+        &["config", "branch.main.remote", "origin"],
+        "set upstream",
+    )
+    .unwrap();
+    fs::write(path.join("file"), b"staged\n").unwrap();
+    stage_all(path).unwrap();
+    fs::write(path.join("file"), b"unstaged\n").unwrap();
+    fs::write(path.join(".git/info/exclude"), b"ignored\n").unwrap();
+    fs::write(path.join("ignored"), b"keep\n").unwrap();
+    let protected = || {
+        [
+            ".git/index",
+            ".git/config",
+            ".git/HEAD",
+            ".git/logs/HEAD",
+            ".git/logs/refs/heads/dev",
+            "file",
+            "ignored",
+        ]
+        .map(|name| fs::read(path.join(name)).unwrap())
+    };
+    let before = protected();
+    fast_forward_local_branch(path, "main", &original, "dev", &head).unwrap();
+    assert_eq!(protected(), before);
+    assert_eq!(repo.oid(), head);
+    assert_eq!(fixture_ref(&repo, "refs/heads/main"), Some(head));
+    assert_eq!(fixture_ref(&repo, "refs/tags/main"), Some(original.clone()));
+    assert_eq!(
+        git_output(&repo, &["rev-parse", "refs/heads/main@{1}"]),
+        original
+    );
+    assert!(git_output(&repo, &["reflog", "-1", "refs/heads/main"]).contains("fast-forward"));
+}
+
+#[test]
+fn fast_forward_local_branch_rejects_moved_tips_aliases_and_same_oid_checkout_changes() {
+    let (repo, original, head) = fast_forward_fixture();
+    let path = &repo.0;
+    let refused = || {
+        let before = git_output(&repo, &["show-ref"]);
+        let checkout = fs::read(path.join(".git/HEAD")).unwrap();
+        assert!(fast_forward_local_branch(path, "main", &original, "dev", &head).is_err());
+        assert_eq!(git_output(&repo, &["show-ref"]), before);
+        assert_eq!(fs::read(path.join(".git/HEAD")).unwrap(), checkout);
+    };
+    create_branch(path, "sibling").unwrap();
+    refused();
+    run_mutation(path, &["switch", "--detach", &head], "detach HEAD").unwrap();
+    refused();
+    checkout_branch(path, "dev").unwrap();
+    run_mutation(path, &["branch", "-f", "main", &head], "move target").unwrap();
+    refused();
+    run_mutation(path, &["branch", "-f", "main", &original], "restore target").unwrap();
+    run_mutation(
+        path,
+        &["commit", "--allow-empty", "-m", "New tip"],
+        "move source",
+    )
+    .unwrap();
+    refused();
+    run_mutation(
+        path,
+        &["update-ref", "refs/heads/dev", &head],
+        "restore source",
+    )
+    .unwrap();
+    create_branch_reference(path, "alias", &original).unwrap();
+    run_mutation(
+        path,
+        &["symbolic-ref", "refs/heads/main", "refs/heads/alias"],
+        "redirect target",
+    )
+    .unwrap();
+    refused();
+    assert_eq!(
+        git_output(&repo, &["symbolic-ref", "refs/heads/main"]),
+        "refs/heads/alias"
+    );
+}
+
+#[test]
+fn fast_forward_local_branch_refuses_divergence_even_with_rewritten_ancestry() {
+    let (repo, _, head) = fast_forward_fixture();
+    let path = &repo.0;
+    checkout_branch(path, "main").unwrap();
+    run_mutation(
+        path,
+        &["commit", "--allow-empty", "-m", "Diverged"],
+        "move main",
+    )
+    .unwrap();
+    let target = repo.oid();
+    checkout_branch(path, "dev").unwrap();
+    let reject = || {
+        let error = fast_forward_local_branch(path, "main", &target, "dev", &head).unwrap_err();
+        assert_eq!(
+            fixture_ref(&repo, "refs/heads/main").as_ref(),
+            Some(&target)
+        );
+        error.kind
+    };
+    assert_eq!(reject(), "notFastForward");
+    run_mutation(
+        path,
+        &["replace", "--graft", &head, &target],
+        "alter ancestry",
+    )
+    .unwrap();
+    assert!(
+        run_git(path, &["merge-base", "--is-ancestor", &target, &head])
+            .unwrap()
+            .status
+            .success()
+    );
+    assert_eq!(reject(), "notFastForward");
+    fs::write(path.join(".git/info/grafts"), format!("{head} {target}\n")).unwrap();
+    assert_eq!(reject(), "graftedHistory");
+}
+
+#[test]
+fn fast_forward_local_branch_respects_checked_out_and_detached_worktree_reservations() {
+    let (repo, original, head) = fast_forward_fixture();
+    let path = &repo.0;
+    let linked = path.join(".git/occupied-worktree");
+    run_mutation(
+        path,
+        &["worktree", "add", linked.to_str().unwrap(), "main"],
+        "prepare linked checkout",
+    )
+    .unwrap();
+    let reject = || {
+        let error = fast_forward_local_branch(path, "main", &original, "dev", &head).unwrap_err();
+        assert_eq!(error.kind, "branchInAnotherWorktree");
+        assert_eq!(
+            fixture_ref(&repo, "refs/heads/main").as_ref(),
+            Some(&original)
+        );
+        assert_eq!(fs::read(linked.join("file")).unwrap(), b"base\n");
+    };
+    reject();
+    run_mutation(&linked, &["switch", "--detach"], "detach linked checkout").unwrap();
+    let directory = operation_storage::git_entry(&linked, "BISECT_START").unwrap();
+    fs::write(&directory, "main\n").unwrap();
+    reject();
+    fs::remove_file(&directory).unwrap();
+    let rebase = directory.with_file_name("rebase-merge");
+    fs::create_dir(&rebase).unwrap();
+    fs::write(rebase.join("head-name"), "refs/heads/main\n").unwrap();
+    reject();
+    fs::write(rebase.join("head-name"), "refs/heads/another\n").unwrap();
+    fs::write(
+        rebase.join("update-refs"),
+        format!("refs/heads/main\n{original}\n{head}\n"),
+    )
+    .unwrap();
+    reject();
+    fs::remove_file(rebase.join("update-refs")).unwrap();
+    fast_forward_local_branch(path, "main", &original, "dev", &head).unwrap();
+    assert_eq!(fixture_ref(&repo, "refs/heads/main"), Some(head));
+}

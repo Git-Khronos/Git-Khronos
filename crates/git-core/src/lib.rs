@@ -13,6 +13,8 @@ use std::thread;
 use std::time::Duration;
 
 mod fetch_refspec_scope;
+mod local_fast_forward;
+pub use local_fast_forward::fast_forward_local_branch;
 mod push_destination;
 pub use push_destination::{PushDestinationReview, review_push_destination};
 

@@ -86,6 +86,7 @@ test('fast-forwards the checked-out branch from a branch tip commit menu', async
   await commit.click({ button: 'right' });
   const commitMenu = page.getByRole('menu', { name: /^Actions for commit / });
   await expect(commitMenu.getByRole('menuitem').nth(1)).toHaveAccessibleName(action.name);
+  await expect(commitMenu.getByRole('menuitem', { name: 'Fast-forward release to main', exact: true })).toHaveCount(0);
   await commitMenu.getByRole('menuitem', action).press('Enter');
   await expect.poll(() => calls(page, 'integrate_branch')).toEqual([
     {

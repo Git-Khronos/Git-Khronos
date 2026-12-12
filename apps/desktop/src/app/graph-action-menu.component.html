@@ -161,12 +161,22 @@
       } @else if (menu.kind === 'branch') {
         <button type="button" role="menuitem" [disabled]="view.git.busy() || !view.git.repository()?.headOid" (click)="view.previewContextMerge()"><span><gk-icon name="merge" [size]="13" /></span>Preview merge conflicts…</button>
         <div class="context-divider"></div>
+        @if (menu.integration; as integration) {
+          @let pair = integration.review;
+          <button type="button" role="menuitem"
+            [disabled]="view.git.busy() || !view.contextBranchAvailable() || pair.sourceOid === pair.targetOid"
+            [title]="pair.sourceOid === pair.targetOid ? 'Already at the same commit' : !view.contextBranchAvailable() ? 'Branch is checked out in a worktree' : 'Move only this local branch. Stay on ' + pair.target"
+            (click)="view.advanceContextBranch(menu)">
+            <span><gk-icon name="merge" [size]="13" /></span>
+            <span class="branch-action-label">Fast-forward {{ pair.source }} to {{ pair.target }}</span>
+          </button>
+        }
         @if (menu.publish; as source) {
           @for (remote of source.remotes; track remote.name) {
             @let destination = remote.name + '/' + source.branch;
             <button type="button" role="menuitem" [disabled]="view.git.busy()" (click)="view.pushContextBranch(menu, remote.name)">
               <span><gk-icon name="push" [size]="13" /></span>
-              <span class="branch-push-target">Push to {{ destination }}
+              <span class="branch-action-label">Push to {{ destination }}
                 @if (source.upstream !== destination) { <small>{{ source.upstream ? 'Change upstream from ' + source.upstream : 'Set upstream' }}</small> }
               </span>
             </button>
@@ -177,7 +187,7 @@
         @if (view.contextBranchUpstream(menu.label)) {
           <button type="button" role="menuitem" [disabled]="view.git.busy()" (click)="view.unsetContextBranchUpstream()"><span><gk-icon name="x" [size]="13" /></span>Unset upstream <small>{{ view.contextBranchUpstream(menu.label) }}</small></button>
         }
-        <button type="button" role="menuitem" [disabled]="!view.canCreateContextWorktree()" (click)="view.openContextWorktreeDialog()"><span><gk-icon name="folder-git" [size]="13" /></span>Create worktree</button>
+        <button type="button" role="menuitem" [disabled]="!view.contextBranchAvailable()" (click)="view.openContextWorktreeDialog()"><span><gk-icon name="folder-git" [size]="13" /></span>Create worktree</button>
         <div class="context-divider"></div>
         <div class="context-section-label" aria-hidden="true">Graph visibility</div>
         <button type="button" role="menuitem" (click)="view.toggleContextBranchFilter(menu, false)"><span><gk-icon [name]="view.isBranchHidden(view.contextBranchFilterRef(menu)) ? 'eye' : 'eye-off'" [size]="13" /></span>{{ view.isBranchHidden(view.contextBranchFilterRef(menu)) ? 'Show' : 'Hide' }} in graph</button>

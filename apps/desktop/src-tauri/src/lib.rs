@@ -1990,6 +1990,28 @@ fn create_branch_reference(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
+async fn fast_forward_local_branch(
+    repo_id: String,
+    branch: String,
+    expected_branch_oid: String,
+    current_branch: String,
+    expected_head_oid: String,
+    app: AppHandle,
+) -> Result<RepositorySnapshot, AppError> {
+    mutate_and_refresh_background(repo_id, app, move |path| {
+        git_khronos_git_core::fast_forward_local_branch(
+            path,
+            &branch,
+            &expected_branch_oid,
+            &current_branch,
+            &expected_head_oid,
+        )
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
 fn create_worktree(
     repo_id: String,
     parent_path: String,
@@ -6057,6 +6079,7 @@ macro_rules! desktop_commands {
             create_branch,
             create_branch_at,
             create_branch_reference,
+            fast_forward_local_branch,
             create_worktree,
             create_worktree_for_branch,
             set_worktree_locked,

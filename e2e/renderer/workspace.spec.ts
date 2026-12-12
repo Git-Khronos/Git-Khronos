@@ -7343,7 +7343,9 @@ test('compares local and remote branch tips with the working directory', async (
   const remoteBranch = page.locator('#reference-section-local').getByLabel('Remote branch origin/main', { exact: true });
   await remoteBranch.click({ button: 'right' });
   menu = page.getByRole('menu').filter({ hasText: 'origin/main' });
+  await expect(menu.getByRole('menuitem', { name: 'Compare with working directory' })).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: /^Push to / })).toHaveCount(0);
+  await expect(menu.getByRole('menuitem', { name: /^Fast-forward origin\/main to main/ })).toHaveCount(0);
   await menu.getByRole('menuitem', { name: 'Compare with working directory' }).click();
   await expect(panel.getByLabel('Selected commit range')).toContainText('Merge feature/partial-staging');
   await expect(page.locator('.commit-row.range-selected')).toHaveCount(2);

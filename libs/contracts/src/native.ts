@@ -938,6 +938,7 @@ export const sync_checkout_remote_branch: (args: { repoId: string; name: string;
 export const create_branch: (args: { repoId: string; name: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("create_branch");
 export const create_branch_at: (args: { repoId: string; name: string; oid: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("create_branch_at");
 export const create_branch_reference: (args: { repoId: string; name: string; oid: string; review?: IssueBranchReview | null }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("create_branch_reference");
+export const fast_forward_local_branch: (args: { repoId: string; branch: string; expectedBranchOid: string; currentBranch: string; expectedHeadOid: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("fast_forward_local_branch");
 export const create_worktree: (args: { repoId: string; parentPath: string; folder: string; branch: string; base: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("create_worktree");
 export const create_worktree_for_branch: (args: { repoId: string; parentPath: string; folder: string; branch: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("create_worktree_for_branch");
 export const set_worktree_locked: (args: { repoId: string; path: string; locked: boolean; reason?: string | null }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("set_worktree_locked");
@@ -1297,6 +1298,7 @@ export type CommandMap = DeferredHostingCommandMap & {
   create_branch: typeof create_branch;
   create_branch_at: typeof create_branch_at;
   create_branch_reference: typeof create_branch_reference;
+  fast_forward_local_branch: typeof fast_forward_local_branch;
   create_worktree: typeof create_worktree;
   create_worktree_for_branch: typeof create_worktree_for_branch;
   set_worktree_locked: typeof set_worktree_locked;
