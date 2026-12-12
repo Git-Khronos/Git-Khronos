@@ -5264,6 +5264,16 @@ notices. The result does not resolve vendored provenance, prove public
 availability or qualify a release. Workflow snapshot, replay and digests:
 `target/local-review/notice-inventory-8-5g9E3c/`.
 
+The toolchain check now compares against an independent inventory, not
+just the digests inside the catalog. All 13 files from Rust 1.100.1
+matched the retained Jammy catalog and both local archives
+(`99a4945c…` and `9f113d67…`). The latter contained 835 registry notices;
+the same historical source scan covered all 463 Cargo and 24 npm
+identities. A fixture with a deleted library notice, rebuilt package
+and matching new receipt failed the independent check. This does not
+resolve linkage or third-party attribution. Digests and replay:
+`target/local-review/toolchain-pins-8-gaYBYW/`.
+
 #### Faster-hex encode provenance remains unresolved
 
 The same local replay has a nonzero linker entry for

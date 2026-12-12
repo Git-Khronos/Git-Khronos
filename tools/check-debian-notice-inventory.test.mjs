@@ -11,7 +11,10 @@ import { checkDebianNoticeInventory, reconcileNotices } from './check-debian-not
 const version = '0.2.0';
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const digest = bytes => ({ bytes: String(bytes.length), sha256: sha256(bytes) });
-const counts = { rustPackages: 1, rustNotices: 1, toolchainNotices: 1, frontendPackages: 2 };
+const counts = { rustPackages: 1, rustNotices: 1, toolchainNotices: 2, frontendPackages: 2 };
+
+const pins = { release: '1.2.3', commit: 'a'.repeat(40),
+  files: { 'COPYRIGHT-library.html': sha256('library'), 'licenses/MIT.txt': sha256('terms') } };
 
 function fixture() {
   const source = {
@@ -29,7 +32,15 @@ function fixture() {
     schemaVersion: 1, rootPackage: 'git-khronos-desktop', target: 'x86_64-unknown-linux-gnu',
     packages: [{ name: 'sample', version: '1.0.0+build', notices,
       source: 'https://static.crates.io/crates/sample/sample-1.0.0+build.crate' }],
-    toolchain: { notices: structuredClone(notices) },
+    toolchain: {
+      release: pins.release, commit: pins.commit,
+      sourceArchive: 'https://static.rust-lang.org/dist/rustc-1.2.3-src.tar.xz',
+      sourceTree: 'https://github.com/rust-lang/rust/tree/' + pins.commit + '/library',
+      notices: [
+        { file: 'licenses/MIT.txt', text: 'terms', sha256: sha256('terms') },
+        { file: 'COPYRIGHT-library.html', text: 'library', sha256: sha256('library') },
+      ],
+    },
   };
   const frontend = [
     'Package: @tauri-apps/api', 'Package: tslib', '',
@@ -38,7 +49,7 @@ function fixture() {
     'Known vendored inputs (parent package identity; not a standalone npm version):',
     '- @tauri-apps/api@2.0.0/external/tslib/tslib.es6.js SHA-256 ' + '1'.repeat(64), '',
   ].join('\n');
-  return { source, rust, frontend, check: (text = frontend) => reconcileNotices(source, version, rust, text) };
+  return { source, rust, frontend, check: (text = frontend) => reconcileNotices(source, version, rust, text, pins) };
 }
 
 test('covers exact emitted versions without inferring vendored versions or rejecting source-only components', () => {
@@ -76,6 +87,36 @@ test('rejects missing roots, duplicate entries and corrupt registry or toolchain
   assert.throws(() => check(), /catalog/);
 });
 
+test('requires a complete distribution even when the remaining toolchain hashes are valid', () => {
+  for (const change of [
+    t => t.notices.pop(),
+    t => t.notices[0].file = 'licenses/another.txt',
+    t => Object.assign(t.notices[0], { text: 'different', sha256: sha256('different') }),
+    t => t.notices.push({ file: 'extra', text: 'extra', sha256: sha256('extra') }),
+  ]) {
+    const { rust, check } = fixture();
+    change(rust.toolchain);
+    assert.throws(() => check(), /pinned distribution/);
+  }
+  for (const key of ['release', 'commit', 'sourceArchive', 'sourceTree']) {
+    const { rust, check } = fixture();
+    rust.toolchain[key] += 'x';
+    assert.throws(() => check(), /source identity/);
+  }
+});
+
+test('release notice pins follow the repository compiler and include the library terms', () => {
+  const actual = JSON.parse(readFileSync(new URL('./rust-toolchain-notice-pins.json', import.meta.url)));
+  const toml = readFileSync(new URL('../rust-toolchain.toml', import.meta.url), 'utf8');
+  assert.equal(actual.release, /^channel = "([^"]+)"$/m.exec(toml)?.[1]);
+  assert.match(actual.commit, /^[a-f0-9]{40}$/);
+  for (const file of ['COPYRIGHT-library.html', 'licenses/Apache-2.0.txt', 'licenses/MIT.txt']) {
+    assert.match(actual.files[file], /^[a-f0-9]{64}$/);
+  }
+  const { source, rust, frontend } = fixture();
+  assert.throws(() => reconcileNotices(source, version, rust, frontend), /source identity/);
+});
+
 test('rejects name-only legacy notices, unaccounted packages and unknown vendored parents', () => {
   const { check, frontend } = fixture();
   assert.throws(() => check('Package: tslib\n'), /versioned/);
@@ -108,7 +149,7 @@ test('reads exact archive members and rejects a substituted archive or stale not
     writeFileSync(inventory, JSON.stringify(source));
     const verify = () => {
       writeFileSync(receipt, JSON.stringify({ version: 1, outputs }));
-      return checkDebianNoticeInventory(deb, receipt, inventory);
+      return checkDebianNoticeInventory(deb, receipt, inventory, pins);
     };
     assert.deepEqual(await verify(), { ...counts, archiveSha256: outputs.package.sha256,
       sourceInventorySha256: sha256(readFileSync(inventory)) });
@@ -118,4 +159,13 @@ test('reads exact archive members and rejects a substituted archive or stale not
       await assert.rejects(verify(), /build receipt/);
       record.sha256 = expected;
     }
+    // An internally consistent rebuild and fresh receipt cannot establish
+    // that the catalog contains all notices from the compiler distribution.
+    rust.toolchain.notices.pop();
+    const incomplete = gzipSync(JSON.stringify(rust));
+    writeFileSync(join(docs, 'rust-dependency-notices.json.gz'), incomplete);
+    execFileSync('dpkg-deb', ['--build', payload, deb]);
+    outputs.package = digest(readFileSync(deb));
+    outputs.rustNotices = digest(incomplete);
+    await assert.rejects(verify(), /pinned distribution/);
   });

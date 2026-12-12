@@ -20,6 +20,26 @@ function verifyTexts(notices) {
   return files.size;
 }
 
+// Keep the reference independent of both the archive and its build receipt.
+// Offline review must not use the reviewer's currently active Rust installation.
+const toolchainPins = JSON.parse(readFileSync(new URL('./rust-toolchain-notice-pins.json', import.meta.url), 'utf8'));
+
+function verifyToolchain(toolchain, pins) {
+  const count = verifyTexts(toolchain?.notices);
+  const { release, commit, files } = pins;
+  if (toolchain.release !== release || toolchain.commit !== commit
+      || toolchain.sourceArchive !== `https://static.rust-lang.org/dist/rustc-${release}-src.tar.xz`
+      || toolchain.sourceTree !== `https://github.com/rust-lang/rust/tree/${commit}/library`) {
+    throw new Error('Rust toolchain source identity differs from the release pin');
+  }
+  // verifyTexts has already rejected repeated paths and recomputed every hash.
+  if (count !== Object.keys(files).length
+      || toolchain.notices.some(({ file, sha256 }) => !Object.hasOwn(files, file) || files[file] !== sha256)) {
+    throw new Error('Rust toolchain notices differ from the pinned distribution');
+  }
+  return count;
+}
+
 function frontendIdentities(text) {
   const sections = text.split('\nFrontend package identities from the production build output metadata:\n');
   if (sections.length !== 2) throw new Error('Expected one versioned frontend inventory');
@@ -48,7 +68,7 @@ function frontendIdentities(text) {
 
 // A one-way coverage check. The source scan may also include dev-only packages
 // and other versions; a conservative Cargo notice is not evidence of linkage.
-export function reconcileNotices(source, version, rust, frontend) {
+export function reconcileNotices(source, version, rust, frontend, pins = toolchainPins) {
   const root = source?.metadata?.component;
   if (source?.bomFormat !== 'CycloneDX' || root?.name !== 'Git Khronos source dependencies'
       || root.type !== 'file' || root.version !== version || !Array.isArray(source.components)) {
@@ -77,7 +97,7 @@ export function reconcileNotices(source, version, rust, frontend) {
     crates.add(identity);
     rustNotices += verifyTexts(notices);
   }
-  const toolchainNotices = verifyTexts(rust.toolchain?.notices);
+  const toolchainNotices = verifyToolchain(rust.toolchain, pins);
   const npm = frontendIdentities(frontend);
   for (const [prefix, identities] of [['pkg:cargo/', crates], ['pkg:npm/', npm]]) {
     for (const identity of identities) {
@@ -112,7 +132,7 @@ async function checkArchive(path, record) {
   return digest;
 }
 
-export async function checkDebianNoticeInventory(archive, receiptPath, sourcePath) {
+export async function checkDebianNoticeInventory(archive, receiptPath, sourcePath, pins = toolchainPins) {
   const receipt = JSON.parse(utf8.decode(boundedFile(receiptPath, MiB)));
   const sourceBytes = boundedFile(sourcePath, 64 * MiB);
   const source = JSON.parse(utf8.decode(sourceBytes));
@@ -129,7 +149,7 @@ export async function checkDebianNoticeInventory(archive, receiptPath, sourcePat
   }
   const rust = JSON.parse(payload('rust-dependency-notices.json.gz', receipt.outputs.rustNotices, 64 * MiB));
   const frontend = payload('frontend-dependency-notices.txt.gz', receipt.outputs.frontendNotices, 2 * MiB);
-  const coverage = reconcileNotices(source, version, rust, frontend);
+  const coverage = reconcileNotices(source, version, rust, frontend, pins);
   await checkArchive(archive, receipt.outputs.package);
   return { archiveSha256, sourceInventorySha256: sha256(sourceBytes), ...coverage };
 }

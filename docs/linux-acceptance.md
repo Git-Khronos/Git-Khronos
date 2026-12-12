@@ -4032,6 +4032,16 @@ notice text hashes; it does not treat the toolchain or an embedded frontend
 helper as another registry package. Retain the output digests and counts
 alongside the separate linkage and source-availability review for #8.
 
+For the toolchain, the checker additionally requires the exact file set,
+hashes, compiler release, commit and corresponding source URLs recorded
+or derived from `tools/rust-toolchain-notice-pins.json`. Use the checker
+and pins from the candidate's source revision. When updating
+`rust-toolchain.toml`, independently verify the new compiler distribution,
+compare `rustc -vV` with its release identity and review the SHA-256 of
+`COPYRIGHT-library.html` and every companion text under
+`$(rustc --print sysroot)/share/doc/rust/licenses/`. Update the pins
+from those distribution files, not from the package under review.
+
 The separate `desktop:test-ssh` target requires `/usr/sbin/sshd`, or an absolute
 `GIT_KHRONOS_SSHD` path to an already available OpenSSH server. A private extracted
 package prefix is supported: keep `usr/lib/openssh/sshd-session` and `sshd-auth`
