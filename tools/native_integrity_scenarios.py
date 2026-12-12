@@ -197,3 +197,44 @@ def cancelled_integrity_ui(driver, fixtures, report):
             "native-integrity-ui-cancels-held-fsck-without-presenting-partial-success-or-mutating-repository")
     finally:
         (gate / "hold").unlink(missing_ok=True)
+
+
+def promised_integrity_ui(driver, fixtures, report):
+    """An absent promised blob is neither a failed fsck nor proof of health."""
+    from hashlib import sha256
+    from native_worktree_scenarios import checkout_footprint
+
+    origin = fixtures.repository("integrity-source", commits=2)
+    fixtures.git(origin, "config", "uploadpack.allowFilter", "true")
+    partial = fixtures.root / "integrity-partial"
+    fixtures.git(origin, "clone", "--filter=blob:none", origin.as_uri(), str(partial))
+    blob = fixtures.git(origin, "rev-parse", "HEAD~1:fixture.txt")
+    assert fixtures.git(partial, "config", "remote.origin.promisor") == "true"
+    receipt = fixtures.root / "unexpected-upload-pack"
+    helper = fixtures.root / "integrity-upload-pack"
+    helper.write_text("#!/bin/sh\ntouch " + shlex.quote(str(receipt)) + "\nexit 1\n")
+    helper.chmod(0o700)
+    fixtures.git(partial, "config", "remote.origin.uploadpack", str(helper))
+    origin.rename(fixtures.root / "offline-integrity-source")
+
+    def snapshot():
+        objects = fixtures.git(partial, "rev-list", "--objects", "HEAD", "--missing=print")
+        assert [line for line in objects.splitlines() if line.startswith("?")] == ["?" + blob]
+        assert not receipt.exists()
+        assert not (partial / ".git/lost-found").exists()
+        return (checkout_footprint(fixtures, partial),
+                {str(path.relative_to(partial)): sha256(path.read_bytes()).hexdigest()
+                 for path in (partial / ".git/objects").rglob("*") if path.is_file()})
+
+    before = snapshot()
+    open_ui(driver, partial)
+    driver.click_visible('[aria-label="Preferences"]')
+    driver.activate_visible_by_key("#preferences-tab-git")
+    driver.click_scrolled_text("gk-integrity-panel button", "Inspect integrity", wait_for_ready=True)
+    alert = driver.wait("""return document.querySelector('gk-integrity-panel [role=alert]')?.innerText""")
+    assert "Partial-clone or promisor configuration" in alert, alert
+    assert driver.script("""return !document.querySelector('gk-integrity-panel pre, gk-integrity-panel [role=status]')""")
+    assert snapshot() == before
+    report["promisedIntegrity"] = {"unavailableBlob": blob, "scopeRefusal": alert,
+                                   "objectFilesUnchanged": len(before[1])}
+    report["scenarios"].append("native-integrity-promised-blob-refuses-full-check-without-transfer-or-findings")

@@ -3138,7 +3138,9 @@ def main():
                     cancelled_integrity_ui,
                     damaged_integrity_ui,
                     healthy_integrity_maintenance_ui,
+                    promised_integrity_ui,
                 )
+                promised_integrity_ui(driver, fixtures, report)
                 damaged_integrity_ui(driver, fixtures, report)
                 healthy_integrity_maintenance_ui(driver, fixtures, report)
                 cancelled_integrity_ui(driver, fixtures, report)

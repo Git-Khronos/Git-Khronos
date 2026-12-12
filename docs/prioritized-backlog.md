@@ -1029,6 +1029,8 @@ Corrupt loose objects have packaged evidence; promised objects in partial clones
 
 **Acceptance:** Compare expected missing objects with genuine corruption and cancellation in real Git fixtures. The result must not mislabel either state or change repository contents.
 
+**Verified:** Packaged `integrity-ui` distinguished the offline promisor scope refusal from actual loose-object damage and cancellation, without fetching or repairing objects.
+
 **Evidence:** [git-feature-parity.md · G27](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L278) · **Dependencies:** None.
 
 ### GK-B083

@@ -7436,3 +7436,14 @@ missing, an explicit launch must name the unavailable profile and report
 ENOENT, without a fallback tab. Restoring only the executable and choosing
 Try again must launch in the same checkout. The report retains the process
 transitions and recorder observations. No user's terminal profiles are used.
+
+### Integrity in a partial clone
+
+The packaged `integrity-ui` suite also checks a real filtered file-transport
+clone with one missing historical blob. Its origin is taken offline and an
+owned upload-pack recorder detects transfer attempts. Inspect integrity must
+explain the unsupported scope, without a passing report or corruption finding.
+The missing object set, object-file hashes, checkout, references, index and
+configuration must stay unchanged. Separate controls cover a genuinely
+damaged loose object and cancellation of a held check. This does not certify
+the integrity of partial clones or change the full-check scope.
