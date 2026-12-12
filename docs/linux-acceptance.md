@@ -4480,6 +4480,27 @@ private key, passphrase and terminal transcript were not retained.
 Evidence and receipts:
 `target/local-review/canceled-signing-46-xxt2oU/`.
 
+### Merge-parent cherry-pick and revert
+
+For [#47](https://github.com/Git-Khronos/Git-Khronos/issues/47),
+`desktop:native-mainline-replay` exercised both parent choices for
+cherry-pick and revert in packaged WebKitGTK. Neither action preselected
+a parent. Eight clean/conflict scenarios compared the resulting commit trees,
+exact conflict stage objects and bytes, and restored state after Abort
+with independent stock Git checkouts.
+
+Four refusal scenarios verified unchanged refs, index, config, and working
+files: each operation refused unrelated staged work and also refused a
+reviewed merge commit whose object disappeared before confirmation. No
+sequencer started and no recovery ref was written on refusal.
+
+All 12 scenarios passed with the extracted Debian archive from `a8baddcf`
+(SHA-256 `e7f6b09ed1cbdfaf4b96a5904f0032fd04465730a82cefeca62951cf472b4229`)
+on private Xvfb. No product change was needed. Eight focused Rust tests and
+11 renderer tests also passed. The archive, source/build receipts, oracle
+output and package reports are under
+`target/local-review/merge-mainline-47-sEUPGq/`.
+
 `desktop:native-empty-commit` verifies that an unchanged-tree commit stays
 disabled until the user enables the explicit commit policy, then records an
 empty commit without staging pre-existing unstaged edits. It checks the original

@@ -615,7 +615,7 @@ These Git writes require a distinct parent choice; browsing first-parent diffs a
 
 **Acceptance:** Verify each selected parent against native Git with conflicting and clean cases, refuse stale commit selection, and preserve unrelated staged work.
 
-**Evidence:** [git-feature-parity.md · G16](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L267) · **Dependencies:** None.
+**Evidence:** [Packaged merge-parent cherry-pick and revert](linux-acceptance.md#merge-parent-cherry-pick-and-revert) · **Dependencies:** None.
 
 ### GK-B046
 
