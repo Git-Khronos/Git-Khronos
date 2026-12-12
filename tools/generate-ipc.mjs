@@ -9,6 +9,7 @@ import ts from 'typescript';
 const deferredHosting = new Set([
   'discard_gitlab_fork_remote',
   'execute_gitlab_fork_remote',
+  'load_ci_job_log',
   'load_hosted_filtered_pull_page',
   'load_hosted_pull_templates',
   'prepare_gitlab_fork_remote',

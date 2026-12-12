@@ -10,6 +10,7 @@ function __bindOptionalCommand__<Args extends Record<string, unknown>, R>(comman
   return (args: Args | Record<string, never> = {}) => TAURI_INVOKE<R>(command, args);
 }
 
+export const load_ci_job_log: DeferredHostingCommandMap["load_ci_job_log"] = /* @__PURE__ */ __bindCommand__("load_ci_job_log");
 export const load_hosted_filtered_pull_page: DeferredHostingCommandMap["load_hosted_filtered_pull_page"] = /* @__PURE__ */ __bindCommand__("load_hosted_filtered_pull_page");
 export const load_hosted_pull_templates: DeferredHostingCommandMap["load_hosted_pull_templates"] = /* @__PURE__ */ __bindCommand__("load_hosted_pull_templates");
 export const prepare_gitlab_fork_remote: DeferredHostingCommandMap["prepare_gitlab_fork_remote"] = /* @__PURE__ */ __bindCommand__("prepare_gitlab_fork_remote");

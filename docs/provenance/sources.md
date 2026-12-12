@@ -2699,3 +2699,15 @@ Git's [update-ref documentation](https://git-scm.com/docs/git-update-ref)
 defines the create-only reference transaction and old-object verification.
 The application independently scopes the local action to the reviewed issue,
 remote, checkout and local base. No external implementation was copied.
+
+
+## GitHub Actions job log preview
+
+- [GitHub REST workflow jobs](https://docs.github.com/en/rest/actions/workflow-jobs):
+  attempt-specific membership, Actions read access, and the short-lived
+  plain-text log download response.
+- [GitHub-hosted runner communication requirements](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#communication-requirements-for-github-hosted-runners):
+  documented log service and blob storage HTTPS hosts.
+
+Used for wire behavior and destination constraints. No code or implementation
+material copied.

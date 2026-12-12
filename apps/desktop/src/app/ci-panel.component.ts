@@ -3,6 +3,19 @@ import { CiProviderPickerComponent, unavailableCiProviders } from './ci-provider
 import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { ipc, type CiProviderId, type CiProviderInfo, type CiRun, type CiRunsPage, type CiJob, type CiRunDetails } from '@git-khronos/contracts';
 import { GitKhronosService } from './git-khronos.service';
+import { load_ci_job_log } from '@git-khronos/contracts/deferred-hosting';
+import type { CiJobLogPreview } from '@git-khronos/contracts';
+import { CancellableOperation } from './cancellable-operation';
+
+interface JobLogTarget {
+  owner: string;
+  repoId: string;
+  remote: string;
+  detail: CiRunDetails;
+  job: CiJob;
+  opener: HTMLButtonElement;
+}
+
 
 const GITHUB_REMOTE = /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)/;
 
@@ -38,7 +51,7 @@ const GITHUB_REMOTE = /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@gi
           <gk-hosted-pager label="workflow jobs" [page]="detail.page" [more]="detail.nextPage !== null" [disabled]="busy() || git.busy()" (pageChange)="loadJobs($event)" />
           @if (!failedCount(detail)) { <p>No failed jobs on this page. This does not establish that the run passed.</p> }
           @for (job of detail.jobs; track job.id) {
-            <article><h4>{{ job.name || 'Unnamed job' }} · {{ label(job.status, job.conclusion) }}</h4>
+            <article [attr.data-ci-job]="job.id"><h4>{{ job.name || 'Unnamed job' }} · {{ label(job.status, job.conclusion) }}</h4>
               @if (isFailed(job)) {
                 @if (failedSteps(job).length) { <ul aria-label="Failed steps">@for (step of failedSteps(job); track step.number) { <li>Step {{ step.number }}: {{ step.name || 'Unnamed step' }} · {{ label(step.status, step.conclusion) }}</li> }</ul> }
                 @else if (job.hasStepData && !job.stepsTruncated) { <p>GitHub did not report a failed step.</p> }
@@ -48,6 +61,30 @@ const GITHUB_REMOTE = /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@gi
                 <details><summary>{{ job.steps.length }} steps</summary><ol>@for (step of job.steps; track step.number) { <li>{{ step.name || 'Unnamed step' }} · {{ label(step.status, step.conclusion) }}</li> }</ol>@if (job.stepsTruncated) { <p>Only the first steps are shown. Open the job on GitHub for all of them.</p> }</details>
               } @else { <p>No step data was reported for this job.</p> }
               @if (job.url) { <button type="button" [disabled]="git.busy()" (click)="openLink(job.url)">Open job log on GitHub</button> }
+              @if (job.status === 'completed') {
+                <button #logOpener type="button" [disabled]="busy() || git.busy()" [attr.aria-expanded]="shownLog()?.target?.job === job"
+                  (click)="toggleJobLog(detail, job, logOpener)">Read job log</button>
+              }
+              @if (shownLog(); as log) {
+                @if (log.target.job === job) {
+                  <section aria-label="Selected job log" [attr.aria-busy]="!!log.pending">
+                    <h4>Job {{ job.id }} · attempt {{ detail.runAttempt }}</h4>
+                    <p>Bounded plain-text preview. Full logs remain on GitHub.</p>
+                    <button type="button" (click)="closeJobLog()">{{ log.pending ? 'Cancel and close log' : 'Close log' }}</button>
+                    @if (log.pending) { <p role="status">Reading the selected job log…</p> }
+                    @if (log.error) {
+                      <p role="alert">{{ log.error }}</p>
+                      <button type="button" [disabled]="busy() || git.busy()" (click)="showJobLog(detail, job, log.target.opener)">Retry job log</button>
+                    }
+                    @if (log.preview; as preview) {
+                      @if (preview.truncated) { <p role="status">Only the beginning is shown. Open the job on GitHub for the rest.</p> }
+                      @if (preview.text) { <pre tabindex="0" role="region" aria-label="Job log text">{{ preview.text }}</pre> }
+                      @else { <p>GitHub returned an empty log.</p> }
+                    }
+                  </section>
+                }
+              }
+
             </article>
           } @empty { <p>No jobs on this page of the attempt.</p> }
           @if (detail.mayHaveMore) { <p>More jobs may exist. Use the page controls to continue reading.</p> }
@@ -78,6 +115,8 @@ const GITHUB_REMOTE = /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@gi
     input, select { display: block; box-sizing: border-box; width: 100%; margin-top: 4px; } button, input, select { padding: 7px 10px; min-height: 32px; color: var(--text); background: var(--inspector-row); border: 1px solid var(--inspector-divider); }
     input[type=checkbox] { display: inline-block; width: auto; min-height: 0; }
     button { cursor: pointer; } button:disabled { opacity: .5; cursor: default; } button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    pre { max-height: 45vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
+    pre:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     article, section { border: 1px solid var(--inspector-divider); padding: 14px; margin: 12px 0; border-radius: 5px; } summary { cursor: pointer; padding: 8px 0; } [role=alert] { color: var(--danger); }
   `],
 })
@@ -115,6 +154,11 @@ export class CiPanelComponent implements OnDestroy {
   private readonly ownerToken = computed(() => JSON.stringify([this.key(), this.git.activeRepositoryReadScope()]));
   readonly activeView = computed(() => this.view()?.token === this.ownerToken() ? this.view() : null);
   readonly visibleJobs = computed(() => this.detail()?.token === this.ownerToken() ? this.detail()!.value : null);
+  private readonly jobLog = signal<{ target: JobLogTarget; pending?: CancellableOperation; preview?: CiJobLogPreview; error?: string } | null>(null);
+  protected readonly shownLog = computed(() => {
+    const log = this.jobLog();
+    return log && this.ownsJobLog(log.target) ? log : null;
+  });
   readonly visiblePage = computed(() => this.page()?.key === this.key() ? this.page()!.value : null);
   readonly runs = computed(() => {
     const query = this.query().trim().toLocaleLowerCase();
@@ -138,6 +182,10 @@ export class CiPanelComponent implements OnDestroy {
       untracked(() => this.branchOnly.set(true));
       const start = () => { if (this.destroyed) return; if (this.remote() && !this.git.browserPreview() && !this.git.busy()) void this.load().then(() => { const run = this.launchRun(), entry = run ? this.visiblePage()?.runs.find(item => item.id === run) : null; if (entry && !this.destroyed) this.viewJobs(entry); }); };
       queueMicrotask(() => setTimeout(start));
+    });
+    effect(() => {
+      const current = this.jobLog();
+      if (current && !this.ownsJobLog(current.target)) this.closeJobLog(false);
     });
     effect(() => { this.ownerToken(); this.ownerGeneration++; this.view.set(null); this.detail.set(null); this.detailError.set(''); });
     effect(() => { this.key(); this.error.set(''); if (this.operation) { this.operation.cancelled = true; void ipc.cancel_git_operation({ operationId: this.operation.id }).catch(() => undefined); } });
@@ -178,11 +226,52 @@ export class CiPanelComponent implements OnDestroy {
     this.view.set({ token: this.ownerToken(), runId: run.id, attempt: run.attempt, headOid: run.commitOid, repository: page.repository, runUrl: run.url, page: 1 });
     void this.loadJobs(1, true);
   }
+  private ownsJobLog(target: JobLogTarget): boolean {
+    return !this.destroyed && target.owner === this.ownerToken() && target.repoId === this.git.activeRepositoryId()
+      && target.remote === this.remote() && this.visibleJobs() === target.detail
+      && this.activeView()?.page === target.detail.page && target.detail.jobs.includes(target.job);
+  }
+
+  protected toggleJobLog(detail: CiRunDetails, job: CiJob, opener: HTMLButtonElement): void {
+    if (this.shownLog()?.target.job === job) this.closeJobLog();
+    else void this.showJobLog(detail, job, opener);
+  }
+
+  protected async showJobLog(detail: CiRunDetails, job: CiJob, opener: HTMLButtonElement): Promise<void> {
+    const view = this.activeView(), provider = this.provider(), repoId = this.git.activeRepositoryId();
+    if (!view || provider !== 'githubActions' || !repoId || this.busy() || this.git.busy() || job.status !== 'completed') return;
+    const target = { owner: this.ownerToken(), repoId, remote: this.remote(), detail, job, opener };
+    if (!this.ownsJobLog(target)) return;
+    this.closeJobLog(false);
+    const pending = new CancellableOperation(crypto.randomUUID());
+    const read = { target, pending };
+    this.jobLog.set(read);
+    try {
+      const preview = await load_ci_job_log({
+        repoId, remote: target.remote, provider,
+        selection: { repository: detail.repository, runId: detail.runId, runAttempt: detail.runAttempt, headOid: detail.headOid },
+        page: detail.page, job: job.id, operationId: pending.id,
+      });
+      if (this.jobLog() === read && this.ownsJobLog(target)) this.jobLog.set({ target, preview });
+    } catch (error) {
+      if (this.jobLog() === read && this.ownsJobLog(target)) this.jobLog.set({ target, error: this.git.formatError(error) });
+    } finally { pending.finish(); }
+  }
+
+  protected closeJobLog(restoreFocus = true): void {
+    const state = this.jobLog();
+    if (!state) return;
+    this.jobLog.set(null);
+    if (state.pending) void state.pending.cancel();
+    if (restoreFocus && state.target.opener.isConnected) state.target.opener.focus();
+  }
+
   async loadJobs(pageNumber: number, focus = true): Promise<void> {
     const view = this.activeView(), provider = this.provider();
     if (!view || !provider || this.busy() || this.git.busy()) return;
     const token = view.token, generation = this.ownerGeneration, remote = this.remote();
     const current = () => !this.destroyed && !this.operation?.cancelled && this.ownerGeneration === generation && this.ownerToken() === token && this.view() === this.activeView() && this.view()?.runId === view.runId && this.view()?.attempt === view.attempt && this.view()?.headOid === view.headOid;
+    this.closeJobLog(false);
     this.detailError.set(''); this.view.set({ ...view, page: pageNumber });
     await this.run(async (repoId, id) => {
       const value = await ipc.load_ci_run_details({ repoId, remote, provider, selection: { repository: view.repository, runId: view.runId, runAttempt: view.attempt, headOid: view.headOid }, page: pageNumber, operationId: id });
@@ -190,6 +279,7 @@ export class CiPanelComponent implements OnDestroy {
     }, true);
   }
   closeJobs(): void {
+    this.closeJobLog(false);
     if (this.operation?.detailRequest) { this.operation.cancelled = true; void ipc.cancel_git_operation({ operationId: this.operation.id }).catch(() => undefined); }
     const opener = this.jobsOpener; this.jobsOpener = '';
     this.view.set(null); this.detail.set(null); this.detailError.set('');
@@ -222,5 +312,5 @@ export class CiPanelComponent implements OnDestroy {
     }
     catch { if (!this.destroyed && this.operation === operation) { this.error.set('Cancellation could not be confirmed. Close this panel or wait for the request.'); this.cancelling.set(false); } }
   }
-  ngOnDestroy(): void { this.destroyed = true; if (this.operation) { this.operation.cancelled = true; void ipc.cancel_git_operation({ operationId: this.operation.id }).catch(() => undefined); } }
+  ngOnDestroy(): void { this.destroyed = true; this.closeJobLog(false); if (this.operation) { this.operation.cancelled = true; void ipc.cancel_git_operation({ operationId: this.operation.id }).catch(() => undefined); } }
 }

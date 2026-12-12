@@ -1063,8 +1063,18 @@ stays loaded while detail loads, fails or is cancelled. Detail belongs to the
 active repository visit and the originating remote, run, attempt and head
 commit; a reply for another owner, or one arriving after Back to runs, a new
 visit or cancellation, is discarded. Native code resolves the repository from
-the selected remote and rejects mismatched identifiers; no write, rerun or log
-download is possible from this view.
+the selected remote and rejects mismatched identifiers; no write or rerun is
+possible from this view.
+
+A completed job's explicit log action owns one checkout visit, remote, page,
+run attempt and job row. Native re-reads the exact attempt and job page under
+one credential snapshot before requesting its log. It accepts a single
+documented HTTPS download location, sends no API credentials to that host,
+and rechecks the credential and repository before publishing. The response is
+a bounded inert preview: no terminal formatting, automatic links or stored
+log downloads. Closing, changing pages or leaving the view retires the read.
+Missing, denied and expired responses do not replace the independently
+validated browser handoff.
 
 Cancellation acknowledgement and read completion are separate. The read can
 settle and a replacement can start before the original cancellation returns.

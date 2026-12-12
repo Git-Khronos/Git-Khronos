@@ -103,6 +103,8 @@ mod branch_workflow;
 mod commit_cancellation;
 pub use commit_cancellation::{COMMIT_CANCELLATION_AVAILABLE, commit_with_cancellation};
 mod ci;
+mod ci_job_logs;
+pub use ci_job_logs::{CiJobLogPreview, load_ci_job_log};
 mod git_cancellation;
 mod hosted_pull_filters;
 mod hosted_pull_templates;

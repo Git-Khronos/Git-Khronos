@@ -2595,6 +2595,37 @@ async fn load_ci_run_details(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
+async fn load_ci_job_log(
+    repo_id: String,
+    remote: String,
+    provider: git_khronos_git_core::CiProviderId,
+    selection: git_khronos_git_core::CiRunSelection,
+    page: u32,
+    job: String,
+    operation_id: String,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::CiJobLogPreview, AppError> {
+    let (cancellation, lease) = register_active_operation(&app, operation_id)?;
+    with_repository_background_read(repo_id, app, move |path| {
+        let _lease = lease;
+        match provider {
+            git_khronos_git_core::CiProviderId::GithubActions => {
+                git_khronos_git_core::load_ci_job_log(
+                    path,
+                    &remote,
+                    &selection,
+                    page,
+                    &job,
+                    &cancellation,
+                )
+            }
+        }
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
 async fn load_hosting_page(
     repo_id: String,
     remote: String,
@@ -5924,6 +5955,7 @@ macro_rules! desktop_commands {
             list_ci_providers,
             load_ci_runs,
             load_ci_run_details,
+            load_ci_job_log,
             branch_workflow_commands::load_branch_workflow,
             branch_workflow_commands::prepare_branch_workflow,
             branch_workflow_commands::execute_branch_workflow,

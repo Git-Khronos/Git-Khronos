@@ -2798,6 +2798,17 @@ def hosted_workflow_jobs(driver, fixtures, original_repository, report):
         driver.wait("return document.querySelector('gk-ci-panel [data-workflow-detail]')?.textContent.includes('owned-unit-tests')")
         text = driver.script("return document.querySelector('gk-ci-panel [data-workflow-detail]').textContent")
         assert "attempt 2" in text and "owned-renderer" in text and "Open job log on GitHub" in text
+        # The packaged gh fixture refuses credentials. Verify the app maps
+        # that to a scoped log state without a real GitHub or browser request.
+        selected = 'gk-ci-panel [data-workflow-detail] article[data-ci-job="9002"]'
+        driver.click_scrolled_text(selected + ' button', 'Read job log', wait_for_ready=True)
+        driver.wait("""return document.querySelector('gk-ci-panel [aria-label="Selected job log"] [role=alert]')
+          ?.textContent.includes('No usable GitHub credential is available')""")
+        assert driver.script("""return [...document.querySelectorAll('gk-ci-panel [data-workflow-detail] button')]
+          .some(button => button.textContent.trim() === 'Open job log on GitHub' && !button.disabled)""")
+        assert not driver.script("""return !!document.querySelector('gk-ci-panel [aria-label="Job log text"]')""")
+        driver.click_text('gk-ci-panel [aria-label="Selected job log"] button', 'Close log')
+        report["scenarios"].append("native-hosted-job-log-explicit-credential-refusal-retains-browser-fallback")
         driver.click_text('gk-ci-panel button', 'Back to runs')
         driver.wait("return !document.querySelector('gk-ci-panel [data-workflow-detail]')")
         driver.click_text('gk-workspace-center header button', 'Close')

@@ -893,6 +893,8 @@ Attempt, job and step summaries and browser links exist; embedded bounded log vi
 
 **Evidence:** [git-feature-parity.md · H12](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L431) · **Dependencies:** None.
 
+**Packaged verification:** [GitHub Actions job log preview](linux-acceptance.md#github-actions-job-log-preview).
+
 ### GK-B071
 
 **Measure reproducibility of two clean Debian package builds** · Investigation · P2 · score 19 (impact 3, frequency 3, evidence 2, unblock 2; effort 2/3)

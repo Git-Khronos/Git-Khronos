@@ -4,7 +4,7 @@ use super::*;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
-const LIMIT: usize = 50;
+pub(super) const LIMIT: usize = 50;
 pub(crate) const MAX_CHANGED_FILE_PAGE: u32 = 3000 / LIMIT as u32;
 const OUTPUT_LIMIT: usize = 2 * 1024 * 1024;
 const MAX_RUN_ATTEMPT: u64 = 10_000;
@@ -864,18 +864,22 @@ fn api_command(endpoint: &str) -> Command {
     api_command_for_method(endpoint, "GET")
 }
 pub(crate) fn api_command_for_method(endpoint: &str, method: &str) -> Command {
+    let mut command = github_cli_command();
+    command.args([
+        "api",
+        "--hostname",
+        "github.com",
+        "--method",
+        method,
+        "-H",
+        "Accept: application/vnd.github+json",
+        endpoint,
+    ]);
+    command
+}
+pub(super) fn github_cli_command() -> Command {
     let mut command = Command::new("gh");
     command
-        .args([
-            "api",
-            "--hostname",
-            "github.com",
-            "--method",
-            method,
-            "-H",
-            "Accept: application/vnd.github+json",
-            endpoint,
-        ])
         .current_dir(std::env::temp_dir())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -1331,7 +1335,7 @@ fn parse_steps(job: &Value) -> Result<(bool, Vec<CiStep>, bool), AppError> {
     Ok((true, steps, raw.len() > MAX_STEPS_PER_JOB))
 }
 
-fn load_workflow_jobs_from(
+pub(super) fn load_workflow_jobs_from(
     repository: &str,
     selection: &CiRunSelection,
     page: u32,
@@ -1456,13 +1460,7 @@ fn load_workflow_jobs_for_remote(
     page: u32,
     fetch: impl FnMut(&str) -> Result<Value, AppError>,
 ) -> Result<CiRunDetails, AppError> {
-    if canonical_id(&selection.run_id).is_none()
-        || !(1..=MAX_RUN_ATTEMPT as u32).contains(&selection.run_attempt)
-        || !valid_oid(&selection.head_oid)
-        || !(1..=MAX_JOB_PAGE).contains(&page)
-    {
-        return Err(invalid_workflow_selection());
-    }
+    validate_workflow_selection(selection, page)?;
     let repository = repository_for_remote(path, remote)?;
     let stale = || {
         AppError::new(
@@ -1479,6 +1477,20 @@ fn load_workflow_jobs_for_remote(
         return Err(stale());
     }
     Ok(result)
+}
+
+pub(super) fn validate_workflow_selection(
+    selection: &CiRunSelection,
+    page: u32,
+) -> Result<(), AppError> {
+    if canonical_id(&selection.run_id).is_none()
+        || !(1..=MAX_RUN_ATTEMPT as u32).contains(&selection.run_attempt)
+        || !valid_oid(&selection.head_oid)
+        || !(1..=MAX_JOB_PAGE).contains(&page)
+    {
+        return Err(invalid_workflow_selection());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

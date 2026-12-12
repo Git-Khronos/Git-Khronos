@@ -93,6 +93,7 @@ hasStepData: boolean; steps: CiStep[]; stepsTruncated: boolean;
  * Validated GitHub job-log page; not a failed-step permalink.
  */
 url: string | null }
+export type CiJobLogPreview = { text: string; truncated: boolean }
 export type CiProviderId = "githubActions"
 export type CiProviderInfo = { id: CiProviderId; label: string; available: boolean }
 export type CiRun = { id: string; name: string; status: CiRunStatus;
@@ -1102,6 +1103,7 @@ export const write_terminal: (args: { sessionId: string; data: number[] }) => Pr
 export const resize_terminal: (args: { sessionId: string; rows: number; cols: number }) => Promise<null> = /* @__PURE__ */ __bindCommand__("resize_terminal");
 export const close_terminal: (args: { sessionId: string }) => Promise<null> = /* @__PURE__ */ __bindCommand__("close_terminal");
 export type DeferredHostingCommandMap = {
+  load_ci_job_log: (args: { repoId: string; remote: string; provider: CiProviderId; selection: CiRunSelection; page: number; job: string; operationId: string }) => Promise<CiJobLogPreview>;
   load_hosted_filtered_pull_page: (args: { repoId: string; remote: string; query: HostedPullFilterQuery; operationId: string }) => Promise<HostedFilteredPullPage>;
   load_hosted_pull_templates: (args: { repoId: string; remote: string; query: HostedPullTemplateQuery; operationId: string }) => Promise<HostedPullTemplateResult>;
   prepare_gitlab_fork_remote: (args: { repoId: string; contextId: string; connectionId: string; request: GitLabForkRemoteRequest; operationId: string }) => Promise<PreparedGitLabForkRemote>;

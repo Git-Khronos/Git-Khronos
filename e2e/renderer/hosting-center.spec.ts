@@ -87,6 +87,12 @@ test.beforeEach(async ({ page }) => {
         if (fixture.threadsHold) return new Promise(resolve => fixture.finish = () => resolve(result));
         return result;
       }
+      if (command === 'load_ci_job_log') {
+        if (fixture.jobLogError) throw fixture.jobLogError;
+        const result = { text: 'owned log <b>literal</b>\nsecond line', truncated: true };
+        if (fixture.jobLogHeld) return new Promise(resolve => fixture.finishJobLog = () => resolve(result));
+        return result;
+      }
       if (command === 'load_ci_run_details') {
         if (fixture.jobsFail) throw { kind: 'hostingUnavailable', message: 'GitHub data could not be loaded.', hint: null };
         const value = { repository: args.selection.repository, runId: args.selection.runId, runAttempt: args.selection.runAttempt, headOid: args.selection.headOid, workflowName: 'CI', runStatus: 'completed', runConclusion: 'cancelled',
@@ -435,6 +441,57 @@ test('workflow runs drill into the pinned attempt, show distinct states and keep
   await detail.getByRole('button', { name: 'Back to runs', exact: true }).click();
   await expect(opener).toBeFocused();
   await expect(dialog).toContainText('1 runs loaded');
+});
+
+async function selectedJobLog(page: Page) {
+  const dialog = await openCi(page);
+  await dialog.getByRole('button', { name: 'Load runs', exact: true }).click();
+  await dialog.getByRole('button', { name: 'View jobs for #12', exact: true }).click();
+  const jobs = dialog.getByRole('region', { name: 'Run jobs', exact: true });
+  const job = jobs.getByRole('article').filter({ hasText: '<b>renderer</b>' });
+  await expect(job).toContainText('Step 2: unit tests · failure');
+  return { jobs, job };
+}
+
+test('reads only the selected workflow job on demand and keeps log text inert', async ({ page }) => {
+  const { jobs, job } = await selectedJobLog(page);
+  const commands = () => page.evaluate(() => (window as any).__hosting.calls.filter((call: any) => call.command === 'load_ci_job_log'));
+  expect(await commands()).toEqual([]);
+  await expect(jobs.getByRole('article').filter({ hasText: 'docs · in progress' }).getByRole('button', { name: 'Read job log' })).toHaveCount(0);
+  await job.getByRole('button', { name: 'Read job log' }).click();
+  const log = job.getByRole('region', { name: 'Selected job log' });
+  await expect(log.getByRole('region', { name: 'Job log text' })).toHaveText('owned log <b>literal</b> second line');
+  await expect(log.locator('pre b')).toHaveCount(0);
+  await expect(log).toContainText('Only the beginning is shown');
+  expect(await commands()).toEqual([expect.objectContaining({ args: expect.objectContaining({
+    remote: 'origin', provider: 'githubActions', page: 1, job: '2',
+    selection: { repository: 'team/repo', runId: '12', runAttempt: 2, headOid: 'a'.repeat(40) },
+  }) })]);
+  await expect(job.getByRole('button', { name: 'Open job log on GitHub' })).toBeVisible();
+  await log.getByRole('button', { name: 'Close log' }).click();
+  await expect(job.getByRole('button', { name: 'Read job log' })).toBeFocused();
+});
+
+test('expired job logs keep browser fallback and changing pages discards a late reply', async ({ page }) => {
+  const { jobs, job } = await selectedJobLog(page);
+  await page.evaluate(() => (window as any).__hosting.jobLogError = {
+    kind: 'ciLogExpired', message: 'Temporary job log expired.',
+  });
+  await job.getByRole('button', { name: 'Read job log' }).click();
+  const log = job.getByRole('region', { name: 'Selected job log' });
+  await expect(log.getByRole('alert')).toHaveText('Temporary job log expired.');
+  await expect(job.getByRole('button', { name: 'Open job log on GitHub' })).toBeVisible();
+  await page.evaluate(() => {
+    const fixture = (window as any).__hosting;
+    fixture.jobLogError = null; fixture.jobLogHeld = true;
+  });
+  await log.getByRole('button', { name: 'Retry job log' }).click();
+  await expect(log).toContainText('Reading the selected job log');
+  await jobs.getByRole('button', { name: 'Next workflow jobs page', exact: true }).click();
+  await expect(log).toHaveCount(0);
+  await page.evaluate(() => (window as any).__hosting.finishJobLog());
+  await expect(jobs).not.toContainText('owned log');
+  expect(await page.evaluate(() => (window as any).__hosting.calls.some((call: any) => call.command === 'cancel_git_operation'))).toBe(true);
 });
 
 test('workflow detail replies are discarded after cancellation or a changed selection', async ({ page }) => {

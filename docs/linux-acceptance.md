@@ -4355,6 +4355,16 @@ python3 tools/native_acceptance.py --suite lfs-file-availability --headless \
   --package "$archive" --expect-package-sha256 "$sha256"
 ```
 
+### GitHub Actions job log preview
+
+The private `ci-runs` suite exercises the explicit job log control and verifies
+that an unavailable GitHub CLI credential leaves the validated browser action
+available. It does not use a real GitHub account or log URL. Run
+`pnpm nx run desktop:git-core-unit-test -- ci_job_logs` to exercise the separate
+owned loopback TLS endpoints: exact attempt/job revalidation, bounded text,
+no API credential or referer on the download, no further redirect, expiration
+and cancellation. The HTTPS tests require Python 3 and OpenSSL on Unix.
+
 ### Portable workspace layout
 
 The private `workspace-layout` suite verifies the exact export preview with
