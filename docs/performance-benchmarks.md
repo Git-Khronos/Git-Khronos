@@ -2465,6 +2465,46 @@ WSLg rollout qualification.
 Archive, receipt, source corpus, probe, replay and traces:
 `target/local-review/recap-realistic-31-mcvdiD/`.
 
+##### Splitting the post-Git interval
+
+The same profiles ran in separate control/instrumented/instrumented/control
+blocks, with 20 measured returns per profile per archive. The
+instrumented archive (`c9c9ca136ceabfa6938b6e420f04235bafc1dea8a912e41c94ab38706e6c182d`)
+used source `281e8535` plus an uncommitted trace patch: native command
+and worker timestamps, renderer continuation and application marks,
+and observation of exact labels entering the DOM. The uninstrumented
+control remained `f044231c…`. Both ran extracted on private Xvfb.
+
+| Median over 20 paired instrumented returns per profile | 8 edits | 128 edits |
+| --- | ---: | ---: |
+| Last Git exit → native worker ready | 6.8 ms | 6.2 ms |
+| Worker ready → command ready | 0.1 ms | 0.1 ms |
+| Command ready → renderer continuation | 46.9 ms (37.4–112.9) | 29.0 ms (24.4–41.5) |
+| Continuation → applying result | 0 ms | 0 ms |
+| Applying result → DOM observation | 2 ms | 2 ms |
+| DOM observation → frame callback | 2 ms | 2 ms |
+
+Both counts were exact, including the unchanged-porcelain update
+controls. Click-to-both medians were 70.5/83.5 ms in control and
+77.5/78.5 ms with instrumentation; the split is diagnostic, not a
+before/after optimization. One earlier attempt was stopped by a
+single-request assertion after a return made two requests. That report
+is retained separately; the replay now records such cases rather than
+misattributing them. All 40 instrumented returns in the completed
+interleave had a unique matched request.
+
+The largest measured interval begins after the native command is ready
+and ends before the renderer continuation runs. It can include native
+serialization, WebKit/GTK transport and dispatch, or renderer main-thread
+scheduling. It is not a measurement of transport alone. There is no
+evidence here to remove Git reads or change rendering of the labels.
+A further probe needs to separate response submission from JavaScript
+delivery while keeping fixture totals and request retirement intact.
+This is not compositor paint or WSLg qualification.
+
+Exact archive, trace patch, build receipt, controls and raw reports:
+`target/local-review/recap-phases-31-5VdvXo/`.
+
 #### Trusted warm interactions on private Xvfb
 
 The element-click path on the zoomed WebView previously failed to
