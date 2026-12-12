@@ -15,7 +15,11 @@ test.beforeEach(async ({ page }) => {
     (window as any).__TAURI_INTERNALS__ = { invoke: (command: string, args: any) => {
       if (command === 'working_tree_change_summary') return new Promise((resolve, reject) => state.requests.push({ args, resolve, reject }));
       state.otherCommands.push(command);
-      if (command === 'refresh_repository_status') return Promise.resolve(structuredClone(git.repository().status));
+      if (command === 'refresh_repository_status') {
+        const status = structuredClone(git.repository().status);
+        if (state.holdStatus) return new Promise(resolve => { state.releaseStatus = () => resolve(status); });
+        return Promise.resolve(status);
+      }
       return Promise.resolve(git.repository());
     } };
     state.refresh = () => git.repositories.update((items: any[]) => items.map(item => item.id === git.activeRepositoryId()
@@ -321,6 +325,59 @@ test('unchanged status polls supersede an in-flight line count without starting 
     staged: null, unstaged: { additions: 9, deletions: 3, uncountedFiles: 0, partial: false },
   }));
   await expect(page.locator('.unstaged-section gk-working-tree-summary')).toContainText('+9');
+});
+
+test('returning to Changes during a status poll cannot publish pre-poll totals', async ({ page }) => {
+  const staged = page.locator('.staged-section gk-working-tree-summary');
+  const unstaged = page.locator('.unstaged-section gk-working-tree-summary');
+  const commit = page.locator('.commit-row[data-commit-oid] .subject').first();
+  await page.evaluate(() => (window as any).__unstagedSummary.requests[0].resolve({
+    staged: { additions: 2, deletions: 1, uncountedFiles: 0, partial: false },
+    unstaged: { additions: 6, deletions: 3, uncountedFiles: 0, partial: false },
+  }));
+  await expect(unstaged.getByRole('img')).toContainText('+6');
+  await commit.click();
+  await expect(unstaged).toHaveCount(0);
+
+  const revision = await page.evaluate(() => {
+    const state = (window as any).__unstagedSummary;
+    state.holdStatus = true;
+    state.poll = state.git.refreshStatusInBackground(state.git.activeRepositoryId(), true);
+    state.statusBeforePoll = state.git.repository().status;
+    return state.git.workingTreeContentRevision();
+  });
+  await expect.poll(() => page.evaluate(() => !!(window as any).__unstagedSummary.releaseStatus)).toBe(true);
+  await page.locator('button.wip-nav').click();
+  await expect(page.locator('#staged-files-list')).toBeVisible();
+  await expect(page.locator('#unstaged-files-list')).toBeVisible();
+  await expect(unstaged.getByRole('img')).toHaveCount(0);
+
+  const poll = await page.evaluate(async () => {
+    const state = (window as any).__unstagedSummary;
+    const prePollRequest = state.requests[1];
+    state.releaseStatus();
+    const refreshed = await state.poll;
+    prePollRequest?.resolve({
+      staged: { additions: 999, deletions: 0, uncountedFiles: 0, partial: false },
+      unstaged: { additions: 999, deletions: 0, uncountedFiles: 0, partial: false },
+    });
+    return {
+      refreshed, revision: state.git.workingTreeContentRevision(), hadPrePollRead: !!prePollRequest,
+      sameStatus: JSON.stringify(state.git.repository().status) === JSON.stringify(state.statusBeforePoll),
+    };
+  });
+  expect(poll).toMatchObject({ refreshed: true, revision: revision + 1, sameStatus: true });
+  const currentRequestCount = poll.hadPrePollRead ? 3 : 2;
+  await expect.poll(() => page.evaluate(() => (window as any).__unstagedSummary.requests.length))
+    .toBe(currentRequestCount);
+  await expect(staged).not.toContainText('999');
+  await expect(unstaged).not.toContainText('999');
+  await page.evaluate(count => (window as any).__unstagedSummary.requests[count - 1].resolve({
+    staged: { additions: 4, deletions: 2, uncountedFiles: 0, partial: false },
+    unstaged: { additions: 8, deletions: 1, uncountedFiles: 0, partial: false },
+  }), currentRequestCount);
+  await expect(staged.getByRole('img')).toHaveAccessibleName('4 additions and 2 deletions in staged files');
+  await expect(unstaged.getByRole('img')).toHaveAccessibleName('8 additions and 1 deletion in unstaged files');
 });
 
 for (const change of ['repository', 'path']) {
