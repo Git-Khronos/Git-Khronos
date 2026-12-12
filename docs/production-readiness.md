@@ -5385,3 +5385,17 @@ rebuilt fixture with a fresh receipt still failed for missing terms.
 This tests the reviewed notice set, not completeness of actual linked
 code. See the [maintenance procedure](linux-acceptance.md) and
 `target/local-review/frontend-pins-8-gV1Rny/` for the offline replay.
+
+The later registry completeness gate changes the expected outcome for
+the **older** local archive `99a4945c…`. Its receipt and identities
+still agree, but its 820 notices omit the 15 reviewed supplements.
+It now fails as intended. The reference digest was reconstructed from
+the 463 lockfile-verified crate archives, their manifests, the reviewed
+exception records and the prior per-file source comparison. The
+835-notice local archive `9f113d67…` passed against the historical
+source inventory. The same registry check passed on the retained Jammy
+catalogs with reversed ordering, and rejected removal of a whole package
+or any one of the 15 supplements. Use the original checker revision to
+replay earlier checkpoints. This only establishes completeness against
+the reviewed set, not against an exhaustive linked SBOM.
+Evidence: `target/local-review/registry-pins-8-RlFBFi/`.

@@ -4032,6 +4032,23 @@ notice text hashes; it does not treat the toolchain or an embedded frontend
 helper as another registry package. Retain the output digests and counts
 alongside the separate linkage and source-availability review for #8.
 
+For the Cargo registry catalog, the checker compares a single SHA-256
+over the reviewed package and notice records. A changed dependency,
+license, file set or origin requires a fresh comparison. **Do not copy
+the reported digest into the checker.** Reconstruct the expected rows
+from the target-specific package selection, lockfile-verified crate
+archives, reviewed exceptions and supplemental file list. Check the
+manifest's license, each upstream file hash and any separate provenance
+fields against those sources. Diff the rows with the previous review
+before updating `releasePins.registrySha256`.
+
+The canonical form is one compact UTF-8 JSON array per notice:
+`[name,version,license,source,metadata]`. Metadata includes every notice
+field except `text`, whose SHA-256 the checker recomputes. Sort object
+keys recursively and sort the resulting lines in JavaScript string
+order. Use LF after every line including the last. The order of crates,
+notices and object keys in the shipped catalog does not matter.
+
 For the toolchain, the checker additionally requires the exact file set,
 hashes, compiler release, commit and corresponding source URLs recorded
 or derived from `tools/rust-toolchain-notice-pins.json`. Use the checker

@@ -23,9 +23,18 @@ function verifyTexts(notices) {
 // Keep the reference independent of both the archive and its build receipt.
 // Offline review must not use the reviewer's currently active Rust installation.
 const releasePins = {
+  // Reviewed Cargo rows, not a hash of the generated gzip or of the receipt.
+  registrySha256: '2d9edcc1d9c9ed74640356daa508b5a63ed443ab037654ad0e1ecf42b89ccb4c',
   toolchain: JSON.parse(readFileSync(new URL('./rust-toolchain-notice-pins.json', import.meta.url), 'utf8')),
   frontend: JSON.parse(readFileSync(new URL('./frontend-notice-pins.json', import.meta.url), 'utf8')),
 };
+
+// Each line binds one verified text hash and its provenance to the crate
+// that ships it. Reordering notices, packages or JSON keys is immaterial.
+function sortedKeys(_, value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
+}
 
 function verifyToolchain(toolchain, pins) {
   const count = verifyTexts(toolchain?.notices);
@@ -113,15 +122,18 @@ export function reconcileNotices(source, version, rust, frontend, pins = release
     throw new Error('Invalid Linux Rust catalog');
   }
   const crates = new Set();
-  let rustNotices = 0;
-  for (const { name, version, source, notices } of rust.packages) {
+  const rows = [];
+  for (const { name, version, license, source, notices } of rust.packages) {
     const identity = name + '@' + version;
     if (!/^[\w-]+$/.test(name) || !/^\d+\.\d+\.\d+[\w.+-]*$/.test(version) || crates.has(identity)
         || source !== 'https://static.crates.io/crates/' + name + '/' + name + '-' + version + '.crate') {
       throw new Error('Invalid or duplicate Rust package identity');
     }
     crates.add(identity);
-    rustNotices += verifyTexts(notices);
+    verifyTexts(notices);
+    for (const { text, ...metadata } of notices) {
+      rows.push(JSON.stringify([name, version, license, source, metadata], sortedKeys));
+    }
   }
   const toolchainNotices = verifyToolchain(rust.toolchain, pins.toolchain);
   const npm = frontendIdentities(frontend, pins.frontend);
@@ -130,7 +142,11 @@ export function reconcileNotices(source, version, rust, frontend, pins = release
       if (!packages.has(prefix + identity)) throw new Error('Source inventory does not cover ' + prefix + identity);
     }
   }
-  return { rustPackages: crates.size, rustNotices, toolchainNotices, frontendPackages: npm.size };
+  const registrySha256 = sha256(rows.sort().join('\n') + '\n');
+  if (registrySha256 !== pins.registrySha256) {
+    throw new Error('Rust registry notice set differs from reviewed sources: ' + registrySha256);
+  }
+  return { rustPackages: crates.size, rustNotices: rows.length, toolchainNotices, frontendPackages: npm.size };
 }
 
 function boundedFile(path, limit) {

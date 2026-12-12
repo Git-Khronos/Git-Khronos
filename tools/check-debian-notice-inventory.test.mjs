@@ -17,6 +17,9 @@ const toolchain = { release: '1.2.3', commit: 'a'.repeat(40),
   files: { 'COPYRIGHT-library.html': sha256('library'), 'licenses/MIT.txt': sha256('terms') } };
 
 const pins = {
+  registrySha256: sha256(JSON.stringify(['sample', '1.0.0+build', 'MIT',
+    'https://static.crates.io/crates/sample/sample-1.0.0+build.crate',
+    { file: 'LICENSE', sha256: sha256('terms') }]) + '\n'),
   toolchain,
   frontend: {
     packages: {
@@ -43,7 +46,7 @@ function fixture() {
   const notices = [{ file: 'LICENSE', text: 'terms', sha256: sha256('terms') }];
   const rust = {
     schemaVersion: 1, rootPackage: 'git-khronos-desktop', target: 'x86_64-unknown-linux-gnu',
-    packages: [{ name: 'sample', version: '1.0.0+build', notices,
+    packages: [{ name: 'sample', version: '1.0.0+build', license: 'MIT', notices,
       source: 'https://static.crates.io/crates/sample/sample-1.0.0+build.crate' }],
     toolchain: {
       release: toolchain.release, commit: toolchain.commit,
@@ -99,6 +102,38 @@ test('rejects missing roots, duplicate entries and corrupt registry or toolchain
   assert.throws(() => check(), /Empty Rust/);
   rust.packages = [];
   assert.throws(() => check(), /catalog/);
+});
+
+test('binds registry terms, paths, declarations and provenance beyond self-reported hashes', () => {
+  for (const change of [
+    p => p.license = 'ISC',
+    p => p.notices[0].file = 'NOTICE',
+    p => Object.assign(p.notices[0], { text: 'other', sha256: sha256('other') }),
+    p => p.notices[0].authoredByProject = true,
+    p => p.notices.push({ ...p.notices[0], file: 'extra' }),
+  ]) {
+    const { rust, check } = fixture();
+    change(rust.packages[0]);
+    assert.throws(() => check(), /registry notice set/);
+  }
+  const { rust, check } = fixture();
+  rust.packages[0].notices[0] = { sha256: sha256('terms'), text: 'terms', file: 'LICENSE' };
+  assert.deepEqual(check(), counts);
+});
+
+test('requires every reviewed supplement even when all package identities still match', () => {
+  const { rust, frontend, source } = fixture();
+  const pkg = rust.packages[0];
+  const primary = pkg.notices[0];
+  const supplement = { file: 'UNLICENSE', sha256: sha256('other'), text: 'other' };
+  pkg.notices.unshift(supplement);
+  const lines = [primary, supplement].map(({ file, sha256 }) =>
+    JSON.stringify([pkg.name, pkg.version, pkg.license, pkg.source, { file, sha256 }]));
+  const review = { ...pins, registrySha256: sha256(lines.join('\n') + '\n') };
+  const check = () => reconcileNotices(source, version, rust, frontend, review);
+  assert.equal(check().rustNotices, 2);
+  pkg.notices.shift();
+  assert.throws(check, /registry notice set/);
 });
 
 test('requires a complete distribution even when the remaining toolchain hashes are valid', () => {
