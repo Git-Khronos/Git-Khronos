@@ -490,6 +490,17 @@ the token to the native mutation. For **Delete and stage** on Windows, the
 native command also rechecks the reviewed branch (or detached state) and HEAD
 before `git rm`; two branches at the same commit are not interchangeable.
 
+### Restore from a commit while selecting a different file
+
+After a successful restore, the root switches to Changes only if the
+original file view still owns the completion. Include the selected
+commit-file path as well as the loaded diff: two consecutive inspections
+can both have no diff while their replies are pending. A newer selection
+keeps its inspector and the service still rejects the older file reply.
+This only governs navigation; the native restore result remains authoritative.
+`file-operation-lifecycle.spec.ts` holds both replies across completion
+and delivers them in reverse order.
+
 ### Focus after staging or unstaging one file
 
 A focused file action can disappear when the file moves between sections.

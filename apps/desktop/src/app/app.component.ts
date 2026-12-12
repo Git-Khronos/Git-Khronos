@@ -2978,7 +2978,8 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private readonly fileActionView = computed(() => [
     this.fileActionCheckout(), this.git.commitDetails(), this.git.commitComparison(),
-    this.activeDiff(), this.diffViewerOpen(), this.changesOpen(),
+    // Two different commit-file requests can both have a null diff while loading.
+    this.git.selectedCommitFile(), this.activeDiff(), this.diffViewerOpen(), this.changesOpen(),
   ]);
   private readonly diffPathCopyFeedback = signal<readonly unknown[] | null>(null);
   private readonly diffPathCopied = computed(() => this.diffPathCopyFeedback() === this.fileActionView());

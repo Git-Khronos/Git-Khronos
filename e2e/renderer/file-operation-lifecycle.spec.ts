@@ -35,7 +35,11 @@ async function prepare(page: Page): Promise<void> {
       if (command === 'refresh_repository' || command === 'open_repository') return Promise.resolve({ ...repository, status: fresh });
       if (command === 'inspect_working_tree_file') return Promise.resolve({ path: args.path, staged: args.staged, patch: 'diff fixture', truncated: false });
       if (command === 'inspect_commit') return Promise.resolve({ ...details, oid: args.oid });
-      if (command === 'inspect_commit_file') return Promise.resolve({ path: args.path, patch: 'commit diff fixture', truncated: false });
+      if (command === 'inspect_commit_file') {
+        const diff = { oid: args.oid, path: args.path, patch: 'commit diff fixture', truncated: false };
+        if (state.heldFiles) return new Promise(resolve => state.heldFiles.set(args.path, () => resolve(diff)));
+        return Promise.resolve(diff);
+      }
       if (command === 'inspect_conflict') return Promise.resolve({ path: args.path, ancestor: '', current: 'current', incoming: 'incoming',
         output: 'draft', binary: false, truncated: false, editable: true, state: 'reviewed', currentExists: true, incomingExists: true, submodule: false });
       if (command === 'open_repository_in_file_manager') return Promise.reject({ message: 'Unrelated folder failure' });
@@ -182,6 +186,38 @@ for (const scenario of ['unchanged', 'new-selection', 'other-tab', 'dismissed-er
   });
 }
 
+test('file restore UI cleanup preserves a newer selection while both commit diffs are pending', async ({ page }) => {
+  await prepare(page);
+  const result = await page.evaluate(async () => {
+    const state = (window as any).__fileOperation;
+    const { app, git, details } = state;
+    app.changesOpen.set(false);
+    app.selectedCommit.set(details.oid);
+    git.commitDetails.set(details);
+    state.heldFiles = new Map();
+    const inspect = (path: string) => app.inspectCommitFile({ path, status: 'M', additions: 1, deletions: 1 });
+    const first = inspect('first.txt');
+    app.openFileConfirmation({ kind: 'restore-commit', path: 'first.txt', untracked: false, oid: details.oid });
+    const restore = app.confirmFileAction();
+    const second = inspect('second.txt');
+    const view = () => ({ wip: app.changesOpen(), commit: app.selectedCommit(),
+      selected: git.selectedCommitFile(), diff: app.activeDiff()?.path ?? null });
+    const pending = view();
+    state.finish();
+    await restore;
+    const restored = view();
+    state.heldFiles.get('second.txt')();
+    await second;
+    state.heldFiles.get('first.txt')();
+    await first;
+    return { oid: details.oid, pending, restored, final: view(), open: app.diffViewerOpen() };
+  });
+  expect(result.pending).toEqual({ wip: false, commit: result.oid, selected: 'second.txt', diff: null });
+  expect(result.restored).toEqual(result.pending);
+  expect(result.final).toEqual({ ...result.pending, diff: 'second.txt' });
+  expect(result.open).toBe(true);
+});
+
 for (const scenario of ['unchanged', 'new-commit', 'new-file', 'closed-diff', 'other-tab', 'dismissed-error', 'unrelated-error']) {
   test(`file restore UI cleanup respects ${scenario}`, async ({ page }) => {
     await prepare(page);
@@ -210,6 +246,7 @@ for (const scenario of ['unchanged', 'new-commit', 'new-file', 'closed-diff', 'o
       await pending;
       return { expected, actual: readView() };
     }, scenario);
+    if (scenario === 'new-file') expect(result.expected.diff).toMatchObject({ path: 'second.txt', oid: result.expected.commit });
     if (['unchanged', 'unrelated-error'].includes(scenario)) expect(result.actual).toMatchObject({ wip: true, commit: null });
     else expect(result.actual).toEqual(result.expected);
   });
