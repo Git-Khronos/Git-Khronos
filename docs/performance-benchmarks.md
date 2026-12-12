@@ -1273,6 +1273,24 @@ Local archives, source identities, build receipts, harness, raw reports,
 transfer checksum and independent replays:
 `target/local-review/wslg-dev-qualification-UampSS/`.
 
+#### Same-package early status off/on on 71667af7 (#3)
+
+The follow-up used the same extracted Debian archive in both arms
+(`b9ba8e8444ca8899f9b79b339943825589e9003fcc8201e658bd230a8fcefbce`).
+Only the early-status flag changed. On isolated WSLg, 15 on/off/off/on
+blocks yielded 30 cold restores per arm per size with 1,000 dirty files.
+These are p95 frame callbacks, not compositor paint.
+
+| Commits | Graph off → on (ms) | First file off → on (ms) |
+| --- | ---: | ---: |
+| 20k | 1,506 → 1,602 (+6.35%) | 1,928 → 1,937 (+0.47%) |
+| 100k | 1,635 → 1,715 (+4.88%) | 2,018 → 1,967 (−2.54%) |
+
+Neither size reached the 25% first-file reduction and 20k exceeded the
+5% graph allowance. This diagnostic does not replace qualification.
+Keep the flag off. Package, receipt, raw reports, checksums and replays:
+`target/local-review/wslg-dev-off-on-P2mQdL/`.
+
 #### Sampling before the first graph frame
 
 The diagnostic on `057abf8a…` verified the restored app's PID,
