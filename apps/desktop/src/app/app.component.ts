@@ -103,6 +103,7 @@ import { ReferenceActionDialogComponent, type ReferenceActionRequest, type Refer
 import { StashOptionsDialogComponent, type StashDialogRequest } from './stash-options-dialog.component';
 import { HistorySearchComponent, type HistorySearchOpenOptions } from './history-search.component';
 import { restoreHistorySearchFocus } from './history-search-focus';
+import { captureDestructiveReviewFocus, restoreDestructiveReviewFocus, type DestructiveReviewFocus } from './destructive-review-focus';
 import type { HistorySearchService } from './history-search.service';
 import { FetchOptionsDialogComponent, type FetchDialogRequest } from './fetch-options-dialog.component';
 import { PreferencesDialogComponent } from './preferences-dialog.component';
@@ -278,6 +279,7 @@ interface CommitEditReview {
 
 interface FileActionReview extends PendingFileAction {
   readonly checkout: string;
+  readonly cancelFocus: DestructiveReviewFocus | null;
 }
 
 interface CommitDraft {
@@ -354,7 +356,7 @@ interface SparseCheckoutReview extends CheckoutVisitReview {
 
 type PendingWorktreeRemoval = WorktreeRemovalReview & CheckoutVisitReview;
 type PendingForcePushReview = ForcePushReview & CheckoutVisitReview;
-type OwnedHistoryAction = PendingHistoryAction & CheckoutVisitReview;
+type OwnedHistoryAction = PendingHistoryAction & CheckoutVisitReview & { readonly cancelFocus: DestructiveReviewFocus | null };
 type PendingRemoteRemoval = CheckoutVisitReview & { readonly remote: Remote };
 
 interface RepositoryConfirmationLease {
@@ -510,7 +512,7 @@ type BranchAction = { kind: 'rebase'; branch: string; integration: ContextBranch
   unmerged?: boolean;
 };
 
-type PendingBranchAction = CheckoutVisitReview & BranchAction;
+type PendingBranchAction = CheckoutVisitReview & BranchAction & { readonly cancelFocus: DestructiveReviewFocus | null };
 
 interface PendingBranchUpstream {
   repositoryId: string;
@@ -1045,6 +1047,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private repositoryTabMenuReturnFocus: HTMLElement | null = null;
   private terminalOpener: HTMLElement | null = null;
   private fileActionReturnFocus: HTMLElement | null = null;
+  private destructiveReviewFocusGeneration = 0;
   private readonly graphCommitChildrenByOid = computed(() => {
     const children = new Map<string, CommitSummary[]>();
     for (const commit of this.graphCommits()) {
@@ -16039,7 +16042,9 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   private closeFileConfirmation(restoreFocus: boolean): void {
-    const target = restoreFocus ? this.fileActionReturnFocus : null;
+    const review = this.pendingFileAction();
+    const target = restoreFocus && review && this.ownsFileActionReview(review) ? review.cancelFocus : null;
+    const focusGeneration = this.destructiveReviewFocusGeneration;
     const generation = ++this.fileActionGeneration;
     const checkout = this.fileActionCheckout();
     this.blockedDiscardChoiceRequest++;
@@ -16051,11 +16056,11 @@ export class AppComponent implements OnInit, OnDestroy {
     this.blockedDiscardChoiceLoading.set(false);
     this.blockedDiscardChoiceError.set(null);
     this.fileActionReturnFocus = null;
-    if (target?.isConnected) {
+    if (target) {
       afterNextRender(() => {
         if (generation === this.fileActionGeneration && checkout === this.fileActionCheckout()
-          && document.activeElement === document.body && target.isConnected && !target.closest('[inert]')) {
-          target.focus({ preventScroll: true });
+          && focusGeneration === this.destructiveReviewFocusGeneration && this.canRestoreFocusFrom(null)) {
+          restoreDestructiveReviewFocus(target);
         }
       }, { injector: this.injector });
     }
@@ -16069,17 +16074,17 @@ export class AppComponent implements OnInit, OnDestroy {
     if (previous?.preview && previous.preview.token !== input.preview?.token) {
       this.git.releaseDiscardPreview(previous.repositoryId, previous.preview.token);
     }
+    const activeElement = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.fileActionReturnFocus = returnFocus ?? activeElement;
     const action: FileActionReview = {
       ...input,
       repositoryId: input.repositoryId ?? this.git.activeRepositoryId() ?? undefined,
       checkout: this.fileActionCheckout(),
+      cancelFocus: captureDestructiveReviewFocus(this.fileActionReturnFocus),
     };
-    const activeElement = document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : null;
-    this.fileActionReturnFocus = returnFocus ?? activeElement;
     this.fileConfirmationDetailsReady.set(null);
     this.fileActionGeneration++;
+    this.destructiveReviewFocusGeneration++;
     this.pendingFileAction.set(action);
     queueMicrotask(() => requestAnimationFrame(() => {
       if (this.pendingFileAction() !== action) return;
@@ -16093,18 +16098,30 @@ export class AppComponent implements OnInit, OnDestroy {
     if (this.pendingBranchAction() !== expected) return;
     this.pendingBranchAction.set(null);
     this.forceBranchDelete.set(false);
-    if (restoreFocus && expected && this.ownsCheckoutVisitReview(expected)) this.restoreRepositoryReviewFocus(expected);
+    if (restoreFocus && expected && this.ownsCheckoutVisitReview(expected)) {
+      this.restoreRepositoryReviewFocus(expected, expected.cancelFocus);
+    }
   }
 
-  private restoreRepositoryReviewFocus(review: RepositoryReviewScope): void {
+  private restoreRepositoryReviewFocus(review: RepositoryReviewScope, cancelFocus?: DestructiveReviewFocus | null): void {
     const checkoutVisit = this.git.activeRepositoryReadScope();
-    queueMicrotask(() => {
-      if (this.git.activeRepositoryReadScope() !== checkoutVisit || !this.ownsRepositoryScope(review)
-        || this.pendingBranchAction() || this.pendingSparseCheckoutReview()
-        || this.pendingWorktreeAction() || this.pendingForcePush() || this.pendingPublishBranch()
-        || this.remoteRemovalOwner() || this.lfsPruneReview() || this.pendingHistoryAction()) return;
-      if (review.returnFocus?.isConnected) review.returnFocus.focus({ preventScroll: true });
-    });
+    const current = () => this.git.activeRepositoryReadScope() === checkoutVisit && this.ownsRepositoryScope(review)
+      && !this.pendingBranchAction() && !this.pendingSparseCheckoutReview() && !this.pendingWorktreeAction()
+      && !this.pendingForcePush() && !this.pendingPublishBranch() && !this.remoteRemovalOwner()
+      && !this.lfsPruneReview() && !this.pendingHistoryAction();
+    if (cancelFocus === undefined) {
+      queueMicrotask(() => {
+        if (current() && review.returnFocus?.isConnected) review.returnFocus.focus({ preventScroll: true });
+      });
+    } else if (cancelFocus) {
+      const generation = this.destructiveReviewFocusGeneration;
+      afterNextRender(() => {
+        if (generation === this.destructiveReviewFocusGeneration && current()
+          && !this.pendingFileAction() && this.canRestoreFocusFrom(null)) {
+          restoreDestructiveReviewFocus(cancelFocus);
+        }
+      }, { injector: this.injector });
+    }
   }
 
   private openBranchConfirmation(
@@ -16116,9 +16133,11 @@ export class AppComponent implements OnInit, OnDestroy {
     const activeElement = document.activeElement instanceof HTMLElement
       ? document.activeElement
       : null;
-    const request: PendingBranchAction = { ...action, ...owner,
-      checkoutVisit: this.git.activeRepositoryReadScope(), returnFocus: returnFocus ?? activeElement };
+    const opener = returnFocus ?? activeElement;
+    const request: PendingBranchAction = { ...action, ...owner, returnFocus: opener,
+      checkoutVisit: this.git.activeRepositoryReadScope(), cancelFocus: captureDestructiveReviewFocus(opener) };
     this.forceBranchDelete.set(false);
+    this.destructiveReviewFocusGeneration++;
     this.pendingBranchAction.set(request);
     queueMicrotask(() => requestAnimationFrame(() => {
       if (this.pendingBranchAction() !== request || !this.ownsCheckoutVisitReview(request)) return;
@@ -16169,7 +16188,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.resetPreviewRequest++;
     this.resetPreview.set(null);
     this.resetPreviewBusy.set(false);
-    if (restore) this.restoreRepositoryReviewFocus(action);
+    if (restore) this.restoreRepositoryReviewFocus(action, action.cancelFocus);
   }
 
   private openHistoryConfirmation(
@@ -16181,13 +16200,15 @@ export class AppComponent implements OnInit, OnDestroy {
     const activeElement = document.activeElement instanceof HTMLElement
       ? document.activeElement
       : null;
-    const request: OwnedHistoryAction = { ...action, ...owner, returnFocus: returnFocus ?? activeElement,
-      checkoutVisit: this.git.activeRepositoryReadScope() };
+    const opener = returnFocus ?? activeElement;
+    const request: OwnedHistoryAction = { ...action, ...owner, returnFocus: opener,
+      checkoutVisit: this.git.activeRepositoryReadScope(), cancelFocus: captureDestructiveReviewFocus(opener) };
     this.historyMainline.set(null);
     this.historyNoCommit.set(false);
     this.resetPreviewRequest++;
     this.resetPreview.set(null);
     this.resetPreviewBusy.set(false);
+    this.destructiveReviewFocusGeneration++;
     this.pendingHistoryAction.set(request);
     if (request.kind === 'reset') void this.refreshResetPreview(this.resetMode(), request);
     queueMicrotask(() => requestAnimationFrame(() => {

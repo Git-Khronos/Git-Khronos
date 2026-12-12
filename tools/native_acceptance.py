@@ -1914,7 +1914,7 @@ def main():
         "workspace-locate-nearby", "workspace-reopen", "feature-rebase", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-hunk", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "sparse-checkout",
         "stash-review", "stash-selection", "stash-hunk-batch", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "windowed-diff-keyboard", "large-diff-performance",
         "commit-preview-performance", "commit-diff-first-input", "graph-filter-wheel", "wrapped-diff-performance", "cold-start-performance",
-        "watcher-checkout", "watcher-reftable", "watcher-worktree-reopen", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "first-status", "first-status-visits", "repository-creation-scope",
+        "watcher-checkout", "watcher-reftable", "watcher-worktree-reopen", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "destructive-review-focus", "first-status", "first-status-visits", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
         "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-clone", "hosted-fork-ui", "hosted-fork-remote", "hosted-inline-comments", "ci-runs", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history",
         "commit-responsiveness", "commit-hook-acceptance", "history-control-responsiveness", "local-mutation-responsiveness", "ignore-responsiveness", "hard-reset-recovery", "conflict-navigation", "conflict-draft-copy", "conflict-reuse-preferences", "revision-comparison", "comparison-patch", "branch-picker-exact", "previous-branch", "tag-preview", "history-depth", "repository-file-filter", "git-command-workflows", "git-command-workflows-ui",
@@ -2757,6 +2757,9 @@ def main():
             elif args.suite == "file-review-scope":
                 from native_file_review_scope_scenarios import file_review_scope
                 repository, repo_id = file_review_scope(driver, fixtures, report)
+            elif args.suite == "destructive-review-focus":
+                from native_destructive_review_focus_scenarios import destructive_review_focus
+                repository, repo_id = destructive_review_focus(driver, fixtures, report)
             elif args.suite == "first-status":
                 from native_first_status_scenarios import first_status
                 repository, repo_id = first_status(driver, fixtures, report)
