@@ -97,13 +97,22 @@ export function indexInventory(markdown, paths) {
 // unfamiliar shape rather than accidentally validating an incomplete registry.
 export function indexCommands(markdown, bindings, families) {
   const issues = [];
-  const registry = /^export type CommandMap = \{\n([\s\S]*?)^\};/m.exec(bindings.replace(/\r\n/g, '\n'));
+  const source = bindings.replace(/\r\n/g, '\n');
+  const registry = /^export type CommandMap = (DeferredHostingCommandMap & )?\{\n([\s\S]*?)^\};/m.exec(source);
   const commands = new Set();
-  for (const line of (registry?.[1] ?? '').trim().split('\n').filter(Boolean)) {
-    const entry = /^(\w+): typeof \1;$/.exec(line.trim());
-    if (!entry || commands.has(entry[1])) issues.push('Unexpected CommandMap entry: ' + line.trim());
-    else commands.add(entry[1]);
+  function collect(body, pattern) {
+    for (const line of body.trim().split('\n').filter(Boolean)) {
+      const entry = pattern.exec(line.trim());
+      if (!entry || commands.has(entry[1])) issues.push('Unexpected CommandMap entry: ' + line.trim());
+      else commands.add(entry[1]);
+    }
   }
+  if (registry?.[1]) {
+    const deferred = /^export type DeferredHostingCommandMap = \{\n([\s\S]*?)^\};/m.exec(source);
+    if (!deferred?.[1].trim()) issues.push('Missing deferred hosting commands');
+    else collect(deferred[1], /^(\w+): \(args: \{ .* \}\) => Promise<.+>;$/);
+  }
+  if (registry) collect(registry[2], /^(\w+): typeof \1;$/);
   if (!commands.size) issues.push('No generated commands found');
   const routes = new Map();
   for (const line of markdown.split(/\r?\n/)) {

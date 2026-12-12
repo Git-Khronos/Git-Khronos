@@ -77,3 +77,16 @@ test('command navigation uses registered bindings, not any exported helper, and 
     /Unexpected CommandMap entry/);
   assert.deepEqual(indexCommands('', '', families).issues, ['No generated commands found']);
 });
+
+test('indexes deferred hosting bindings only when included and rejects incomplete or overlapping maps', () => {
+  const local = 'export type CommandMap = {\n  run: typeof run;\n};';
+  const combined = local.replace('= {', '= DeferredHostingCommandMap & {');
+  const deferred = 'export type DeferredHostingCommandMap = {\n  review: (args: { id: string }) => Promise<string>;\n};\n';
+  const families = new Set(['F28']);
+  const check = (bindings, commands = '`run`') => indexCommands('| `F28` | ' + commands + ' |', bindings, families).issues;
+  assert.deepEqual(check(deferred + local), []);
+  assert.deepEqual(check(deferred + combined, '`run`, `review`'), []);
+  assert.deepEqual(check(combined), ['Missing deferred hosting commands']);
+  assert.match(check(deferred.replace('review:', 'run:') + combined)[0], /Unexpected CommandMap entry/);
+  assert.match(check(deferred.replace('Promise<string>', 'unknown') + combined)[0], /Unexpected CommandMap entry/);
+});

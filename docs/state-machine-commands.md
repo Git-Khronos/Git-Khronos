@@ -54,6 +54,18 @@ tests, run `node tools/state-machine-index.mjs --command open_repository`.
 | `F61` | `checkout_commit`, `cherry_pick_commits`, `revert_commit` |
 | `F15`, `N04` | `integrate_branch`, `continue_merge`, `abort_merge`, `prepare_interactive_rebase`, `execute_interactive_rebase`, `compare_rebase_revisions`, `continue_rebase`, `begin_rebase_split`, `prepare_merge_rebase`, `execute_merge_rebase`, `skip_rebase`, `abort_rebase` |
 | `F58` | `preview_merge`, `compare_branches` |
+| `F27`, `F28`, `F33` | `workspace_gitlab_reviews`, `workspace_github_review_account`, `workspace_github_reviews` |
+| `F29d` | `load_hosted_reviewer_page` |
+| `F29e` | `load_hosted_pull_commits` |
+| `F28a` | `load_ci_job_log` |
+| `F28c` | `load_hosted_filtered_pull_page` |
+| `F29f` | `load_hosted_pull_templates` |
+| `F32a` | `prepare_gitlab_fork_remote`, `execute_gitlab_fork_remote`, `discard_gitlab_fork_remote` |
+| `F27c` | `preview_identity_scope`, `apply_identity_scope` |
+| `F27b` | `resolve_workspace_layout_path` |
+| `N21` | `reveal_working_file` |
+| `F24` | `inspect_gitlink_range` |
+| `F09` | `inspect_file_history_parents` |
 | `F28` | `load_hosting_page`, `load_hosted_review`, `load_hosted_inline_comments`, `load_hosted_threads` |
 | `F28a` | `list_ci_providers`, `load_ci_runs`, `load_ci_run_details` |
 | `F20`, `N05` | `load_branch_workflow`, `prepare_branch_workflow`, `execute_branch_workflow`, `discard_branch_workflow_plan`, `control_branch_workflow_finish` |
