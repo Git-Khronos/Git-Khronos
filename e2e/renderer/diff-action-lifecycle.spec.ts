@@ -24,7 +24,7 @@ async function prepare(page: Page, untrackedPath?: string, trackedPath = 'file.t
         token: 'owned-review', paths: args.paths, skippedPaths: [], blockedPaths: [], untracked: 0,
       });
       if (command === 'inspect_working_tree_file') return Promise.resolve({ path: args.path, staged: args.staged,
-        patch: state.patches?.[args.path] ?? state.patch, truncated: false });
+        patch: (args.staged ? state.stagedPatch : null) ?? state.patches?.[args.path] ?? state.patch, truncated: false });
       if (command === 'stash_hunks' && state.stashBatchError) return Promise.reject(state.stashBatchError);
       if (command === 'apply_working_tree_hunk' || command === 'apply_working_tree_lines') return new Promise((resolve, reject) => {
         state.finish = () => state.outcome === 'dismissed-error' || (state.rejectStale && args.expectedPatch !== state.patch)
@@ -54,10 +54,10 @@ async function prepare(page: Page, untrackedPath?: string, trackedPath = 'file.t
       if (command === 'refresh_repository_status') {
         if (state.outcome === 'dismissed-error') git.dismissError();
         if (state.statusRefreshFailure) return Promise.reject(state.statusRefreshFailure);
-        return Promise.resolve(status);
+        return Promise.resolve(state.repository.status);
       }
       if (command === 'open_repository_in_file_manager') return Promise.reject({ message: 'Unrelated folder error' });
-      return Promise.resolve(repository);
+      return Promise.resolve(state.repository);
     } };
     app.selectWip();
     if (!untrackedPath) {
@@ -150,6 +150,48 @@ test('rejects a stale batch without retrying and does not carry the queue into a
   await page.evaluate(() => (window as any).__diffAction.git.activateRepository('other-diff'));
   await expect(page.getByRole('button', { name: 'Review 2 stash hunks' })).toHaveCount(0);
 });
+
+for (const uncertain of [false, true]) {
+  test(`reviews staged and unstaged hunks for the same file${uncertain ? ' and retires an uncertain write' : ''}`, async ({ page }) => {
+    await prepare(page);
+    await page.evaluate(() => {
+      const state = (window as any).__diffAction;
+      state.stagedPatch = state.patch.replace('@@ -1,2 +1,2 @@', '@@ -30,2 +30,2 @@').replace('+new', '+staged review');
+      state.repository = { ...state.repository, status: {
+        ...state.repository.status, staged: 1, unstaged: 1, entryCount: 1,
+        entries: [{ path: 'file.txt', indexStatus: 'M', worktreeStatus: 'M', conflicted: false }],
+      } };
+      state.git.repositories.update((items: any[]) => items.map(item =>
+        item.id === state.repository.id ? state.repository : item));
+    });
+    await page.locator('[data-diff-mode="hunk"]').click();
+    const choice = page.getByRole('button', { name: 'Include hunk 1 in stash selection' });
+    await choice.click();
+    await expect(choice).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Next changed file' }).click();
+    await expect(page.locator('.focus-diff-code').filter({ hasText: 'staged review' })).toBeVisible();
+    await expect(choice).toHaveAttribute('aria-pressed', 'false');
+    await choice.click();
+    const review = page.getByRole('button', { name: 'Review 2 stash hunks' });
+    await review.click();
+    const dialog = page.getByRole('alertdialog', { name: 'Stash selected hunks' });
+    await expect(dialog.getByRole('listitem')).toHaveText(['file.txt: Hunks 1 (unstaged)', 'file.txt: Hunks 1 (staged)']);
+    if (uncertain) await page.evaluate(() => {
+      (window as any).__diffAction.stashBatchError = { kind: 'stashHunkSavedWithWarning', message: 'Stash saved; cleanup unconfirmed.' };
+    });
+    await dialog.getByRole('button', { name: 'Save to Stashes' }).click();
+    await expect(review).toHaveCount(0);
+    if (uncertain) await expect(page.locator('.error-toast')).toContainText('Stash saved; cleanup unconfirmed.');
+    const { pushes, expected } = await page.evaluate(() => {
+      const { repository, patch, stagedPatch, calls } = (window as any).__diffAction;
+      return { pushes: calls.filter((call: any) => call.command === 'stash_hunks').map((call: any) => call.args),
+        expected: { repoId: repository.id, expectedHeadOid: repository.headOid, expectedBranch: repository.status.branch,
+          selections: [{ path: 'file.txt', staged: false, hunkIndices: [0], expectedPatch: patch },
+            { path: 'file.txt', staged: true, hunkIndices: [0], expectedPatch: stagedPatch }] } };
+    });
+    expect(pushes).toEqual([expected]);
+  });
+}
 
 test('stash hunk review cannot follow a branch change at the same commit', async ({ page }) => {
   await prepare(page);

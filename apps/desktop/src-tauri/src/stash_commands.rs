@@ -80,6 +80,43 @@ pub struct StashHunkBatchEntry {
     path: String,
     hunk_indices: Vec<usize>,
     expected_patch: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    staged: Option<bool>,
+}
+
+#[cfg(target_os = "linux")]
+fn group_mixed_stash_hunks(
+    selections: Vec<StashHunkBatchEntry>,
+) -> Result<Vec<git_khronos_git_core::MixedStashHunkSelection>, AppError> {
+    use git_khronos_git_core::{MixedStashHunkSelection, MixedStashHunkSide};
+    let mut files = std::collections::BTreeMap::new();
+    for entry in selections {
+        let selection =
+            files
+                .entry(entry.path.clone())
+                .or_insert_with(|| MixedStashHunkSelection {
+                    file: entry.path,
+                    staged: None,
+                    unstaged: None,
+                });
+        let side = if entry.staged.unwrap_or(false) {
+            &mut selection.staged
+        } else {
+            &mut selection.unstaged
+        };
+        if side.is_some() {
+            return Err(AppError {
+                kind: "invalidStashHunkSelection".into(),
+                message: "Review each staged or unstaged side of a file only once.".into(),
+                hint: Some("Clear the selection and queue the current diffs again.".into()),
+            });
+        }
+        *side = Some(MixedStashHunkSide {
+            patch: entry.expected_patch,
+            hunks: entry.hunk_indices,
+        });
+    }
+    Ok(files.into_values().collect())
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -95,20 +132,42 @@ pub async fn stash_hunks(
         let state = app.state::<AppState>();
         let session = repository_session(&repo_id, &state)?;
         let _operation = session.operation.lock().map_err(state_error)?;
-        let selections = selections
-            .iter()
-            .map(|entry| git_khronos_git_core::StashHunkSelection {
-                file: &entry.path,
-                hunk_indices: &entry.hunk_indices,
-                expected_patch: &entry.expected_patch,
-            })
-            .collect::<Vec<_>>();
-        git_khronos_git_core::stash_reviewed_hunks(
-            &session.path,
-            &selections,
-            &expected_head_oid,
-            expected_branch.as_deref(),
-        )?;
+        if selections.iter().any(|entry| entry.staged.is_some()) {
+            #[cfg(target_os = "linux")]
+            {
+                let grouped = group_mixed_stash_hunks(selections)?;
+                let plan = git_khronos_git_core::prepare_mixed_stash_hunks(
+                    &session.path,
+                    &grouped,
+                    &expected_head_oid,
+                    expected_branch.as_deref(),
+                )?;
+                git_khronos_git_core::stash_prepared_mixed_hunks(&session.path, &plan)?;
+            }
+            #[cfg(not(target_os = "linux"))]
+            return Err(AppError {
+                kind: "unsupportedMixedStashHunks".into(),
+                message:
+                    "Mixed staged and unstaged hunk stashing is not available on this platform."
+                        .into(),
+                hint: None,
+            });
+        } else {
+            let selections = selections
+                .iter()
+                .map(|entry| git_khronos_git_core::StashHunkSelection {
+                    file: &entry.path,
+                    hunk_indices: &entry.hunk_indices,
+                    expected_patch: &entry.expected_patch,
+                })
+                .collect::<Vec<_>>();
+            git_khronos_git_core::stash_reviewed_hunks(
+                &session.path,
+                &selections,
+                &expected_head_oid,
+                expected_branch.as_deref(),
+            )?;
+        }
         build_snapshot(repo_id, &session).map_err(|error| AppError {
             kind: "stashHunkRefreshFailed".into(),
             message: format!(

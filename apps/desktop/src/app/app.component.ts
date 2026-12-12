@@ -3008,17 +3008,25 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly queuedStashDiffHunkSet = computed(() => {
     const diff = this.selectableWorkingTreeDiff();
     const entry = this.reviewedStashHunks().find(selection =>
-      selection.path === diff?.path && selection.expectedPatch === diff.patch);
+      selection.path === diff?.path && !!selection.staged === diff.staged && selection.expectedPatch === diff.patch);
     return new Set(entry?.hunkIndices);
   });
 
-  protected readonly stashHunkAvailable = computed(() => {
+  // Undefined keeps the established working-only mutation. An explicit side
+  // asks native to prove independence from the other side of the same file.
+  private readonly stashHunkSide = computed(() => {
     const diff = this.selectableWorkingTreeDiff();
-    return !!this.git.systemInfo()?.stashHunkAvailable && !!this.git.repository()?.headOid
-      && !!diff && !diff.staged && !diff.truncated
-      && this.unstagedEntries().some(entry => entry.path === diff.path
-        && entry.indexStatus === ' ' && entry.worktreeStatus === 'M');
+    const repository = this.git.repository();
+    if (!this.git.systemInfo()?.stashHunkAvailable || !repository?.headOid || !diff || diff.truncated) return null;
+    const entry = (diff.staged ? this.stagedEntries() : this.unstagedEntries()).find(entry => entry.path === diff.path);
+    if (!entry || entry.conflicted) return null;
+    if (diff.staged) {
+      return entry.indexStatus === 'M' && (entry.worktreeStatus === ' ' || entry.worktreeStatus === 'M') ? true : null;
+    }
+    if (entry.worktreeStatus !== 'M') return null;
+    return entry.indexStatus === 'M' ? false : entry.indexStatus === ' ' ? undefined : null;
   });
+  protected readonly stashHunkAvailable = computed(() => this.stashHunkSide() !== null);
 
   protected readonly activeDiffLabel = computed(() => {
     const workingTree = this.git.workingTreeFileDiff();
@@ -15045,16 +15053,18 @@ export class AppComponent implements OnInit, OnDestroy {
 
   protected toggleStashHunk(path: string, hunkIndex: number): void {
     const diff = this.selectableWorkingTreeDiff();
-    if (!this.stashHunkAvailable() || !diff || diff.path !== path || this.git.busy()) return;
+    const side = this.stashHunkSide();
+    if (side === null || !diff || diff.path !== path || this.git.busy()) return;
     const checkout = this.fileActionCheckout();
     const selections = this.reviewedStashHunks();
-    const entry = selections.find(selection => selection.path === path);
+    const entry = selections.find(selection => selection.path === path && !!selection.staged === diff.staged);
     if (entry && entry.expectedPatch !== diff.patch) {
       this.git.error.set('This file changed after it was selected. Clear the hunk selection and review its new diff.');
       return;
     }
     const selected = entry?.hunkIndices.includes(hunkIndex);
-    if (!selected && (this.queuedStashHunkCount() >= 128 || (!entry && selections.length >= 32))) {
+    const files = new Set(selections.map(selection => selection.path));
+    if (!selected && (this.queuedStashHunkCount() >= 128 || (!files.has(path) && files.size >= 32))) {
       this.git.error.set('Select up to 128 hunks from 32 files in one stash.');
       return;
     }
@@ -15071,7 +15081,7 @@ export class AppComponent implements OnInit, OnDestroy {
       : [...(entry?.hunkIndices ?? []), hunkIndex].sort((a, b) => a - b);
     const next = entry
       ? selections.flatMap(item => item !== entry ? [item] : hunkIndices.length ? [{ ...item, hunkIndices }] : [])
-      : [...selections, { path, expectedPatch: diff.patch, hunkIndices }];
+      : [...selections, { path, expectedPatch: diff.patch, hunkIndices, ...(side === undefined ? {} : { staged: side }) }];
     this.stashHunkQueue.set({ checkout, selections: next });
   }
 
@@ -15091,13 +15101,14 @@ export class AppComponent implements OnInit, OnDestroy {
   protected requestStashHunk(path: string, hunkIndex: number): void {
     const diff = this.selectableWorkingTreeDiff();
     const repository = this.git.repository();
-    if (!this.stashHunkAvailable() || !diff || diff.path !== path || !repository?.headOid || this.git.busy()) return;
+    const side = this.stashHunkSide();
+    if (side === null || !diff || diff.path !== path || !repository?.headOid || this.git.busy()) return;
     this.openFileConfirmation({
       kind: 'stash-hunk',
       path,
       untracked: false,
-      hunkIndex,
-      expectedPatch: diff.patch,
+      ...(side === undefined ? { hunkIndex, expectedPatch: diff.patch }
+        : { stashSelections: [{ path, expectedPatch: diff.patch, hunkIndices: [hunkIndex], staged: side }] }),
       stashCheckout: { headOid: repository.headOid, branch: repository.status.branch },
     });
   }
@@ -15183,8 +15194,9 @@ export class AppComponent implements OnInit, OnDestroy {
       const { headOid, branch } = action.stashCheckout;
       const selection = action.stashSelections;
       await this.applyDiffChange(async () => {
-        const saved = await this.git.stashHunks(selection, headOid, branch);
-        if (saved && action.checkout === this.fileActionCheckout() && selection === this.reviewedStashHunks()) {
+        const { saved, retireReview } = await this.git.stashHunks(selection, headOid, branch);
+        if ((saved || retireReview) && action.checkout === this.fileActionCheckout()
+          && this.reviewedStashHunks().some(queued => selection.some(chosen => chosen.path === queued.path))) {
           this.clearStashHunkQueue();
         }
         return saved;

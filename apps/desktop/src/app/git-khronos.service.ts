@@ -2842,19 +2842,25 @@ export class GitKhronosService implements OnDestroy {
     return result === 'success';
   }
 
-  async stashHunks(selections: StashHunkBatchEntry[], expectedHeadOid: string, expectedBranch: string | null): Promise<boolean> {
+  async stashHunks(selections: StashHunkBatchEntry[], expectedHeadOid: string, expectedBranch: string | null):
+    Promise<{ saved: boolean; retireReview: boolean }> {
     const repositoryId = this.activeRepositoryId();
     const checkout = this.activeCheckoutScope();
-    const path = this.workingTreeFileDiff()?.path;
+    const diff = this.workingTreeFileDiff();
     const request = this.workingTreeRequest;
-    const result = await this.mutate('stash_hunks', 'Saving selected hunks…', 'Selected hunks saved in one stash', {
+    const result = await this.mutateWithResult('stash_hunks', 'Saving selected hunks…', 'Selected hunks saved in one stash', {
       selections, expectedHeadOid, expectedBranch,
     });
-    if (result === 'success' && checkout === this.activeCheckoutScope() && path
-      && selections.some(selection => selection.path === path)) {
-      await this.refreshWorkingTreeSelection(repositoryId, path, false, request + 1);
+    const saved = result?.status === 'success';
+    const uncertain = ['mixedStashPublicationUnconfirmed', 'stashHunkSavedWithWarning', 'stashHunkRefreshFailed']
+      .includes(result?.failureKind ?? '');
+    // The failed mutation already refreshes the snapshot. Reopening its diff
+    // would clear the warning that tells the user to check the saved stash.
+    if (saved && checkout === this.activeCheckoutScope() && diff
+      && selections.some(selection => selection.path === diff.path)) {
+      await this.refreshWorkingTreeSelection(repositoryId, diff.path, diff.staged, request + 1);
     }
-    return result === 'success';
+    return { saved, retireReview: uncertain || result?.failureKind === 'staleMixedStashHunks' };
   }
 
   async applyStashOptions(reference: string, expectedOid: string, restoreIndex: boolean): Promise<boolean> {

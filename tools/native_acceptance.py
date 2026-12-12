@@ -2616,8 +2616,9 @@ def main():
                 stash_refuses_external_head_change(driver, fixtures, report)
                 repository, repo_id = stash_review_workflows(driver, fixtures, report)
             elif args.suite == "stash-hunk-batch":
-                from native_stash_hunk_batch_scenarios import stash_hunk_batch
-                repository, repo_id = stash_hunk_batch(driver, fixtures, report)
+                from native_stash_hunk_batch_scenarios import mixed_stash_hunk_batch, stash_hunk_batch
+                stash_hunk_batch(driver, fixtures, report)
+                repository, repo_id = mixed_stash_hunk_batch(driver, fixtures, report)
             elif args.suite == "stash-selection":
                 from native_stash_review_scenarios import (
                     stash_apply_collision_scope, stash_hunk_scope, stash_large_literal_selection, stash_selection_pagination,

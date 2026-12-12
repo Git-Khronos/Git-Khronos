@@ -82,10 +82,10 @@
       <p>Discard only hunk {{ (action.hunkIndex ?? 0) + 1 }} from the working copy. Other staged and unstaged changes remain intact. Use Undo or Recovery History to restore it.</p>
     } @else if (action.kind === 'stash-hunk') {
       @if (action.stashSelections; as selections) {
-        <p>Save the listed hunks in one stash before removing them from working files. The index and unselected changes stay unchanged. A changed diff requires a fresh selection.</p>
+        <p>Save the listed hunks in one stash before removing them. Staged selections are removed from the index and working files. Unstaged selections are removed only from working files. Unselected changes stay intact. Overlapping or changed hunks require a fresh selection.</p>
         <ul class="discard-preview-paths">
-          @for (selection of selections; track selection.path) {
-            <li><strong>{{ selection.path }}</strong>: Hunks {{ displayHunkNumbers(selection.hunkIndices) }}</li>
+          @for (selection of selections; track (selection.staged ? 'staged:' : 'unstaged:') + selection.path) {
+            <li><strong>{{ selection.path }}</strong>: Hunks {{ displayHunkNumbers(selection.hunkIndices) }} ({{ selection.staged ? 'staged' : 'unstaged' }})</li>
           }
         </ul>
       } @else {
