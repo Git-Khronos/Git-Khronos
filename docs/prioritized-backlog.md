@@ -1109,7 +1109,7 @@ Generic transport diagnostics do not establish useful provider-specific recovery
 
 **Verify uninstall preserves user Git and explicit reinstallation boundaries** · Qualification · P3 · score 18 (impact 3, frequency 3, evidence 2, unblock 1; effort 2/3)
 
-System uninstall has older archive evidence; audit the supported current package's reviewed state boundary.
+[Published 0.2.0 removal and reinstallation](linux-acceptance.md#uninstall-and-reinstall-boundaries) passed on Debian 12 and Ubuntu 24.04 with package documentation enabled.
 
 **Acceptance:** Install then remove the exact release in a disposable desktop; verify system integration is removed, user repos are untouched, and reinstall behavior is documented.
 

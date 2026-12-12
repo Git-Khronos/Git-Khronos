@@ -7527,3 +7527,38 @@ checkout pointed elsewhere. A separate missing-object request identified
 the absent ID without contacting the owned upload helper. Parent and nested
 checkout fingerprints were unchanged. The core test covers divergent
 histories and a stale working pair; WebKit covers late results after reload.
+
+### Uninstall and reinstall boundaries
+
+`task uninstall:linux` requests APT removal of the system package. It does
+not reset preferences, erase repositories or clean up unrelated dependencies.
+Close running instances first. To reinstall a particular release, verify
+its signature and checksum again, then install that exact archive with APT.
+A local source build with the same version is not equivalent. Reinstalling
+restores the package files, **not** a clean user profile; it does not restore
+lost Git objects or revert changes made to your repositories.
+
+The signed [v0.2.0 Debian archive](https://github.com/Git-Khronos/Git-Khronos/releases/tag/v0.2.0)
+(`a821c7bc502501005eaddb8b2cb0aa56d2fc563665504be483490258c9ab433c`)
+passed install → launch → remove → reinstall → launch → remove on disposable
+Debian 12 and Ubuntu 24.04 desktops. The signature was rechecked with
+`tools/verify-signed-debian-installer.sh` and the tracked publisher key.
+Both installs matched all 11 payload files by SHA-256. Both removals left
+none of those paths, including launcher, icons and manual, and a clean
+`dpkg --audit`. Each install rendered from the desktop entry and command
+line under an unprivileged user on private Xvfb.
+
+The owned checkout contained a tag, a second branch, staged and unstaged
+edits to the same file and an untracked file. Compare HEAD, refs, status,
+index, object files, worktree bytes, local and global Git configuration and
+user config/data sentinels before and after each transition. All fingerprints
+matched. The launch probes use separate temporary profiles: this checks
+package-manager preservation, not UI restoration or settings migration.
+
+Minimal container images excluded documentation and manuals by default.
+The first complete-payload check failed on four missing paths on Ubuntu and
+five on Debian. Fresh disposable runs explicitly included the package's
+documentation and manual via container-only dpkg path rules. No host
+configuration changed. This does not resolve the independent notice coverage
+review in #8. Both attempts, image IDs, archive, signature, probes, logs and
+checksum manifest are retained under `target/local-review/reinstall-92-1U7dxl/`.
