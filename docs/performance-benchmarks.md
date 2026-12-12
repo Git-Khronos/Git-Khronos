@@ -1533,6 +1533,71 @@ Local archives, receipts, scripts, checksums and independent replays:
 `target/local-review/wslg-marker-only-3PwLU6/` and
 `target/local-review/wslg-marker-only-reverse-mcuPaA/`.
 
+#### Marker text shadow and trusted graph feedback (#4)
+
+Two further same-archive diagnostics (`34ec8da3…`, source `d511618a`)
+changed **only** the author marker's `text-shadow`. Both ran on the
+owned WSLg socket `239:12`, separate from `40:44`, with the same fixtures,
+viewport, scale and disabled highlight preference as the lane tests.
+Each order used four preflights and 12 separate timing launches. Every
+mounted author marker had the expected computed shadow (normal or
+`none`); initials, text/background/border colors, box shadows including
+the HEAD ring, size and visibility matched in preflight. There were
+32 markers at first observation and 40 at the final read. Timing runs
+did not read computed styles until after the measured callbacks.
+
+| Order (A normal, B no shadow) | 20k gap median A → B | 100k gap median A → B | 100k block differences B − A |
+| --- | ---: | ---: | ---: |
+| ABBA | 168.5 → 163.5 ms | 171 → 173.5 ms | −6, +9, −0.5 ms |
+| BAAB | 172.5 → 154 ms | 175.5 → 134.5 ms | −5.5, −3, −49.5 ms |
+
+The 100k first-file callback was earlier in only two of six blocks.
+Neither the large reverse-order median change nor the earlier whole-marker
+result establishes a repeatable first-file improvement. Keep the shadow.
+The maximum native-ready to renderer continuation was below 4 ms.
+
+**Independent input check.** The unmodified extracted Debian archive
+`b9ba8e8444ca8899f9b79b339943825589e9003fcc8201e658bd230a8fcefbce`
+(`71667af7`) ran 12 cold launches on the same isolated WSLg display,
+without profiling, CSS overrides or preference changes. Each restored
+20k then 100k, 1,000 dirty files, 1920 × 1187 CSS px at 1.3×. After
+the graph and first-file callbacks and exact count, the harness focused
+HEAD and sent Arrow Down, or clicked the parent commit's subject.
+Both paths required trusted input and selection of the exact native Git
+`HEAD^` with `aria-pressed=true`. The checkout footprint was unchanged.
+
+| Fixture | Keydown → selection callback | Click → selection callback |
+| --- | ---: | ---: |
+| 20k | 79 ms (67–170) | 92 ms (32–104) |
+| 100k | 76 ms (68–95) | 91 ms (45–105) |
+
+Each cell is the median and range of six observations from the event
+timestamp to the first animation callback observing selection. Events
+began 224–472 ms after the later startup callback, **not** during the
+gap. This establishes usability at those points, not earliest readiness,
+hardware input latency, compositor presentation or a p95 guarantee.
+Two preliminary runs timed out using WebDriver element clicks. The
+instrumented retry showed a trusted click on another row's SVG. Both
+runs were excluded. The accepted pointer runs used the hit-tested
+subject center scaled by the measured device pixel ratio and verified
+trusted press, release and click on the intended subject.
+
+**Attribution boundary.** Replaying the CPU-triggered captures on
+`057abf8a…` reproduced 38 / 103 / 177 samples before / inside / after
+the gap at 20k and 11 / 60 / 92 at 100k. WebKit style work was present
+in 78/103 and 42/60 in-gap stacks, not a measure of exclusive CPU time.
+Replaying the same-build row skip reproduced a shorter but still
+substantial interval. Together these locate part of the recurring cost
+in graph row rendering, not exclusively in lane edges or shadows.
+They do not explain the historical post-status stall. No production
+styling changed and none of these runs qualifies early status (#3).
+
+Local archives, source identities, harness patches, receipts and audits:
+`target/local-review/wslg-marker-shadow-gOinGl/{abba,baab}/` and
+`target/local-review/wslg-first-actions-scaled-MHjcU9/`. Rejected clicks:
+`target/local-review/wslg-first-actions-iVksS7/` and
+`target/local-review/wslg-first-row-itSB5v/`.
+
 #### Attempting to skip offscreen rows only
 
 A separate preflight on `057abf8a…` set `content-visibility:auto`
