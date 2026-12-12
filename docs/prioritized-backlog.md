@@ -605,7 +605,7 @@ A successful signing round-trip and missing-key error do not cover a canceled si
 
 **Acceptance:** Cancel a legitimately configured signer prompt in an owned environment and verify the UI recovers, no ref moves, and an intentional second attempt is usable.
 
-**Evidence:** [git-feature-parity.md · G11](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L262) · **Dependencies:** None.
+**Evidence:** [Packaged canceled signing prompt](linux-acceptance.md#canceled-external-signing-prompt) · **Dependencies:** None.
 
 ### GK-B045
 

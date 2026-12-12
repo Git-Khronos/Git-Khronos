@@ -4457,6 +4457,29 @@ missing. A missing SSH identity also exercises Git's real signing refusal:
 the draft, sign checkbox, refs, staged changes, working file and Git
 configuration remain unchanged. Restoring the fixture key permits an explicit
 retry of the same draft, with no unsigned fallback.
+
+### Canceled external signing prompt
+
+For [#46](https://github.com/Git-Khronos/Git-Khronos/issues/46),
+`desktop:native-signing-cancel` uses real OpenPGP signing with
+`pinentry-curses`, a private pseudoterminal and a disposable protected key.
+Both attempts showed the real passphrase prompt while the commit action was
+busy. The first selected Cancel in pinentry. The terminal returned to its
+original settings and the app re-enabled Commit, preserving the draft,
+signing choice, refs, index, config, and working files. The explicit retry
+showed a fresh prompt and created exactly one commit with the staged tree
+and original parent. Stock Git verified its signature and signer fingerprint.
+
+Both packaged scenarios passed on private Xvfb with the extracted Debian
+archive from `a8baddcf` (SHA-256
+`e7f6b09ed1cbdfaf4b96a5904f0032fd04465730a82cefeca62951cf472b4229`).
+No app change was needed. This is coverage of a signer-side cancellation,
+not of canceling every signer implementation or terminating it from the
+app's Cancel Operation button. The owned agent was shut down and the
+private key, passphrase and terminal transcript were not retained.
+Evidence and receipts:
+`target/local-review/canceled-signing-46-xxt2oU/`.
+
 `desktop:native-empty-commit` verifies that an unchanged-tree commit stays
 disabled until the user enables the explicit commit policy, then records an
 empty commit without staging pre-existing unstaged edits. It checks the original
