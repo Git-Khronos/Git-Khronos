@@ -6566,3 +6566,25 @@ The checksum, build receipt, unchanged source snapshots and reports are
 retained at
 `target/local-review/editor-rewrite-30-zlkF64/candidate-verified-HrBxfI/`.
 This verifies the Linux editor, not write support on another platform.
+
+### Merge-preview parity against Git
+
+The `merge-preview` suite now checks four additional cases against an
+independent real `git merge --no-ff --no-commit --strategy=ort` in a
+duplicate owned checkout. The cases are a clean rename with edits from
+the other branch, divergent renames including a newline in a path,
+add/add, and modify/delete.
+
+The packaged preview must return the exact direction, commit IDs,
+verdict and conflict paths. Git's detailed `merge-tree` output in a
+separate copy must match the real merge's path, stage, mode and blob
+ID tuples. The app does not expose those tuples in its preview
+contract. The preview checkout must keep its HEAD, refs, raw index,
+configuration and dirty staged, unstaged and untracked bytes; no
+merge state may appear there.
+
+All 31 suite scenarios passed on Git 2.56.1, private Xvfb and packaged
+WebKitGTK, using the extracted archive from `c8a51f60` (SHA-256
+`f044231c10bdc99d096db7ffce52b35969ceee886e67cf3bb045596dd86638e1`).
+Archive, receipt and reports:
+`target/local-review/merge-preview-parity-32-RL5tKg/`.

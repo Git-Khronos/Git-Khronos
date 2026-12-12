@@ -2990,7 +2990,9 @@ def main():
                 configured_tools(driver, fixtures, repository, report)
             if args.suite == "merge-preview":
                 from native_scenarios import committed_merge_preview
+                from native_merge_preview_parity import merge_preview_parity
                 committed_merge_preview(driver, fixtures, repository, report)
+                merge_preview_parity(driver, fixtures, report)
             if args.suite == "file-media":
                 from native_media_scenarios import file_media_comparisons
                 file_media_comparisons(driver, fixtures, repository, report)

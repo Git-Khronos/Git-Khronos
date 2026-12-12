@@ -447,6 +447,8 @@ Clean preview fixtures do not establish agreement for renames, add/add and modif
 
 **Evidence:** [git-feature-parity.md · G14](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L265) · **Dependencies:** None.
 
+**Local verification:** [Packaged merge-preview parity against Git](linux-acceptance.md#merge-preview-parity-against-git). Four owned cases matched the real merge verdict and exact conflict paths, kept the preview checkout unchanged, and verified the oracle's exact conflict stages.
+
 ### GK-B031
 
 **Stash reviewed selections across staged and unstaged hunks** · Enhancement · P2 · score 24 (impact 4, frequency 4, evidence 3, unblock 1; effort 3/3)
