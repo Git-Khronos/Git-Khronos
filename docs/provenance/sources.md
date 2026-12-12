@@ -2776,3 +2776,12 @@ defines the REST path, state parameter and response. Close and reopen
 submit only the requested state. The API does not expose a conditional
 head parameter for this change. Local fixtures exercise the contract
 without contacting a provider or reproducing upstream code.
+
+## Read-only review dependencies
+
+[GitHub stack API](https://docs.github.com/en/rest/pulls/stacks#get-a-pull-request-stack)
+and [stack creation](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-stacked-pull-requests)
+inform the difference between confirmed membership and a suggested chain.
+[GitLab merge request dependencies](https://docs.gitlab.com/api/merge_requests/#retrieve-merge-request-dependencies)
+define blocker direction and visibility gaps. The offline prototype uses
+original fixtures and matching logic; no provider code or sample data copied.

@@ -1199,7 +1199,7 @@ Windows working-file editing is unsupported; preview coverage alone is insuffici
 
 **Specify read-only discovery for stacked review requests** · Investigation · P3 · score 15 (impact 2, frequency 2, evidence 3, unblock 2; effort 1/3)
 
-Generic branch topology cannot prove provider-declared review dependencies.
+[Offline discovery and examples](specifications/review-dependencies.md) distinguish declared membership and blockers from ambiguous branch topology.
 
 **Acceptance:** Use documented provider behavior and controlled examples to define supported dependency signals, ambiguity and cycles; prototype read-only and avoid invented links.
 
