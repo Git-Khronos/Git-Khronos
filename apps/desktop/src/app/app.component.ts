@@ -1,4 +1,5 @@
 import { BisectStartDialogComponent } from './bisect-start-dialog.component';
+import { STARTUP_WORKSPACE_MESSAGES } from './messages/startup-workspace.messages';
 import { DIALOG_FALLBACKS, DialogFallbackFocusDirective, type DialogFallbackCopy, type DialogFallbackKind } from './dialog-fallback';
 import { RepositorySetupDialogComponent, type RepositoryEditorOwner, type RepositorySetupRequest, type RepositorySetupView, type RemoteDialogMode, type RemoteLocationIcon } from './repository-setup-dialog.component';
 import { WorkspaceEditDialogsComponent } from './workspace-edit-dialogs.component';
@@ -164,7 +165,7 @@ import {
   repositoryTabOverflowState,
   repositoryTabScrollPosition,
 } from './repository-tabs';
-import { hunkIndexForChangedLine, type DiffLine } from './diff-rendering';
+import type { DiffLine } from './diff-rendering';
 import {
   APP_THEME_OPTIONS,
   appThemeNavigationValue,
@@ -194,6 +195,7 @@ import {
 import { createBranchPickerSearch, indexBranchPicker, isQualifiedBranchSearch } from './branch-picker';
 import { orderBranchesCurrentFirst } from './branch-order';
 import { workingTreeStatusBadge } from './working-tree-status';
+import { WORKING_TREE_MESSAGES } from './messages/working-tree.messages';
 import { buildRemoteNameOrder, compareRemoteNames } from './remote-order';
 import { PULL_STRATEGY_LABEL, type PullStrategy } from './pull-strategy';
 import { ResizePointer } from './resize-pointer';
@@ -1225,12 +1227,14 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly workspaceMenuOpen = signal(false);
   protected readonly branchWorkflowRequest = signal<BranchWorkflowDialogRequest | null>(null);
   protected readonly workspaceCenterRequest = signal<WorkspaceCenterRequest | null>(null);
+  protected readonly startupMessages = STARTUP_WORKSPACE_MESSAGES;
+  protected readonly changeCopy = WORKING_TREE_MESSAGES;
   protected readonly savedRepositoryRestoreWarning = computed(() => {
     let failed = 0;
     for (const phase of this.git.savedRepositoryRestorePaths().values()) {
       if (phase === 'failed') failed++;
     }
-    return failed ? `${failed} saved ${failed === 1 ? 'repository' : 'repositories'} couldn’t open. See Repository overview.` : '';
+    return failed ? this.startupMessages.failedSavedRepositories(failed) : '';
   });
   protected readonly workspaceDialogMode = signal<'create' | 'rename' | null>(null);
   protected readonly workspaceName = signal('');
@@ -11348,9 +11352,15 @@ export class AppComponent implements OnInit, OnDestroy {
     await this.git.inspectCommitFile(file);
     const diff = this.git.commitFileDiff();
     if (!current() || this.git.selectedCommitFile() !== file.path || diff?.oid !== oid || diff.path !== file.path) return;
+    const ownsDiff = () => current() && this.git.selectedCommitFile() === file.path && this.git.commitFileDiff() === diff;
+    // History navigation is explicit. Do not ship the patch parser in the
+    // eager workspace just to locate a hit after the user opens a diff.
+    const renderer = await import('./diff-rendering').catch(() => null);
+    if (!ownsDiff()) return;
+    if (!renderer) return fallback('the changed-line viewer could not load.');
     const index = location.newLine != null
-      ? hunkIndexForChangedLine(diff.patch, 'new', location.newLine, diffText, diff.truncated)
-      : location.oldLine != null ? hunkIndexForChangedLine(diff.patch, 'old', location.oldLine, diffText, diff.truncated) : null;
+      ? renderer.hunkIndexForChangedLine(diff.patch, 'new', location.newLine, diffText, diff.truncated)
+      : location.oldLine != null ? renderer.hunkIndexForChangedLine(diff.patch, 'old', location.oldLine, diffText, diff.truncated) : null;
     if (index === null) fallback(diff.truncated
       ? 'the truncated diff does not show the matching changed line.'
       : 'the displayed diff does not contain the matching changed line.');

@@ -1,6 +1,10 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, Directive, effect, inject, input, output, signal } from '@angular/core';
 import { ipc, type RepositoryStatus, type WorkingTreeChangeSummary, type WorkingTreeSummaries } from '@git-khronos/contracts';
 import { GitKhronosService } from './git-khronos.service';
+import {
+  SUMMARY_UNAVAILABLE, SUMMARY_RETRY, SUMMARY_PREVIEW_HINT, SUMMARY_WAITING, SUMMARY_COUNTING, SUMMARY_FILTERED,
+  SUMMARY_PARTIAL, summaryDescription, summaryLabel,
+} from './messages/working-tree-summary.messages';
 
 type RecapSection = 'staged' | 'unstaged';
 type SummaryState = { phase: 'waiting' | 'loading' | 'unavailable' | 'preview' }
@@ -31,18 +35,18 @@ function sameSnapshot(first: Request, next: Request): boolean {
       <span class="summary" role="img" [attr.aria-label]="label(current.value, refreshing)" [title]="description(refreshing)">
         <span>+{{ current.value.additions }}</span><i>−{{ current.value.deletions }}</i>
         @if (current.value.uncountedFiles) { <em>{{ current.value.uncountedFiles }} excluded</em> }
-        @if (current.value.partial) { <em>(partial)</em> }
-        @if (filtered()) { <em>All files</em> }
+        @if (current.value.partial) { <em>${SUMMARY_PARTIAL}</em> }
+        @if (filtered()) { <em>${SUMMARY_FILTERED}</em> }
         @if (refreshing) { <em aria-hidden="true">…</em> }
       </span>
     } @else if (current.phase === 'loading' || current.phase === 'waiting') {
-      <span class="pending" role="status">{{ current.phase === 'waiting' ? 'Waiting for Git…' : 'Counting lines…' }}</span>
+      <span class="pending" role="status">{{ current.phase === 'waiting' ? '${SUMMARY_WAITING}' : '${SUMMARY_COUNTING}' }}</span>
     } @else if (current.phase === 'unavailable') {
-      <span class="pending">Line counts unavailable</span>
+      <span class="pending">${SUMMARY_UNAVAILABLE}</span>
       <button class="retry" type="button" [attr.aria-label]="'Retry ' + section() + ' line counts'"
-        (click)="retryRequested.emit(current)">Retry</button>
+        (click)="retryRequested.emit(current)">${SUMMARY_RETRY}</button>
     } @else {
-      <span class="pending" title="Line totals are calculated by Git in the desktop app.">+— −—</span>
+      <span class="pending" title="${SUMMARY_PREVIEW_HINT}">+— −—</span>
     }
   `,
   styles: [`
@@ -63,22 +67,11 @@ export class WorkingTreeSummaryComponent {
   readonly retryRequested = output<SummaryState>();
 
   description(refreshing: boolean): string {
-    const basis = this.section() === 'staged'
-      ? 'Staged line changes relative to the last commit, or an empty tree before the first commit.'
-      : 'Unstaged line changes relative to the index, including untracked text files.';
-    return `${basis} Binary or uncounted files are excluded from line totals.`
-      + (this.filtered() ? ' Totals cover the whole section, including files hidden by the filter.' : '')
-      + (refreshing ? ' Updating; showing the last measured totals.' : '');
+    return summaryDescription(this.section(), this.filtered(), refreshing);
   }
 
   label(value: WorkingTreeChangeSummary, refreshing: boolean): string {
-    const additions = `${value.additions} ${value.additions === 1 ? 'addition' : 'additions'}`;
-    const deletions = `${value.deletions} ${value.deletions === 1 ? 'deletion' : 'deletions'}`;
-    return `${additions} and ${deletions} in ${this.section()} files`
-      + (value.uncountedFiles ? `; ${value.uncountedFiles} binary or uncounted ${value.uncountedFiles === 1 ? 'file' : 'files'} excluded` : '')
-      + (value.partial ? '; partial totals' : '')
-      + (this.filtered() ? '; totals include files hidden by the filter' : '')
-      + (refreshing ? '; updating' : '');
+    return summaryLabel(value, this.section(), this.filtered(), refreshing);
   }
 }
 

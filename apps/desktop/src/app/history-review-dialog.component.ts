@@ -4,6 +4,7 @@ import type { ResetMode, ResetPreview } from '@git-khronos/contracts';
 import { GitKhronosService } from './git-khronos.service';
 import { GitDocumentationService } from './git-documentation.service';
 import { IconComponent } from './icon.component';
+import { HISTORY_REVIEW_MESSAGES } from './messages/history-review.messages';
 
 export type PendingHistoryAction = {
   oid: string;
@@ -24,6 +25,7 @@ export type PendingHistoryAction = {
   styleUrl: './history-review-dialog.component.scss',
 })
 export class HistoryReviewDialogComponent {
+  protected readonly messages = HISTORY_REVIEW_MESSAGES;
   protected readonly git = inject(GitKhronosService);
   protected readonly documentation = inject(GitDocumentationService);
   private readonly dialog = viewChild<ElementRef<HTMLElement>>('dialog');
@@ -43,7 +45,7 @@ export class HistoryReviewDialogComponent {
   readonly keyPressed = output<KeyboardEvent>();
   protected readonly revertSteps = computed(() => {
     const subjects = new Map(this.git.repository()?.commits.map(commit => [commit.oid, commit.subject]) ?? []);
-    return this.action().oids.map(oid => ({ oid, subject: subjects.get(oid) ?? 'Selected commit' }));
+    return this.action().oids.map(oid => ({ oid, subject: subjects.get(oid) ?? this.messages.selectedCommit }));
   });
 
   constructor() {

@@ -663,6 +663,47 @@ test('changed-line result navigates to its hunk only on explicit activation and 
   await expect(page.locator('.diff-primary-view [data-diff-hunk="1"]').first()).toBeInViewport();
 });
 
+test('a late history diff parser cannot reopen the viewer after selecting another commit', async ({ page }) => {
+  let parserRequested = false;
+  let releaseParser!: () => void;
+  const gate = new Promise<void>(resolve => { releaseParser = resolve; });
+  // Hold the real emitted development chunk, not a mock of the parser.
+  await page.route(/\.js(?:\?|$)/, async route => {
+    const response = await route.fetch();
+    if (/\bfunction hunkIndexForChangedLine\(/.test(await response.text())) {
+      parserRequested = true;
+      await gate;
+    }
+    await route.fulfill({ response });
+  });
+  try {
+    await page.evaluate(() => {
+      const fixture = (window as any).__historyFixture;
+      fixture.files = [{ status: 'M', path: 'src/a.ts', previousPath: null, additions: 1, deletions: 0 }];
+      fixture.patch = '@@ -1 +1,2 @@\n a\n+needle\n';
+      fixture.navigation = fixture.app.openHistoryChangedLine({
+        oid: fixture.oldOid,
+        location: { path: 'src/a.ts', previousPath: null, oldLine: null, newLine: 2 },
+        diffText: 'needle',
+      });
+    });
+    await expect.poll(() => parserRequested).toBe(true);
+    await page.evaluate(() => {
+      const { app, parentOid } = (window as any).__historyFixture;
+      return app.selectCommit(parentOid);
+    });
+    releaseParser();
+    const state = await page.evaluate(async () => {
+      const { app, navigation, parentOid } = (window as any).__historyFixture;
+      await navigation;
+      return { hasNewSelection: app.selectedCommit() === parentOid, viewerOpen: app.diffViewerOpen() };
+    });
+    expect(state).toEqual({ hasNewSelection: true, viewerOpen: false });
+  } finally {
+    releaseParser();
+  }
+});
+
 test('retains results and cursor after real operation cancellation, reports incomplete and supports retry', async ({ page }) => {
   await page.getByRole('button', { name: 'Search all repository history' }).click();
   const dialog = page.getByRole('dialog', { name: 'Search repository history' });

@@ -173,20 +173,20 @@
       @if (git.restoringStartupRepository()) {
         <main class="saved-startup" aria-labelledby="saved-startup-title">
           <img class="brand-mark" src="assets/icon.svg" width="38" height="38" alt="" />
-          <h1 id="saved-startup-title">Restoring saved repository…</h1>
+          <h1 id="saved-startup-title">{{ startupMessages.restoringSavedRepository }}</h1>
           <p role="status">@if (git.startupRepositoryLabel(); as label) {
-            Opening {{ label }}…
+            {{ startupMessages.openingRepository(label) }}
           } @else {
-            Opening a saved repository…
+            {{ startupMessages.openingSavedRepository }}
           }</p>
-          <button class="secondary" type="button" (click)="startupLauncherRequested.set(true)">Show repository launcher</button>
+          <button class="secondary" type="button" (click)="startupLauncherRequested.set(true)">{{ startupMessages.showRepositoryLauncher }}</button>
         </main>
       }
     } @error {
       <main class="saved-startup" aria-labelledby="saved-startup-error-title">
-        <h1 id="saved-startup-error-title">Repository launcher unavailable</h1>
-        <p role="alert">The launcher could not load. You can still open a local repository or restart Git Khronos.</p>
-        <button #launcherFallbackOpen class="secondary" type="button" (click)="chooseRepository(launcherFallbackOpen)">Open repository…</button>
+        <h1 id="saved-startup-error-title">{{ startupMessages.launcherUnavailable }}</h1>
+        <p role="alert">{{ startupMessages.launcherLoadFailed }}</p>
+        <button #launcherFallbackOpen class="secondary" type="button" (click)="chooseRepository(launcherFallbackOpen)">{{ startupMessages.openRepository }}</button>
       </main>
     }
   } @else if (git.repository(); as repo) {
@@ -627,9 +627,9 @@
         } @else {
           <button class="wip-nav" type="button" [class.selected]="changesOpen()" (click)="openWorkingDirectory()">
             <span class="wip-icon">WIP</span>
-            <span><strong>Working Directory</strong><small>@if (repo.status.filesUnscanned) {
-              {{ git.repositoryMetadataState() === 'failed' ? 'Changes unavailable' : 'Loading changes…' }}
-            } @else { {{ repo.status.entryCount }} changed files }</small></span>
+            <span><strong>{{ changeCopy.directoryNavigation }}</strong><small>@if (repo.status.filesUnscanned) {
+              {{ git.repositoryMetadataState() === 'failed' ? changeCopy.unavailable : changeCopy.loading }}
+            } @else { {{ changeCopy.count(repo.status.entryCount) }} }</small></span>
             @if (!repo.status.filesUnscanned) { <b>{{ repo.status.entryCount }}</b> }
           </button>
         }
@@ -1214,24 +1214,24 @@
             <p>To make changes, clone it or add a worktree, then open that folder.</p>
           </section>
         } @else if (changesOpen() && repo.status.filesUnscanned) {
-          <div class="panel-title"><strong>Working directory</strong><ng-container [ngTemplateOutlet]="commitPanelCloseControl" /></div>
-          <section class="selected-worktree-card" aria-label="Working directory status">
+          <div class="panel-title"><strong>{{ changeCopy.directoryTitle }}</strong><ng-container [ngTemplateOutlet]="commitPanelCloseControl" /></div>
+          <section class="selected-worktree-card" [attr.aria-label]="changeCopy.statusLabel">
             @if (git.repositoryMetadataState() === 'failed') {
-              <p role="alert">Could not load working directory changes.</p>
-              <button class="primary" type="button" (click)="git.retryRepositoryMetadata()">Retry</button>
+              <p role="alert">{{ changeCopy.loadError }}</p>
+              <button class="primary" type="button" (click)="git.retryRepositoryMetadata()">{{ changeCopy.retry }}</button>
             } @else {
-              <p role="status">Loading working directory changes…</p>
+              <p role="status">{{ changeCopy.loadingStatus }}</p>
             }
           </section>
         } @else if (changesOpen()) {
           <div class="panel-title wip-panel-title" (click)="$event.stopPropagation()">
-            <strong><span>{{ repo.status.entryCount }} file {{ repo.status.entryCount === 1 ? 'change' : 'changes' }} on</span><b>{{ checkoutDisplayName() }}</b></strong>
+            <strong><span>{{ changeCopy.filesOn(repo.status.entryCount) }}</span><b>{{ checkoutDisplayName() }}</b></strong>
             <div class="panel-title-actions">
-              <button #workingTreeOptionsToggle class="inspector-overflow-action" [class.menu-open]="workingTreeOptionsOpen()" type="button" title="Working directory options" aria-label="Working directory options" aria-haspopup="menu" [attr.aria-expanded]="workingTreeOptionsOpen()" (click)="toggleWorkingTreeOptions($event)"><gk-icon name="more" [size]="15" /></button>
+              <button #workingTreeOptionsToggle class="inspector-overflow-action" [class.menu-open]="workingTreeOptionsOpen()" type="button" [title]="changeCopy.options" [attr.aria-label]="changeCopy.options" aria-haspopup="menu" [attr.aria-expanded]="workingTreeOptionsOpen()" (click)="toggleWorkingTreeOptions($event)"><gk-icon name="more" [size]="15" /></button>
               <ng-container [ngTemplateOutlet]="commitPanelCloseControl" />
             </div>
             @if (workingTreeOptionsOpen()) {
-              <div #workingTreeOptionsMenu class="toolbar-menu panel-options-menu" role="menu" aria-label="Working directory options" (keydown)="handleWorkingTreeOptionsKeydown($event)">
+              <div #workingTreeOptionsMenu class="toolbar-menu panel-options-menu" role="menu" [attr.aria-label]="changeCopy.options" (keydown)="handleWorkingTreeOptionsKeydown($event)">
                 <button type="button" role="menuitem" [disabled]="!!git.stashSaveUnavailableReason() || git.busy()" (click)="openStashOptions('save')"><gk-icon name="archive" [size]="13" /><span><strong>Stash with options…</strong><small>{{ git.stashSaveUnavailableReason() ?? 'Selected files, keep staged contents, or staged-only' }}</small></span></button>
                 <button type="button" role="menuitem" [disabled]="!(repo.status.unstaged + repo.status.untracked) || git.busy()" (click)="workingTreeOptionsOpen.set(false); requestBulkDiscard(false, workingTreeOptionsToggle)"><gk-icon name="trash" [size]="13" /><span><strong>Discard all unstaged…</strong><small>Preview all files; preserve staged changes</small></span></button>
                 <button type="button" role="menuitem" [disabled]="!unstagedEntries().length || git.busy()" (click)="startDiscardSelection()"><gk-icon name="check" [size]="13" /><span><strong>Select files for discard</strong><small>Choose only the unstaged files to discard</small></span></button>
@@ -1246,11 +1246,11 @@
             [class.expanded-unstaged-layout]="unstagedFillsWorkingTree()" [class.expanded-staged-layout]="stagedFillsWorkingTree()"
             [repositoryId]="repo.id" [repositoryPath]="repo.path" [status]="repo.status" [visible]="detailsVisible()">
           <div class="working-tree-view-toolbar">
-            <button class="file-sort-direction" type="button" title="Sort files {{ workingTreeSortAscending() ? 'descending' : 'ascending' }}" aria-label="Sort files {{ workingTreeSortAscending() ? 'descending' : 'ascending' }}" (click)="toggleWorkingTreeSort()"><span>A</span><b>{{ workingTreeSortAscending() ? '↓' : '↑' }}</b><span>Z</span></button>
-            <label class="file-filter"><gk-icon name="search" [size]="10" /><input #workingTreeFilterInput type="search" aria-label="Filter changed files" placeholder="Filter files" [gkTextValue]="fileFilter()" (gkTextValueChange)="fileFilter.set($event)" (keydown.escape)="$event.stopPropagation(); fileFilter.set('')" />@if (fileFilterQuery()) { <small class="file-filter-count" aria-live="polite">{{ visibleWorkingTreeFileCount() }}</small><button type="button" title="Clear file filter (Esc)" aria-label="Clear file filter" (click)="fileFilter.set('')"><gk-icon name="x" [size]="9" /></button> }</label>
-            <div class="file-view-switch" role="group" aria-label="File list layout" (keydown)="handleFileViewModeKeydown($event)">
-              <button type="button" data-file-view-mode="path" [class.active]="workingTreeViewMode() === 'path'" [attr.aria-pressed]="workingTreeViewMode() === 'path'" [attr.tabindex]="workingTreeViewMode() === 'path' ? 0 : -1" (click)="setWorkingTreeViewMode('path')"><gk-icon name="file" [size]="11" />Path</button>
-              <button type="button" data-file-view-mode="tree" [class.active]="workingTreeViewMode() === 'tree'" [attr.aria-pressed]="workingTreeViewMode() === 'tree'" [attr.tabindex]="workingTreeViewMode() === 'tree' ? 0 : -1" (click)="setWorkingTreeViewMode('tree')"><gk-icon name="folder-git" [size]="11" />Tree</button>
+            <button class="file-sort-direction" type="button" [title]="changeCopy.sort(workingTreeSortAscending())" [attr.aria-label]="changeCopy.sort(workingTreeSortAscending())" (click)="toggleWorkingTreeSort()"><span>A</span><b>{{ workingTreeSortAscending() ? '↓' : '↑' }}</b><span>Z</span></button>
+            <label class="file-filter"><gk-icon name="search" [size]="10" /><input #workingTreeFilterInput type="search" [attr.aria-label]="changeCopy.filterLabel" [placeholder]="changeCopy.filterPlaceholder" [gkTextValue]="fileFilter()" (gkTextValueChange)="fileFilter.set($event)" (keydown.escape)="$event.stopPropagation(); fileFilter.set('')" />@if (fileFilterQuery()) { <small class="file-filter-count" aria-live="polite">{{ visibleWorkingTreeFileCount() }}</small><button type="button" [title]="changeCopy.clearFilterTitle" [attr.aria-label]="changeCopy.clearFilter" (click)="fileFilter.set('')"><gk-icon name="x" [size]="9" /></button> }</label>
+            <div class="file-view-switch" role="group" [attr.aria-label]="changeCopy.layoutLabel" (keydown)="handleFileViewModeKeydown($event)">
+              <button type="button" data-file-view-mode="path" [class.active]="workingTreeViewMode() === 'path'" [attr.aria-pressed]="workingTreeViewMode() === 'path'" [attr.tabindex]="workingTreeViewMode() === 'path' ? 0 : -1" (click)="setWorkingTreeViewMode('path')"><gk-icon name="file" [size]="11" />{{ changeCopy.path }}</button>
+              <button type="button" data-file-view-mode="tree" [class.active]="workingTreeViewMode() === 'tree'" [attr.aria-pressed]="workingTreeViewMode() === 'tree'" [attr.tabindex]="workingTreeViewMode() === 'tree' ? 0 : -1" (click)="setWorkingTreeViewMode('tree')"><gk-icon name="folder-git" [size]="11" />{{ changeCopy.tree }}</button>
             </div>
           </div>
           <ng-template #fileStatus let-entry let-staged="staged" let-id="id">
@@ -1261,15 +1261,15 @@
           </ng-template>
           @if (repo.status.conflicted && (conflictedEntries().length || fileFilterQuery())) {
             <section class="file-section conflict-section">
-              <div class="file-section-title"><button #conflictedSectionHeading class="file-section-toggle" type="button" [attr.aria-expanded]="conflictedFilesOpen()" (click)="conflictedFilesOpen.update(open => !open)"><gk-icon [name]="conflictedFilesOpen() ? 'chevron-down' : 'chevron-right'" [size]="10" />Conflicted Files ({{ conflictedEntries().length < repo.status.conflicted ? conflictedEntries().length + ' of ' : '' }}{{ repo.status.conflicted }})</button></div>
+              <div class="file-section-title"><button #conflictedSectionHeading class="file-section-toggle" type="button" [attr.aria-expanded]="conflictedFilesOpen()" (click)="conflictedFilesOpen.update(open => !open)"><gk-icon [name]="conflictedFilesOpen() ? 'chevron-down' : 'chevron-right'" [size]="10" />{{ changeCopy.conflicts(conflictedEntries().length, repo.status.conflicted) }}</button></div>
               @if (conflictedFilesOpen()) {
                 <div class="file-list">
                   @for (entry of conflictedEntries(); track entry.path) {
                     @let badgeId = 'conflict-status-' + $index;
                     <div class="file-row conflict" (keydown)="handleFileActionKeydown($event, entry, false)" (contextmenu)="openFileMenu($event, entry, false)">
                       <ng-container [ngTemplateOutlet]="fileStatus" [ngTemplateOutletContext]="{ $implicit: entry, staged: false, id: badgeId }" />
-                      <button class="file-name-button path-display" type="button" [attr.aria-describedby]="badgeId" title="Open Merge Tool for {{ entry.path }}" (click)="openConflictTool(entry.path)"><span class="file-path-prefix">{{ fileDirectory(entry.path) }}</span><strong class="file-path-name">{{ fileName(entry.path) }}</strong></button>
-                      <button class="open-merge-tool" type="button" (click)="openConflictTool(entry.path)">Merge Tool</button>
+                      <button class="file-name-button path-display" type="button" [attr.aria-describedby]="badgeId" [title]="changeCopy.openMergeTool(entry.path)" (click)="openConflictTool(entry.path)"><span class="file-path-prefix">{{ fileDirectory(entry.path) }}</span><strong class="file-path-name">{{ fileName(entry.path) }}</strong></button>
+                      <button class="open-merge-tool" type="button" (click)="openConflictTool(entry.path)">{{ changeCopy.mergeTool }}</button>
                     </div>
                   } @empty {
                     <div class="clean-state">No loaded conflicts match the file filter.</div>
@@ -1289,16 +1289,16 @@
                 <button class="file-tree-directory" type="button" [style.padding-left.px]="9 + row.depth * 12" [attr.aria-expanded]="!collapsed" (click)="toggleWorkingTreeDirectory(row.path)"><gk-icon [name]="collapsed ? 'chevron-right' : 'chevron-down'" [size]="10" /><gk-icon name="folder-git" [size]="11" /><span>{{ row.label }}</span></button>
               } @else if (row.entry; as entry) {
                 @let directory = !staged && isUntrackedDirectory(entry);
-                @let stageAction = staged ? 'Unstage' : 'Stage';
                 @let status = staged ? entry.indexStatus : entry.worktreeStatus;
+                @let stageTitle = changeCopy.stagePath(staged, status === 'R' && entry.previousPath ? entry.previousPath + ' → ' + entry.path : entry.path);
                 @let badgeId = section + '-status-' + $index;
-                @let inspectLabel = directory ? 'Show files in ' + entry.path : (staged ? 'View staged changes in ' : 'View changes in ') + entry.path;
+                @let inspectLabel = changeCopy.inspectPath(directory, staged, entry.path);
                 <div class="file-row" [class.tree-file]="tree" [style.padding-left.px]="tree ? 10 + row.depth * 12 : null" [class.conflict]="entry.conflicted" [class.directory-summary]="directory"
                      [class.selected]="git.selectedWorkingTreeFile() === section + ':' + entry.path"
                      (keydown)="handleFileActionKeydown($event, entry, staged)" (contextmenu)="openFileMenu($event, entry, staged)">
-                  @if (!staged && discardSelectionMode()) { <input class="discard-selection" type="checkbox" [checked]="selectedDiscardPathSet().has(entry.path)" [disabled]="git.busy() || entry.conflicted" aria-label="Select {{ entry.path }} for discard" (change)="toggleDiscardSelection(entry.path)" /> }
-                  <button #stageControl class="stage-box" [class.unstage]="staged" type="button" title="{{ stageAction }} {{ status === 'R' && entry.previousPath ? entry.previousPath + ' → ' + entry.path : entry.path }}"
-                          [attr.data-stage-path]="entry.path" [attr.data-review-focus-key]="section + ':stage:' + entry.path" aria-label="{{ stageAction }} {{ entry.path }}" (click)="toggleWorkingTreeEntryStaged(entry, staged, repo.path, stageControl)"><gk-icon [name]="staged ? 'minus' : 'plus'" [size]="12" /></button>
+                  @if (!staged && discardSelectionMode()) { <input class="discard-selection" type="checkbox" [checked]="selectedDiscardPathSet().has(entry.path)" [disabled]="git.busy() || entry.conflicted" [attr.aria-label]="changeCopy.selectDiscard(entry.path)" (change)="toggleDiscardSelection(entry.path)" /> }
+                  <button #stageControl class="stage-box" [class.unstage]="staged" type="button" [title]="stageTitle"
+                          [attr.data-stage-path]="entry.path" [attr.data-review-focus-key]="section + ':stage:' + entry.path" [attr.aria-label]="changeCopy.stagePath(staged, entry.path)" (click)="toggleWorkingTreeEntryStaged(entry, staged, repo.path, stageControl)"><gk-icon [name]="staged ? 'minus' : 'plus'" [size]="12" /></button>
                   <ng-container [ngTemplateOutlet]="fileStatus" [ngTemplateOutletContext]="{ $implicit: entry, staged, id: badgeId }" />
                   <button class="file-name-button" [class.path-display]="!tree" type="button" [title]="inspectLabel" [attr.aria-label]="inspectLabel" [attr.data-review-focus-key]="section + ':file:' + entry.path" [attr.aria-describedby]="badgeId"
                           [disabled]="directory && git.changesLoading()" (click)="directory ? expandUntrackedDirectory(entry.path) : inspectWorkingTreeFile(entry.path, staged)">
@@ -1306,15 +1306,15 @@
                     @if (tree) { {{ directory ? fileName(entry.path) : row.label }} }
                     @else { <span class="file-path-prefix">{{ fileDirectory(entry.path) }}</span><strong class="file-path-name">{{ fileName(entry.path) }}</strong> }
                   </button>
-                  @if (!staged && !directory) { <button class="row-discard" type="button" [attr.title]="git.busy() ? 'Wait for the current Git operation before discarding changes' : 'Discard changes in ' + entry.path"
-                    [attr.aria-disabled]="git.busy() ? 'true' : null" aria-label="Discard changes in {{ entry.path }}" [attr.data-review-focus-key]="'unstaged:discard:' + entry.path" (click)="requestDiscardEntry(entry, $event)"><gk-icon name="trash" [size]="12" /></button> }
+                  @if (!staged && !directory) { <button class="row-discard" type="button" [attr.title]="git.busy() ? changeCopy.waitBeforeDiscard : changeCopy.discardPath(entry.path)"
+                    [attr.aria-disabled]="git.busy() ? 'true' : null" [attr.aria-label]="changeCopy.discardPath(entry.path)" [attr.data-review-focus-key]="'unstaged:discard:' + entry.path" (click)="requestDiscardEntry(entry, $event)"><gk-icon name="trash" [size]="12" /></button> }
                 </div>
               }
             } @empty { <div class="clean-state">{{ fileFilterQuery() ? 'No matching ' : 'No ' }}{{ section }} files</div> }
             <div class="virtual-file-spacer" [style.height.px]="window.bottomPadding" aria-hidden="true"></div>
           </ng-template>
           <section class="file-section unstaged-section">
-            <div class="file-section-title"><div class="file-section-heading"><button #unstagedSectionHeading data-review-focus-fallback="unstaged" class="file-section-toggle" type="button" [attr.aria-expanded]="unstagedFilesOpen()" [attr.aria-controls]="unstagedFilesOpen() ? 'unstaged-files-list' : null" (click)="toggleWorkingTreeSection('unstaged')"><gk-icon [name]="unstagedFilesOpen() ? 'chevron-down' : 'chevron-right'" [size]="10" />Unstaged Files ({{ repo.status.unstaged + repo.status.untracked }})</button>@if (!unstagedFilesOpen() && fileFilterQuery()) { <small class="collapsed-file-matches">@let count = filteredUnstagedEntries().length; {{ count }} loaded {{ count === 1 ? 'match' : 'matches' }}</small> }<gk-working-tree-summary section="unstaged" [state]="lineTotals.unstaged()" [filtered]="!!fileFilterQuery()" (retryRequested)="lineTotals.retry('unstaged', $event) && unstagedSectionHeading.focus()" /></div><span class="file-section-actions"><button type="button" aria-label="Stage all changes" (click)="git.stageAll()" [attr.title]="repo.status.conflicted ? 'Resolve conflicts before staging all files' : fileFilterQuery() ? 'Stage all changes, including files hidden by the filter' : null" [disabled]="!(repo.status.unstaged + repo.status.untracked) || repo.status.conflicted !== 0 || git.busy()"><span class="file-section-bulk-full">Stage all changes</span><span class="file-section-bulk-compact" aria-hidden="true">Stage all</span></button><button #discardAllUnstaged data-review-focus-key="unstaged:discard-all" class="discard-all-unstaged" type="button" aria-label="Discard all unstaged changes" [attr.title]="git.busy() ? 'Wait for the current Git operation before discarding changes' : 'Preview discard of all unstaged changes, including files hidden by filters'" [disabled]="!(repo.status.unstaged + repo.status.untracked)" [attr.aria-disabled]="git.busy() ? 'true' : null" (click)="requestBulkDiscard(false, discardAllUnstaged)"><gk-icon name="trash" [size]="14" /></button></span></div>
+            <div class="file-section-title"><div class="file-section-heading"><button #unstagedSectionHeading data-review-focus-fallback="unstaged" class="file-section-toggle" type="button" [attr.aria-expanded]="unstagedFilesOpen()" [attr.aria-controls]="unstagedFilesOpen() ? 'unstaged-files-list' : null" (click)="toggleWorkingTreeSection('unstaged')"><gk-icon [name]="unstagedFilesOpen() ? 'chevron-down' : 'chevron-right'" [size]="10" />{{ changeCopy.unstaged(repo.status.unstaged + repo.status.untracked) }}</button>@if (!unstagedFilesOpen() && fileFilterQuery()) { <small class="collapsed-file-matches">@let count = filteredUnstagedEntries().length; {{ count }} loaded {{ count === 1 ? 'match' : 'matches' }}</small> }<gk-working-tree-summary section="unstaged" [state]="lineTotals.unstaged()" [filtered]="!!fileFilterQuery()" (retryRequested)="lineTotals.retry('unstaged', $event) && unstagedSectionHeading.focus()" /></div><span class="file-section-actions"><button type="button" [attr.aria-label]="changeCopy.stageAll" (click)="git.stageAll()" [attr.title]="repo.status.conflicted ? 'Resolve conflicts before staging all files' : fileFilterQuery() ? 'Stage all changes, including files hidden by the filter' : null" [disabled]="!(repo.status.unstaged + repo.status.untracked) || repo.status.conflicted !== 0 || git.busy()"><span class="file-section-bulk-full">{{ changeCopy.stageAll }}</span><span class="file-section-bulk-compact" aria-hidden="true">{{ changeCopy.stageAllCompact }}</span></button><button #discardAllUnstaged data-review-focus-key="unstaged:discard-all" class="discard-all-unstaged" type="button" [attr.aria-label]="changeCopy.discardAllUnstaged" [attr.title]="git.busy() ? changeCopy.waitBeforeDiscard : 'Preview discard of all unstaged changes, including files hidden by filters'" [disabled]="!(repo.status.unstaged + repo.status.untracked)" [attr.aria-disabled]="git.busy() ? 'true' : null" (click)="requestBulkDiscard(false, discardAllUnstaged)"><gk-icon name="trash" [size]="14" /></button></span></div>
             @if (discardSelectionMode()) {
               <div class="discard-actions" role="group" aria-label="Select unstaged files for discard">
                 <span aria-live="polite">
@@ -1327,12 +1327,12 @@
                     Clear the filter to select unstaged files
                   } @else { Select files below }
                 </span>
-                <button #discardSelected data-review-focus-key="unstaged:discard-selected" type="button" (click)="requestBulkDiscard(true, discardSelected)" [disabled]="!selectedEligibleDiscardPaths().length" [attr.aria-disabled]="git.busy() ? 'true' : null" [attr.title]="git.busy() ? 'Wait for the current Git operation before discarding changes' : null">Discard selected…</button>
+                <button #discardSelected data-review-focus-key="unstaged:discard-selected" type="button" (click)="requestBulkDiscard(true, discardSelected)" [disabled]="!selectedEligibleDiscardPaths().length" [attr.aria-disabled]="git.busy() ? 'true' : null" [attr.title]="git.busy() ? changeCopy.waitBeforeDiscard : null">Discard selected…</button>
                 <button type="button" (click)="cancelDiscardSelection()">Cancel selection</button>
               </div>
             }
 <p id="working-tree-file-navigation-help" class="sr-only">Focus a file list and use Home or End to reach the first or last files. Use Tab to move through visible file actions.</p>
-            @if (unstagedFilesOpen()) { <div #unstagedFilesList id="unstaged-files-list" class="file-list unstaged-file-list working-tree-file-list" role="region" aria-label="Unstaged files" aria-describedby="working-tree-file-navigation-help" tabindex="0" [style.max-height.px]="unstagedFillsWorkingTree() ? null : workingTreeFileListHeight('unstaged')" [style.height.px]="!unstagedFillsWorkingTree() && workingTreeFileListSized.unstaged() ? workingTreeFileListHeight('unstaged') : null" (scroll)="updateWorkingTreeFilesViewport('unstaged', $event)" (keydown)="handleWorkingTreeFileListNavigation('unstaged', $event)">
+            @if (unstagedFilesOpen()) { <div #unstagedFilesList id="unstaged-files-list" class="file-list unstaged-file-list working-tree-file-list" role="region" [attr.aria-label]="changeCopy.unstagedLabel" aria-describedby="working-tree-file-navigation-help" tabindex="0" [style.max-height.px]="unstagedFillsWorkingTree() ? null : workingTreeFileListHeight('unstaged')" [style.height.px]="!unstagedFillsWorkingTree() && workingTreeFileListSized.unstaged() ? workingTreeFileListHeight('unstaged') : null" (scroll)="updateWorkingTreeFilesViewport('unstaged', $event)" (keydown)="handleWorkingTreeFileListNavigation('unstaged', $event)">
               <gk-working-tree-viewport #unstagedFilesViewport [content]="workingTreeRows" section="unstaged" />
             </div> }
             @if (unstagedFilesOpen() && !unstagedFillsWorkingTree()) {
@@ -1357,8 +1357,8 @@
                 }
               }
               <button #moreChangedFiles type="button" [attr.aria-disabled]="git.changesLoading() ? 'true' : null" (click)="loadMoreWorkingTreeFiles(moreChangedFiles)">
-                @if (git.changesLoading()) { Loading more changed files… }
-                @else { Show 1,000 more files · {{ repo.status.entries.length }} of {{ repo.status.entryCount }} }
+                @if (git.changesLoading()) { {{ changeCopy.loadingMore }} }
+                @else { {{ changeCopy.showMore(repo.status.entries.length, repo.status.entryCount) }} }
               </button>
             </div>
           }
@@ -1366,8 +1366,8 @@
             <div class="details-loading"><span></span><span></span><span></span></div>
           }
           <section class="file-section staged-section">
-            <div class="file-section-title"><div class="file-section-heading"><button #stagedSectionHeading data-review-focus-fallback="staged" class="file-section-toggle" type="button" [attr.aria-expanded]="stagedFilesOpen()" [attr.aria-controls]="stagedFilesOpen() ? 'staged-files-list' : null" (click)="toggleWorkingTreeSection('staged')"><gk-icon [name]="stagedFilesOpen() ? 'chevron-down' : 'chevron-right'" [size]="10" />Staged Files ({{ repo.status.staged }})</button>@if (!stagedFilesOpen() && fileFilterQuery()) { <small class="collapsed-file-matches">@let count = filteredStagedEntries().length; {{ count }} loaded {{ count === 1 ? 'match' : 'matches' }}</small> }<gk-working-tree-summary section="staged" [state]="lineTotals.staged()" [filtered]="!!fileFilterQuery()" (retryRequested)="lineTotals.retry('staged', $event) && stagedSectionHeading.focus()" /></div><button type="button" (click)="git.unstageAll()" [attr.title]="repo.status.conflicted ? 'Resolve conflicts before unstaging all files' : fileFilterQuery() ? 'Unstage all changes, including files hidden by the filter' : null" [disabled]="!repo.status.staged || repo.status.conflicted !== 0 || git.busy()">Unstage all</button></div>
-            @if (stagedFilesOpen()) { <div #stagedFilesList id="staged-files-list" class="file-list working-tree-file-list" role="region" aria-label="Staged files" aria-describedby="working-tree-file-navigation-help" tabindex="0" [style.max-height.px]="stagedFillsWorkingTree() ? null : workingTreeFileListHeight('staged')" [style.height.px]="!stagedFillsWorkingTree() && workingTreeFileListSized.staged() ? workingTreeFileListHeight('staged') : null" (scroll)="updateWorkingTreeFilesViewport('staged', $event)" (keydown)="handleWorkingTreeFileListNavigation('staged', $event)">
+            <div class="file-section-title"><div class="file-section-heading"><button #stagedSectionHeading data-review-focus-fallback="staged" class="file-section-toggle" type="button" [attr.aria-expanded]="stagedFilesOpen()" [attr.aria-controls]="stagedFilesOpen() ? 'staged-files-list' : null" (click)="toggleWorkingTreeSection('staged')"><gk-icon [name]="stagedFilesOpen() ? 'chevron-down' : 'chevron-right'" [size]="10" />{{ changeCopy.staged(repo.status.staged) }}</button>@if (!stagedFilesOpen() && fileFilterQuery()) { <small class="collapsed-file-matches">@let count = filteredStagedEntries().length; {{ count }} loaded {{ count === 1 ? 'match' : 'matches' }}</small> }<gk-working-tree-summary section="staged" [state]="lineTotals.staged()" [filtered]="!!fileFilterQuery()" (retryRequested)="lineTotals.retry('staged', $event) && stagedSectionHeading.focus()" /></div><button type="button" (click)="git.unstageAll()" [attr.title]="repo.status.conflicted ? 'Resolve conflicts before unstaging all files' : fileFilterQuery() ? 'Unstage all changes, including files hidden by the filter' : null" [disabled]="!repo.status.staged || repo.status.conflicted !== 0 || git.busy()">{{ changeCopy.unstageAll }}</button></div>
+            @if (stagedFilesOpen()) { <div #stagedFilesList id="staged-files-list" class="file-list working-tree-file-list" role="region" [attr.aria-label]="changeCopy.stagedLabel" aria-describedby="working-tree-file-navigation-help" tabindex="0" [style.max-height.px]="stagedFillsWorkingTree() ? null : workingTreeFileListHeight('staged')" [style.height.px]="!stagedFillsWorkingTree() && workingTreeFileListSized.staged() ? workingTreeFileListHeight('staged') : null" (scroll)="updateWorkingTreeFilesViewport('staged', $event)" (keydown)="handleWorkingTreeFileListNavigation('staged', $event)">
               <gk-working-tree-viewport #stagedFilesViewport [content]="workingTreeRows" section="staged" />
             </div> }
             @if (stagedFilesOpen() && !stagedFillsWorkingTree()) {
@@ -1639,7 +1639,7 @@
       <p id="saved-repository-restore-warning" role="status">{{ restoreWarning }}</p>
       @if (restoreWarning) {
         <button #reviewRestore class="secondary" type="button" [disabled]="git.busy()"
-          (click)="openWorkspaceCenter('overview', reviewRestore)">Review saved repositories</button>
+          (click)="openWorkspaceCenter('overview', reviewRestore)">{{ startupMessages.reviewSavedRepositories }}</button>
       }
     </div>
   </ng-template>

@@ -16,6 +16,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import type { AppTheme } from './app-theme';
 import { GitKhronosService } from './git-khronos.service';
 import { IconComponent } from './icon.component';
+import { WELCOME_LAUNCHER_MESSAGES } from './messages/welcome-launcher.messages';
 import type { RepositoryDialogMode } from './repository-dialog.component';
 
 @Component({
@@ -28,6 +29,7 @@ import type { RepositoryDialogMode } from './repository-dialog.component';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class WelcomeLauncherComponent {
+  protected readonly messages = WELCOME_LAUNCHER_MESSAGES;
   protected readonly git = inject(GitKhronosService);
   private readonly openRepositoryAction = viewChild.required<ElementRef<HTMLButtonElement>>('openRepositoryAction');
   private readonly repositoryFilter = viewChild<ElementRef<HTMLInputElement>>('repositoryFilter');

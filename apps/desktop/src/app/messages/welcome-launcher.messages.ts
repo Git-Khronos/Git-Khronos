@@ -1,0 +1,47 @@
+/** The repository launcher is lazy; keep its strings separate from the shell. */
+export const WELCOME_LAUNCHER_MESSAGES = {
+  switchTheme: 'Switch application theme',
+  switchToTheme: (theme: string): string => `Switch to ${theme}`,
+  applicationUpdates: 'Application updates',
+  updates: 'Updates',
+  starting: 'starting…',
+  heading: 'Open a repository',
+  instructions: 'Choose a local repository, clone a remote, or start a new one.',
+  openLocal: (shortcut: string): string => `Open a local repository (${shortcut})`,
+  openRepository: 'Open repository',
+  openDescription: 'Use an existing local working copy',
+  cloneRepository: 'Clone repository',
+  cloneDescription: 'Download from a remote URL',
+  initRepository: 'Initialize repository',
+  initDescription: 'Create a repository in a folder',
+  reopen: (name: string): string => `Reopen ${name}`,
+  reopenDescription: 'Restore the most recently closed tab',
+  draftRecovery: 'Editor draft recovery',
+  browserPreview: 'Browser preview uses sample data. Native Git commands run in the desktop app.',
+  gitStatus: (version: string, supported: boolean): string => supported
+    ? `Git ${version} ready` : `Git ${version} is older than supported`,
+  missingGit: (minimum: string): string => `Git was not found. Install Git ${minimum} or newer.`,
+  filterHistory: 'Filter repository history',
+  filterLists: 'Filter favorites and recent repositories',
+  filterPlaceholder: 'Filter repositories by name or path',
+  clearRepositoryFilter: 'Clear repository filter',
+  clearRepositoryFilterTitle: 'Clear repository filter (Esc)',
+  visibleCount: (visible: number, total: number): string => `${visible} of ${total} shown`,
+  noMatches: 'No matching repositories',
+  filterHint: 'Try part of a repository name or folder path.',
+  clearFilter: 'Clear filter',
+  favorites: 'Favorites',
+  favoriteCount: (visible: number, total?: number): string => total === undefined
+    ? `${visible} pinned` : `${visible} of ${total} pinned`,
+  openAt: (name: string, path: string): string => `Open ${name} at ${path}`,
+  removeFavorite: (name: string): string => `Remove ${name} from favorites`,
+  addFavorite: (name: string): string => `Add ${name} to favorites`,
+  removeFavoriteTitle: 'Remove from favorites',
+  addFavoriteTitle: 'Add to favorites',
+  recents: 'Recent repositories',
+  recentCount: (visible: number, total?: number): string => {
+    if (total !== undefined) return visible === 1 ? `1 of ${total} repository` : `${visible} of ${total} repositories`;
+    return visible === 1 ? '1 repository' : `${visible} repositories`;
+  },
+  removeRecent: (name: string): string => `Remove ${name} from recent repositories`,
+} as const;
