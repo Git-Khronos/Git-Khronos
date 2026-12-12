@@ -6372,3 +6372,25 @@ These are demonstrated pre-confirmation state changes, not guarantees
 against every concurrent change during a Git command. No shipping app
 change was needed for these cases. Package, receipts and reports:
 `target/local-review/stale-worktree-reviews-21-oGcJQC/`.
+
+
+### Reviewed multi-file hunk stash
+
+The extracted Debian package built from clean source `dc7d423f945d322342c62ad1d531449cb74e0a7b`
+(SHA-256 `58a1ceb4c2928aaa2f0e95afe07244c112d6a1416b52e09d36c5b924a36b6de8`)
+passed both `stash-hunk-batch` WebKitGTK scenarios on a private Xvfb display.
+
+- The UI reviewed hunks 1 and 3 of the first file and hunk 2 of the second.
+  Native Git reported exactly one new stash with the reviewed content and only
+  those paths; unselected edits, a separately staged third file, HEAD, and the
+  index checksum were unchanged.
+- Changing the first file after review made the entire batch fail before
+  publication: no new stash or recovery entry, and no edits to either reviewed
+  file or the index. The test compares repository state independently of the UI.
+
+All 12 existing `stash-selection` packaged scenarios and 79 focused Chromium
+checks also passed, along with the exact native batch regression, the 80-test
+discard regression, generated contract check, and state-machine command coverage.
+Archive, build receipt, source identity, and logs:
+`target/local-review/stash-hunk-batch-22-DInYpM/`. This is Linux app
+acceptance, not a hosted CI result.

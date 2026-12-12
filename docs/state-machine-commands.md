@@ -43,7 +43,7 @@ tests, run `node tools/state-machine-index.mjs --command open_repository`.
 | `F12` | `stage_all`, `unstage_all`, `stage_path`, `unstage_path`, `stage_worktree_rename`, `unstage_index_rename`, `ignore_path`, `apply_working_tree_hunk`, `apply_working_tree_lines`, `restore_files_from_commit` |
 | `F18`, `N19` | `discard_path`, `preview_discard`, `release_discard_preview`, `discard_changes`, `load_discard_recoveries`, `apply_saved_discard`, `forget_saved_discard`, `undo_discard`, `redo_discard` |
 | `F19` | `manage_reference`, `configure_remote`, `transport_reference`, `rename_reference`, `preview_remote_tag`, `create_branch`, `create_branch_at`, `create_branch_reference`, `rename_branch`, `set_branch_upstream`, `delete_branch`, `delete_checkpoint_reference`, `delete_original_reference`, `review_push_destination`, `force_push_repository`, `publish_branch`, `add_remote`, `set_remote_url`, `remove_remote`, `create_tag` |
-| `F17` | `stash_selected`, `stash_hunk`, `review_stash_overlap`, `apply_stash_options`, `apply_stashed_file`, `branch_from_stash`, `stash_checkout`, `stash_changes`, `pop_stash`, `apply_stash`, `pop_stash_entry`, `drop_stash`, `clear_stashes`, `rename_stash` |
+| `F17` | `stash_selected`, `stash_hunk`, `stash_hunks`, `review_stash_overlap`, `apply_stash_options`, `apply_stashed_file`, `branch_from_stash`, `stash_checkout`, `stash_changes`, `pop_stash`, `apply_stash`, `pop_stash_entry`, `drop_stash`, `clear_stashes`, `rename_stash` |
 | `F13` | `commit_changes` |
 | `F62` | `update_head_message`, `edit_commit` |
 | `F14`, `F19` | `checkout_branch`, `checkout_remote_branch` |
