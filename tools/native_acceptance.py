@@ -1984,13 +1984,13 @@ def main():
         args.headless and args.package and args.expect_package_sha256 and args.graph_wheel_size and args.graph_wheel_mode
     ):
         parser.error("graph-filter-wheel requires --headless, a pinned package, --graph-wheel-size and --graph-wheel-mode")
-    if args.suite != "graph-filter-wheel" and (args.graph_wheel_size or args.graph_wheel_mode):
+    if args.suite != "graph-filter-wheel" and (getattr(args, "graph_wheel_size", None) or getattr(args, "graph_wheel_mode", None)):
         parser.error("--graph-wheel-size and --graph-wheel-mode require graph-filter-wheel")
     if args.suite == "commit-diff-first-input" and not args.describe_runner and not (
         args.headless and args.commit_diff_layout and args.commit_diff_action
     ):
         parser.error("commit-diff-first-input requires --headless, --commit-diff-layout and --commit-diff-action")
-    if (args.commit_diff_layout or args.commit_diff_action) and args.suite != "commit-diff-first-input":
+    if args.suite != "commit-diff-first-input" and (getattr(args, "commit_diff_layout", None) or getattr(args, "commit_diff_action", None)):
         parser.error("--commit-diff-layout and --commit-diff-action require commit-diff-first-input")
     if getattr(args, "commit_preview_additions", False) and args.suite != "commit-preview-performance":
         parser.error("--commit-preview-additions requires commit-preview-performance")
