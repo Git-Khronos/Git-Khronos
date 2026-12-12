@@ -15,5 +15,20 @@
     "licenses/NCSA.txt": "39cb0234065c92b9e6cee3830cbb52b1aa289aa8fe9ba2e66730fec5cf05c630",
     "licenses/OFL-1.1.txt": "8eea8287e5876b539670cadb82e99f9a7afddec6f6730811be1daf25d2e9bcfd",
     "licenses/Unicode-3.0.txt": "f5062c9a188d81dfe66b56db4182dcf9e4b17c0d9b0d311a8e20b3a1b075c443"
+  },
+  "linuxX64Archives": {
+    "libaddr2line-8a038b7c45db2de3.rlib": "651a8e8f6e3722bcd446f846796fac94d4b3f2b3a3489d5144b578d17ca692a8",
+    "libadler2-a392137aa95cb54e.rlib": "33167e882c196bce148b4e2984ad7a806927cbaee555160e3c42d9f63f2f4cac",
+    "liballoc-9bca7f26d7d58ece.rlib": "d759d7422fa1554fab209f020d042b277762e2169ed529223b5145040ded4af4",
+    "libcompiler_builtins-71eea97a2e2810b5.rlib": "91f4eb062199762529cab2fec35f96aec37f177a0219864af6fcc562cec67d03",
+    "libcore-66dcf66899dde14b.rlib": "923e613cc41ae167ce2f41edc4716611794432f9dbc4b3e87098379cdf11a2a2",
+    "libgimli-f25cf4fe518f4ef1.rlib": "9aa57e7a76b78fa8026d8f7c877ede987f1f7656f182d4e4c02762dd0839f1c7",
+    "libmemchr-1fec00c701673c1f.rlib": "5ce86cd52d003a316b2174e8816a0dd4b407f202f666251342e54239e137af2c",
+    "libminiz_oxide-36f9af426a2a3c5c.rlib": "7007ac06af48abb3dc89ca8b97b948313c8cc396264064ebe6743020e19211f0",
+    "libobject-4bcd85facf037eba.rlib": "2b92af6fa504f036eebc630e0187e0a7ab0001ff7857e260ec1a8b3b3364665d",
+    "libpanic_unwind-072a34c08bc12667.rlib": "4d2d63c6cb80f26c2e8fc8f6a4fe9b5097fe87611e493d1c32f348d4ada07250",
+    "librustc_demangle-2dc77173c5a00d1a.rlib": "864c121069618a5d0f86eb7c9b05221afd00df23a1deb26c6feafbcc3f6e82af",
+    "libstd-4bd8b0308e1f99f0.rlib": "e7ce4fda3165b9bf611dd0660bfdee235045c5aa9b257617e7077a8a2b9ea709",
+    "libstd_detect-b61a9821b16fd66e.rlib": "cf73de188a5d1cb7b8c0baeddeaa1b83e96f373a43810f373441585ab22c9916"
   }
 }

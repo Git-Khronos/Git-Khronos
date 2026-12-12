@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { linkRanges, reportThinLink } from './report-thin-link.mjs';
+import { linkRanges, reportThinLink, toolchainOrigins } from './report-thin-link.mjs';
 
 const archives = ['one', 'two'].map(packageId => ({ packageId, members: ['same-' + packageId + '.rcgu.o'] }));
 const map = ` VMA LMA Size Align Out In Symbol
@@ -31,6 +31,23 @@ test('rejects ambiguous members, malformed maps, overlapping ranges and differen
   assert.throws(() => parse(map.replace('104 104', '103 103')), /range/);
   assert.throws(() => parse(map.replace('f 16', 'e 16')), /ELF/);
   assert.throws(() => parse(map.replace('107 107 1', '107 107 9')), /range/);
+});
+
+test('matches only unique ThinLTO or direct Rust toolchain members', () => {
+  const name = 'libstd-abc.rlib';
+  const file = fileURLToPath(import.meta.url);
+  const member = 'std-abc.std.0123.rcgu.o';
+  const library = { name, file, members: [member] };
+  const origins = (object, packageId = null, libs = [library]) =>
+    toolchainOrigins([{ line: 3, object, packageId }], 'app', libs);
+  const lto = 'app.' + member + '.rcgu.o';
+  const direct = name + '(' + member + ')';
+  assert.deepEqual(origins(lto), origins(direct));
+  assert.deepEqual(origins(direct)[0].lines, [3]);
+  assert.throws(() => origins(lto, 'workspace'), /Conflicting/);
+  assert.throws(() => origins(direct.replace('libstd', 'libother')), /Conflicting/);
+  assert.throws(() => origins(lto.replace('0123', 'dead')), /No positive/);
+  assert.throws(() => origins(lto, null, [library, library]), /Ambiguous/);
 });
 
 test('collects an offline release rlib and refuses stale Cargo evidence', {
@@ -69,6 +86,7 @@ strip = true
   const cargo = readFileSync(messages, 'utf8');
   const collect = () => reportThinLink(root, bin, messages, link);
   const report = collect();
+  assert.ok(report.toolchain.some(lib => lib.name.startsWith('libstd-') && lib.lines.length));
   assert.ok(report.ranges.some(row => row.packageId === report.archives[0].packageId));
   writeFileSync(messages, cargo.replaceAll('"fresh":false', '"fresh":true'));
   assert.throws(collect, /fresh/);

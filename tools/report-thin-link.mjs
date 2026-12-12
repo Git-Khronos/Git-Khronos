@@ -2,7 +2,7 @@
 // outputs before cache pruning. Never infer absence of code from a missing row.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync } from 'node:fs';
+import { lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isCliEntry } from './cli-entry.mjs';
@@ -28,6 +28,16 @@ function checkIdentity(record, workspace) {
   }
 }
 
+function launcherMember(object, launcher) {
+  return object.startsWith(launcher + '.') && object.endsWith('.rcgu.o.rcgu.o')
+    ? object.slice(launcher.length + 1, -'.rcgu.o'.length) : null;
+}
+
+function rustMembers(file) {
+  return execFileSync('ar', ['t', file], { encoding: 'utf8' }).split('\n')
+    .filter(name => name.endsWith('.rcgu.o'));
+}
+
 function archiveEvidence(record, workspace, release) {
   const files = record.filenames.filter(file => file.endsWith('.rlib'));
   if (!files.length) return;
@@ -47,8 +57,7 @@ function archiveEvidence(record, workspace, release) {
     (line + ' ').startsWith(file + ': ' + src.replaceAll(' ', '\\ ') + ' ')))) {
     throw new Error('Unconfirmed archive source: ' + file);
   }
-  const members = execFileSync('ar', ['t', file], { encoding: 'utf8' }).split('\n')
-    .filter(name => name.endsWith('.rcgu.o'));
+  const members = rustMembers(file);
   if (members.some(name => !name.startsWith(stem + '.'))) throw new Error('Archive member identity mismatch');
   return { packageId: record.package_id, file, archiveSha256: sha(read(file)), depSha256: sha(dep), members };
 }
@@ -87,13 +96,49 @@ export function linkRanges(map, archives, section, launcher) {
     }
     end = start + size;
     const object = basename(match[1]);
-    const member = object.startsWith(launcher + '.') && object.endsWith('.rcgu.o.rcgu.o')
-      ? object.slice(launcher.length + 1, -'.rcgu.o'.length) : null;
+    const member = launcherMember(object, launcher);
     const owner = owners.get(member);
     ranges.push({ line: i + 1, start, size, object, packageId: owner?.packageId ?? null });
   }
   if (!ranges.some(range => range.packageId)) throw new Error('No positive Cargo text attribution');
   return ranges;
+}
+
+// Standard-library rlibs are not Cargo dependencies. Match full member
+// identities, not crate names (e.g. memchr can occur in both inventories).
+export function toolchainOrigins(ranges, launcher, libraries) {
+  const members = new Map();
+  for (const library of libraries) {
+    for (const member of library.members) {
+      if (members.has(member)) throw new Error('Ambiguous Rust toolchain member');
+      members.set(member, library);
+    }
+  }
+  const origins = new Map();
+  for (const { line, object, packageId } of ranges) {
+    const direct = /^(lib[\w-]+\.rlib)\((.+\.rcgu\.o)\)$/.exec(object);
+    const member = direct ? direct[2] : launcherMember(object, launcher);
+    const library = members.get(member);
+    if (!library) continue;
+    if (packageId !== null || (direct && direct[1] !== library.name)) {
+      throw new Error('Conflicting Rust archive identity');
+    }
+    const { name, file } = library;
+    if (!origins.has(name)) origins.set(name, { name, sha256: sha(read(file)), lines: [] });
+    origins.get(name).lines.push(line);
+  }
+  if (!origins.size) throw new Error('No positive Rust toolchain attribution');
+  return [...origins.values()];
+}
+
+function compilerLibraries(workspace) {
+  const dir = execFileSync(process.env.RUSTC || 'rustc', ['--print', 'target-libdir'],
+    { cwd: workspace, encoding: 'utf8' }).trim();
+  if (resolve(dir) !== dir) throw new Error('Invalid Rust target library path');
+  return readdirSync(dir).filter(name => name.endsWith('.rlib')).map(name => {
+    const file = join(dir, name);
+    return { name, file, members: rustMembers(file) };
+  });
 }
 
 export function reportThinLink(workspace, executable, messages, mapPath) {
@@ -115,9 +160,11 @@ export function reportThinLink(workspace, executable, messages, mapPath) {
   if (!text) throw new Error('Missing ELF text section');
   const section = { start: Number.parseInt(text[1], 16), size: Number.parseInt(text[2], 16) };
   const map = read(mapPath);
-  const ranges = linkRanges(utf8.decode(map), archives, section, basename(executable).replaceAll('-', '_'));
+  const launcher = basename(executable).replaceAll('-', '_');
+  const ranges = linkRanges(utf8.decode(map), archives, section, launcher);
+  const toolchain = toolchainOrigins(ranges, launcher, compilerLibraries(workspace));
   return { executableSha256: sha(read(executable)), messagesSha256: sha(cargo), mapSha256: sha(map),
-    section, archives, ranges };
+    section, archives, ranges, toolchain };
 }
 
 if (isCliEntry(import.meta)) {

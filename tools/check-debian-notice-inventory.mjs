@@ -176,7 +176,7 @@ async function checkArchive(path, record) {
 
 // The private report is generated inside the trusted build, not accepted
 // from a downloaded candidate. Emit only hashes, counts and registry names.
-function reconcileLink(report, executable, bundled, rust) {
+function reconcileLink(report, executable, bundled, rust, toolchainPins) {
   const installedSha256 = sha256(bundled);
   const marker = Buffer.from('__TAURI_BUNDLE_TYPE_VAR_DEB');
   const offset = bundled.indexOf(marker);
@@ -195,9 +195,9 @@ function reconcileLink(report, executable, bundled, rust) {
   const catalog = new Set(rust.packages.map(row => row.name + '@' + row.version));
   const prefix = 'registry+https://github.com/rust-lang/crates.io-index#';
   const registry = new Set();
-  let unattributedRanges = 0;
-  for (const { packageId } of report.ranges) {
-    if (packageId === null) { unattributedRanges++; continue; }
+  const remaining = new Set();
+  for (const { line, packageId } of report.ranges) {
+    if (packageId === null) { remaining.add(line); continue; }
     if (packageId.startsWith('path+file:')) continue;
     const id = packageId.slice(prefix.length);
     if (!packageId.startsWith(prefix) || !catalog.has(id)) {
@@ -206,9 +206,20 @@ function reconcileLink(report, executable, bundled, rust) {
     registry.add(id);
   }
   if (!registry.size) throw new Error('No positive registry text attribution');
+  const toolchainOrigins = [];
+  if (!report.toolchain?.length) throw new Error('Missing Rust toolchain link evidence');
+  for (const { name, sha256, lines } of report.toolchain) {
+    if (!Object.hasOwn(toolchainPins, name) || toolchainPins[name] !== sha256 || !lines.length) {
+      throw new Error('Unreviewed Rust toolchain link origin');
+    }
+    for (const line of lines) {
+      if (!Number.isSafeInteger(line) || !remaining.delete(line)) throw new Error('Conflicting link range');
+    }
+    toolchainOrigins.push({ name, sha256, textRanges: lines.length });
+  }
   return { installedSha256, executableSha256, mapSha256: report.mapSha256,
     messagesSha256: report.messagesSha256, textRanges: report.ranges.length,
-    unattributedRanges, positiveRegistryOrigins: [...registry].sort() };
+    toolchainOrigins, unattributedRanges: remaining.size, positiveRegistryOrigins: [...registry].sort() };
 }
 
 export async function checkDebianNoticeInventory(archive, receiptPath, sourcePath, pins = releasePins, linkPath) {
@@ -235,7 +246,7 @@ export async function checkDebianNoticeInventory(archive, receiptPath, sourcePat
   if (linkPath !== undefined) {
     const report = JSON.parse(utf8.decode(boundedFile(linkPath, 64 * MiB)));
     coverage.link = reconcileLink(report, receipt.outputs.executable,
-      member('./usr/bin/git-khronos', 128 * MiB), rust);
+      member('./usr/bin/git-khronos', 128 * MiB), rust, pins.toolchain.linuxX64Archives);
   }
   await checkArchive(archive, receipt.outputs.package);
   return { archiveSha256, sourceInventorySha256: sha256(sourceBytes), ...coverage };

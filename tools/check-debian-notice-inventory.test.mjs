@@ -14,6 +14,7 @@ const digest = bytes => ({ bytes: String(bytes.length), sha256: sha256(bytes) })
 const counts = { rustPackages: 1, rustNotices: 1, toolchainNotices: 2, frontendPackages: 2 };
 
 const toolchain = { release: '1.2.3', commit: 'a'.repeat(40),
+  linuxX64Archives: { 'libstd-abc.rlib': sha256('library archive') },
   files: { 'COPYRIGHT-library.html': sha256('library'), 'licenses/MIT.txt': sha256('terms') } };
 
 const pins = {
@@ -232,10 +233,13 @@ test('reads exact archive members and rejects a substituted archive or stale not
     const linkPath = join(root, 'report.json');
     outputs.executable = digest(unbundled);
     writeFileSync(receipt, JSON.stringify({ version: 1, outputs }));
-    const linked = (id = 'sample@1.0.0+build', hash = outputs.executable.sha256) => {
+    const linked = (id = 'sample@1.0.0+build', hash = outputs.executable.sha256,
+      library = { name: 'libstd-abc.rlib', sha256: sha256('library archive'), lines: [3] }) => {
       writeFileSync(linkPath, JSON.stringify({
         executableSha256: hash, mapSha256: 'a'.repeat(64), messagesSha256: 'b'.repeat(64),
-        ranges: [{ packageId: 'path+file:///private/project#app@1.0.0' }, { packageId: null },
+        toolchain: [library],
+        ranges: [{ packageId: 'path+file:///private/project#app@1.0.0' },
+          { line: 3, packageId: null }, { line: 4, packageId: null },
           ...Array(2).fill({ packageId: 'registry+https://github.com/rust-lang/crates.io-index#' + id })],
       }));
       return checkDebianNoticeInventory(deb, receipt, inventory, pins, linkPath);
@@ -244,6 +248,10 @@ test('reads exact archive members and rejects a substituted archive or stale not
     assert.equal(coverage.link.installedSha256, sha256(bundled));
     assert.deepEqual(coverage.link.positiveRegistryOrigins, ['sample@1.0.0+build']);
     assert.equal(coverage.link.unattributedRanges, 1);
+    const origin = coverage.link.toolchainOrigins[0];
+    assert.equal(origin.textRanges, 1);
+    await assert.rejects(linked(undefined, undefined, { ...origin, lines: [3, 3] }), /Conflicting link range/);
+    await assert.rejects(linked(undefined, undefined, { ...origin, lines: [3], sha256: sha256('changed') }), /Unreviewed/);
     assert.ok(!JSON.stringify(coverage).includes('/private'));
     await assert.rejects(linked('sample@1.0.0'), /missing from the Debian notice/);
     await assert.rejects(linked(undefined, sha256(bundled)), /Link evidence/);
