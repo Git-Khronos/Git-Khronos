@@ -5026,6 +5026,39 @@ availability or approval of corresponding-source arrangements. Keep
 Exact replay, compressed map, extraction trace, independent reconciliation
 and checksums: `target/local-review/native-link-inventory-OKSBLl/`.
 
+#### Positive origins without the local launcher cache (#8)
+
+The Jammy publisher path does not use the local launcher plugin-LTO
+cache. Two offline fixture workspaces tested the normal release profile
+(`lto = "thin"`, one codegen unit, stripped) on Ubuntu 26.04, Rust 1.100.1
+and LLD 23.1.5. These were small independently written crates, not a
+rebuild of Git Khronos or an observation of the Jammy linker.
+
+An archive extraction report alone gave no Rust library records. The
+link map did include generated objects with exact archive member names.
+For each positive nonzero text range, the fixture resolved that member
+to one archive, its Cargo compiler-artifact package ID and matching
+source dep-info. Two different packages exported the same crate name.
+Name-only matching would conflate them. An inlined library affected
+program output without an individual map entry: **absence from the map
+must never be used to drop notices**.
+
+An independent runner trial passed the map argument only to the final
+binary via `cargo rustc`, leaving the other units and the release profile
+alone. In each fixture the unmapped executable and two fresh mapped
+links had identical SHA-256 values. A library target declared explicitly
+as `rlib` appeared as that kind, not `lib`. Both kinds need checking.
+Reusing a cached link did not regenerate a missing map in the first
+trial. Require a unique output path, a successful fresh launcher link
+and its raw Cargo messages. Record exact package IDs, archive members,
+dep-info, unmapped ranges and toolchain origins before pruning. Compare
+the launcher with the actual Debian executable as above. This still
+needs a current publisher build and independent review.
+
+Fixture sources, link evidence, controls, checksums and offline replays:
+`target/local-review/thin-lto-origin-8-5T3rHk/` and
+`target/local-review/positive-8-7HmmYm/`.
+
 #### Include the pinned Rust standard-library notices
 
 The Linux packaging hook now includes a separate toolchain section in
