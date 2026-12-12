@@ -1371,6 +1371,41 @@ Local receipts, probes, source and checksums:
 `target/local-review/wslg-render-observer-uoWXcA/`. Replay and per-run
 calculations: `target/local-review/wslg-render-phases-Fb97Z5/`.
 
+#### Initial graph row count (#3)
+
+An isolated source archive of `71667af7` plus a retained diagnostic patch
+varied only the initial virtual-window estimate (640 or 800 CSS px) on
+the benchmark viewport. Both arms used the same extracted Debian package
+(`4614656e00495a56568cb5c702815834ffbf73b26b69b3bd521492fe87a41970`),
+early status enabled with the original timer and checkout guards, and the
+same graph, DOM and process probes. Two 16-launch runs used alternating
+ABBA and BAAB blocks on owned WSLg (socket 239:12, live 40:44).
+
+All 64 cold restores across both sizes verified the expected transition
+(32 then 40 mounted rows versus 40 immediately), 40 rows at the graph
+callback and successful checkout-bracketed status in Trace2. After the file
+callback both arms had 40 distinct commit IDs, 25 intersecting rows, all
+rows passing the visibility check, a 1303 × 1042 list at scroll top zero
+and 1644 px scroll height. These checks do not establish painted pixels.
+
+**Neither full timing cohort passed the no-highlight check.** One restore
+in the first run and nine in the repeat observed a highlighted or dimmed
+row. Both runs are retained, not pooled as a clean comparison. For a
+descriptive sensitivity check, exclude entire four-launch blocks if either
+size observed a highlight. Three blocks from the first run and one from the
+repeat remain. At 100k the 40-row arm took 10, 5, 8 and 16 ms longer from
+first row init to graph DOM observation. Graph DOM to frame changed by
+−10, −16, +12 and +16 ms. First-file block medians changed by +18, −33,
++1 and +306 ms; the last block was already 235 ms slower at activation.
+
+Mounting eight more rows initially did remove the second count change,
+but did not demonstrate a consistent end-to-end benefit. Do not ship the
+fixture estimate. Keep early status off. First separate variability before
+activation from graph work rather than optimizing the mount count alone.
+Local package, source patch, checksums, receipts, strict rejections and
+block analysis: `target/local-review/wslg-mount-kIjSli/` and
+`target/local-review/wslg-mount-repeat-i2hg9A/`.
+
 #### Sampling before the first graph frame
 
 The diagnostic on `057abf8a…` verified the restored app's PID,
