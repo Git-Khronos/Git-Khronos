@@ -159,6 +159,31 @@ for (const order of windowResizeOrders) {
   }
 }
 
+test('keeps contextual graph settings clickable across the commit panel divider', async ({ page }) => {
+  await page.setViewportSize({ width: 1610, height: 900 });
+  await page.goto('/');
+  await expect(page.locator('.commit-row[data-commit-oid]').first()).toBeVisible();
+  const divider = page.getByRole('separator', { name: 'Resize commit panel' });
+  await page.locator('.graph-columns .draggable-column').last().click({ button: 'right' });
+  const dialog = page.getByRole('dialog', { name: 'Graph settings' });
+  const label = dialog.locator('label').filter({ hasText: 'Horizontal Scrolling' });
+  const checkbox = label.getByRole('checkbox');
+  await expect(label).toBeVisible();
+  const checked = await checkbox.isChecked();
+  const edge = await divider.boundingBox();
+  const row = await label.boundingBox();
+  const x = edge!.x + edge!.width / 2;
+  const y = row!.y + row!.height / 2;
+  expect(x).toBeGreaterThan(row!.x);
+  expect(x).toBeLessThan(row!.x + row!.width);
+  await page.mouse.click(x, y);
+  await expect(checkbox).toBeChecked({ checked: !checked });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(divider).toBeVisible();
+  expect(await divider.evaluate((element, p) => element.contains(document.elementFromPoint(p.x, p.y)), { x, y })).toBe(true);
+});
+
 test('keeps graph settings controls reachable in a compact window', async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 640 });
   await page.goto('/');

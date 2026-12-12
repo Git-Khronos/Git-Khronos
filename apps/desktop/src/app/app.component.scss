@@ -184,7 +184,7 @@
 .branch-create-form .branch-create-submit:hover, .branch-create-form .branch-create-submit:focus-visible { filter: brightness(1.08); }
 .branch-create-form .branch-create-submit:disabled { cursor: default; filter: none; opacity: .45; }
 .graph-columns > .trailing-column > .column-resizer { right: 20px; }
-.column-settings { position: absolute; z-index: 12; top: 27px; right: 4px; width: 252px; max-height: calc(100vh - 130px); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; border: 1px solid var(--graph-menu-border); border-radius: 4px; background: var(--graph-menu-surface); box-shadow: 0 12px 35px #000a; }
+.column-settings { position: absolute; z-index: 22; top: 27px; right: 4px; width: 252px; max-height: calc(100vh - 130px); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; border: 1px solid var(--graph-menu-border); border-radius: 4px; background: var(--graph-menu-surface); box-shadow: 0 12px 35px #000a; }
 .column-settings.contextual { position: fixed; right: auto; }
 .graph-settings-state { margin: 0; padding: 12px; color: var(--graph-menu-text); }
 .commit-list-shell { position: relative; min-height: 0; flex: 1 1 0; }
