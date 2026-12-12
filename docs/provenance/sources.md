@@ -1372,6 +1372,15 @@ OpenSSL, WebDriver and D-Bus for exact-artifact CI qualification. CI must still
 install and exercise the same Jammy-built package on both releases before
 Debian compatibility is claimed. No source code copied.
 
+## Desktop CI checkout identity
+
+- [Git configuration scopes and safe.directory](https://git-scm.com/docs/git-config#Documentation/git-config.txt-safedirectory)
+- [GitHub Actions checkout configuration](https://github.com/actions/checkout#usage)
+
+Used to scope the package identity helper's HEAD read to the exact Actions
+checkout mounted in the container. The helper does not alter a persistent
+configuration or trust a wider directory. No source code copied.
+
 ## Native startup window placement
 
 - [Tauri monitor work-area API](https://docs.rs/tauri/latest/tauri/window/struct.Monitor.html)

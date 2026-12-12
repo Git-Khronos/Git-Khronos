@@ -35,6 +35,31 @@ function expectJammyContainer(job) {
   return image;
 }
 
+test('Desktop CI package identity trusts only the runner checkout for the HEAD read', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'gk-package-identity-workspace-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const commit = await preparePackageIdentityFixture(root);
+  const bin = join(root, 'bin');
+  const artifact = join(root, 'artifact');
+  await mkdir(bin);
+  await mkdir(artifact);
+  await writeFile(join(artifact, 'Git-Khronos_0.2.0_amd64.deb'), 'owned archive');
+  await writeFile(join(bin, 'git'), '#!/bin/sh\nprintf "%s\\n" "$@" > "$GIT_ARGUMENT_LOG"\nexec "$REAL_FIXTURE_GIT" "$@"\n', { mode: 0o755 });
+  const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  const argsFile = join(root, 'git-arguments');
+  for (const [ci, workspace, extra] of [
+    ['true', root, ['-c', `safe.directory=${await realpath(root)}`]],
+    ['true', artifact, []],
+    ['false', root, []],
+  ]) {
+    const result = spawnSync('bash', ['tools/desktop-ci-package-identity.sh', 'seal', 'artifact', commit, 'producer-output'],
+      { cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: ci, GITHUB_WORKSPACE: workspace,
+        PATH: bin + delimiter + process.env.PATH, GIT_ARGUMENT_LOG: argsFile, REAL_FIXTURE_GIT: realGit } });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(await readFile(argsFile, 'utf8'), [...extra, 'rev-parse', '--verify', 'HEAD', ''].join('\n'));
+  }
+});
+
 test('task run follows the Cargo output directory without falling back to an old executable', { skip: process.platform === 'win32' }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'gk-cargo-launch-'));
   t.after(() => rm(root, { recursive: true, force: true }));

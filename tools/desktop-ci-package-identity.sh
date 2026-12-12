@@ -14,7 +14,16 @@ destination=$4
 [[ "$destination" = /* ]] || destination=$PWD/$destination
 expected=${5:-}
 [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || fail 'Expected a full Desktop CI commit SHA.'
-actual_commit=$(git rev-parse --verify HEAD)
+# Container jobs can mount the Actions checkout under a different UID.
+# Trust only that exact checkout for this one read, not any other Git command.
+git_scope=()
+if [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_WORKSPACE:-}" == /* && -d .git && ! -L .git ]]; then
+  checkout=$(pwd -P)
+  if workspace=$(cd -- "$GITHUB_WORKSPACE" && pwd -P) && [[ "$checkout" == "$workspace" ]]; then
+    git_scope=(-c "safe.directory=$checkout")
+  fi
+fi
+actual_commit=$(git "${git_scope[@]}" rev-parse --verify HEAD)
 [[ "$actual_commit" == "$commit" ]] || fail 'The checked-out commit does not match the requested Desktop CI commit.'
 case "$mode" in
   seal) (( $# == 4 )) || fail 'Sealing does not accept a consumer digest.' ;;
