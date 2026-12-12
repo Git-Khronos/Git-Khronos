@@ -455,9 +455,7 @@ fn apply_write(
     let mut stage_error = None;
     if action.stage && disk != WorkingFileWriteStatus::Unconfirmed {
         if let Some(current) = value.edit.as_ref() {
-            let staged = current
-                .verify_current(token)
-                .and_then(|()| stage_file(current));
+            let staged = stage_file(current);
             let needs_reload = match staged {
                 Ok(next) => {
                     outcome = EditorStage::Staged;
