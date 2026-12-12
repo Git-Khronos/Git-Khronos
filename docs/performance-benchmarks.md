@@ -1291,6 +1291,46 @@ Neither size reached the 25% first-file reduction and 20k exceeded the
 Keep the flag off. Package, receipt, raw reports, checksums and replays:
 `target/local-review/wslg-dev-off-on-P2mQdL/`.
 
+#### When can guarded status actually start? (#3)
+
+Two separate isolated WSLg diagnostics used the same 71667af7 package
+and checksum above, with early status **on in both arms**. Each ran three
+timer/treatment/treatment/timer blocks (six cold restores per arm per size,
+1,000 dirty files). The diagnostic wrapper let one earlier signal compete
+with the first 150 ms timer, calling the original callback at most once.
+Cancellation, busy checks, rearming, visit and checkout guards stayed in
+place. All 48 restores had the early-status checkout probes bracketing
+status in Trace2, Wayland and the expected 1920 × 1187 viewport at 1.3×.
+
+1. **Microtask at timer registration:** all 12 treatment callbacks found
+   the app busy. All rearmed and used the second timer. No treatment
+   dispatched before graph DOM. Do not remove the busy guard.
+2. **First graph DOM observation:** all 12 treatment callbacks dispatched
+   within 2 ms of graph DOM. Native status was ready before the graph frame
+   in all 12, but the renderer resumed after it in all 12. The table shows
+   medians in ms for this second diagnostic only; the graph-to-file column
+   is calculated per restore, not by subtracting medians.
+
+| Commits | Signal | Graph frame | First file frame | Graph to file | Native ready to continuation |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 20k | Timer | 1,246.5 | 1,483.0 | 226.0 | 35.8 |
+| 20k | Graph DOM | 1,091.9 | 1,213.4 | 118.5 | 156.2 |
+| 100k | Timer | 1,077.5 | 1,300.8 | 172.5 | 42.4 |
+| 100k | Graph DOM | 1,149.0 | 1,277.0 | 128.0 | 171.9 |
+
+Earlier dispatch overlapped native work with graph rendering but moved
+waiting into renderer delivery. At 100k the graph median was 71.5 ms
+later and first file only 23.8 ms earlier. This is not a p95 qualification
+or evidence to ship a scheduling change. Keep early status off. Next isolate
+the renderer work after publication: at 100k the median from snapshot
+publication to first file DOM went from 40.5 to 109.5 ms, while DOM to
+file frame went from 39.5 to 2.5 ms. These are callbacks, not paint.
+
+Retained packages, source receipts, wrapper scripts, CPU and timer probes,
+raw archives, Trace2 replay and checksums:
+`target/local-review/wslg-microtask-OEI3aM/` and
+`target/local-review/wslg-graph-dom-PZB6Uy/`.
+
 #### Sampling before the first graph frame
 
 The diagnostic on `057abf8a…` verified the restored app's PID,
