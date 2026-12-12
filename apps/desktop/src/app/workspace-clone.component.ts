@@ -3,7 +3,9 @@ import { GitKhronosService } from './git-khronos.service';
 import { cloneFolderKey, createCloneRecipe, MAX_CLONES, MAX_RECIPE_TEXT, portableCloneSource, readCloneRecipe,
   suggestedCloneFolder, type CloneTarget, validCloneFolder } from './workspace-clone-recipe';
 
-type CloneRow = CloneTarget & { state: string; detail?: string | null };
+type CloneScope = { branch: string; depth: string; deferBlobs: boolean };
+type ReviewedClone = CloneTarget & CloneScope;
+type CloneRow = ReviewedClone & { state: string; detail?: string | null };
 type CloneOwner = { workspaceId: string };
 type RecipeRow = { id: string; path: string; label: string; remotes: { name: string; fetchUrl: string }[];
   remoteName: string; selected: boolean };
@@ -59,7 +61,7 @@ function containsCredentials(source: string): boolean {
       <section aria-label="Clone multiple repositories">
         <h3 #heading tabindex="-1">Clone multiple repositories</h3>
         @if (phase() === 'edit') {
-          <p>Paste a Git Khronos clone recipe, or up to {{ limit }} repository URLs or local paths, one per line. All clones use the remote’s default branch and do not initialize submodules.</p>
+          <p>Paste a Git Khronos clone recipe, or up to {{ limit }} repository URLs or local paths, one per line. In review, you can limit the branch, history or objects for each repository. Submodules are not initialized.</p>
           <label for="workspace-clone-sources">Repository URLs or paths</label>
           <textarea id="workspace-clone-sources" #sources rows="5" [maxLength]="textLimit" [value]="sourceText()" (input)="setSources(sources.value)"></textarea>
           <label for="workspace-clone-parent">Destination parent folder</label>
@@ -73,6 +75,13 @@ function containsCredentials(source: string): boolean {
             @for (target of targets(); track $index; let index = $index) {
               <li><code>{{ target.source }}</code>
                 <label>Folder for repository {{ index + 1 }} <input [value]="target.folder" (input)="setFolder(index, $any($event.target).value)" /></label>
+                <fieldset>
+                  <legend>Clone scope for repository {{ index + 1 }}</legend>
+                  <label>Branch <input [value]="target.branch" placeholder="Remote default" (input)="setScope(index, { branch: $any($event.target).value })" /></label>
+                  <label>Depth <input [value]="target.depth" inputmode="numeric" placeholder="Full history" (input)="setScope(index, { depth: $any($event.target).value })" /></label>
+                  <label><input type="checkbox" [checked]="target.deferBlobs" (change)="setScope(index, { deferBlobs: $any($event.target).checked })" /> Defer blobs (blob:none)</label>
+                </fieldset>
+                <small class="clone-scope">{{ scopeSummary(target) }}</small>
               </li>
             }
           </ol>
@@ -88,7 +97,7 @@ function containsCredentials(source: string): boolean {
           }
           <ol aria-label="Clone results">
             @for (row of results(); track $index) {
-              <li><code>{{ row.folder }}</code> — {{ row.state }} @if (row.detail) { <small>{{ row.detail }}</small> }</li>
+              <li><code>{{ row.folder }}</code> — {{ row.state }} <small>{{ scopeSummary(row) }}</small> @if (row.detail) { <small>{{ row.detail }}</small> }</li>
             }
           </ol>
           @if (phase() === 'results') { <button type="button" [disabled]="disabled()" (click)="newBatch()">Start a new batch</button> }
@@ -105,6 +114,8 @@ function containsCredentials(source: string): boolean {
     .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
     input, select, textarea, button { color: var(--text); background: var(--inspector-row); border: 1px solid var(--inspector-divider); box-sizing: border-box; min-height: 32px; padding: 6px 10px; }
     .recipe-rows { padding-inline-start: 20px; } .recipe-rows select { max-width: 100%; }
+    fieldset { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 4px 0; border: 1px solid var(--inspector-divider); }
+    fieldset input:not([type=checkbox]) { display: block; max-width: 100%; }
     textarea { width: 100%; margin: 4px 0 8px; resize: vertical; } input { max-width: 100%; }
     .actions input { flex: 1 1 220px; } button { cursor: pointer; }
     button:disabled, button[aria-disabled=true] { opacity: .5; cursor: default; } [role=alert] { color: var(--danger); }
@@ -128,7 +139,7 @@ export class WorkspaceCloneComponent implements OnDestroy {
   protected readonly parent = signal('');
   protected readonly picking = signal(false);
   protected readonly error = signal('');
-  protected readonly targets = signal<CloneTarget[]>([]);
+  protected readonly targets = signal<ReviewedClone[]>([]);
   protected readonly results = signal<CloneRow[]>([]);
   protected readonly notice = signal('');
   protected readonly stopRequested = signal(false);
@@ -146,6 +157,10 @@ export class WorkspaceCloneComponent implements OnDestroy {
       const key = cloneFolderKey(folder);
       if (names.has(key)) return 'Each clone needs a different folder name.';
       names.add(key);
+      const depth = target.depth.trim();
+      if (depth && (!/^\d+$/.test(depth) || Number(depth) < 1 || Number(depth) > 2_147_483_647)) {
+        return `Enter a whole-number depth between 1 and 2147483647 for repository ${index + 1}, or leave it blank.`;
+      }
     }
     return '';
   });
@@ -269,13 +284,23 @@ export class WorkspaceCloneComponent implements OnDestroy {
 
   private showReview(targets: CloneTarget[]): void {
     this.error.set('');
-    this.targets.set(targets);
+    this.targets.set(targets.map(target => ({ ...target, branch: '', depth: '', deferBlobs: false })));
     this.phase.set('review');
     this.focus(this.heading);
   }
 
   protected setFolder(index: number, folder: string): void {
     if (this.phase() === 'review') this.targets.update(targets => targets.map((row, i) => i === index ? { ...row, folder } : row));
+  }
+
+  protected setScope(index: number, scope: Partial<CloneScope>): void {
+    if (this.phase() === 'review') this.targets.update(targets => targets.map((row, i) => i === index ? { ...row, ...scope } : row));
+  }
+
+  protected scopeSummary(scope: CloneScope): string {
+    const branch = scope.branch.trim() || 'Remote default branch';
+    const history = scope.depth.trim() ? `Depth ${scope.depth.trim()}` : 'Full history';
+    return `${branch} · ${history} · ${scope.deferBlobs ? 'Filter blob:none' : 'No object filter'}`;
   }
 
   protected edit(): void {
@@ -311,7 +336,12 @@ export class WorkspaceCloneComponent implements OnDestroy {
       row.state = 'Cloning…';
       this.results.set([...rows]);
       attempted++;
-      const result = await this.git.cloneRepository(row.source, parent, row.folder, { preserveActiveTab: true }, current);
+      const result = await this.git.cloneRepository(row.source, parent, row.folder, {
+        branch: row.branch.trim() || undefined,
+        depth: row.depth.trim() ? Number(row.depth) : undefined,
+        deferBlobs: row.deferBlobs,
+        preserveActiveTab: true,
+      }, current);
       if (!current()) return;
       if (result.status === 'opened' || result.status === 'saved') {
         row.state = result.status === 'opened' ? 'Cloned' : 'Cloned and saved';

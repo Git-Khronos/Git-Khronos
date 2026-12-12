@@ -1502,11 +1502,15 @@ cannot reuse a late result or dispatch an outdated choice.
 ### Workspace clone queue
 
 Bulk clone takes up to 20 sources and one chosen parent folder. Reviewing the
-source-to-folder mapping does not start Git. A confirmed plan snapshots the
-sources and names and dispatches them serially through the standard native
-clone and authentication path. Git's default branch is used without recursive
-submodule initialization. Native clone enforces destination vacancy; an
-ordinary failure belongs to its own row and does not abandon later rows.
+source-to-folder mapping and each row's branch, depth, and blob filter does
+not start Git. Confirmation snapshots the values in that review and dispatches
+them serially through the standard native clone and authentication path. Each
+unmodified row uses the remote's default branch, full history, and no filter.
+No row initializes submodules. Native clone enforces destination vacancy and
+uses the regular Git transport for shallow and filtered local paths. An
+ordinary failure belongs to its own row and does not abandon later rows. If
+the server rejects the filter, that row reports the failure and is not
+retried as an unfiltered clone; any native partial destination is preserved.
 
 Successful clones are added without switching an existing active tab. Stop
 leaves the current clone running and prevents dispatch of further rows.
@@ -1523,8 +1527,8 @@ shareable fetch URLs. Copy rechecks the selected repository and URL against
 the latest visible state before writing the clipboard. The version 1 JSON
 recipe carries only a format marker, version, and source/folder pairs. It
 does not carry local checkout paths, push destinations, workspace names,
-or authentication state. The import rejects unsupported fields, nonportable
-URLs, and invalid or colliding folder names as a whole. Pasting or reviewing
+authentication state, or per-row clone options. The import rejects unsupported
+fields, nonportable URLs, and invalid or colliding folder names as a whole. Pasting or reviewing
 a recipe never starts Git; the recipient chooses a parent and explicitly
 confirms using the same clone queue as a plain list.
 

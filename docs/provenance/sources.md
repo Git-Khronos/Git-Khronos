@@ -490,6 +490,11 @@ the submodule fixture. The partial destination left
 by a stopped process was observed with real Git; original fixtures, no
 third-party implementation copied.
 
+The batch review reuses these options per destination. The clone manual
+describes `--no-local` as opting into ordinary transport for a local path.
+An owned fixture confirmed that Git's local copy ignores `--depth`, while
+transport honors the reviewed limit.
+
 ## Shallow-history deepening
 
 Sources: [git-fetch](https://git-scm.com/docs/git-fetch) (`--deepen`,

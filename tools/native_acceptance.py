@@ -1909,7 +1909,7 @@ def main():
         "gitlab-connect-refused", "gitlab-fork-ui", "file-tools", "configured-tools", "git-documentation", "file-manager-launch",
         "worktrees", "stale-worktree-reviews", "setup-keyboard", "remote-reviews", "push-reconciliation", "replay-restart", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
         "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "workspace-restore", "editor-close", "working-file-editor",
-        "workspace-batch", "workspace-overview-parallel", "workspace-clone", "workspace-clone-recipe", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
+        "workspace-batch", "workspace-overview-parallel", "workspace-clone", "workspace-clone-options", "workspace-clone-recipe", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
         "workspace-locate-nearby", "workspace-reopen", "feature-rebase", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-hunk", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "sparse-checkout",
         "stash-review", "stash-selection", "stash-hunk-batch", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "windowed-diff-keyboard", "large-diff-performance",
@@ -2090,7 +2090,7 @@ def main():
         args.package = default_debian_archive(expected_package_name)
     workspace_picker_suite = args.suite in ("workspace-locate", "workspace-bulk-locate", "workspace-locate-nearby")
     owned_picker_suite = workspace_picker_suite or args.suite in (
-        "repository-creation-scope", "workspace-clone", "workspace-clone-recipe", "bundle-incremental-export", "commit-source-zip", "kernel-submission",
+        "repository-creation-scope", "workspace-clone", "workspace-clone-options", "workspace-clone-recipe", "bundle-incremental-export", "commit-source-zip", "kernel-submission",
     )
     if owned_picker_suite and not args.headless:
         parser.error(f"{args.suite} requires --headless (private Xvfb)")
@@ -2499,6 +2499,9 @@ def main():
             elif args.suite == "workspace-clone":
                 from native_workspace_clone_scenarios import workspace_clone
                 repository, repo_id = workspace_clone(driver, fixtures, report)
+            elif args.suite == "workspace-clone-options":
+                from native_workspace_clone_scenarios import workspace_clone_options
+                repository, repo_id = workspace_clone_options(driver, fixtures, report)
             elif args.suite == "workspace-clone-recipe":
                 from native_workspace_clone_scenarios import workspace_clone_recipe
                 repository, repo_id = workspace_clone_recipe(driver, fixtures, report)

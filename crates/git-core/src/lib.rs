@@ -1485,8 +1485,12 @@ pub fn clone_repository_with_options(
     if sparse_directories.is_some() || defer_blobs {
         args.push("--no-checkout".to_owned());
     }
+    // A plain local path otherwise uses Git's direct-copy fast path, which ignores depth.
+    if depth.is_some() || defer_blobs {
+        args.push("--no-local".to_owned());
+    }
     if defer_blobs {
-        args.extend(["--no-local".to_owned(), "--filter=blob:none".to_owned()]);
+        args.push("--filter=blob:none".to_owned());
     }
     args.extend([
         "--".to_owned(),
@@ -16195,6 +16199,39 @@ exec "$GIT_KHRONOS_OWNED_SLOW_TRACKED_FILE_REAL_GIT" "$@"
             fs::read_to_string(repository.path.join("shared.txt")).expect("read restored file"),
             "main\n"
         );
+    }
+
+    #[test]
+    fn local_clone_honors_reviewed_branch_and_depth() {
+        let origin = TestRepository::new();
+        for label in ["first", "second", "third"] {
+            origin.git(&["commit", "--allow-empty", "-m", label]);
+        }
+        origin.git(&["branch", "reviewed", "HEAD^"]);
+        let parent = TestRepository::new();
+        let checkout = clone_repository_with_options(
+            origin.path.to_str().unwrap(),
+            &parent.path,
+            "shallow",
+            &CloneOptions {
+                branch: Some("reviewed"),
+                depth: Some(1),
+                ..CloneOptions::default()
+            },
+        )
+        .expect("local shallow clone");
+        let git = |args: &[&str]| {
+            let output = run_git(&checkout, args).unwrap();
+            assert!(output.status.success(), "{args:?}: {output:?}");
+            String::from_utf8_lossy(&output.stdout).trim().to_owned()
+        };
+        assert_eq!(git(&["branch", "--show-current"]), "reviewed");
+        assert_eq!(
+            git(&["rev-parse", "HEAD"]),
+            origin.git_output(&["rev-parse", "reviewed"]).trim()
+        );
+        assert_eq!(git(&["rev-parse", "--is-shallow-repository"]), "true");
+        assert_eq!(git(&["rev-list", "--count", "HEAD"]), "1");
     }
 
     #[test]

@@ -137,6 +137,8 @@ async function prepareWorkspaceClone(page: Page, heldFolder: string | null = nul
       if (command === 'plugin:dialog|open') return Promise.resolve('/owned/clones');
       if (command === 'clone_repository') {
         if (args.folder === 'blocked') return Promise.reject({ kind: 'destinationExists', message: 'The clone destination already exists.' });
+        if (args.folder === 'unsupported' && args.deferBlobs) return Promise.reject({ kind: 'partialCloneUnsupported', message: 'The remote did not honor partial clone.' });
+        if (args.folder === 'cancelled') return Promise.reject({ kind: 'operationCancelled', message: 'Stopped by the user.' });
         const snapshot = { ...fixture.second, id: 'clone-' + args.folder, name: args.folder, path: args.parentPath + '/' + args.folder };
         if (args.folder === held) return new Promise(resolve => fixture.releaseClone = () => resolve(snapshot));
         return Promise.resolve(snapshot);
@@ -157,7 +159,9 @@ async function reviewWorkspaceClones(page: Page, sources: string) {
   return form;
 }
 
-async function cloneCalls(page: Page): Promise<{ remote: string; parentPath: string; folder: string }[]> {
+async function cloneCalls(page: Page): Promise<{
+  remote: string; parentPath: string; folder: string; branch: string | null; depth: number | null; deferBlobs: boolean;
+}[]> {
   return page.evaluate(() => (window as any).__center.calls
     .filter((entry: any) => entry.command === 'clone_repository').map((entry: any) => entry.args));
 }
@@ -199,6 +203,46 @@ test('stopping workspace clones leaves the current clone alone and does not star
   await expect(form.getByRole('status')).toHaveText('Cloned 1 of 2 repositories. 1 not started.');
   await expect(form.getByRole('list', { name: 'Clone results' })).toContainText('second — Not started');
   expect((await cloneCalls(page)).map(call => call.folder)).toEqual(['first']);
+});
+
+test('batch clone reviews each scope and never retries a refused filter without it', async ({ page }) => {
+  await prepareWorkspaceClone(page);
+  const form = await reviewWorkspaceClones(page, '/fixtures/shallow.git\n/fixtures/unsupported.git\n/fixtures/full.git');
+  const first = form.getByRole('group', { name: 'Clone scope for repository 1' });
+  const second = form.getByRole('group', { name: 'Clone scope for repository 2' });
+  const confirm = form.getByRole('button', { name: 'Clone 3 repositories' });
+  await first.getByLabel('Branch').fill('reviewed');
+  await first.getByLabel('Depth').fill('2.5');
+  await expect(confirm).toBeDisabled();
+  await first.getByLabel('Depth').fill('2147483648');
+  await expect(confirm).toBeDisabled();
+  await first.getByLabel('Depth').fill('2');
+  await second.getByRole('checkbox', { name: 'Defer blobs (blob:none)' }).check();
+  await expect(form.locator('.clone-scope')).toHaveText([
+    'reviewed · Depth 2 · No object filter',
+    'Remote default branch · Full history · Filter blob:none',
+    'Remote default branch · Full history · No object filter',
+  ]);
+  expect(await cloneCalls(page)).toHaveLength(0);
+  await confirm.click();
+  await expect(form.getByRole('status')).toHaveText('Cloned 2 of 3 repositories.');
+  await expect(form.getByRole('list', { name: 'Clone results' })).toContainText('The remote did not honor partial clone.');
+  expect((await cloneCalls(page)).map(({ folder, branch, depth, deferBlobs }) => [folder, branch, depth, deferBlobs])).toEqual([
+    ['shallow', 'reviewed', 2, false], ['unsupported', null, null, true], ['full', null, null, false],
+  ]);
+});
+
+test('native cancellation of one scoped clone preserves completed siblings and stops later rows', async ({ page }) => {
+  await prepareWorkspaceClone(page);
+  const form = await reviewWorkspaceClones(page, '/fixtures/first.git\n/fixtures/cancelled.git\n/fixtures/never.git');
+  await form.getByRole('group', { name: 'Clone scope for repository 2' }).getByLabel('Depth').fill('1');
+  await form.getByRole('button', { name: 'Clone 3 repositories' }).click();
+  await expect(form.getByRole('status')).toHaveText('Cloned 1 of 3 repositories. 1 not started.');
+  const results = form.getByRole('list', { name: 'Clone results' });
+  await expect(results).toContainText('first — Cloned');
+  await expect(results).toContainText('cancelled — Cancelled');
+  await expect(results).toContainText('never — Not started');
+  expect((await cloneCalls(page)).map(({ folder, depth }) => [folder, depth])).toEqual([['first', null], ['cancelled', 1]]);
 });
 
 test('closing workspace clones saves a completed checkout without opening it or starting another', async ({ page }) => {
