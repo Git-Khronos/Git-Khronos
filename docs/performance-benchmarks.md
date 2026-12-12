@@ -1973,6 +1973,56 @@ merge arrowheads or their continuity; no product geometry changed.
 Exact prototype package/source receipts, geometry snapshots, and
 trusted input comparisons: `target/local-review/graph-wheel-svg-line-BZ0TMW/`.
 
+### Rapid wheel scrolling across pages with author and ref filters
+
+```sh
+python3 tools/native_acceptance.py --suite graph-filter-wheel --headless \
+  --headless-display-size=1680x960 --graph-wheel-size 100000 --graph-wheel-mode both \
+  --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256" \
+  --output target/local-review/graph-filter-wheel
+```
+
+The fixture has 20,000 or 100,000 distinct commits including a six-commit
+unmerged branch. Its tip uses the selected author: the author filter alone
+keeps it, and hiding its only reachable ref removes it. Each fresh launch
+uses the real controls and starts with a scrollable initial page at offset
+zero. Twenty trusted XTEST notches at 22 ms spacing run over commit rows.
+The driver does not poll the DOM during delivery. The probe records renderer
+callback timestamps and the virtual container's mounted-child count. A
+pass-through callback observer records history reply registration and
+delivery without delaying either, and a style observer records filtered
+extent growth. Registration is a proxy for dispatch, not native execution
+time. Git independently validates page membership, author, subject and
+ref topology. The run selects a newly paged commit, checks the inspector
+OID, and checks the readable branch label before and after paging, without
+clearing the filters or changing the checkout.
+
+Ten serial, rotating launches per size/filter state used an extracted
+archive from clean source `4f8e4c18` (SHA-256
+`00a333b4bfef3b220709569ac56a7e9440c64b0ee0e5d9183d2bc1617805f44a`).
+This was WebKitGTK 2.52.6 on WSL2/private Xvfb with a 1,428 × 816 CSS
+viewport, no graphics override, and early status off. Each burst delivered
+20 trusted row-hit notches, traveled 1,740 CSS pixels, and loaded two real
+pages. The first page reply arrived before the last wheel event in all
+40 launches. The peak mounted count was 51 in every run.
+
+| History | Filters | Largest wheel-window gap, median (range), ms | Largest first-page window gap, median (range), ms | First wheel to grown-frame median (range), ms |
+| ---: | --- | ---: | ---: | ---: |
+| 20k | None | 26 (21–34) | 24.5 (21–34) | 117.5 (97–134) |
+| 20k | Author + hidden ref | 33.5 (32–37) | 33.5 (32–37) | 38 (34–43) |
+| 100k | None | 30 (22–36) | 30 (22–36) | 123.5 (102–132) |
+| 100k | Author + hidden ref | 34 (32–39) | 34 (32–39) | 37.5 (35–45) |
+
+The two timing windows overlap; their maxima are not additive. The combined
+filter case saw a larger median worst gap, but started with 26 matching
+rows instead of 40 and crossed the paging threshold earlier. These results
+do not isolate filter CPU cost, establish a p95, or show an optimization.
+They are renderer frame callbacks, not compositor paint or WSLg startup
+qualification. Raw traces, fixture/harness digests, receipt and summary:
+`target/local-review/graph-filter-wheel-26-CiTni7/`. The preserved archive is
+in `target/local-review/batch-clone-24-bMrIPF/`.
+
+
 ## First visit to a saved workspace
 
 The same extracted package (`dd5dc4bd…`) ran eight fresh processes in

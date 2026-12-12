@@ -1913,7 +1913,7 @@ def main():
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
         "workspace-locate-nearby", "workspace-reopen", "feature-rebase", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-hunk", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "sparse-checkout",
         "stash-review", "stash-selection", "stash-hunk-batch", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "windowed-diff-keyboard", "large-diff-performance",
-        "commit-preview-performance", "commit-diff-first-input", "wrapped-diff-performance", "cold-start-performance",
+        "commit-preview-performance", "commit-diff-first-input", "graph-filter-wheel", "wrapped-diff-performance", "cold-start-performance",
         "watcher-checkout", "watcher-reftable", "watcher-worktree-reopen", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "first-status", "first-status-visits", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
         "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-clone", "hosted-fork-ui", "hosted-fork-remote", "hosted-inline-comments", "ci-runs", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history",
@@ -1977,7 +1977,15 @@ def main():
                         help="Measure 600 added lines per file instead of 400 replacement pairs")
     parser.add_argument("--commit-diff-layout", choices=("hunk", "inline", "split"))
     parser.add_argument("--commit-diff-action", choices=("keyboard", "pointer"))
+    parser.add_argument("--graph-wheel-size", type=int, choices=(20000, 100000))
+    parser.add_argument("--graph-wheel-mode", choices=("plain", "both"))
     args = parser.parse_args()
+    if args.suite == "graph-filter-wheel" and not args.describe_runner and not (
+        args.headless and args.package and args.expect_package_sha256 and args.graph_wheel_size and args.graph_wheel_mode
+    ):
+        parser.error("graph-filter-wheel requires --headless, a pinned package, --graph-wheel-size and --graph-wheel-mode")
+    if args.suite != "graph-filter-wheel" and (args.graph_wheel_size or args.graph_wheel_mode):
+        parser.error("--graph-wheel-size and --graph-wheel-mode require graph-filter-wheel")
     if args.suite == "commit-diff-first-input" and not args.describe_runner and not (
         args.headless and args.commit_diff_layout and args.commit_diff_action
     ):
@@ -2317,7 +2325,7 @@ def main():
                 application_env["GIT_KHRONOS_TRACE_STARTUP_STATUS"] = "1"
                 report["startupGitTrace"] = trace_name
             if args.suite in ("performance", "large-repo-performance", "large-diff-performance",
-                              "commit-preview-performance", "commit-diff-first-input", "wrapped-diff-performance", "cold-start-performance"):
+                              "commit-preview-performance", "commit-diff-first-input", "graph-filter-wheel", "wrapped-diff-performance", "cold-start-performance"):
                 report["performanceContext"] = {
                     "display": "private-xvfb" if args.headless else "existing-session",
                     "earlyStatusExperimentRequested": early_status_experiment,
@@ -2329,7 +2337,7 @@ def main():
                     "scrollOffsetsPx": PERFORMANCE_SCROLL_OFFSETS,
                 }
                 report["performanceContext"].update(performance_render_overrides(application_env))
-                if args.suite in ("commit-preview-performance", "commit-diff-first-input", "wrapped-diff-performance", "cold-start-performance"):
+                if args.suite in ("commit-preview-performance", "commit-diff-first-input", "graph-filter-wheel", "wrapped-diff-performance", "cold-start-performance"):
                     del report["performanceContext"]["fixtureOrder"], report["performanceContext"]["scrollOffsetsPx"]
                     report["performanceContext"]["probeVersion"] = 1
                     report["performanceContext"]["installed"] = report["installedExecutable"]
@@ -2785,6 +2793,10 @@ def main():
                 from native_commit_diff_first_input import commit_first_input
                 repository, repo_id = commit_first_input(driver, fixtures, report,
                                                          layout=args.commit_diff_layout, action=args.commit_diff_action)
+            elif args.suite == "graph-filter-wheel":
+                from native_graph_filter_wheel import graph_filter_wheel
+                repository, repo_id = graph_filter_wheel(driver, fixtures, report,
+                                                         size=args.graph_wheel_size, mode=args.graph_wheel_mode)
             elif args.suite == "wrapped-diff-performance":
                 from native_wrapped_diff_performance import wrapped_diff_performance
                 repository, repo_id = wrapped_diff_performance(driver, fixtures, report)

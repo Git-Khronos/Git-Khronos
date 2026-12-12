@@ -375,6 +375,8 @@ The existing scroll trial does not by itself qualify slow tails when filtering a
 
 **Evidence:** [performance-benchmarks.md](performance-benchmarks.md#rapid-wheel-scrolling-in-a-large-history) · **Dependencies:** None.
 
+**Local verification:** [Packaged author/ref paging-wheel comparison](performance-benchmarks.md#rapid-wheel-scrolling-across-pages-with-author-and-ref-filters), 40 trusted bursts with native page overlap and no shipping graph change.
+
 ### GK-B025
 
 **Prove Desktop CI qualifies the exact candidate archive** · Qualification · P2 · score 24 (impact 4, frequency 4, evidence 2, unblock 2; effort 2/3)
