@@ -555,7 +555,7 @@ Signed upgrade and dpkg recovery journeys do not validate resume/retry when down
 
 **Acceptance:** Using owned signed feeds, check interrupted download, changed digest and superseded version; no unverified archive is offered for installation and retry resolves the reviewed release.
 
-**Evidence:** [ROADMAP.md](../ROADMAP.md#near-term-priorities) · **Dependencies:** None.
+**Evidence:** [Signed updater recovery qualification](specifications/application-updates.md#verify-automatic-updates-after-the-first-signed-release) · **Dependencies:** None.
 
 ### GK-B040
 

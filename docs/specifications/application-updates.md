@@ -551,6 +551,27 @@ removed. This is not a new app-driven installation or interruption test.
 The archive, manifests, signature check, tagged harnesses and container
 reports are retained under `target/local-review/published-update-feed-40-f40Bmf/`.
 
+**Interrupted transfer and stale release metadata ([#41](https://github.com/Git-Khronos/Git-Khronos/issues/41)).**
+The native updater tests feed the production response reader and controller
+from an owned loopback server and a test-only publisher. A truncated 0.2.0
+response fails without producing installable bytes or a receipt. Retrying
+downloads the complete signed 0.2.0 archive under the same reviewed offer.
+A complete, separately signed 0.3.0 archive cannot satisfy the old digest.
+A fresh check creates a new 0.3.0 offer, retires the old offer, and ignores
+an earlier verified response delivered late. Only the exact new archive
+becomes eligible for installation. The tests inspect Debian metadata but
+do not install either fixture or change production publisher trust.
+
+All 51 updater unit tests and 30 renderer updater scenarios passed; the two
+new recovery tests also passed 20 repeated runs. Separately, the extracted
+Debian build from `325bbc2b` (SHA-256
+`0c56755613f273497490ee5ce551f75de83f96bf229aeb991ea56fa51c835bc7`)
+passed all five offline WebKitGTK updater checks on private Xvfb, including
+automatic updates off and no installable offer by default. The packaged
+check does not inject the loopback feed or test a live installer. Logs,
+source and package receipts, and the archive are retained under
+`target/local-review/updater-recovery-41-qDLG9O/`.
+
 After a newer signed release is published, you can separately check whether
 the older app sees the exact offer without installing anything. Run the same
 command against the older archive, replacing
