@@ -5137,3 +5137,74 @@ independent licensing review. Preserve the release gate. Evidence, pinned
 images, APT transcripts, descriptors, copyright texts and offline replay:
 `target/local-review/publisher-elf-8-fRgKVw/`; verified.json SHA-256
 `4772e7874b4360243a4e6b301723c877389d8ead0e2e7a5a67caf705b12ae5d1`.
+
+#### Check vendored origins inside mapped crate inputs
+
+The local Debian link replay (`0b57e543338727d4e6d18906262d02947640efd09428d44cdf7b8a77e95eead4`)
+identified a component not named separately in Cargo metadata. Across
+the 165 positively mapped registry packages, 3,496 distinct per-package
+compiler input paths under the registry roots matched the bytes of their
+checksum-pinned archives. This counts compiler inputs, not retained code.
+The signed 0.2.0 archive and both local candidates each contained 308
+notice files for those packages matching archive paths and bytes. Two
+additional notices came from workspace records, not the crate tarballs.
+
+In particular, [gix-utils 0.5.1](https://crates.io/crates/gix-utils/0.5.1)
+identifies its `src/btoi.rs` as a port of
+[btoi 0.4.3](https://crates.io/crates/btoi/0.4.3). The local replay has
+nonzero linker-map entries for `gix_utils::btoi` at seven distinct addresses
+(including error formatting). This does **not** make btoi a separately
+linked Cargo dependency. The public btoi archive matched its registry
+SHA-256 `9dd6407f73a9b8b6162d8a2ef999fe6afd7cc15902ebf42c5cd296addf17e0ad`.
+Its MIT and Apache-2.0 license files matched the corresponding files at
+[upstream commit f238e6f9](https://github.com/niklasf/rust-btoi/tree/f238e6f9df740eb2b561a50aca7af5de8ccd5346).
+None of the three pre-change Debian notice catalogs identified btoi or
+carried its exact MIT notice. The same Apache license text occurred
+elsewhere in each catalog. An attribution review must distinguish the
+embedded port from its enclosing package and from other copies of a
+standard license text.
+
+Conversely, the published rfd and tracing-core crate archives included
+nested licenses for a portal backend and spin respectively. Neither
+subtree appeared in this local replay's corresponding compiler inputs;
+rfd used GTK3. A crate containing a file does not establish that it was
+shipped. Other embedded origins still need independent review, including
+the upstream attribution in faster-hex's encode module. These checks do
+not establish identical linkage for the signed publisher executable,
+resolve all component licenses or close #8.
+
+Local evidence: `target/local-review/native-vendored-8-O3OjdO/`
+(copied dep-info, per-input hashes, notice and map reconciliation,
+btoi retrieval and upstream license file identities).
+
+The project now carries the upstream btoi MIT text in
+`THIRD_PARTY_NOTICES.md`. Debian package verification compares that file
+byte-for-byte with the checkout in addition to the generated catalogs.
+This is prospective: neither the signed release nor its SBOM was changed.
+
+#### Faster-hex encode provenance remains unresolved
+
+The same local replay has a nonzero linker entry for
+`faster_hex::encode::hex_encode_sse41` (address `0x182d260`, size
+`0x245`). The compiler input matches the checksum-verified
+[faster-hex 0.10.1](https://crates.io/crates/faster-hex/0.10.1) archive.
+Its `src/encode.rs` attribution at line 190, immediately above the
+function on line 193, names the separate
+[bin2hex-sse project](https://github.com/Matherunner/bin2hex-sse).
+The lockfiles at the publisher commit, local replay and `d21264f6`
+all reference that faster-hex archive through gix-hash and gix-packetline.
+This does not establish that the signed binary retained the same code.
+
+The three reviewed catalogs match the crate's MIT license and both
+[supplemental notices](https://github.com/nervosnetwork/faster-hex/tree/c817979830ea5be2eafe0b0c99cb83b017ae2b8f/LICENSE-THIRD-PARTY)
+byte for byte. None identifies bin2hex-sse. The referenced repository's
+public metadata listed no root license file or detected license at the
+observed head `b1198c22`. That is **not** evidence that permission is
+absent or that these notices suffice. We did not retrieve the referenced
+implementation. Ask the dependency maintainer for the origin, matching
+permission and attribution record for this function, and have it reviewed
+independently before release. If unresolved, qualify an independently
+licensed alternative rather than guessing terms. Keep #8 open.
+
+Metadata, input hashes, link evidence and replay:
+`target/local-review/native-vendored-8-O3OjdO/faster-hex-review/`.

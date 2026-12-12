@@ -2147,6 +2147,7 @@ async function packagePayloadFixture(t) {
   for (const size of ['32x32', '128x128', '256x256@2']) {
     await put(`usr/share/icons/hicolor/${size}/apps/git-khronos.png`, 'fixture');
   }
+  await writeFile(join(root, 'THIRD_PARTY_NOTICES.md'), 'fixture');
   for (const name of ['copyright', 'THIRD_PARTY_NOTICES.md']) {
     await put(`usr/share/doc/git-khronos/${name}`, 'fixture');
   }
@@ -2394,6 +2395,21 @@ test('Ubuntu ABI gate inspects the actual packaged ELF without running it', asyn
   await f.put('usr/bin/git-khronos', '#!/bin/sh\nexit 0\n');
   f.build();
   assert.throws(() => checkPackage(f.artifact), /Command failed/);
+});
+
+test('package verification requires the exact project notices including embedded components', async t => {
+  const f = await packagePayloadFixture(t);
+  f.build();
+  assert.equal(f.verify().status, 0);
+  const notices = join(f.root, 'THIRD_PARTY_NOTICES.md');
+  await writeFile(notices, 'fixture with a newly identified embedded component');
+  assert.match(f.verify().stderr, /third-party notices differ/);
+  const path = 'usr/share/doc/git-khronos/THIRD_PARTY_NOTICES.md';
+  await f.put(path, await readFile(notices));
+  f.build();
+  assert.equal(f.verify().status, 0);
+  await rm(notices);
+  assert.notEqual(f.verify().status, 0);
 });
 
 for (const [kind, filename] of [['Rust', 'rust-dependency-notices.json.gz'], ['frontend', 'frontend-dependency-notices.txt.gz']]) {

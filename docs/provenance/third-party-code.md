@@ -643,3 +643,16 @@ remain in package dependency notices. No proprietary material was introduced.
 - [CodeGraph](https://github.com/colbymchenry/codegraph) (MIT) and
   [RTK OSS](https://github.com/rtk-ai/rtk) (Apache-2.0) are optional developer
   CLIs. No source or binary is vendored; the separate RTK proxy is not used.
+
+## Embedded btoi attribution in gix-utils
+
+Git Khronos uses the unmodified `gix-utils` 0.5.1 crate. Its
+[conversion module](https://github.com/GitoxideLabs/gitoxide/blob/6d1b68632cec55fa5d3f752ca97daca4e5485b6c/gix-utils/src/btoi.rs)
+credits a port of btoi 0.4.3. We added no separate Cargo dependency and
+copied no implementation. The upstream terms are MIT OR Apache-2.0;
+we retain the [MIT notice](https://github.com/niklasf/rust-btoi/blob/f238e6f9df740eb2b561a50aca7af5de8ccd5346/LICENSE-MIT)
+in `THIRD_PARTY_NOTICES.md` including the copyright and permission text.
+The notice bytes from the registry archive and pinned upstream revision
+matched SHA-256 `c189dcc7339b95c2731e2bdfb5dcda6afe8b48ff5c983cdbb38825eacdec9f1b`.
+This supplements the per-crate catalog; it is not a claim that the
+previously published archive included the notice.
