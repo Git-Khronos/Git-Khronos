@@ -2575,7 +2575,8 @@ and measured ten trusted History → Changes clicks.
 | Native recap Git status | 2.3 ms | 3.7 ms |
 | Native staged Git numstat | 2.0 ms | 11.2 ms |
 | Native unstaged Git numstat | 2.8 ms | 18.6 ms |
-| Last matched Git exit → both recap callbacks | 48.5 ms | 39.1 ms |
+| Last numstat exit → both recap callbacks | 48.5 ms | 39.1 ms |
+| Final attributes query exit → both recap callbacks | 43.3 ms | 33.4 ms |
 
 All 40 measured returns matched one successful serialized status and
 one pair of overlapping numstats. Both labels were first observed in
@@ -2585,7 +2586,7 @@ and disk-only mutations changed the respective counts without changing
 the porcelain statuses. All four launches showed the new totals.
 
 Unlike the 1,000-path loose-object stress fixture, these profiles left
-more observed time after the last Git exit than inside either numstat.
+more observed time after the final attributes query than inside either numstat.
 That interval includes native postprocessing, reply delivery, DOM work
 and the frame callback; it does not identify a bottleneck on its own.
 Split those boundaries before changing the recap algorithm. These are
@@ -2607,7 +2608,8 @@ control remained `f044231c…`. Both ran extracted on private Xvfb.
 
 | Median over 20 paired instrumented returns per profile | 8 edits | 128 edits |
 | --- | ---: | ---: |
-| Last Git exit → native worker ready | 6.8 ms | 6.2 ms |
+| Last numstat exit → native worker ready | 6.8 ms | 6.2 ms |
+| Final attributes query exit → native worker ready | 0.52 ms | 0.47 ms |
 | Worker ready → command ready | 0.1 ms | 0.1 ms |
 | Command ready → renderer continuation | 46.9 ms (37.4–112.9) | 29.0 ms (24.4–41.5) |
 | Continuation → applying result | 0 ms | 0 ms |
@@ -2622,6 +2624,19 @@ single-request assertion after a return made two requests. That report
 is retained separately; the replay now records such cases rather than
 misattributing them. All 40 instrumented returns in the completed
 interleave had a unique matched request.
+
+**Trace2 boundary correction (#31).** The two exit rows above overlap.
+In all 40 committed-source controls and 40 instrumented returns, after
+the last numstat Git still read `core.bigFileThreshold`, checked configured
+diff drivers and listed tracked `.gitattributes` paths for the untracked
+file. The median time from the last numstat exit to the attributes query
+exit was 5.27 / 5.61 ms in the controls and 6.16 / 5.73 ms with tracing.
+This accounts for most of the apparent native work after numstat.
+All 64 paired loose/mixed stress returns had only one recap status and
+two numstats, so their original Git boundary stands. Replaying all four
+cohorts (including the separate mutation controls below) involved no
+new timings or change to Git execution. Reports, pins and replay:
+`target/local-review/recap-git-31-ib9Q8n/`.
 
 The largest measured interval begins after the native command is ready
 and ends before the renderer continuation runs. It can include native
@@ -2916,8 +2931,10 @@ Trace2 uniquely paired 142 visits. The two others, both in the first
 8-edit launch, each contained two status reads and two pairs of numstats
 (93 ms after a disk-only edit and 98 ms without an edit). Include both
 in the timing table but not in single-request phase estimates. The median
-interval after the last Git exit was 49.8–50.8 ms in the two small
-launches and 42.1–42.4 ms in the larger ones. Avoiding duplicate reads
+interval after the last numstat exit was 49.8–50.8 ms in the two small
+launches and 42.1–42.4 ms in the larger ones. Measured from the final
+attributes query exit, these were 44.6–45.2 and 36.0–36.4 ms respectively.
+Avoiding duplicate reads
 alone cannot explain the common wait. The earlier held-response test
 remains a reason not to introduce timer-based admission.
 
