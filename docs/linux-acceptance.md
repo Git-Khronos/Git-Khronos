@@ -6394,3 +6394,24 @@ discard regression, generated contract check, and state-machine command coverage
 Archive, build receipt, source identity, and logs:
 `target/local-review/stash-hunk-batch-22-DInYpM/`. This is Linux app
 acceptance, not a hosted CI result.
+
+
+### Per-repository clone scope in a workspace queue
+
+The extracted Debian archive from `4f8e4c18`
+(SHA-256 `00a333b4bfef3b220709569ac56a7e9440c64b0ee0e5d9183d2bc1617805f44a`)
+passed `workspace-clone-options`, `workspace-clone`, and
+`workspace-clone-recipe` on private Xvfb. The mixed batch made no clone
+during review. On confirmation, real Git verified the first clone used the
+reviewed branch and contained one commit; a server without object filtering
+left an unpopulated partial destination rather than being retried; a
+filter-capable source yielded a working clone with a historical blob absent;
+and the full-history sibling remained full. The original source checkouts
+and active tab were unchanged. The existing collision and recipe cases
+passed on the same extracted package.
+
+The renderer workspace-center suite also verified per-row IPC and native
+cancellation handling: successful siblings remain and later rows never
+start. The real-Git local depth test and all three monorepo clone tests
+passed. Package, source identity, receipt and logs:
+`target/local-review/batch-clone-24-bMrIPF/`.

@@ -351,6 +351,8 @@ Single clone supports options that batch clone lacks; applying options globally 
 
 **Evidence:** [git-feature-parity.md](git-feature-parity.md#git-command-coverage-and-runtime-limits) · **Dependencies:** None.
 
+**Local verification:** [Packaged per-repository clone scope](linux-acceptance.md#per-repository-clone-scope-in-a-workspace-queue), implementation `4f8e4c18`.
+
 ### GK-B023
 
 **Extend the opt-in first-status race matrix to leave and revisit the same checkout** · Qualification · P2 · score 24 (impact 4, frequency 4, evidence 2, unblock 2; effort 2/3)
