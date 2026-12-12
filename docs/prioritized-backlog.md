@@ -399,6 +399,8 @@ Branch action and occupied-checkout coverage is partial across destructive preco
 
 **Evidence:** [git-feature-parity.md · G12](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L263) · **Dependencies:** None.
 
+**Local verification:** [Packaged stale local branch deletion](linux-acceptance.md#stale-local-branch-deletion-after-ref-or-checkout-changes).
+
 ### GK-B027
 
 **Qualify committing with a canceled or rejected Git hook** · Qualification · P2 · score 24 (impact 4, frequency 4, evidence 2, unblock 2; effort 2/3)

@@ -1907,7 +1907,7 @@ def main():
     suites = (
         "smoke", "full", "environment", "performance", "large-repo-performance", "recovery", "integrity-ui", "gitlab", "gitlab-connect", "gitlab-connect-after-smoke",
         "gitlab-connect-refused", "gitlab-fork-ui", "file-tools", "configured-tools", "git-documentation", "file-manager-launch",
-        "worktrees", "stale-worktree-reviews", "setup-keyboard", "remote-reviews", "push-reconciliation", "replay-restart", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
+        "worktrees", "stale-worktree-reviews", "stale-branch-delete-reviews", "setup-keyboard", "remote-reviews", "push-reconciliation", "replay-restart", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
         "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "workspace-restore", "editor-close", "working-file-editor",
         "workspace-batch", "workspace-overview-parallel", "workspace-clone", "workspace-clone-options", "workspace-clone-recipe", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
@@ -1998,10 +1998,10 @@ def main():
         args.package and getattr(args, "expect_package_sha256", None)
     ):
         parser.error(f"{args.suite} requires a pinned package")
-    if args.suite == "first-status-visits" and not args.describe_runner and (
+    if args.suite in ("first-status-visits", "stale-branch-delete-reviews") and not args.describe_runner and (
         not args.headless or not args.package or not getattr(args, "expect_package_sha256", None)
     ):
-        parser.error("first-status-visits requires --headless and a pinned package")
+        parser.error(f"{args.suite} requires --headless and a pinned package")
     if args.suite == "windowed-diff-keyboard" and not args.describe_runner and (
         not args.package or not getattr(args, "expect_package_sha256", None)
     ):
@@ -2878,6 +2878,9 @@ def main():
             elif args.suite == "watcher-worktree-reopen":
                 from native_watcher_scenarios import watcher_worktree_reopen
                 repository, repo_id = watcher_worktree_reopen(driver, fixtures, report)
+            elif args.suite == "stale-branch-delete-reviews":
+                from native_branch_delete_review_scenarios import stale_branch_delete_reviews
+                repository, repo_id = stale_branch_delete_reviews(driver, fixtures, report)
             elif args.suite == "stale-worktree-reviews":
                 from native_worktree_stale_review_scenarios import stale_worktree_reviews
                 repository, repo_id = stale_worktree_reviews(driver, fixtures, report)

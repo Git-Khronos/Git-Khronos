@@ -6476,3 +6476,24 @@ workflow lint, suite logs and staged diagnostics:
 `target/local-review/desktop-ci-identity-27-Nm9k44/`. The hosted candidate
 run and artifact uploads still need confirmation; this is not promotion
 evidence.
+
+
+### Stale local branch deletion after ref or checkout changes
+
+The `stale-branch-delete-reviews` suite used the extracted `4f8e4c18`
+Debian archive (SHA-256
+`00a333b4bfef3b220709569ac56a7e9440c64b0ee0e5d9183d2bc1617805f44a`)
+on private Xvfb. It opened a visible delete review for the exact tip, then
+either moved the branch ref or switched an owned linked checkout to the
+same branch at the same tip. All four combinations of those changes and
+safe/force confirmation refused. The packaged UI showed a refusal and a
+separate replay of the exact native request also refused, including when a
+watcher had let the renderer reject the moved ref first.
+
+Independent Git and file reads showed neither checkout's branch, HEAD,
+refs, index, config, working bytes, or registration changed after the
+fixture action. No recovery entry was left on a refused deletion. The test
+uses disposable repositories and does not create a worktree of the
+application checkout. All 28 packaged `detached-checkout` cases and 44
+renderer repository confirmation tests also passed. Receipt and reports:
+`target/local-review/branch-delete-28-o1MukO/`.
