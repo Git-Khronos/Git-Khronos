@@ -1909,7 +1909,7 @@ def main():
         "gitlab-connect-refused", "gitlab-fork-ui", "gitlab-fork-remote", "gitlab-merge-requests", "catalogue-clone-batch", "file-tools", "historical-rename-diff", "configured-tools", "terminal-profile-restart", "git-documentation", "file-manager-launch",
         "worktrees", "stale-worktree-reviews", "stale-branch-delete-reviews", "setup-keyboard", "remote-reviews", "push-reconciliation", "replay-restart", "mainline-replay", "merge-parent-inspector", "graph-filter-worktree", "combined-history-search", "sparse-changed-line-paging", "large-history-search-responsiveness", "large-history-search-cancellation", "paged-stage-feedback", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
         "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-file-availability", "lfs-retention-verification", "lfs-image-preview", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "workspace-restore", "editor-close", "working-file-editor", "editor-rewrite-reviews",
-        "identity-scope", "workspace-batch", "workspace-overview-parallel", "workspace-clone", "workspace-clone-options", "workspace-clone-recipe", "workspace-layout", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
+        "identity-scope", "workspace-batch", "workspace-overview-parallel", "motion-control", "reduced-motion", "workspace-clone", "workspace-clone-options", "workspace-clone-recipe", "workspace-layout", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
         "workspace-locate-nearby", "workspace-locate-metadata", "workspace-reopen", "workspace-draft-restart", "feature-rebase", "rebase-resume-comparison", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-hunk", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "nested-submodule-update", "sparse-checkout", "linked-sparse-checkout",
         "stash-review", "stash-restore", "stash-selection", "stash-hunk-batch", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "mail-patch-restart", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "windowed-diff-keyboard", "large-diff-performance",
@@ -2416,6 +2416,9 @@ def main():
             if args.suite == "lfs-snapshot-timeout":
                 from native_lfs_snapshot_scenarios import lfs_snapshot_timeout_environment
                 application_env.update(lfs_snapshot_timeout_environment(fixtures))
+            if args.suite in ("motion-control", "reduced-motion"):
+                from native_motion_scenarios import motion_environment
+                application_env.update(motion_environment(fixtures, args.suite == "reduced-motion"))
             if args.suite == "workspace-overview-parallel":
                 from native_workspace_overview_scenarios import overview_environment
                 application_env.update(overview_environment(fixtures))
@@ -2551,6 +2554,9 @@ def main():
                 repository = fixtures.repository()
                 repo_id = open_ui(driver, repository)
                 editor_window_close(driver, fixtures, repository, report)
+            elif args.suite in ("motion-control", "reduced-motion"):
+                from native_motion_scenarios import qualify_motion
+                repository, repo_id = qualify_motion(driver, fixtures, report, args.suite == "reduced-motion")
             elif args.suite == "workspace-overview-parallel":
                 from native_workspace_overview_scenarios import workspace_overview_parallel
                 repository, repo_id = workspace_overview_parallel(driver, fixtures, report)

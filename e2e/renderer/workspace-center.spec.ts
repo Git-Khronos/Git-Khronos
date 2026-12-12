@@ -3035,3 +3035,40 @@ test('hosted overview is opt-in, bounds provider reads and preserves local rows 
   await expect(panel.getByText('Owned open request')).toHaveCount(0);
   expect(await reviewCalls()).toHaveLength(5);
 });
+
+test('keyboard overview refresh preserves focus, rejects repeat activation and respects moved focus', async ({ page }) => {
+  await page.evaluate(() => {
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer test' }));
+    const fixture = (window as any).__center;
+    fixture.refreshCount = 0;
+    git.repositories.set([fixture.first]);
+    (window as any).__TAURI_INTERNALS__ = { invoke: (command: string) => {
+      if (command === 'refresh_repository') return new Promise(resolve => {
+        fixture.refreshCount++;
+        fixture.releaseRefresh = () => resolve(fixture.first);
+      });
+      if (command === 'refresh_repository_status') return Promise.resolve(fixture.first.status);
+      return Promise.resolve(null);
+    } };
+  });
+  const dialog = await open(page);
+  const refresh = dialog.getByRole('button', { name: 'Refresh local state', exact: true });
+  await refresh.focus();
+  await page.keyboard.press('Enter');
+  const pending = dialog.getByRole('button', { name: 'Refreshing…', exact: true });
+  await expect(pending).toBeDisabled();
+  await expect(pending).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
+  expect(await page.evaluate(() => (window as any).__center.refreshCount)).toBe(1);
+  await page.evaluate(() => (window as any).__center.releaseRefresh());
+  await expect(refresh).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(pending).toBeFocused();
+  const filter = dialog.getByLabel('Filter repositories', { exact: true });
+  await filter.focus();
+  await page.evaluate(() => (window as any).__center.releaseRefresh());
+  await expect(refresh).toBeEnabled();
+  await expect(filter).toBeFocused();
+});

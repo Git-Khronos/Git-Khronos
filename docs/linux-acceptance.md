@@ -7502,3 +7502,17 @@ same pinned archive. The owned GitHub CLI records read-only requests,
 the five visible items plus overflow, and local refresh after a provider
 failure. The owned TLS GitLab fixture exercises the dedicated open-review
 query through the production route checks. Neither contacts a live account.
+
+### GTK reduced motion and keyboard refresh
+
+Run `motion-control` and `reduced-motion` on separate private displays
+with the same package. Each fixture supplies its own GTK animation setting
+before WebKit starts. Require the browser motion preference and computed
+transition to agree, visible progress during a held local read, unchanged
+selection, keyboard focus on Refresh through completion, and focus on the
+workspace toggle after Escape.
+
+The combined workspace review and focus candidate (archive SHA-256
+`ae180ed4b63d20e1ea216b8ab42b2c7a589c8a2c1666d4cbe9f0f81f41ac4694`)
+passed both modes (80 ms versus 0.01 ms) and both hosted summary suites.
+These are computed durations, not measured frame or startup times.

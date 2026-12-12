@@ -1003,7 +1003,7 @@ Qualification depends on exact archives, source and raw reports, not transient b
 
 **Qualify reduced-motion preferences for transition and progress states** · Qualification · P3 · score 18 (impact 3, frequency 3, evidence 2, unblock 1; effort 1/3)
 
-Accessibility audits need to check reduced motion without losing operation cues.
+[Paired GTK checks](linux-acceptance.md#gtk-reduced-motion-and-keyboard-refresh) verify progress, selection and keyboard focus with and without animation.
 
 **Acceptance:** Enable the OS reduced-motion preference and verify transitions are minimized, work still signals progress, and selection/focus behavior does not change.
 

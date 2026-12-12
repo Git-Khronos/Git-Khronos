@@ -45,7 +45,8 @@ interface WorkspaceActionResult { id: string; path: string; action: 'fetch' | 'p
         <p>Local repository state. Ahead and behind counts use tracking references already fetched.</p>
         <div class="tools"><label>Filter repositories<input #filter type="search" [value]="query()" (input)="query.set($any($event.target).value)" /></label>
           <label><input type="checkbox" [checked]="attentionOnly()" (change)="attentionOnly.set($any($event.target).checked)" />Needs attention</label>
-          <button type="button" [disabled]="git.busy() || refreshing() || openingRepositories() || bulkRunning() || git.browserPreview() || !git.repositories().length" (click)="refresh()">{{ refreshing() ? 'Refreshing…' : 'Refresh local state' }}</button>
+          <button type="button" [disabled]="(git.busy() && !refreshing()) || openingRepositories() || bulkRunning() || git.browserPreview() || !git.repositories().length"
+            [attr.aria-disabled]="refreshing()" (click)="refresh()">{{ refreshing() ? 'Refreshing…' : 'Refresh local state' }}</button>
           <button type="button" [disabled]="git.busy() || openingRepositories() || bulkRunning() || git.browserPreview()" (click)="openMultipleRepositories()">Open multiple repositories…</button>
           <button type="button" [disabled]="git.busy() || openingRepositories() || bulkRunning() || !rows().length" (click)="selectShown()">Select shown</button>
           <button type="button" [disabled]="git.busy() || openingRepositories() || bulkRunning() || !selectedRepositoryIds().length" (click)="selectedRepositoryIds.set([])">Clear selection</button>
