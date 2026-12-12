@@ -16384,7 +16384,10 @@ export class AppComponent implements OnInit, OnDestroy {
     this.contextMenuGeneration += 1;
     this.actionMenuElement()?.nativeElement.classList.remove('positioned');
     if (focusMenu && event.currentTarget instanceof HTMLElement) {
-      this.contextMenuReturnFocus = event.currentTarget;
+      // A label's popover can collapse when focus moves to the action menu.
+      const trigger = event.currentTarget;
+      this.contextMenuReturnFocus = trigger.matches('.grouped-reference-row')
+        ? trigger.closest('.multi-ref')?.querySelector<HTMLElement>('.reference-stack-trigger') ?? trigger : trigger;
     } else if (!focusMenu) {
       this.contextMenuReturnFocus = null;
     }

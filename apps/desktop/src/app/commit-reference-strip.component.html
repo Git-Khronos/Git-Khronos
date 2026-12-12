@@ -58,7 +58,9 @@
       @let selectedReferenceGroups = references.referenceGroups(commit.decorations);
       <span class="ref-stack-heading" aria-hidden="true"><gk-icon name="branch" [size]="10" />{{ references.referenceGroupHeading(selectedReferenceGroups) }}</span>
       @for (group of selectedReferenceGroups; track group.key) {
-        <span class="grouped-reference-row" [class.current-reference-group]="group.current">
+        @let local = references.branchForReferenceGroup(group);
+        <span class="grouped-reference-row"
+          (contextmenu)="local && references.openBranchMenu($event, local.name, local.oid)" [class.current-reference-group]="group.current">
           <span class="grouped-reference-locations">
             @for (location of group.locations; track location.decoration) {
               @if (references.branchForDecoration(location.decoration); as branch) {
@@ -77,7 +79,7 @@
             }
           </span>
           <span class="grouped-reference-label">{{ group.label }}</span>
-          @if (references.branchForReferenceGroup(group); as branch) { @if (branch.tracking) { <small class="ref-sync" [class.gone]="branch.tracking === 'gone'">{{ references.branchTrackingLabel(branch.tracking) }}</small> } }
+          @if (local; as branch) { @if (branch.tracking) { <small class="ref-sync" [class.gone]="branch.tracking === 'gone'">{{ references.branchTrackingLabel(branch.tracking) }}</small> } }
         </span>
       }
     </span>

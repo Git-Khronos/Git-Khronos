@@ -12,6 +12,10 @@ test.beforeEach(async ({ page }) => {
     git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer test' }));
     (window as any).__TAURI_INTERNALS__ = { invoke: (command: string, args: any) => {
       state.calls.push({ command, args });
+      if (command === 'inspect_commit') return Promise.resolve({
+        oid: args.oid, message: 'Shared tip', files: [], filesTruncated: false,
+        signature: { status: 'unsigned', signer: null, key: null, fingerprint: null, trust: null },
+      });
       if (command === 'create_branch_at' && state.hold) return new Promise(resolve => { state.finish = () => resolve(repository); });
       if (command === 'integrate_branch' && state.prepareMerge) {
         state.authoritative = {
@@ -65,6 +69,76 @@ function branchWrites(page: Page) {
   return page.evaluate(() => (window as any).__contextBranchScope.calls.filter((call: any) =>
     ['fast_forward_local_branch', 'integrate_branch', 'checkout_branch', 'checkout_commit', 'reset_to_commit',
       'execute_prepared_reset', 'push_repository', 'force_push_repository', 'publish_branch'].includes(call.command)));
+}
+
+// Keep topic second so using the stack's primary branch would target the wrong ref.
+async function sharedTip(page: Page, surface: 'graph' | 'inspector', atHead: boolean) {
+  const refs = await page.evaluate(atHead => {
+    const state = (window as any).__contextBranchScope;
+    const repo = state.repository;
+    const oid = atHead ? repo.headOid : repo.branches.find((row: any) => row.name === 'release').oid;
+    const topic = { name: 'topic', fullName: 'refs/heads/topic', oid, current: false, remote: false,
+      upstream: null, upstreamTarget: null, tracking: null };
+    state.authoritative = {
+      ...repo, branches: [...repo.branches, topic,
+        { ...topic, name: 'origin/topic', fullName: 'refs/remotes/origin/topic', remote: true }],
+      commits: repo.commits.map((row: any) => row.oid !== oid ? row : {
+        ...row, decorations: [...row.decorations, 'heads/topic', 'remotes/origin/topic'],
+      }),
+    };
+    state.git.repositories.update((items: any[]) => items.map(item => item.id === repo.id ? state.authoritative : item));
+    return { oid, head: repo.headOid, repoId: repo.id, pushUrl: repo.remotes.find((remote: any) => remote.name === 'origin').pushUrl };
+  }, atHead);
+  const row = page.locator(`.commit-row[data-commit-oid="${refs.oid}"]`);
+  if (surface === 'inspector') await row.click();
+  const stack = surface === 'graph' ? row.locator('.commit-ref-stack') : page.locator('.commit-detail-ref-stack');
+  await stack.locator('.reference-stack-trigger').click();
+  const group = stack.locator('.grouped-reference-row').filter({ has: page.getByText('topic', { exact: true }) });
+  await expect(group.getByRole('menuitem', { name: 'Local branch topic' })).toBeVisible();
+  return { ...refs, group, trigger: stack.locator('.reference-stack-trigger') };
+}
+
+for (const surface of ['graph', 'inspector'] as const) {
+  test(`expanded ${surface} branch name on HEAD pushes the clicked branch, not the current one`, async ({ page }) => {
+    const { group, repoId, oid, pushUrl } = await sharedTip(page, surface, true);
+    await group.locator('.grouped-reference-label').click({ button: 'right' });
+    const menu = page.getByRole('menu', { name: 'Actions for branch topic', exact: true });
+    await expect(menu.getByRole('menuitem', { name: 'Fast-forward topic to main', exact: true })).toBeDisabled();
+    await menu.getByRole('menuitem', { name: /^Push to origin\/topic/ }).click();
+    await expect.poll(() => branchWrites(page)).toEqual([{ command: 'publish_branch', args: expect.objectContaining({
+      repoId, remote: 'origin', branch: 'topic', expectedBranchOid: oid, expectedPushUrl: pushUrl,
+    }) }]);
+  });
+
+  test(`expanded ${surface} branch name away from HEAD fast-forwards only the clicked branch`, async ({ page }) => {
+    const { group, repoId, oid, head } = await sharedTip(page, surface, false);
+    await group.locator('.grouped-reference-label').click({ button: 'right' });
+    const menu = page.getByRole('menu', { name: 'Actions for branch topic', exact: true });
+    await menu.getByRole('menuitem', { name: 'Fast-forward topic to main', exact: true }).click();
+    await expect.poll(() => branchWrites(page)).toEqual([{ command: 'fast_forward_local_branch', args: {
+      repoId, branch: 'topic', expectedBranchOid: oid, currentBranch: 'main', expectedHeadOid: head,
+    } }]);
+  });
+
+  test(`expanded ${surface} remote icon still targets its remote when a local shares the name`, async ({ page }) => {
+    const { group } = await sharedTip(page, surface, true);
+    await group.getByRole('menuitem', { name: 'Remote branch origin/topic' }).click({ button: 'right' });
+    const menu = page.locator('.context-menu[role="menu"]').filter({ hasText: 'origin/topic' });
+    await expect(menu.getByRole('menuitem', { name: 'Copy remote branch name' })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: /^Push to |^Fast-forward / })).toHaveCount(0);
+    expect(await branchWrites(page)).toEqual([]);
+  });
+
+  test(`expanded ${surface} branch name returns focus to its stack trigger on Escape`, async ({ page }) => {
+    const { group, trigger } = await sharedTip(page, surface, true);
+    await group.locator('.grouped-reference-label').click({ button: 'right' });
+    const menu = page.getByRole('menu', { name: 'Actions for branch topic', exact: true });
+    await expect(menu.getByRole('menuitem', { name: 'Checkout branch', exact: true })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    expect(await branchWrites(page)).toEqual([]);
+  });
 }
 
 test('local fast-forward moves the selected branch to the checked-out tip without switching or publishing', async ({ page }) => {

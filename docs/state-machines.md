@@ -601,6 +601,11 @@ does not reopen the menu or take focus away from another control.
 
 ### Fast-forward a different local branch to the checkout
 
+In an expanded graph or commit-detail reference group, right-clicking
+the name of a local branch opens that branch's menu, even if another
+branch shares its tip. The remote icon still owns its own actions.
+Matching HEAD disables advancing the branch, not pushing it.
+
 The local branch menu labels both directions explicitly. With `dev`
 checked out, selecting `main` and choosing **Fast-forward main to dev**
 advances only the local `refs/heads/main`. The opposite action remains a

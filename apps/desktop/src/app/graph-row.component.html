@@ -102,7 +102,9 @@
         @let expandedReferenceGroups = view.referenceGroups(decorations);
         <span class="ref-stack-heading" aria-hidden="true"><gk-icon name="branch" [size]="10" />{{ view.referenceGroupHeading(expandedReferenceGroups) }}</span>
         @for (group of expandedReferenceGroups; track group.key) {
-          <span class="grouped-reference-row" [class.current-reference-group]="group.current" [attr.title]="view.referenceCheckoutHint(group) || null" (dblclick)="view.checkoutReferenceGroup($event, group, row.commit.oid)">
+          @let local = view.branchForReferenceGroup(group);
+          <span class="grouped-reference-row"
+            (contextmenu)="local && view.openBranchMenu($event, local.name, local.oid)" [class.current-reference-group]="group.current" [attr.title]="view.referenceCheckoutHint(group) || null" (dblclick)="view.checkoutReferenceGroup($event, group, row.commit.oid)">
             <span class="grouped-reference-locations">
               @for (location of group.locations; track location.decoration) {
                 @if (view.branchForDecoration(location.decoration); as branch) {
@@ -121,7 +123,7 @@
               }
             </span>
             <span class="grouped-reference-label">{{ group.label }}</span>
-            @if (view.branchForReferenceGroup(group); as branch) { @if (branch.tracking) { <small class="ref-sync" [class.gone]="branch.tracking === 'gone'">{{ view.branchTrackingLabel(branch.tracking) }}</small> } }
+            @if (local; as branch) { @if (branch.tracking) { <small class="ref-sync" [class.gone]="branch.tracking === 'gone'">{{ view.branchTrackingLabel(branch.tracking) }}</small> } }
             @if (view.referenceGroupNeedsRemoteChoice(group)) { <small class="remote-choice-hint">Double-click a remote</small> }
           </span>
         }
