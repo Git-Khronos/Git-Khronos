@@ -595,7 +595,7 @@ DOM and callback timing do not measure screen presentation. Existing investigati
 
 **Acceptance:** In an owned display, match a known high-contrast frame transition to presentation timestamps and bound observer overhead; report separately from callback timing and do not infer WSLg equivalence.
 
-**Evidence:** [performance-benchmarks.md](performance-benchmarks.md#graph-callback-versus-ordinary-frame-delivery) · **Dependencies:** None.
+**Evidence:** [Virtual display pixel calibration](performance-benchmarks.md#virtual-display-pixel-calibration) · **Dependencies:** None.
 
 ### GK-B044
 

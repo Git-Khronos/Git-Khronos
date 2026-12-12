@@ -1252,6 +1252,50 @@ the graph; it is not an optimization and no app styling changed.
 Exact archive, style checks and timing replay:
 `target/local-review/wslg-first-graph-visibility-KRoY0W/`.
 
+#### Virtual display pixel calibration
+
+For [#45](https://github.com/Git-Khronos/Git-Khronos/issues/45), an opt-in
+diagnostic used the unmodified Debian archive from `a8baddcf` (SHA-256
+`e7f6b09ed1cbdfaf4b96a5904f0032fd04465730a82cefeca62951cf472b4229`).
+It ran on a private Xvfb on WSL2. The runner verified that the X11 listener
+belonged to its own Xvfb process and had a different inode from the caller's
+display. It did not capture the user's desktop.
+
+WebKitGTK toggled two complementary black/white cells beside a cyan
+identity marker every eighth callback. The observer read one 65×1 strip of
+the Xvfb root framebuffer approximately every millisecond. Each visibility
+interval starts at the start of the last old-color request and ends at the
+receipt of the first new-color request. The [Xlib GetImage
+reference](https://xorg.freedesktop.org/releases/current/doc/libX11/libX11/libX11.html)
+describes the drawable readback; it does not supply a physical
+presentation timestamp. Separate before/after round-trip samples align
+renderer and host clocks; the analysis retains an explicit 1 ms renderer
+timer allowance.
+
+Six observed windows matched **72 of 72** transitions. Readback cost p95
+was **0.155 ms** and the visibility bracket width was **1.25 ms p95**
+(maximum **1.45 ms**), before clock alignment. The largest clock-offset
+interval was **2.63 ms**. The median bounds relative to callback entry
+were **−1.45 to +3.86 ms**; the negative lower bound reflects measurement
+uncertainty, not visibility before the callback.
+
+Six interleaved callback-only windows ran the same marker changes. Both
+arms had **16 ms median / 17 ms p95** callback intervals, and none of the
+six adjacent pairs showed a change in p95. The observer used at most **4.8%**
+of one logical core. Xvfb spent 5–7 CPU ticks per observed window and zero
+reported ticks per control window at 100 ticks per second. These are
+finite-run overhead bounds for this marker workload; they do not prove
+the observer is free or would have the same overhead on a real startup.
+
+The exact archive, source/build receipts, diagnostic source hashes, and
+raw clock/callback/pixel measurements are retained in
+`target/local-review/virtual-frame-calibration-45-eKPCDC/`. Re-run with
+`python3 tools/native_acceptance.py --suite virtual-frame-calibration --headless
+--package "$archive" --expect-package-sha256 "$sha256" --output "$evidence"`.
+This calibrates Xvfb-visible pixels only, not physical scanout or WSLg
+presentation. The 100k restore tail and the early-status rollout gate
+are unchanged.
+
 #### CPU-triggered stacks in the first graph frame gap
 
 Twelve interleaved WSLg launches used the same extracted `057abf8a…`
