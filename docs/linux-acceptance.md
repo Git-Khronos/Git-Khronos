@@ -7632,3 +7632,21 @@ namespace with the Windows opener hidden; the ordinary WSL run correctly
 refused to launch. Logs and receipts: `target/local-review/provider-91-VQMcDD/`,
 with the final virtual-list harness and report under
 `target/local-review/svg-90-m50bip/`.
+
+### Mail cover-letter Git version boundary
+
+Run `tools/native_acceptance.py --suite mail-cover-version --headless` with
+`--package` and `--expect-package-sha256` twice, selecting a complete Git
+installation through PATH for each run. Keep Git's executable, templates
+and helper programs together. The test checks the packaged process's Git
+version, not a simulated capability flag.
+
+Debian SHA-256 `4a0477865ccc491b693a491986704b057d120c9b04fe8b1990c5149d1ebbca40`
+(application inputs from `2dde4371`) passed with the same two commits on
+private Xvfb. Git 2.56.1 exported the reviewed cover and two patches.
+Git 2.39.5 refused both review and export with a cover, advised upgrading
+to Git 2.43 or exporting without it, and created no partial destination.
+An explicit new review without the cover exported both patches. Every file
+matched its own reviewed preview byte for byte. The base-commit trailer
+appeared only in the first message: the cover when present, otherwise the
+first patch. The checkout stayed unchanged. Nothing was sent.

@@ -1912,7 +1912,7 @@ def main():
         "identity-scope", "workspace-batch", "workspace-overview-parallel", "motion-control", "reduced-motion", "workspace-clone", "workspace-clone-options", "workspace-clone-recipe", "workspace-layout", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
         "workspace-locate-nearby", "workspace-locate-metadata", "workspace-reopen", "workspace-draft-restart", "feature-rebase", "rebase-resume-comparison", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-hunk", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "nested-submodule-update", "sparse-checkout", "linked-sparse-checkout",
-        "stash-review", "stash-restore", "stash-selection", "stash-hunk-batch", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "mail-patch-restart", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "windowed-diff-keyboard", "large-diff-performance",
+        "stash-review", "stash-restore", "stash-selection", "stash-hunk-batch", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "mail-cover-version", "kernel-submission", "mail-patch-restart", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "windowed-diff-keyboard", "large-diff-performance",
         "commit-preview-performance", "commit-diff-first-input", "graph-filter-wheel", "wrapped-diff-performance", "cold-start-performance", "virtual-frame-calibration", "signing-cancel", "signing-unavailable",
         "watcher-checkout", "watcher-reftable", "watcher-worktree-reopen", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "destructive-review-focus", "first-status", "first-status-visits", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
@@ -2821,6 +2821,9 @@ def main():
             elif args.suite == "mail-patch-restart":
                 from native_mail_patch_restart_scenarios import mail_patch_restart
                 repository, repo_id = mail_patch_restart(driver, fixtures, report)
+            elif args.suite == "mail-cover-version":
+                from native_mail_cover_scenarios import qualify_cover
+                repository, repo_id = qualify_cover(driver, fixtures, report, output)
             elif args.suite == "kernel-submission":
                 from native_kernel_submission_scenarios import kernel_submission
                 repository, repo_id = kernel_submission(driver, fixtures, report)

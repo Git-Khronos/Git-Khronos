@@ -1189,7 +1189,7 @@ Windows working-file editing is unsupported; preview coverage alone is insuffici
 
 **Verify cover-letter capability fallback across Git versions** · Qualification · P3 · score 16 (impact 3, frequency 2, evidence 2, unblock 1; effort 1/3)
 
-Cover-letter export is gated on newer Git; unsupported versions need exact package behavior, not an unexplained error.
+[Packaged cover-letter qualification](linux-acceptance.md#mail-cover-letter-git-version-boundary) verified the Git 2.43 gate with Git 2.39.5 and 2.56.1.
 
 **Acceptance:** Exercise the supported and unsupported Git versions with a reviewed series; confirm correct fallback guidance, no partial output on refusal, and preserved exact series text.
 
