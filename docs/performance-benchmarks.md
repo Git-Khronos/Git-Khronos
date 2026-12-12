@@ -2880,3 +2880,50 @@ same comparison and the same **not qualified** verdict. Removing a required
 Git Trace2 file from the copy refused verification with exit 2. The
 original receipts and archives were not changed. This does not constitute a
 new WSLg or performance run.
+
+##### Separate staged and unstaged edits before warm Changes returns
+
+The earlier freshness control was untimed. For #31, this follow-up timed
+a staged-only append, an unstaged-only append and a return without an edit
+on the same 406-path committed-source corpus. Every edit added one whole
+line before the click without changing porcelain codes or paths. The
+staged-only path was added to the index; the worktree-only path was not.
+Each visit checked the two summary labels against independent Git totals,
+as well as the expected changed file, index, config, refs and checkout.
+
+Four fresh private Xvfb processes ran in 8/128/128/8 order. Rotate the
+three conditions, reversing the sequence in the second process per profile.
+Exclude one warmup per process and the pilot. Each cell has 24 visits.
+Times are milliseconds from trusted History → Changes click to frame
+callback, median / nearest-rank p95. They exclude the edit itself.
+
+| Edited paths | Before click | Both file lists | Both exact recaps |
+| --- | --- | ---: | ---: |
+| 8 | No edit | 42.5 / 56 | 72 / 95 |
+| 8 | Stage a line | 42.5 / 55 | 71.5 / 95 |
+| 8 | Disk only | 41 / 50 | 70 / 88 |
+| 128 | No edit | 53 / 68 | 81.5 / 100 |
+| 128 | Stage a line | 49 / 67 | 78 / 100 |
+| 128 | Disk only | 51 / 64 | 80 / 97 |
+
+All 144 visits showed both exact labels in the same callback. Per launch,
+staged / unstaged additions rose from 8 / 8 to 20 / 20 with 4 / 53
+deletions on the small profile, and from 123 / 98 to 135 / 110 with
+59 / 233 deletions on the larger one. A path-and-status cache would have
+missed these updates.
+
+Trace2 uniquely paired 142 visits. The two others, both in the first
+8-edit launch, each contained two status reads and two pairs of numstats
+(93 ms after a disk-only edit and 98 ms without an edit). Include both
+in the timing table but not in single-request phase estimates. The median
+interval after the last Git exit was 49.8–50.8 ms in the two small
+launches and 42.1–42.4 ms in the larger ones. Avoiding duplicate reads
+alone cannot explain the common wait. The earlier held-response test
+remains a reason not to introduce timer-based admission.
+
+Package SHA-256 `afef38954b7b3468d1f173b8ec43037559c7933af3810dacbd7af2a0140c4ffc`
+(4b52def7 plus the verified gitlink overlay, harness ac93c041). Protocol,
+fixture, archive, receipts, matched traces, raw reports and replay:
+`target/local-review/recap-mutations-31-zIsgu2/`. This is a comparison
+of input states, not a before/after optimization, compositor timing or
+WSLg startup measurement.

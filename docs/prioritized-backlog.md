@@ -429,7 +429,7 @@ Save and Stage Saved are separate; an external writer can retire the reviewed co
 
 **Reduce verified warm Changes recap cost without stale Git totals** · Investigation · P2 · score 24 (impact 3, frequency 5, evidence 3, unblock 2; effort 2/3)
 
-Warm file rows are already quick in private Xvfb; controlled loose/mixed fixtures place most recap delay in native Git content comparison, not count delivery.
+[Timed staged and unstaged edits](performance-benchmarks.md#separate-staged-and-unstaged-edits-before-warm-changes-returns) retained exact totals in 144 visits. Duplicate reads were rare; no faster production path has been established.
 
 **Acceptance:** Repeat with realistic repositories, identify avoidable work, and compare exact totals and timings for both staged and unstaged updates. Do not repack user repositories or cache by path/status alone.
 
