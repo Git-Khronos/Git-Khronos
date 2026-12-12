@@ -3077,3 +3077,83 @@ These are hit tests, not screenshot comparisons. Reject the hint; no
 meaningful speedup or production styling change. Exact package, both
 preflights, timing reports, scripts and replay:
 `target/local-review/recap-panel-31-39KYSh/`.
+
+##### Warm recap: independent task delivery and renderer activity
+
+A #31 diagnostic on the same extracted traced archive and private Xvfb
+kept both panels visible, styling unchanged and recap dispatch immediate.
+It recorded the first animation callback after a trusted Changes click,
+a ResizeObserver registered there on History, and the earlier of a
+zero-delay timer and a MessageChannel callback queued from that frame.
+Both task markers were independent of the recap. The probe also timed
+dynamically requested animation callbacks and listened for transitions
+and workspace mutations. Neither long tasks nor long animation frames
+were available through PerformanceObserver here.
+
+Four launches (8/128/128/8 edits), each with 20 measured returns after
+one warmup, gave 80 unique request joins with exact totals. The separate
+unchanged-porcelain staged and unstaged mutation checks passed. In **79 of
+80** visits the earlier task marker ran within 2 ms of the recap fetch
+reaction. Median milliseconds by profile, not additive:
+
+| Edits | Submission return → reaction | Resize observer → earlier task | Overlap of those intervals | Main CPU / sampled duration between observer and task |
+| --- | ---: | ---: | ---: | ---: |
+| 8 | 33.6 | 23.5 | 21.4 | 16.0 / 18.1 |
+| 128 | 51.5 | 28.0 | 28.0 | 20.0 / 21.2 |
+
+The verified renderer main thread was running during nearly the whole
+sampled interval in aggregate (same 2 ms boundary trims). No non-probe
+animation callback requested through the temporary wrapper overlapped
+submission → reaction, and only one visit had an observed workspace
+mutation in that gap. This does **not** exclude previously registered
+callbacks, other scripts or rendering work. The wait affects independent
+tasks too; it cannot be assigned solely to recap IPC, a particular JS
+function, layout or paint. Instrumentation adds work and the host was
+shared: the two 8-edit launches alone had 8.0 and 54.5 ms median waits.
+Retained reports, probe and replay:
+`target/local-review/recap-tasks-31-rZnNVh/`.
+
+##### History animation settlement before Changes
+
+In the preceding diagnostic, 69 of 80 visits had History transition
+end events by the first animation callback plus 1 ms. The browser’s
+click event start → processing start interval, **before** the capture
+listener used as the timing origin, was 51.5 / 92.5 ms median for
+8 / 128 edits. This is a browser Event Timing interval with native
+test input, not a physical input latency measurement.
+
+A preflight saw at most two active History animations before moving the
+pointer from the selected commit to the Changes button. After movement
+and verified hover, a second preflight saw 25 background-color and
+16 opacity transitions. On the same package a paired diagnostic used
+this latter checkpoint. Proceed immediately (A), or wait for History’s
+active animation promises to settle and recheck until none were running
+or pending (B). Both reverified the target before the trusted click.
+No fixed sleeps, animation changes or recap dispatch changes.
+
+Four private Xvfb launches used six ABBA blocks per launch, reversing
+to BAAB on the second launch for each profile. Exclude one warmup per
+condition per launch. Each pair below is A → B, in milliseconds.
+The checkpoint clock starts after the first hover verification, not
+at the beginning of pointer movement. The exact-label endpoint is
+a frame callback, not compositor paint.
+
+| Edits | Event start → processing start median | Click capture → labels median / p95 | Submission → reaction median | Checkpoint → labels median |
+| --- | ---: | ---: | ---: | ---: |
+| 8 | 36 → 9 | 74.5 / 89 → 66 / 96 | 25.8 → 22.4 | 148 → 195 |
+| 128 | 43.5 → 12 | 93.5 / 156 → 94 / 317 | 38.8 → 40.9 | 179 → 252 |
+
+All 96 visits started the check with the same 41 active transitions;
+all 48 B visits released with none active. In A, 33 of 48 still had
+unresolved animation promises at click capture. All visits had unique
+joins and exact totals; separate unchanged-porcelain checks passed.
+
+B shortened the event start → processing start interval in **all 48
+adjacent pairs** but lengthened checkpoint → labels in 45. Across both
+8-edit launches the median submission → reaction gap shrank slightly;
+in both 128-edit launches it grew. Shared workload varied substantially,
+so compare within launches. The precondition moved time outside the
+click stopwatch without resolving the common delivery gap. Do not
+delay input or attribute the gap to a particular transition. No
+production change or WSLg qualification. Protocol, preflights, archive,
+reports and replay: `target/local-review/recap-settled-31-2s3mhj/`.
