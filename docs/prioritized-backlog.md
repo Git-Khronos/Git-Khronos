@@ -1051,6 +1051,8 @@ Existing external tool tests cover multiple file actions, but historical rename 
 
 **Acceptance:** Use an owned tool to capture both snapshots and literal paths; verify exact old/new blobs, read-only separation and cleanup after cancellation.
 
+**Verified:** Packaged `historical-rename-diff` passed pre-launch cancellation, exact blob and path checks, and reviewed cleanup after stopping the owned tool.
+
 **Evidence:** [git-feature-parity.md · W05](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L442) · **Dependencies:** None.
 
 ### GK-B085

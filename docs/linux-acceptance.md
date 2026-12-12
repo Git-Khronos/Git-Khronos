@@ -7447,3 +7447,16 @@ The missing object set, object-file hashes, checkout, references, index and
 configuration must stay unchanged. Separate controls cover a genuinely
 damaged loose object and cancellation of a held check. This does not certify
 the integrity of partial clones or change the full-check scope.
+
+### Historical rename handoff
+
+Run `tools/native_acceptance.py --suite historical-rename-diff --headless`
+against the named archive and its expected SHA-256. The packaged comparison
+uses a historical rename with literal punctuation and differing binary
+tails. Both HEAD and the dirty working file have since diverged. The test
+checks the inspected paths and blob IDs, cancels a prepared review without
+launching, and has an owned recorder read two distinct mode-0400 snapshots.
+It stops the owned command, observes its exit and explicitly confirms
+cleanup. The private directory must disappear and the checkout, index,
+references and config must match the initial state. This exercises the
+packaged IPC handoff, not a third-party GUI.
