@@ -96,6 +96,45 @@ async fn read_response(
     Ok(Some(bytes))
 }
 
+// Use the real bounded response reader with an owned loopback server. This
+// helper is absent in shipped clients and cannot change release URL or trust policy.
+#[cfg(test)]
+pub(super) fn consume_owned_response(
+    raw: &[u8],
+    limit: usize,
+    resource: Resource,
+    progress: impl FnMut(usize, Option<usize>),
+) -> Result<Option<Vec<u8>>, String> {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::scope(|scope| {
+        let server = scope.spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            let mut request = [0u8; 4096];
+            let _ = socket.read(&mut request);
+            let _ = socket.write_all(raw);
+        });
+        let result = tauri::async_runtime::block_on(async {
+            let response = Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_secs(3))
+                .build()
+                .unwrap()
+                .get(format!("http://{address}/owned-fixture"))
+                .send()
+                .await
+                .unwrap();
+            read_response(response, limit, resource, progress).await
+        });
+        server.join().unwrap();
+        result
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,43 +159,16 @@ mod tests {
         ));
     }
 
-    // Only the response-consumption boundary accepts this owned loopback stream;
-    // the production URL/redirect/TLS policy has no environment or test bypass.
-    fn consume(raw: &'static [u8], limit: usize) -> Result<Option<Vec<u8>>, String> {
-        consume_for(raw, limit, Resource::Package)
+    fn consume(raw: &[u8], limit: usize) -> Result<Option<Vec<u8>>, String> {
+        consume_owned_response(raw, limit, Resource::Package, |_, _| {})
     }
 
     fn consume_for(
-        raw: &'static [u8],
+        raw: &[u8],
         limit: usize,
         resource: Resource,
     ) -> Result<Option<Vec<u8>>, String> {
-        use std::io::{Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let server = std::thread::spawn(move || {
-            let (mut socket, _) = listener.accept().unwrap();
-            socket
-                .set_read_timeout(Some(Duration::from_secs(3)))
-                .unwrap();
-            let mut request = [0u8; 4096];
-            let _ = socket.read(&mut request);
-            let _ = socket.write_all(raw);
-        });
-        let result = tauri::async_runtime::block_on(async {
-            let response = Client::builder()
-                .no_proxy()
-                .timeout(Duration::from_secs(3))
-                .build()
-                .unwrap()
-                .get(format!("http://{address}/owned-fixture"))
-                .send()
-                .await
-                .unwrap();
-            read_response(response, limit, resource, |_, _| {}).await
-        });
-        server.join().unwrap();
-        result
+        consume_owned_response(raw, limit, resource, |_, _| {})
     }
 
     #[test]

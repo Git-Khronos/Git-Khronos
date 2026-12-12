@@ -424,18 +424,92 @@ pub fn set_automatic_application_updates(
     snapshot(&app)
 }
 
+fn start_check(runtime: &mut Runtime, origin: Origin) -> Result<ReadLease, AppError> {
+    let lease = runtime.model.begin_check(origin).map_err(error)?;
+    runtime.update = None;
+    runtime.bytes = None;
+    runtime.notes.clear();
+    runtime.downloaded = 0;
+    runtime.total = None;
+    runtime.message = "Checking the signed release source…".into();
+    runtime.next_check = Instant::now() + CHECK_INTERVAL;
+    Ok(lease)
+}
+
+fn restore_stable_offer(
+    updater: &tauri_plugin_updater::Updater,
+    manifest: serde_json::Value,
+) -> Result<Option<Update>, String> {
+    let update = updater
+        .restore_update(manifest)
+        .map_err(|_| "The update manifest has no compatible, newer signed release.")?;
+    if let Some(update) = &update {
+        let version = semver::Version::parse(&update.version)
+            .map_err(|_| "The offered version is invalid.")?;
+        if !version.pre.is_empty() || !transport::trusted_url(&update.download_url) {
+            return Err("The offered update is outside the stable, approved HTTPS channel.".into());
+        }
+    }
+    Ok(update)
+}
+
+fn settle_check(
+    runtime: &mut Runtime,
+    lease: ReadLease,
+    origin: Origin,
+    result: Result<Option<Update>, String>,
+) -> Option<String> {
+    let update = match result {
+        Ok(update) => update,
+        Err(message) => {
+            if runtime.model.read_failed(lease) {
+                runtime.message = message;
+            }
+            return None;
+        }
+    };
+    let offer = if let Some(update) = &update {
+        match token() {
+            Ok(token) => Some(UpdateOffer {
+                token,
+                version: update.version.clone(),
+            }),
+            Err(_) => {
+                if runtime.model.read_failed(lease) {
+                    runtime.message = "A fresh update intent could not be created.".into();
+                }
+                return None;
+            }
+        }
+    } else {
+        None
+    };
+    if !runtime.model.checked(lease, offer.clone()) {
+        return None;
+    }
+    let (Some(offer), Some(update)) = (offer, update) else {
+        runtime.message = "No newer release is available.".into();
+        return None;
+    };
+    runtime.message =
+        "A newer release is available. Download it to verify the package and its signed version."
+            .into();
+    runtime.notes = update
+        .body
+        .as_deref()
+        .unwrap_or_default()
+        .chars()
+        .take(4000)
+        .collect();
+    runtime.update = Some((offer.token.clone(), update));
+    (matches!(origin, Origin::Automatic(_))
+        && runtime.model.origin_current(origin)
+        && !runtime.model.deferred())
+    .then_some(offer.token)
+}
+
 fn begin_check(app: AppHandle, origin: Origin) -> Result<ApplicationUpdateStatus, AppError> {
-    let lease = with_runtime(&app, |runtime| {
-        let lease = runtime.model.begin_check(origin).map_err(error)?;
-        runtime.update = None;
-        runtime.bytes = None;
-        runtime.notes.clear();
-        runtime.downloaded = 0;
-        runtime.total = None;
-        runtime.message = "Checking the signed release source…".into();
-        runtime.next_check = Instant::now() + CHECK_INTERVAL;
-        Ok(lease)
-    })?;
+    let lease = with_runtime(&app, |runtime| start_check(runtime, origin))?;
     changed(&app);
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -460,69 +534,14 @@ fn begin_check(app: AppHandle, origin: Origin) -> Result<ApplicationUpdateStatus
                 .pubkey(handle.state::<ApplicationUpdates>().publisher_key)
                 .build()
                 .map_err(|_| "The trusted updater could not be initialized.")?;
-            let update = updater
-                .restore_update(json)
-                .map_err(|_| "The update manifest has no compatible, newer signed release.")?;
-            if let Some(update) = &update {
-                let version = semver::Version::parse(&update.version)
-                    .map_err(|_| "The offered version is invalid.")?;
-                if !version.pre.is_empty() || !transport::trusted_url(&update.download_url) {
-                    return Err(
-                        "The offered update is outside the stable, approved HTTPS channel.".into(),
-                    );
-                }
-            }
-            Ok::<_, String>(update)
+            restore_stable_offer(&updater, json)
         }
         .await;
-        let mut download = None;
-        let _ = with_runtime(&handle, |runtime| {
-            match result {
-                Ok(update) => {
-                    let offer = if let Some(update) = &update {
-                        match token() {
-                            Ok(token) => Some(UpdateOffer {
-                                token,
-                                version: update.version.clone(),
-                            }),
-                            Err(_) => {
-                                runtime.model.read_failed(lease);
-                                runtime.message =
-                                    "A fresh update intent could not be created.".into();
-                                return Ok(());
-                            }
-                        }
-                    } else {
-                        None
-                    };
-                    if runtime.model.checked(lease, offer.clone()) {
-                        runtime.message = if update.is_some() { "A newer release is available. Download it to verify the package and its signed version." } else { "No newer release is available." }.into();
-                        if let (Some(offer), Some(update)) = (offer, update) {
-                            runtime.notes = update
-                                .body
-                                .as_deref()
-                                .unwrap_or_default()
-                                .chars()
-                                .take(4000)
-                                .collect();
-                            runtime.update = Some((offer.token.clone(), update));
-                            if matches!(origin, Origin::Automatic(_))
-                                && runtime.model.origin_current(origin)
-                                && !runtime.model.deferred()
-                            {
-                                download = Some(offer.token);
-                            }
-                        }
-                    }
-                }
-                Err(message) => {
-                    if runtime.model.read_failed(lease) {
-                        runtime.message = message;
-                    }
-                }
-            }
-            Ok(())
-        });
+        let download = with_runtime(&handle, |runtime| {
+            Ok(settle_check(runtime, lease, origin, result))
+        })
+        .ok()
+        .flatten();
         changed(&handle);
         if let Some(offer_id) = download {
             let _ = begin_download(handle, offer_id, origin);
@@ -537,28 +556,34 @@ pub fn check_application_update(app: AppHandle) -> Result<ApplicationUpdateStatu
     begin_check(app, Origin::Manual)
 }
 
+fn start_download(
+    runtime: &mut Runtime,
+    offer_id: &str,
+    origin: Origin,
+) -> Result<(ReadLease, Update), AppError> {
+    let update = runtime
+        .update
+        .as_ref()
+        .filter(|(token, _)| token == offer_id)
+        .map(|(_, update)| update.clone())
+        .ok_or_else(|| error("This update offer has expired."))?;
+    let lease = runtime
+        .model
+        .begin_download(offer_id, origin)
+        .map_err(error)?;
+    runtime.bytes = None;
+    runtime.downloaded = 0;
+    runtime.total = None;
+    runtime.message = "Downloading the offered package…".into();
+    Ok((lease, update))
+}
+
 fn begin_download(
     app: AppHandle,
     offer_id: String,
     origin: Origin,
 ) -> Result<ApplicationUpdateStatus, AppError> {
-    let (lease, update) = with_runtime(&app, |runtime| {
-        let update = runtime
-            .update
-            .as_ref()
-            .filter(|(token, _)| token == &offer_id)
-            .map(|(_, update)| update.clone())
-            .ok_or_else(|| error("This update offer has expired."))?;
-        let lease = runtime
-            .model
-            .begin_download(&offer_id, origin)
-            .map_err(error)?;
-        runtime.bytes = None;
-        runtime.downloaded = 0;
-        runtime.total = None;
-        runtime.message = "Downloading the offered package…".into();
-        Ok((lease, update))
-    })?;
+    let (lease, update) = with_runtime(&app, |runtime| start_download(runtime, &offer_id, origin))?;
     changed(&app);
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {

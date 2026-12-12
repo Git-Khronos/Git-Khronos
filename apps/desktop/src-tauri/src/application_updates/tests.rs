@@ -11,16 +11,25 @@ fn updater() -> (
     tauri::App<tauri::test::MockRuntime>,
     tauri_plugin_updater::Updater,
 ) {
+    updater_with_key(PUBLIC_KEY)
+}
+
+fn updater_with_key(
+    public_key: &str,
+) -> (
+    tauri::App<tauri::test::MockRuntime>,
+    tauri_plugin_updater::Updater,
+) {
     let mut context = tauri::test::mock_context(tauri::test::noop_assets());
     context.package_info_mut().version = INSTALLED_VERSION.parse().unwrap();
     context.config_mut().plugins.0.insert(
         "updater".into(),
-        serde_json::json!({"pubkey":PUBLIC_KEY.trim(),"requireSignedVersion":true}),
+        serde_json::json!({"pubkey":public_key.trim(),"requireSignedVersion":true}),
     );
     let app = tauri::test::mock_builder()
         .plugin(
             tauri_plugin_updater::Builder::new()
-                .pubkey(PUBLIC_KEY.trim())
+                .pubkey(public_key.trim())
                 .build(),
         )
         .build(context)
@@ -863,3 +872,10 @@ fn application_update_status_explains_persisted_deferral_after_restart() {
     runtime.model.preferences.deferred_version = Some("0.1.9".into());
     assert_eq!(update_status_message(&runtime), runtime.message);
 }
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[path = "recovery_tests.rs"]
+mod recovery;

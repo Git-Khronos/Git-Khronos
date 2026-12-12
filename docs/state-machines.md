@@ -3161,6 +3161,10 @@ cannot overwrite an already confirmed native outcome.
 
 The native controller owns HTTPS sources, pinned publisher trust, opaque offer
 IDs, bounded downloaded bytes, signed-version verification and installer paths.
+An interrupted or mismatched download cannot retain installable bytes or create
+an install receipt. A download retry starts a fresh transfer for the same
+reviewed offer. A new accepted check retires that offer and its bytes, and a
+late response from an earlier read cannot make a newer offer installable.
 Read-only package inspection has output/time limits and owns its decompressor
 process group. Linux authorization uses fixed OS programs and the registered
 system authentication agent; the app does not collect passwords. On WSL, a
