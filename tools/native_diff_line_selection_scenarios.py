@@ -1,5 +1,7 @@
 """Exercise exact partial changes against real index and worktree bytes."""
+import hashlib
 import json
+import subprocess
 import time
 
 from native_acceptance import open_ui
@@ -542,7 +544,96 @@ def discard_with_compact_blank_context(driver, fixtures, report):
 def diff_line_selection(driver, fixtures, report):
     stage_after_patch_like_source_text(driver, fixtures, report)
     unterminated_final_line_actions(driver, fixtures, report)
+    partial_line_endings_match_git(driver, fixtures, report)
     return discard_with_compact_blank_context(driver, fixtures, report)
+
+
+def partial_line_endings_match_git(driver, fixtures, report):
+    """Compare two edits within one hunk against an independent Git index."""
+    name, sibling = "fixture.txt", "sibling.txt"
+    records = []
+    for ending, linebreak in (("lf", b"\n"), ("crlf", b"\r\n")):
+        for final_newline in (True, False):
+            label = f"{ending}-{'terminated' if final_newline else 'unterminated'}"
+            terminator = linebreak if final_newline else b""
+
+            def content(header, neighbor, tail):
+                return linebreak.join((header, b"keep", neighbor, b"another unchanged", tail)) + terminator
+
+            original = content(b"old header", b"old neighbor", b"old tail")
+            working = content(b"new header", b"new neighbor", b"new tail")
+            after_stage = content(b"new header", b"old neighbor", b"new tail")
+            after_unstage = content(b"new header", b"old neighbor", b"old tail")
+
+            def initialize(suffix):
+                repo = fixtures.repository(f"partial-line-{label}-{suffix}", commits=2)
+                fixtures.git(repo, "config", "core.autocrlf", "false")
+                (repo / ".gitattributes").write_bytes(b"fixture.txt -text\n")
+                (repo / name).write_bytes(original)
+                (repo / sibling).write_bytes(b"original sibling\n")
+                fixtures.git(repo, "add", "--", name, sibling, ".gitattributes")
+                fixtures.git(repo, "commit", "-qm", "Prepare line-ending fixture")
+                (repo / sibling).write_bytes(b"sibling already staged\n")
+                fixtures.git(repo, "add", "--", sibling)
+                (repo / sibling).write_bytes(b"sibling also modified\n")
+                (repo / name).write_bytes(working)
+                return repo
+
+            product = initialize("app")
+            oracle = initialize("git")
+
+            def git_bytes(repo, *args):
+                # The text helper strips trailing bytes and normalizes CRLF.
+                return subprocess.run(
+                    ["git", "-C", str(repo), "--no-optional-locks", *args],
+                    env=fixtures.env, check=True, capture_output=True, timeout=10,
+                ).stdout
+
+            identity = git_bytes(oracle, "show-ref")
+            assert git_bytes(product, "show-ref") == identity
+            assert git_bytes(product, "ls-files", "--stage", "-z") == git_bytes(oracle, "ls-files", "--stage", "-z")
+            patch = git_bytes(oracle, "diff", "--", name)
+            assert patch.count(b"\n@@ ") == 1, patch
+            record = {"lineEnding": ending, "finalNewline": final_newline}
+
+            def compare(step, expected):
+                # Stock Git stages a known image, without depending on the
+                # app's patch parsing, edit grouping, or selection projection.
+                (oracle / name).write_bytes(expected)
+                fixtures.git(oracle, "add", "--", name)
+                (oracle / name).write_bytes(working)
+                expected_blob = git_bytes(oracle, "cat-file", "blob", f":{name}")
+                actual_blob = git_bytes(product, "cat-file", "blob", f":{name}")
+                assert actual_blob == expected_blob == expected, (label, step, actual_blob.hex(), expected_blob.hex())
+                assert git_bytes(product, "ls-files", "--stage", "-z") == git_bytes(oracle, "ls-files", "--stage", "-z")
+                for repo in (product, oracle):
+                    assert git_bytes(repo, "show-ref") == identity
+                    assert (repo / name).read_bytes() == working
+                    assert (repo / sibling).read_bytes() == b"sibling also modified\n"
+                record[step] = {"indexBlobSha256": hashlib.sha256(actual_blob).hexdigest(),
+                                "workingFileSha256": hashlib.sha256(working).hexdigest()}
+                report["scenarios"].append(f"native-selected-line-{step}-{label}-matches-git-byte-for-byte")
+
+            repo_id = open_ui(driver, product)
+            driver.click_visible(".wip-nav")
+            driver.click_visible(f'[aria-label="View changes in {name}"]')
+            driver.click_visible('[data-diff-mode="inline"]')
+            driver.click_visible('[aria-label="Select added line 1"]:not(:disabled)')
+            driver.click_visible('[aria-label="Select added line 5"]:not(:disabled)')
+            actions = '[aria-label="Selected line actions"] button:not(:disabled)'
+            driver.click_visible(actions, "Stage")
+            driver.wait(f"""return !!document.querySelector('[aria-label="Unstage {name}"]:not(:disabled)');""")
+            compare("stage", after_stage)
+
+            driver.click_visible('[aria-label="Close diff"]')
+            driver.click_visible(f'[aria-label="View staged changes in {name}"]')
+            driver.click_visible('[aria-label="Select added line 5"]:not(:disabled)')
+            driver.click_visible(actions, "Unstage")
+            driver.wait("""return document.querySelector('.activity-status')?.textContent.includes('Selected lines unstaged');""")
+            compare("unstage", after_unstage)
+            records.append(record)
+    report["lineEndingParity"] = records
+    return product, repo_id
 
 
 def nested_hunk_discard(driver, fixtures, report):

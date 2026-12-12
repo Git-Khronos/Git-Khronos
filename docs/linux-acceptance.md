@@ -6444,6 +6444,25 @@ receipt, reports, and the final harness-only patch applied after packaging
 are retained under `target/local-review/destructive-review-focus-34-Yo7efU/candidate-n4zV6T/`.
 
 
+### Byte-exact partial staging across line endings
+
+The extracted Debian archive from `5a04ded0dfbaa18118c01d7e6d29b9307c17f1e8`
+(SHA-256 `d094ecdce8d1a26f5847cef40a57d39863500ad814803fad3ed0225cfe034485`)
+passed all 14 `diff-line-selection` scenarios in WebKitGTK on private Xvfb.
+In four fixture pairs (LF and CRLF, each with and without a final newline),
+the app staged two edits within one hunk and then unstaged only the final
+edit. In the duplicate checkout, stock Git staged the expected raw file
+image without using the app's selection or patch projection. Both steps
+compared the exact staged blob bytes and the complete index entry listing;
+the working bytes, unrelated staged entry and refs stayed unchanged.
+Line-ending normalization was explicitly disabled in these fixtures.
+
+No shipping code changed for this qualification. The matrix and digest
+report are retained in `target/local-review/line-ending-oracle-35-sozFuK/`;
+the exact archive and receipt are the same ones retained for the focus
+qualification above.
+
+
 ### Per-repository clone scope in a workspace queue
 
 The extracted Debian archive from `4f8e4c18`

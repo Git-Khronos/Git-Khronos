@@ -485,6 +485,8 @@ Whole-file and ordinary hunk checks do not prove exact partial staging for diffe
 
 **Evidence:** [git-feature-parity.md · G06](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L257) · **Dependencies:** None.
 
+**Local verification:** [Packaged byte-exact partial staging](linux-acceptance.md#byte-exact-partial-staging-across-line-endings). The exact staged blob and index entries match an independent Git checkout after both line operations for LF and CRLF, with and without a final newline.
+
 ### GK-B034
 
 **Qualify preferences and commit drafts across multi-workspace restart** · Qualification · P2 · score 23 (impact 4, frequency 4, evidence 2, unblock 1; effort 2/3)
