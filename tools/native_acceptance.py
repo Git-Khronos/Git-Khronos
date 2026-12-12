@@ -1908,7 +1908,7 @@ def main():
         "smoke", "full", "environment", "performance", "large-repo-performance", "recovery", "integrity-ui", "gitlab", "gitlab-connect", "gitlab-connect-after-smoke",
         "gitlab-connect-refused", "gitlab-fork-ui", "gitlab-fork-remote", "gitlab-merge-requests", "catalogue-clone-batch", "file-tools", "historical-rename-diff", "configured-tools", "terminal-profile-restart", "git-documentation", "file-manager-launch",
         "worktrees", "stale-worktree-reviews", "stale-branch-delete-reviews", "setup-keyboard", "remote-reviews", "push-reconciliation", "replay-restart", "mainline-replay", "merge-parent-inspector", "graph-filter-worktree", "combined-history-search", "sparse-changed-line-paging", "large-history-search-responsiveness", "large-history-search-cancellation", "paged-stage-feedback", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
-        "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-file-availability", "lfs-retention-verification", "lfs-image-preview", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "workspace-restore", "editor-close", "working-file-editor", "editor-rewrite-reviews",
+        "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-file-availability", "lfs-retention-verification", "lfs-image-preview", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "gitlink-range", "workspace-restore", "editor-close", "working-file-editor", "editor-rewrite-reviews",
         "identity-scope", "workspace-batch", "workspace-overview-parallel", "motion-control", "reduced-motion", "workspace-clone", "workspace-clone-options", "workspace-clone-recipe", "workspace-layout", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
         "workspace-locate-nearby", "workspace-locate-metadata", "workspace-reopen", "workspace-draft-restart", "feature-rebase", "rebase-resume-comparison", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-hunk", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "nested-submodule-update", "sparse-checkout", "linked-sparse-checkout",
@@ -3085,6 +3085,9 @@ def main():
             elif args.suite == "historical-rename-diff":
                 from native_historical_rename_diff_scenarios import historical_rename_diff
                 repository, repo_id = historical_rename_diff(driver, fixtures, report)
+            elif args.suite == "gitlink-range":
+                from native_gitlink_range_scenarios import qualify_gitlink_range
+                repository, repo_id = qualify_gitlink_range(driver, fixtures, report)
             elif args.suite == "terminal-profile-restart":
                 from native_terminal_profile_restart_scenarios import terminal_profile_restart
                 repository, repo_id = terminal_profile_restart(driver, fixtures, report)

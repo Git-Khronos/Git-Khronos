@@ -26,6 +26,13 @@ async function prepare(page: Page, side = raster(), mode = 'ready', before = sid
     (window as any).__media = state;
     (window as any).__TAURI_INTERNALS__ = { invoke: (command: string, args: any) => {
       state.calls.push({ command, args });
+      if (command === 'inspect_gitlink_range') {
+        if (args.page) return new Promise(resolve => { state.finishRange = resolve; });
+        return Promise.resolve({ more: true, shallow: false, commits: [
+          { oid: args.new, subject: 'Owned incoming', added: true },
+          { oid: args.old, subject: 'Owned outgoing', added: false },
+        ] });
+      }
       if (command === 'inspect_file_media') {
         if (state.mode === 'held') return new Promise(resolve => { state.finish = () => resolve(state.response); });
         if (state.mode === 'error') return Promise.reject({ message: 'Owned media read refused' });
@@ -684,4 +691,29 @@ test('same-sized corrupt LFS content remains a pointer and has no decoded image'
   await expect(after).toContainText('Cached content does not match the pointer hash.');
   await expect(after.getByRole('img')).toHaveCount(0);
   await expect(after.getByRole('button', { name: 'Review LFS fetch' })).toHaveCount(0);
+});
+
+test('gitlink range is explicit, pins both sides and drops late pages on reload', async ({ page }) => {
+  const side = (id: string) => ({ ...raster(), state: 'submodule', oid: id.repeat(40), raster: null, dataUrl: null } as any);
+  await prepare(page, side('b'), 'ready', side('a'));
+  const panel = page.getByRole('region', { name: 'Local submodule range' });
+  await expect(panel).toContainText('a'.repeat(40));
+  await expect(panel).toContainText('b'.repeat(40));
+  const reads = () => page.evaluate(() => (window as any).__media.calls.filter((call: any) => call.command === 'inspect_gitlink_range'));
+  expect(await reads()).toHaveLength(0);
+  await panel.getByRole('button', { name: 'Show local commit range' }).click();
+  await expect(panel.getByRole('listitem').first()).toContainText('After only');
+  await expect(panel.getByRole('listitem').last()).toContainText('Before only');
+  expect((await reads())[0].args).toMatchObject({ beforeOid: 'a'.repeat(40), afterOid: 'b'.repeat(40), page: 0,
+    request: { path: 'extensionless', previousPath: 'previous.png' } });
+  await panel.getByRole('button', { name: 'Next commits' }).click();
+  await expect(panel.getByRole('status')).toContainText('Reading local history');
+  const held = (await reads())[1].args;
+  await page.getByRole('button', { name: 'Reload content' }).click();
+  await expect.poll(() => page.evaluate(id => (window as any).__media.calls.some((call: any) =>
+    call.command === 'cancel_git_operation' && call.args.operationId === id), held.operationId)).toBe(true);
+  await page.evaluate(() => (window as any).__media.finishRange({ more: false, shallow: false,
+    commits: [{ oid: 'c'.repeat(40), subject: 'Late row', added: true }] }));
+  await expect(panel.getByRole('button', { name: 'Show local commit range' })).toBeVisible();
+  await expect(panel).not.toContainText('Late row');
 });

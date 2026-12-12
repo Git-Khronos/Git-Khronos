@@ -3330,3 +3330,18 @@ queue and requests cancellation of active operations. A changed scope
 hides old results immediately, and late responses cannot repopulate them.
 Native commands validate the selected remote and provider identity;
 a provider error belongs to its row, not the local overview.
+
+### Local gitlink range
+
+Content inspection shows the parent repository’s before/after gitlink
+IDs. For a working side, the nested checkout's HEAD identifies the local
+commit, not its uncommitted changes. Only **Show local commit range**
+starts history inspection. A page owns the selected comparison, repository
+visit and cancellation ID. Reload cancels even if the same file is returned;
+navigation, replacement or dismissal retires the old read.
+
+Native Git rechecks the pair before and after each read. A missing checkout,
+redirected folder, stale selection or missing commit is not an empty range.
+Read the local symmetric difference with side labels, 50 commits per page,
+and a shallow-history notice when appropriate. No fetch, initialization,
+update, or nested repository navigation is part of the read.

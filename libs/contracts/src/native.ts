@@ -299,6 +299,8 @@ mayHaveMore: boolean; nextPage: number | null; warnings: string[] }
 export type GitLabProjectQuery = { page: number; expectedAccount: GitLabAccount | null; scope: GitLabProjectScope; search: string; includeArchived: boolean }
 export type GitLabProjectScope = "membership" | "accessible"
 export type GitLabProjectsRequest = { connectionId: string; query: GitLabProjectQuery; operationId: string }
+export type GitlinkCommit = { oid: string; subject: string; added: boolean }
+export type GitlinkRangePage = { commits: GitlinkCommit[]; more: boolean; shallow: boolean }
 export type HistoricalFileEntry = ({ oid: string; authorName: string; authorEmail: string; authoredAt: string; subject: string }) & { path: string; previousPath: string | null; status?: string | null }
 export type HistoricalFileParent = { oid: string; state: HistoricalFileParentState }
 export type HistoricalFileParentState = { kind: "present"; path: string } | { kind: "absent" } | { kind: "unavailable" }
@@ -1092,6 +1094,7 @@ export const move_head: (args: { repoId: string; expectedOid: string; targetOid:
 export const inspect_commit: (args: { repoId: string; oid: string; parentOid?: string | null }) => Promise<CommitDetails> = /* @__PURE__ */ __bindCommand__("inspect_commit");
 export const inspect_tag: (args: { repoId: string; name: string }) => Promise<TagDetails> = /* @__PURE__ */ __bindCommand__("inspect_tag");
 export const inspect_commit_file: (args: { repoId: string; oid: string; path: string; previousPath?: string | null; parentOid?: string | null }) => Promise<CommitFileDiff> = /* @__PURE__ */ __bindCommand__("inspect_commit_file");
+export const inspect_gitlink_range: (args: { repoId: string; request: FileComparisonRequest; beforeOid: string; afterOid: string; page: number; operationId: string }) => Promise<GitlinkRangePage> = /* @__PURE__ */ __bindCommand__("inspect_gitlink_range");
 export const inspect_file_media: (args: { repoId: string; request: FileComparisonRequest; operationId: string }) => Promise<FileMediaComparison> = /* @__PURE__ */ __bindCommand__("inspect_file_media");
 export const parse_repository_link: (args: { rawLink: string }) => Promise<RepositoryLink> = /* @__PURE__ */ __bindCommand__("parse_repository_link");
 export const create_repository_link: (args: { remote: string; target: RepositoryLinkTarget }) => Promise<string> = /* @__PURE__ */ __bindCommand__("create_repository_link");
@@ -1442,6 +1445,7 @@ export type CommandMap = DeferredHostingCommandMap & {
   inspect_commit: typeof inspect_commit;
   inspect_tag: typeof inspect_tag;
   inspect_commit_file: typeof inspect_commit_file;
+  inspect_gitlink_range: typeof inspect_gitlink_range;
   inspect_file_media: typeof inspect_file_media;
   parse_repository_link: typeof parse_repository_link;
   create_repository_link: typeof create_repository_link;

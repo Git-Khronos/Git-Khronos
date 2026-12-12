@@ -64,6 +64,8 @@ pub use working_file_text::{
     DecodedWorkingText, MAX_WORKING_TEXT_BYTES, WorkingTextEncoding, decode_working_text,
 };
 mod file_comparison;
+mod gitlink_range;
+pub use gitlink_range::{GitlinkCommit, GitlinkRangePage, inspect_gitlink_range};
 mod file_media;
 mod identity_scope;
 pub use identity_scope::{
@@ -25160,6 +25162,65 @@ exec "$GIT_KHRONOS_REWRITE_CHECKOUT_GIT" "$@"
             fs::read(leaf.join("local note")).unwrap(),
             b"keep in leaf\n"
         );
+    }
+
+    #[test]
+    fn gitlink_range_observes_historical_and_working_pairs_without_moving_the_checkout() {
+        let parent = TestRepository::new();
+        let child = TestRepository::new();
+        child.git(&["commit", "--allow-empty", "-m", "Shared"]);
+        child.git(&["commit", "--allow-empty", "-m", "Outgoing"]);
+        let old = child.git_output(&["rev-parse", "HEAD"]).trim().to_owned();
+        child.git(&["switch", "-c", "incoming", "HEAD~1"]);
+        child.git(&["commit", "--allow-empty", "-m", "Incoming"]);
+        let new = child.git_output(&["rev-parse", "HEAD"]).trim().to_owned();
+        let file = "nested module";
+        let folder = parent.path.join(file);
+        fs::rename(&child.path, &folder).unwrap();
+        let record = |oid: &str| {
+            parent.git(&["update-index", "--add", "--cacheinfo", "160000", oid, file]);
+            parent.git(&["commit", "-m", "Record module"]);
+            parent.git_output(&["rev-parse", "HEAD"]).trim().to_owned()
+        };
+        record(&old);
+        let token = CancellationToken::default();
+        let mut request = FileComparisonRequest {
+            context: FileComparisonContext::WorkingTree { staged: false },
+            path: file.into(),
+            previous_path: None,
+        };
+        let media = read_file_media(&parent.path, &request, &token).unwrap();
+        assert_eq!(media.before.oid.as_ref(), Some(&old));
+        assert_eq!(media.after.oid.as_ref(), Some(&new));
+        let page = inspect_gitlink_range(&parent.path, &request, &old, &new, 0, &token).unwrap();
+        assert_eq!(page.commits.len(), 2);
+        assert!(
+            page.commits
+                .iter()
+                .any(|row| row.added && row.oid == new && row.subject == "Incoming")
+        );
+        assert!(
+            page.commits
+                .iter()
+                .any(|row| !row.added && row.oid == old && row.subject == "Outgoing")
+        );
+        let target = record(&new);
+        request.context = FileComparisonContext::Commit { oid: target };
+        parent.git(&["-C", file, "checkout", "--detach", "HEAD~1"]);
+        let head = fs::read(folder.join(".git/HEAD")).unwrap();
+        let index = fs::read(folder.join(".git/index")).unwrap();
+        let page = inspect_gitlink_range(&parent.path, &request, &old, &new, 0, &token).unwrap();
+        assert_eq!(page.commits.len(), 2);
+        assert!(!page.more && !page.shallow);
+        assert!(inspect_gitlink_range(&parent.path, &request, &new, &old, 0, &token).is_err());
+        let missing = "a".repeat(40);
+        let target = record(&missing);
+        request.context = FileComparisonContext::Commit { oid: target };
+        let error =
+            inspect_gitlink_range(&parent.path, &request, &new, &missing, 0, &token).unwrap_err();
+        assert!(error.message.contains(&missing));
+        assert_eq!(fs::read(folder.join(".git/HEAD")).unwrap(), head);
+        assert_eq!(fs::read(folder.join(".git/index")).unwrap(), index);
     }
 
     #[test]

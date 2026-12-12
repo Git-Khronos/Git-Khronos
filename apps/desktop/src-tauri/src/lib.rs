@@ -4229,6 +4229,32 @@ async fn inspect_tag(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
+async fn inspect_gitlink_range(
+    repo_id: String,
+    request: git_khronos_git_core::FileComparisonRequest,
+    before_oid: String,
+    after_oid: String,
+    page: u32,
+    operation_id: String,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::GitlinkRangePage, AppError> {
+    let (cancellation, operation) = register_active_operation(&app, operation_id)?;
+    with_repository_background_read(repo_id, app, move |repository| {
+        let _operation = operation;
+        git_khronos_git_core::inspect_gitlink_range(
+            repository,
+            &request,
+            &before_oid,
+            &after_oid,
+            page,
+            &cancellation,
+        )
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
 async fn inspect_file_media(
     repo_id: String,
     request: git_khronos_git_core::FileComparisonRequest,
@@ -6167,6 +6193,7 @@ macro_rules! desktop_commands {
             inspect_commit,
             inspect_tag,
             inspect_commit_file,
+            inspect_gitlink_range,
             inspect_file_media,
             repository_link_commands::parse_repository_link,
             repository_link_commands::create_repository_link,

@@ -1037,7 +1037,7 @@ Corrupt loose objects have packaged evidence; promised objects in partial clones
 
 **Open the exact submodule commit range from a gitlink change** · Enhancement · P3 · score 18 (impact 3, frequency 3, evidence 2, unblock 1; effort 2/3)
 
-Submodule sync and update are writes; reviewing a gitlink range should be independently read-only.
+[Local gitlink ranges](linux-acceptance.md#local-gitlink-range) are read-only and independent of sync and update.
 
 **Acceptance:** Show old/new gitlink IDs and an exact local range if both objects exist; surface missing objects without moving or fetching the nested checkout.
 

@@ -54,7 +54,7 @@ Sources:
 8. Inspection never writes the index, refs, worktree, Git configuration or LFS
    cache, and never starts configured filters, external diff tools or textconv.
    A symlink's stored link content is inspected without following it. Submodule
-   gitlinks remain in their existing submodule workflow.
+   gitlink pairs offer a [read-only local range](../state-machines.md#local-gitlink-range) without starting a submodule update.
 9. Native requests bind a registered repository session and validated comparison
    identity. Untracked filesystem reads remain under the repository root, refuse
    non-regular files and changed path identities, and stay bounded. Blob reads

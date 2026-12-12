@@ -4,6 +4,7 @@ import { ipc, type FileComparisonRequest, type FileMediaComparison, type FileMed
 import { CancellableOperation } from './cancellable-operation';
 import { GitKhronosService } from './git-khronos.service';
 import { MarkdownPreviewComponent } from './markdown-preview.component';
+import { GitlinkRangeComponent } from './gitlink-range.component';
 import { JsonPreviewComponent } from './json-preview.component';
 
 export interface FileMediaSelection { repoId: string; request: FileComparisonRequest; }
@@ -22,7 +23,7 @@ interface LfsReviewTarget {
 
 @Component({
   selector: 'gk-file-media',
-  imports: [MarkdownPreviewComponent, JsonPreviewComponent, NgTemplateOutlet],
+  imports: [GitlinkRangeComponent, MarkdownPreviewComponent, JsonPreviewComponent, NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section aria-label="Selected file content" [attr.aria-busy]="busy()">
@@ -40,6 +41,12 @@ interface LfsReviewTarget {
       }
       @if (error()) { <div class="notice error" role="alert">{{ error() }} @if (!busy()) { <button #retryControl type="button" (click)="requestReload()">Retry content load</button> }</div> }
       @if (content(); as comparison) {
+        @if (comparison.before.state === 'submodule' && comparison.after.state === 'submodule'
+            && comparison.before.oid && comparison.after.oid && comparison.before.oid !== comparison.after.oid) {
+          @if (selection(); as selected) {
+            <gk-gitlink-range [selection]="selected" [comparison]="comparison" />
+          }
+        }
         <div class="controls">
           @if (!singleRevision()) { <div role="group" aria-label="Content sides">
             @for (option of views; track option.value) {
@@ -161,7 +168,7 @@ interface LfsReviewTarget {
               } @else if (entry.side.state === 'symbolicLink') {
                 <p class="notice">Symbolic link. Its target is not opened for preview.</p>
               } @else if (entry.side.state === 'submodule') {
-                <p class="notice">Submodule reference. Use the submodule workflow to inspect it.</p>
+                <p class="notice">Submodule reference, not a file blob.</p>
               } @else if (entry.side.state === 'unmerged') {
                 <p class="notice">Unresolved index entries. Use conflict resolution to select a side.</p>
               } @else if (entry.side.state === 'raster' || entry.side.state === 'svg') {
@@ -202,6 +209,7 @@ export class FileMediaComponent {
   readonly singleRevision = computed(() => this.selection()?.request.context.kind === 'revision');
   readonly showWorkingText = input(false);
   readonly reloadRequested = output<void>();
+  private readonly gitlinkRange = viewChild(GitlinkRangeComponent);
   readonly content = signal<FileMediaComparison | null>(null);
   readonly busy = signal(false);
   readonly cancelling = signal(false);
@@ -359,6 +367,7 @@ export class FileMediaComponent {
   reload(): void { void this.load(this.selection()); }
   requestReload(): void { this.reload(); this.reloadRequested.emit(); }
   private async load(selected: FileMediaSelection | null): Promise<void> {
+    this.gitlinkRange()?.stop();
     this.stop();
     this.content.set(null); this.error.set(''); this.imageErrors.set({}); this.imageSizes.set({});
     this.cancelling.set(false); this.cancellationRequested.set(false); this.cancellationAccepted.set(false);

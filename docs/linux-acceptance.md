@@ -7516,3 +7516,14 @@ The combined workspace review and focus candidate (archive SHA-256
 `ae180ed4b63d20e1ea216b8ab42b2c7a589c8a2c1666d4cbe9f0f81f41ac4694`)
 passed both modes (80 ms versus 0.01 ms) and both hosted summary suites.
 These are computed durations, not measured frame or startup times.
+
+### Local gitlink range
+
+Run `gitlink-range` and `file-media` headlessly on the same extracted
+archive. SHA-256 `afef38954b7b3468d1f173b8ec43037559c7933af3810dacbd7af2a0140c4ffc`
+passed 2 range and 35 media scenarios. The historical comparison displayed
+50 then 2 commits matching standalone Git while the dirty, detached nested
+checkout pointed elsewhere. A separate missing-object request identified
+the absent ID without contacting the owned upload helper. Parent and nested
+checkout fingerprints were unchanged. The core test covers divergent
+histories and a stale working pair; WebKit covers late results after reload.

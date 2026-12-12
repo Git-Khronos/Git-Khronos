@@ -690,7 +690,31 @@ pub fn read_file_media(
     if cancellation.is_cancelled() {
         return Err(operation_cancelled());
     }
+    let working = matches!(
+        content.after.location,
+        Some(FileContentLocation::WorkingTree)
+    );
     let mut after = present(content.after);
+    if working
+        && before.state == FileMediaState::Submodule
+        && matches!(
+            after.state,
+            FileMediaState::Unavailable | FileMediaState::Absent
+        )
+    {
+        match without_lazy_fetch_cancellable(cancellation, || {
+            gitlink_range::working_oid(path, &request.path)
+        }) {
+            Ok(oid) => {
+                after.state = FileMediaState::Submodule;
+                after.oid = Some(oid);
+                after.message = Some(
+                    "Local checkout commit; uncommitted changes are not part of this range.".into(),
+                );
+            }
+            Err(error) => after.message = Some(error.message),
+        }
+    }
     if before.lfs.is_some() || after.lfs.is_some() {
         git_cancellation::with(Some(cancellation), || {
             git_cancellation::inspect_within(LFS_SNAPSHOT_BUDGET, || {
