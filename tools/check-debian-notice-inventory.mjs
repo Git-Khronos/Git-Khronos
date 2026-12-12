@@ -1,0 +1,140 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createReadStream, lstatSync, readFileSync } from 'node:fs';
+import { basename, resolve } from 'node:path';
+import { gunzipSync } from 'node:zlib';
+import { isCliEntry } from './cli-entry.mjs';
+
+const MiB = 1024 * 1024;
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+const utf8 = new TextDecoder('utf-8', { fatal: true });
+
+function verifyTexts(notices) {
+  if (!Array.isArray(notices) || !notices.length) throw new Error('Empty Rust notice list');
+  const files = new Set();
+  for (const { file, text, sha256: expected } of notices) {
+    if (typeof file !== 'string' || !file || files.has(file) || typeof text !== 'string' || !text
+        || sha256(text) !== expected) throw new Error('Invalid Rust notice text, path or digest');
+    files.add(file);
+  }
+  return files.size;
+}
+
+function frontendIdentities(text) {
+  const sections = text.split('\nFrontend package identities from the production build output metadata:\n');
+  if (sections.length !== 2) throw new Error('Expected one versioned frontend inventory');
+  const names = new Set([...sections[0].matchAll(/^Package: (\S+)\r?$/gm)].map(match => match[1]));
+  const [packages, vendored, ...extra] = sections[1].trimEnd().split(
+    '\n\nKnown vendored inputs (parent package identity; not a standalone npm version):\n');
+  const identities = new Set();
+  const emitted = new Set();
+  for (const line of packages.split('\n')) {
+    const match = /^- ((?:@[\w.-]+\/)?[\w.-]+)@(\d+\.\d+\.\d+[\w.+-]*)$/.exec(line);
+    if (!match || identities.has(line.slice(2)) || !names.has(match[1])) {
+      throw new Error('Invalid or unrecognized frontend package identity');
+    }
+    identities.add(line.slice(2));
+    emitted.add(match[1]);
+  }
+  if (emitted.size !== names.size) throw new Error('Generated frontend notice lacks a versioned identity');
+  if (extra.length) throw new Error('Duplicate vendored input section');
+  // A vendored helper has a parent package, not an inferred standalone npm version.
+  for (const line of vendored?.split('\n') ?? []) {
+    const match = /^- (\S+)\/external\/tslib\/tslib\.es6\.js SHA-256 [a-f0-9]{64}$/.exec(line);
+    if (!match || !identities.has(match[1])) throw new Error('Invalid vendored frontend parent');
+  }
+  return identities;
+}
+
+// A one-way coverage check. The source scan may also include dev-only packages
+// and other versions; a conservative Cargo notice is not evidence of linkage.
+export function reconcileNotices(source, version, rust, frontend) {
+  const root = source?.metadata?.component;
+  if (source?.bomFormat !== 'CycloneDX' || root?.name !== 'Git Khronos source dependencies'
+      || root.type !== 'file' || root.version !== version || !Array.isArray(source.components)) {
+    throw new Error('Expected the matching release source inventory');
+  }
+  const packages = new Set();
+  for (const { type, purl, name, version } of source.components) {
+    if (type !== 'library' || typeof purl !== 'string' || !/^pkg:(cargo|npm)\//.test(purl)) continue;
+    const prefix = purl.slice(0, purl.indexOf('/') + 1);
+    if (typeof name !== 'string' || typeof version !== 'string') continue;
+    const encoded = name.split('/').map(encodeURIComponent).join('/') + '@' + encodeURIComponent(version);
+    if (purl === prefix + encoded) packages.add(prefix + name + '@' + version);
+  }
+  if (rust?.schemaVersion !== 1 || rust.rootPackage !== 'git-khronos-desktop'
+      || rust.target !== 'x86_64-unknown-linux-gnu' || !Array.isArray(rust.packages) || !rust.packages.length) {
+    throw new Error('Invalid Linux Rust catalog');
+  }
+  const crates = new Set();
+  let rustNotices = 0;
+  for (const { name, version, source, notices } of rust.packages) {
+    const identity = name + '@' + version;
+    if (!/^[\w-]+$/.test(name) || !/^\d+\.\d+\.\d+[\w.+-]*$/.test(version) || crates.has(identity)
+        || source !== 'https://static.crates.io/crates/' + name + '/' + name + '-' + version + '.crate') {
+      throw new Error('Invalid or duplicate Rust package identity');
+    }
+    crates.add(identity);
+    rustNotices += verifyTexts(notices);
+  }
+  const toolchainNotices = verifyTexts(rust.toolchain?.notices);
+  const npm = frontendIdentities(frontend);
+  for (const [prefix, identities] of [['pkg:cargo/', crates], ['pkg:npm/', npm]]) {
+    for (const identity of identities) {
+      if (!packages.has(prefix + identity)) throw new Error('Source inventory does not cover ' + prefix + identity);
+    }
+  }
+  return { rustPackages: crates.size, rustNotices, toolchainNotices, frontendPackages: npm.size };
+}
+
+function boundedFile(path, limit) {
+  const info = lstatSync(path);
+  if (!info.isFile() || !info.size || info.size > limit) throw new Error('Invalid inventory or receipt file');
+  return readFileSync(path);
+}
+
+function checkOutput(record, bytes, digest) {
+  if (record?.bytes !== String(bytes) || record.sha256 !== digest) {
+    throw new Error('Debian archive or notice payload differs from the build receipt');
+  }
+}
+
+async function checkArchive(path, record) {
+  if (!lstatSync(path).isFile()) throw new Error('Expected a regular Debian archive');
+  const hash = createHash('sha256');
+  let bytes = 0;
+  for await (const chunk of createReadStream(path)) {
+    hash.update(chunk);
+    bytes += chunk.length;
+  }
+  const digest = hash.digest('hex');
+  checkOutput(record, bytes, digest);
+  return digest;
+}
+
+export async function checkDebianNoticeInventory(archive, receiptPath, sourcePath) {
+  const receipt = JSON.parse(utf8.decode(boundedFile(receiptPath, MiB)));
+  const sourceBytes = boundedFile(sourcePath, 64 * MiB);
+  const source = JSON.parse(utf8.decode(sourceBytes));
+  const version = /^Git-Khronos_(\d+\.\d+\.\d+)_amd64\.deb$/.exec(basename(archive))?.[1];
+  if (!version || receipt?.version !== 1) throw new Error('Invalid release filename or build receipt');
+  const archiveSha256 = await checkArchive(archive, receipt.outputs?.package);
+  function payload(filename, output, maxOutputLength) {
+    // Read only the two fixed members. Never install, run, or unpack a package tree.
+    const bytes = execFileSync('bash', ['-o', 'pipefail', '-c',
+      'dpkg-deb --fsys-tarfile "$1" | tar -xOf - -- "$2"', 'notice-check', resolve(archive),
+      './usr/share/doc/git-khronos/' + filename], { maxBuffer: 16 * MiB, timeout: 60000 });
+    checkOutput(output, bytes.length, sha256(bytes));
+    return utf8.decode(gunzipSync(bytes, { maxOutputLength }));
+  }
+  const rust = JSON.parse(payload('rust-dependency-notices.json.gz', receipt.outputs.rustNotices, 64 * MiB));
+  const frontend = payload('frontend-dependency-notices.txt.gz', receipt.outputs.frontendNotices, 2 * MiB);
+  const coverage = reconcileNotices(source, version, rust, frontend);
+  await checkArchive(archive, receipt.outputs.package);
+  return { archiveSha256, sourceInventorySha256: sha256(sourceBytes), ...coverage };
+}
+
+if (isCliEntry(import.meta)) {
+  if (process.argv.length !== 5) throw new Error('Expected ARCHIVE.deb BUILD-RECEIPT.json SOURCE.cdx.json');
+  console.log(JSON.stringify(await checkDebianNoticeInventory(...process.argv.slice(2))));
+}

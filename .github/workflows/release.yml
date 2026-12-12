@@ -172,8 +172,9 @@ jobs:
             -o "cyclonedx-json=$PWD/release-assets/Git-Khronos_${version}_source.cdx.json"
           jq -e '.bomFormat == "CycloneDX" and (.components | type == "array")' \
             "release-assets/${asset%.deb}.cdx.json" >/dev/null
-          jq -e '.bomFormat == "CycloneDX" and (.components | length > 0)' \
-            "release-assets/Git-Khronos_${version}_source.cdx.json" >/dev/null
+          node tools/check-debian-notice-inventory.mjs \
+            "release-assets/$asset" release-assets/build-receipt.json \
+            "release-assets/Git-Khronos_${version}_source.cdx.json"
           (
             cd release-assets
             sha256sum -- "$asset" "${asset%.deb}.cdx.json" \

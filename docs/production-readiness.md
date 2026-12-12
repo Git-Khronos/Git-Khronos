@@ -5208,6 +5208,29 @@ every subtree is linked, a complete source audit or a rebuilt release.
 Pre-change catalog, archive checks, file selections and replay:
 `target/local-review/locked-notice-audit-8-Qtz3K2/`.
 
+#### Cross-check the candidate source inventory before checksumming (#8)
+
+The Debian release workflow now requires the versioned identities in
+the archive's notice catalogs to be covered by the source CycloneDX
+scan. See [the offline check](linux-acceptance.md) for scope. The archive
+scan still declares incomplete coverage; the source scan is not a binary
+inventory.
+
+A local replay used the retained toolchain-notice candidate
+(`99a4945c…`), its build receipt and the published 0.2.0 **source**
+inventory (`23fc360f…`). The command from the workflow matched all
+463 registry and 24 emitted npm identities and verified 820 registry
+and 13 toolchain notice hashes. Removing just `tslib@2.9.1` failed
+despite the remaining `2.8.1`. Removing `regex-syntax@0.8.11` also
+failed. Substituting the signed 0.2.0 archive of the same version
+failed the receipt check.
+
+This tests the checker on historical inputs, not a hosted run or a
+same-build source scan. That local archive predates the 15 supplemental
+notices. The result does not resolve vendored provenance, prove public
+availability or qualify a release. Workflow snapshot, replay and digests:
+`target/local-review/notice-inventory-8-5g9E3c/`.
+
 #### Faster-hex encode provenance remains unresolved
 
 The same local replay has a nonzero linker entry for

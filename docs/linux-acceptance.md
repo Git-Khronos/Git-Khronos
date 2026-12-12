@@ -3980,6 +3980,22 @@ The generator verifies the package/lock/source identities and retained hashes;
 the Debian verifier rejects missing, corrupt or mismatched frontend notices.
 The generated file alone is not an exact frontend SBOM or legal approval.
 
+Before creating the candidate checksum manifest, the release workflow
+checks the exact Debian file and its two compressed notice members against
+the build receipt. Run the same offline check on stable local copies with:
+
+```sh
+node tools/check-debian-notice-inventory.mjs "$deb" "$receipt" "$source_cdx"
+```
+
+Use the **source** CycloneDX scan from this candidate, not the archive
+scan. Each versioned Cargo and emitted npm identity must match a library
+component's ecosystem, name, version and package URL. Extra source-only
+components are expected. The checker verifies Rust registry and toolchain
+notice text hashes; it does not treat the toolchain or an embedded frontend
+helper as another registry package. Retain the output digests and counts
+alongside the separate linkage and source-availability review for #8.
+
 The separate `desktop:test-ssh` target requires `/usr/sbin/sshd`, or an absolute
 `GIT_KHRONOS_SSHD` path to an already available OpenSSH server. A private extracted
 package prefix is supported: keep `usr/lib/openssh/sshd-session` and `sshd-auth`
