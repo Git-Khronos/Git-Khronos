@@ -705,7 +705,7 @@ Packaged search exists but complete combinations and page boundaries are not est
 
 **Acceptance:** Use a deterministic Git oracle for message, author, date and ref/path intersections, then check zero matches, multiple pages and cancel or replace behavior.
 
-**Evidence:** [git-feature-parity.md · G04](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L255) · **Dependencies:** None.
+**Evidence:** [Exact-package combined history search oracle](linux-acceptance.md#combined-history-filters-across-pinned-pages) · **Dependencies:** None.
 
 ### GK-B055
 

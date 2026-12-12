@@ -6293,6 +6293,33 @@ The newer archive also passed smoke (19) and large nested discard (4)
 in parallel after the private-display startup fix in `a033692`. APT's
 host simulation showed no removals. No installation or release was made.
 
+### Combined history filters across pinned pages
+
+Use the focused packaged profile to compare the application's results
+with a deterministic stock-Git oracle:
+
+```sh
+pnpm nx run desktop:native-combined-history-search -- \
+  --package "$archive" --expect-package-sha256 "$sha256"
+```
+
+The fixture combines a mixed-case message fragment (including body-only
+matches), an author email, inclusive author-date bounds, a two-dot ref
+range, and a literal bracketed path. Near-matches fail one predicate at a
+time. Stock Git enumerates the 413 path-and-range candidates; the fixture
+ledger and immutable messages determine the 274 matches. The packaged
+dialog returned the exact ordered IDs on all three pages (132, 134, 8),
+with no gaps or duplicates. Continuations kept the original tip after
+`topic` moved. A new search resolved the updated tip, and a replacement
+of an incomplete search discarded its old results and continuation and
+reported zero matches. The harness restored its deliberate ref move and
+verified HEAD, refs, index and file contents.
+
+Both scenarios passed using the extracted archive from `6fcf0a54`
+(SHA-256 `6bc05c9fa99d8fdfbe095447c815a53172edcd7b738a4d343bb3068446ceab3d`)
+under private Xvfb on WSL2. No application changes were needed. This is
+correctness evidence, not a 100,000-commit responsiveness measurement.
+
 ### Graph filters between linked worktrees
 
 An owned fixture gives `refs/heads/origin/topic` and

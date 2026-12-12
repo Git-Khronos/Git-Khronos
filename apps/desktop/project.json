@@ -142,6 +142,11 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite mainline-replay --headless" }
     },
+    "native-combined-history-search": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite combined-history-search --headless" }
+    },
     "native-graph-filter-worktree": {
       "executor": "nx:run-commands",
       "cache": false,
