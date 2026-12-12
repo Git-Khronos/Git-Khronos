@@ -1,5 +1,8 @@
 """Fetch/depth and worktree move/repair through UI; owned Git fixtures only."""
 import json
+import shlex
+import time
+from pathlib import Path
 
 from native_worktree_scenarios import checkout_footprint
 
@@ -177,6 +180,21 @@ def deferred_review_workflows(driver, fixtures, report, *, history_only=False):
     (shallow / 'fixture.txt').write_text('Owned staged shallow-review contents.\n')
     fixtures.git(shallow, 'add', 'fixture.txt')
     (shallow / 'untracked-note.txt').write_text('Owned untracked shallow-review contents.\n')
+    # Hold the selected file transport inside Git, before it advertises
+    # refs. A second remote records even a connection that updates no ref.
+    hold = fixtures.root / 'hold-deepen'
+    visits = fixtures.root / 'deepen-visits'
+    fixtures.git(shallow, 'remote', 'add', 'unrelated', remote.resolve().as_uri())
+    for name in ('origin', 'unrelated'):
+        helper = fixtures.root / ('serve-' + name)
+        helper.write_text(
+            '#!/bin/sh\n'
+            f'echo "{name} $$" >> {shlex.quote(str(visits))}\n'
+            f'if test -f {shlex.quote(str(hold))}; then exec sleep 30; fi\n'
+            'exec git upload-pack "$@"\n'
+        )
+        helper.chmod(0o700)
+        fixtures.git(shallow, 'config', f'remote.{name}.uploadpack', shlex.quote(str(helper)))
     shallow_repo_id = open_ui(driver, shallow)
     fetch_ready()
     assert fixtures.git(shallow, 'rev-parse', '--is-shallow-repository') == 'true'
@@ -205,12 +223,61 @@ def deferred_review_workflows(driver, fixtures, report, *, history_only=False):
     driver.wait('return document.querySelector(' + json.dumps(fetch_modal + ' input[name=deepenCommits]') + ')?.disabled === false')
     driver.script('''const field = document.querySelector('input[name=deepenCommits]');
       field.value = '1'; field.dispatchEvent(new Event('input', { bubbles: true }));''')
+    shallow_file = shallow / '.git/shallow'
+    boundary_bytes = shallow_file.read_bytes()
+    assert boundary_bytes.strip() == boundary.encode()
+    review = """return document.querySelector('#fetch-options-remote')?.value === 'origin'
+        && document.querySelector('input[name=fetchHistory]:checked')?.value === 'deepen'
+        && document.querySelector('input[name=deepenCommits]')?.value === '1'
+        && !document.querySelector('gk-fetch-options-dialog button[type=submit]').disabled"""
+    driver.wait(review)
+    visits.unlink(missing_ok=True)
+    hold.touch()
+    try:
+        driver.click_scrolled_text(fetch_modal + ' button[type=submit]', 'Fetch and extend history', wait_for_ready=True)
+        deadline = time.monotonic() + 8
+        while not visits.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert visits.exists(), 'No upload-pack process observed for deepen'
+        selected, pid = visits.read_text().split()
+        assert selected == 'origin'
+        driver.click_scrolled_text(fetch_modal + ' button', 'Cancel operation', wait_for_ready=True)
+        driver.wait("return document.querySelector('gk-fetch-options-dialog')?.textContent.includes('Fetch was cancelled')")
+        driver.wait(review)
+        deadline = time.monotonic() + 3
+        while Path('/proc', pid).exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert not Path('/proc', pid).exists(), 'Held upload-pack survived cancellation'
+        assert shallow_file.read_bytes() == boundary_bytes and not shallow_file.with_suffix('.lock').exists()
+        assert checkout_footprint(fixtures, shallow, ('fixture.txt', 'untracked-note.txt')) == shallow_before
+        assert fixtures.git(shallow, 'rev-list', '--count', 'HEAD') == '1'
+        assert fixtures.git(remote, 'show-ref') == remote_refs
+    finally:
+        hold.unlink(missing_ok=True)
     confirm_fetch('Fetch and extend history')
     count = fixtures.git(shallow, 'rev-list', '--count', 'HEAD')
     assert count == '2', ('Requested one more commit behind the original boundary', count)
     assert fixtures.git(shallow, 'rev-parse', 'refs/remotes/origin/' + branch) == remote_head
     assert fixtures.git(shallow, 'rev-parse', '--is-shallow-repository') == 'true'
     new_boundary = fixtures.git(shallow, 'rev-parse', 'HEAD^')
+    # Other advertised branches can introduce additional boundaries.
+    # Compare the entire set against a fresh standalone Git deepen.
+    control = fixtures.root / 'depth-control'
+    fixtures.git(fixtures.root, 'clone', '--depth=1', remote.resolve().as_uri(), str(control))
+    # Some Git versions fetch the new tracking branch first without
+    # deepening the unchanged main tip. Never deepen a changed set twice.
+    for attempt in (1, 2):
+        fixtures.git(control, 'fetch', '--no-tags', '--refmap=', '--deepen=1',
+                     'origin', '+refs/heads/*:refs/remotes/origin/*')
+        if (control / '.git/shallow').read_bytes() != boundary_bytes:
+            break
+    boundaries = sorted(shallow_file.read_text().splitlines())
+    assert new_boundary in boundaries and boundaries == sorted((control / '.git/shallow').read_text().splitlines())
+    assert fixtures.git(shallow, 'show-ref') == fixtures.git(control, 'show-ref')
+    contacts = [line.split()[0] for line in visits.read_text().splitlines()]
+    assert contacts == ['origin'] * (1 + attempt), contacts
+    report['deepenRetry'] = {'before': boundary, 'after': boundaries, 'contacts': contacts}
+    report['scenarios'].append('native-held-deepen-cancel-preserves-shallow-boundary-and-retries-only-selected-remote')
     new_query = 'document.querySelector(' + json.dumps(f'[data-commit-oid="{new_boundary}"]') + ')'
     driver.wait(f"""return {row_query}?.getAttribute('aria-label')?.includes('shallow history boundary') === false
         && {new_query}?.getAttribute('aria-label')?.includes('shallow history boundary')""")

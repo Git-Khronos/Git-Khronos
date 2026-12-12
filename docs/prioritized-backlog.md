@@ -1079,7 +1079,7 @@ Controlled provider evidence does not establish live status reads and exact comm
 
 **Qualify shallow deepen cancellation and retry against one selected remote** · Qualification · P3 · score 18 (impact 3, frequency 3, evidence 2, unblock 1; effort 2/3)
 
-Successful deepen/complete tests do not prove cancellation leaves a coherent shallow boundary.
+[Packaged cancellation and retry](linux-acceptance.md#cancel-and-retry-a-shallow-deepen) passed against two Git versions with a held local transport.
 
 **Acceptance:** Cancel a held deepen against an owned remote and verify refs, shallow metadata and dirty state; a reviewed retry must not fetch unrelated remotes.
 

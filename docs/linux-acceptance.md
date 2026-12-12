@@ -7478,3 +7478,19 @@ and fetches its binary payload. The app reviews and imports the peer's
 different tip into a recovery ref. Both reject an empty receiver and
 identify the missing base. These are local exchange checks, not installed
 distribution tests.
+
+### Cancel and retry a shallow deepen
+
+The headless `history-depth` suite holds an owned file transport before
+ref advertisement. Cancel from the fetch review and require the helper
+to exit, the shallow file to remain byte-identical with no lock, and the
+refs, index, config, staged and untracked files to remain unchanged.
+Recheck the selected remote and one-commit request before retrying.
+Compare all refs and shallow boundaries with an independent Git fetch.
+Git may fetch a new tracking tip first without deepening the existing
+branch; a follow-up is expected only if no boundary changed. The unrelated
+transport must never be contacted during either operation.
+
+All ten scenarios passed on the same 0.2.0 archive as the cross-version
+bundle checks with Git 2.39.5 and 2.56.1. This cancellation point does
+not imply rollback after Git has already written changes.
