@@ -2556,6 +2556,42 @@ fn staged_summary_counts_head_relative_lines_and_pure_renames_independently() {
 }
 
 #[test]
+fn mixed_recaps_recount_untracked_attributes_and_edits_with_unchanged_status() {
+    let repository = Repository::new();
+    repository.write(".gitattributes", b"*.bin -diff\n");
+    repository.write("tracked", b"initial\n");
+    repository.commit("base");
+    repository.write("tracked", b"index\n");
+    repository.git(&["add", "--", "tracked"]);
+    repository.write("tracked", b"index\ndisk\n");
+    repository.write("opaque.bin", b"text hidden by attribute\n");
+    repository.write("new", b"one\n");
+    let status = repository.git(&["status", "--porcelain=v1"]);
+    let index = fs::read(repository.0.join(".git/index")).unwrap();
+    let check = |staged_additions, unstaged_additions| {
+        let recaps = working_tree_summaries(&repository.0).unwrap();
+        let staged = recaps.staged.unwrap();
+        let unstaged = recaps.unstaged.unwrap();
+        assert_eq!((staged.additions, staged.deletions), (staged_additions, 1));
+        assert_eq!(
+            (unstaged.additions, unstaged.deletions),
+            (unstaged_additions, 0)
+        );
+        assert_eq!(unstaged.uncounted_files, 1);
+        assert!(!staged.partial && !unstaged.partial);
+    };
+    check(1, 2);
+    repository.write("new", b"one\ntwo\n");
+    check(1, 3);
+    assert_eq!(fs::read(repository.0.join(".git/index")).unwrap(), index);
+    repository.write("tracked", b"index\nsecond\n");
+    repository.git(&["add", "--", "tracked"]);
+    repository.write("tracked", b"index\nsecond\ndisk\nmore\n");
+    check(2, 4);
+    assert_eq!(repository.git(&["status", "--porcelain=v1"]), status);
+}
+
+#[test]
 fn staged_summary_counts_inaugural_commit_but_not_intent_to_add() {
     let repository = Repository::new();
     repository.write("staged.txt", b"first\nsecond");

@@ -2945,6 +2945,100 @@ fixture, archive, receipts, matched traces, raw reports and replay:
 of input states, not a before/after optimization, compositor timing or
 WSLg startup measurement.
 
+##### Counting untracked files on the first free worker (#31)
+
+One avoidable wait remained when a checkout had staged edits, tracked
+worktree edits **and** untracked files. After status, the two workers
+read staged and unstaged numstats. The unstaged worker then read the
+untracked-file policy, attributes and content even if the staged worker
+had already finished. The candidate lets either worker start that count
+once per request. It uses no third worker, no cross-request cache and
+the same deadline, cancellation and no-lazy-fetch scope. Only the
+unstaged result consumes that count or its error.
+
+A second corpus used 1,006 source and documentation files from
+`570c41a9`, changed 8 or 128 tracked paths (including both sides of
+some files) and added one untracked two-line note. One line was appended
+to a staged-only or disk-only path before each pair, with unchanged
+porcelain names and codes. Four fresh repositories in 8/128/128/8
+order; exclude one warmup pair per process. Alternate edits and reverse
+A/B order on the next pair of each kind; reverse the starting order
+between launches. Each cell has 24 pairs. Median / nearest-rank p95
+in milliseconds, current → candidate:
+
+| Paths | Edit | Six Git commands only | Release Rust summary call |
+| --- | --- | --- | --- |
+| 8 | Stage | 15.44 / 20.02 → 14.82 / 20.16 | 13.43 / 18.31 → 12.38 / 19.02 |
+| 8 | Disk | 15.55 / 20.33 → 16.39 / 18.68 | 13.86 / 21.70 → 12.26 / 17.97 |
+| 128 | Stage | 42.08 / 56.22 → 38.10 / 50.60 | 40.01 / 58.18 → 35.54 / 53.45 |
+| 128 | Disk | 44.29 / 60.69 → 38.53 / 48.81 | 42.60 / 57.97 → 35.31 / 59.94 |
+
+The two columns are **separate experiments**. The first includes Python
+scheduling and Git subprocesses, not parsing or file reads. The second
+times both implementations in one offline release-mode Rust harness,
+including the attribute-aware reader but not IPC or rendering. At 128
+edits the candidate finished first in 44/48 Git-only and 43/48 native
+pairs. The Rust disk-update p95 was slightly worse. Both schedules
+produced identical outputs in each trial. Independent Git shortstats
+plus the untracked note matched the exact counts, including every +1
+update. No user repository was repacked. The fixtures have no custom
+diff driver. This scheduling change cannot help profiles without
+untracked files.
+
+Raw timings, source identities, harnesses and replay:
+`target/local-review/recap-metadata-31-f1Vm1s/` and
+`target/local-review/recap-native-31-RYj36k/`.
+
+##### Faster Git completion did not advance the packaged recap frame (#31)
+
+The follow-up used the same 406-path fixture, exact count oracle and
+trusted History → Changes click as the staged and unstaged update
+experiment above. Both local Debian builds used `61b05e48`; B added
+only the candidate scheduler and a regression test. The candidate
+passed 19 focused Rust tests and 30 recap and six first-status scenarios
+in the packaged WebKitGTK app. The completed build receipts differed
+only in executable and package among the recorded outputs.
+
+- A (baseline): `0e275f04c886cb50f954e14af8cb58ea599b67d1954a5208e9f3b11b03b79387`.
+- B (candidate): `2083509c6ebe7516d4f426ce36fc8d1335cce7bfd87ff33a93c30ea3eafd5ccb`.
+
+Run each extracted archive in a fresh private Xvfb process, 2496 × 1664,
+startup diagnostics enabled and early status off. Exclude pilots and
+one warmup per process. Order: 8 AB, 128 BA, 128 AB, 8 BA. Reverse
+the rotating update sequence in the second process per arm and size.
+All 288 measured visits returned exact staged and unstaged labels in
+the same callback and passed checkout-footprint checks. Per cell,
+24 visits per archive; median / nearest-rank p95 in milliseconds:
+
+| Paths | Edit | Both file lists A → B | Both exact recaps A → B |
+| --- | --- | --- | --- |
+| 8 | None | 49 / 62 → 45 / 53 | 81.5 / 99 → 75 / 93 |
+| 8 | Stage | 44.5 / 82 → 44.5 / 51 | 76 / 164 → 74 / 83 |
+| 8 | Disk | 46.5 / 97 → 44.5 / 67 | 79 / 156 → 74 / 105 |
+| 128 | None | 54 / 71 → 55 / 69 | 84 / 105 → 86 / 103 |
+| 128 | Stage | 51.5 / 71 → 55.5 / 77 | 82 / 111 → 85 / 112 |
+| 128 | Disk | 53 / 67 → 52.5 / 75 | 83 / 101 → 83 / 107 |
+
+Trace2 paired all visits with exactly one status scan, two numstats and
+three metadata commands. At 128 edits B began metadata before unstaged
+numstat exited in 71/72 visits, versus 0/72 for A. The median span from
+status start to the **last of all six Git exits** fell from 31.67 to
+25.54 ms. Both launches showed that reduction. But the median interval
+from the last exit to the callback grew from 38.46 to 45.93 ms. Overall
+recap medians were 83 → 85 ms; the phases are not additive. This does
+not isolate the reason for the longer interval after Git.
+
+At eight edits, only 14/72 candidate visits overlapped. The pooled
+recap median fell from 79 to 74 ms, but per-launch medians were
+73.5 → 74 and 90 → 76 ms. The apparent benefit did not repeat.
+**Do not retain the scheduling change.** Keep the regression covering
+mixed tracked edits, untracked text and attribute-excluded data with
+unchanged porcelain. These are frame callbacks, not compositor paint
+or a WSLg cold-start result.
+
+Archives, source patch, checksums, receipts, reports and phase replay:
+`target/local-review/recap-package-31-uU24C5/`.
+
 ##### Moving the recap read across the first file-row frame
 
 For #31, does the post-submission wait persist if the same native read

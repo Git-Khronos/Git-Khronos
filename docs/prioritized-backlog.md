@@ -431,6 +431,8 @@ Save and Stage Saved are separate; an external writer can retire the reviewed co
 
 [Timed staged and unstaged edits](performance-benchmarks.md#separate-staged-and-unstaged-edits-before-warm-changes-returns) retained exact totals in 144 visits. Duplicate reads were rare; no faster production path has been established.
 
+**Scheduling trial:** [288 packaged visits](performance-benchmarks.md#faster-git-completion-did-not-advance-the-packaged-recap-frame-31) verified exact totals. At 128 edits the median Git span fell by 6.13 ms but both labels appeared at 85 rather than 83 ms. The candidate was not retained.
+
 **Acceptance:** Repeat with realistic repositories, identify avoidable work, and compare exact totals and timings for both staged and unstaged updates. Do not repack user repositories or cache by path/status alone.
 
 **Evidence:** [performance-benchmarks.md](performance-benchmarks.md#pairing-warm-file-returns-with-native-git) · **Dependencies:** None.
