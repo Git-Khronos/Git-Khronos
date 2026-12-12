@@ -2505,6 +2505,27 @@ This is not compositor paint or WSLg qualification.
 Exact archive, trace patch, build receipt, controls and raw reports:
 `target/local-review/recap-phases-31-5VdvXo/`.
 
+The follow-up interleaved that same traced archive with and without a
+test-only observer on the recap's WebKit `fetch` promise. It did not
+change requests, payloads, or responses. In the 128-edit profile, all
+20 observed returns had one attributed request; command-ready to the
+first JavaScript fetch reaction was 33.1 ms median (26.9–48.9), and
+fetch reaction to renderer continuation was 0–1 ms. A frame callback ran
+inside the former interval on each of those returns. In the 8-edit
+profile, 19 of 20 returns were attributable (8.8 ms median to the
+reaction); one return invoked the recap twice and remains in the raw
+cohort. Controls without the fetch observer had 22.6/28.3 ms median
+command-ready-to-continuation intervals on the 8/128-edit profiles.
+
+The measured time was mostly before JavaScript received the response,
+not in JSON handling or rendering the totals thereafter. The
+observation does not distinguish native response submission, transport,
+and WebKit scheduling before the first reaction. Nor does it establish
+why the occasional return needs a second valid read. No runtime change
+was made. Package, observer, checksum, analysis and both sides of the
+comparison are retained under `target/local-review/recap-fetch-31-6gdCga/`
+and the phase directory above.
+
 #### Trusted warm interactions on private Xvfb
 
 The element-click path on the zoomed WebView previously failed to
