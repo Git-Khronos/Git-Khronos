@@ -715,7 +715,7 @@ Correct history filters do not establish that typing and navigation stay respons
 
 **Acceptance:** Use trusted input with a bounded 100k fixture and record input feedback, first page, completion and cancellation separately; do not treat no-result search as fast success.
 
-**Evidence:** [git-feature-parity.md · G04](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L255) · **Dependencies:** None.
+**Evidence:** [100,000-commit packaged search baseline](performance-benchmarks.md#repository-history-search-on-a-100000-commit-fixture) · **Dependencies:** None.
 
 ### GK-B056
 

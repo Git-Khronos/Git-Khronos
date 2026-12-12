@@ -71,6 +71,49 @@ On the separate additions control, first/next medians were 79.5/68.5 ms
 before and 81.5/73 ms after; no improvement was measured there. No paint
 or tail-latency claim follows from these samples.
 
+### Repository history search on a 100,000-commit fixture
+
+The package from `6fcf0a54` (SHA-256
+`6bc05c9fa99d8fdfbe095447c815a53172edcd7b738a4d343bb3068446ceab3d`)
+ran on private Xvfb (1920×1080) under WSL2. A linear 100,000-commit
+fixture changed one bracketed path every 241 commits. A real submission
+searched that literal path from pinned HEAD. In each of eight repetitions,
+all 414 commits matched the independent Git oracle in order on three
+explicit pages (200, 200, 14). Repeats reopened the renderer on the same
+owned application and fixture; this is not a cold-cache distribution.
+
+| Observation | Median | Range |
+| --- | ---: | ---: |
+| Typed character reflected at a frame callback | 4 ms | 4–5 ms |
+| Search submission feedback | 3.5 ms | 2–6 ms |
+| First complete page mounted | 806.5 ms | 766–910 ms |
+| Continue to page 2 mounted | 818 ms | 791–1,061 ms |
+| Continue to page 3 mounted | 825 ms | 800–1,048 ms |
+| Sum of the three active page intervals | 2,463.5 ms | 2,358–2,877 ms |
+| Completion including driver and continuation gaps | 2,694.7 ms | 2,523.6–3,125.3 ms |
+
+Renderer intervals start at trusted event delivery. The result observation
+is the exact page's last row mounted by an animation-frame callback; it
+does not imply that the row is in the viewport or that the compositor
+painted it. Completion includes two explicit Continue actions, not an
+automatic result stream. Do not interpret these eight samples as a
+p95, a startup qualification, or a before/after improvement.
+
+A separate controlled cancellation sample held only page 2's native Git
+subprocess. While it was pending, trusted typing and Tab focus were observed
+at frame callbacks in 5 and 21 ms respectively. Cancel feedback took 6 ms
+from renderer event delivery and the discarded-page state appeared at 64 ms.
+The process was confirmed gone by a driver-inclusive observation at 135 ms,
+with the hold still in place and the first 200 results unchanged. This
+one held sample is not part of the unmodified search timing distribution.
+
+```sh
+pnpm nx run desktop:native-large-history-search-responsiveness -- \
+  --package "$archive" --expect-package-sha256 "$sha256"
+pnpm nx run desktop:native-large-history-search-cancellation -- \
+  --package "$archive" --expect-package-sha256 "$sha256"
+```
+
 ### First trusted input in a large committed diff
 
 This separate probe uses a commit that replaces 3,000 source lines in each of

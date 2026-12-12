@@ -142,6 +142,16 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite mainline-replay --headless" }
     },
+    "native-large-history-search-responsiveness": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite large-history-search-responsiveness --headless" }
+    },
+    "native-large-history-search-cancellation": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite large-history-search-cancellation --headless" }
+    },
     "native-combined-history-search": {
       "executor": "nx:run-commands",
       "cache": false,
