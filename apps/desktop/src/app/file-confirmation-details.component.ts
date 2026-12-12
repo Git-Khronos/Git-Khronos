@@ -1,6 +1,7 @@
 import { afterRenderEffect, ChangeDetectionStrategy, Component, computed, input, output, signal, untracked } from '@angular/core';
 import type { DiscardPreview, DiscardRecovery, StashHunkBatchEntry } from '@git-khronos/contracts';
 import { displayRecoveryPath } from './discard-recovery-display';
+import { FILE_CONFIRMATION_MESSAGES } from './messages/file-confirmation.messages';
 
 export interface PendingFileAction {
   kind: 'discard' | 'discard-bulk' | 'recover-discard' | 'forget-discard' | 'discard-hunk' | 'discard-lines' | 'stash-hunk' | 'ignore' | 'restore-commit';
@@ -27,6 +28,7 @@ export interface PendingFileAction {
   styleUrl: './file-confirmation-details.component.scss',
 })
 export class FileConfirmationDetailsComponent {
+  protected readonly messages = FILE_CONFIRMATION_MESSAGES;
   readonly action = input.required<PendingFileAction>();
   readonly choicePaths = input.required<readonly string[] | null>();
   readonly selectedPaths = input.required<readonly string[]>();

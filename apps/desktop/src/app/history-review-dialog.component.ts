@@ -4,6 +4,7 @@ import type { ResetMode, ResetPreview } from '@git-khronos/contracts';
 import { GitKhronosService } from './git-khronos.service';
 import { GitDocumentationService } from './git-documentation.service';
 import { IconComponent } from './icon.component';
+import { InlineReviewTextComponent } from './inline-review-text.component';
 import { HISTORY_REVIEW_MESSAGES } from './messages/history-review.messages';
 
 export type PendingHistoryAction = {
@@ -19,7 +20,7 @@ export type PendingHistoryAction = {
 
 @Component({
   selector: 'gk-history-review-dialog',
-  imports: [FormsModule, IconComponent],
+  imports: [FormsModule, IconComponent, InlineReviewTextComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './history-review-dialog.component.html',
   styleUrl: './history-review-dialog.component.scss',

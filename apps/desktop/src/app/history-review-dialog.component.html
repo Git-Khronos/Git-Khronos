@@ -7,18 +7,18 @@
       <span>{{ messages.heading(review) }}</span>
       <h2 id="history-confirmation-title">{{ review.kind !== 'reset' && review.oids.length > 1 ? messages.selectedCommits(review.oids.length) : review.label }}</h2>
       @if (review.kind === 'checkout-commit') {
-        <p>Check out <code [title]="review.oid">{{ shortOid(review.oid) }}</code> in <strong>{{ review.checkout.path }}</strong>.</p>
-        <p>This leaves you in <strong>detached HEAD</strong>, not on a branch. Existing branch pointers do not move. Switch back to a branch to resume work there, or create a branch to keep new commits.</p>
-        @if (review.checkout.branch) { <p>Current branch: <strong>{{ review.checkout.branch }}</strong>.</p> }
+        <p><gk-inline-review-text [parts]="messages.checkoutCommit(review.oid, review.checkout.path)" /></p>
+        <p><gk-inline-review-text [parts]="messages.checkoutDetached" /></p>
+        @if (review.checkout.branch) { <p><gk-inline-review-text [parts]="messages.currentBranch(review.checkout.branch)" /></p> }
         @if (!checkoutReady() && !git.error()) { <p role="alert">{{ messages.staleCheckout }}</p> }
       }
       @if (review.kind === 'split') {
-        <p>Move detached HEAD <code [title]="review.oid">{{ shortOid(review.oid) }}</code> to its parent, keeping this commit's changes unstaged. Nothing is discarded or committed automatically. Requires a clean intentional Edit stop.</p>
+        <p><gk-inline-review-text [parts]="messages.splitScope(review.oid)" /></p>
         <p>{{ messages.splitPreparation }}</p>
         <p>{{ messages.splitRecovery }}</p>
         <button #splitHelp type="button" aria-haspopup="dialog" (click)="documentation.open('split', splitHelp)">{{ messages.splitHelp }}</button>
       }
-      @if (review.kind === 'cherry-pick') { <p>@if (review.targetBranch) { Switch to <strong>{{ review.targetBranch }}</strong>, then apply this commit's changes there{{ noCommit() ? ' without committing' : ' as a new commit' }}. } @else { {{ messages.cherryPickCurrent(review.oids.length, noCommit()) }} }</p> }
+      @if (review.kind === 'cherry-pick') { <p>@if (review.targetBranch) { <gk-inline-review-text [parts]="messages.cherryPickTarget(review.targetBranch, noCommit())" /> } @else { {{ messages.cherryPickCurrent(review.oids.length, noCommit()) }} }</p> }
       @if (review.kind === 'revert') {
         @if (review.oids.length === 1) { <p>{{ messages.revertSingle(noCommit()) }}</p> } @else {
           <p>{{ messages.revertSequence(noCommit()) }}</p>
@@ -52,7 +52,7 @@
         }
       }
       @if (review.kind === 'reset') {
-        <p>Choose what happens to changes after moving <strong>{{ review.receiving?.branch || git.repository()?.status?.branch || 'detached HEAD' }}</strong> to this commit. Remote branches are not changed.</p>
+        <p><gk-inline-review-text [parts]="messages.resetBranch(review.receiving?.branch || git.repository()?.status?.branch || messages.detachedHead)" /></p>
         <div class="reset-options">
           <label [class.selected]="resetMode() === 'soft'"><input type="radio" name="resetMode" value="soft" [disabled]="git.busy()" [ngModel]="resetMode()" (ngModelChange)="previewRequested.emit($event)" /><span><strong>{{ messages.softReset }}</strong><small>{{ messages.keepStaged }}</small></span></label>
           <label [class.selected]="resetMode() === 'mixed'"><input type="radio" name="resetMode" value="mixed" [disabled]="git.busy()" [ngModel]="resetMode()" (ngModelChange)="previewRequested.emit($event)" /><span><strong>{{ messages.mixedReset }}</strong><small>{{ messages.keepUnstaged }}</small></span></label>
@@ -62,11 +62,11 @@
           @if (previewBusy()) {
             <p role="status">{{ messages.previewPending }}</p>
           } @else if (preview(); as captured) {
-            <p><code>{{ shortOid(captured.headOid) }}</code> to <code>{{ shortOid(captured.targetOid) }}</code> · {{ captured.paths.length }} {{ captured.mode === 'mixed' ? 'index' : 'tracked' }} paths affected</p>
+            <p><gk-inline-review-text [parts]="messages.resetScope(shortOid(captured.headOid), shortOid(captured.targetOid), captured.paths.length, captured.mode)" /></p>
             @if (captured.paths.length) {
               <details><summary>{{ messages.reviewAffectedPaths }}</summary><ul class="discard-preview-paths">@for (path of captured.paths; track path) { <li>{{ path }}</li> }</ul></details>
             }
-            <p>Original history and staged/unstaged tracked contents will be saved before resetting. Recover them on a new branch from <strong>Recovery History</strong>, even after restarting.</p>
+            <p><gk-inline-review-text [parts]="messages.resetRecovery" /></p>
             <p>{{ messages.uncapturedPaths }}</p>
           }
           @if (git.error()) { <p class="recovery-error" role="alert" tabindex="-1">{{ git.error() }}</p> }

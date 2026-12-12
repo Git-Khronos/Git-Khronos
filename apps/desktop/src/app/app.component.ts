@@ -19,6 +19,7 @@ import { FileActionMenuComponent, type FileMenuAction } from './file-action-menu
 import { FileToolsDialogComponent } from './file-tools-dialog.component';
 import { SavedDiscardListComponent } from './saved-discard-list.component';
 import { FileConfirmationDetailsComponent, type PendingFileAction } from './file-confirmation-details.component';
+import { FILE_REVIEW_SHELL_MESSAGES } from './messages/file-review-shell.messages';
 import { savedDiscardReviewTitle } from './discard-recovery-display';
 import type { FileToolsDialogRequest } from './file-tools-dialog-request';
 import { RepositoryLinkDialogComponent, type RepositoryLinkDialogRequest } from './repository-link-dialog.component';
@@ -196,6 +197,7 @@ import { createBranchPickerSearch, indexBranchPicker, isQualifiedBranchSearch } 
 import { orderBranchesCurrentFirst } from './branch-order';
 import { workingTreeStatusBadge } from './working-tree-status';
 import { WORKING_TREE_MESSAGES } from './messages/working-tree.messages';
+import { COMMIT_COMPOSER_MESSAGES } from './messages/commit-composer.messages';
 import { buildRemoteNameOrder, compareRemoteNames } from './remote-order';
 import { PULL_STRATEGY_LABEL, type PullStrategy } from './pull-strategy';
 import { ResizePointer } from './resize-pointer';
@@ -1229,6 +1231,8 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly workspaceCenterRequest = signal<WorkspaceCenterRequest | null>(null);
   protected readonly startupMessages = STARTUP_WORKSPACE_MESSAGES;
   protected readonly changeCopy = WORKING_TREE_MESSAGES;
+  protected readonly fileReviewCopy = FILE_REVIEW_SHELL_MESSAGES;
+  protected readonly commitCopy = COMMIT_COMPOSER_MESSAGES;
   protected readonly savedRepositoryRestoreWarning = computed(() => {
     let failed = 0;
     for (const phase of this.git.savedRepositoryRestorePaths().values()) {
@@ -8162,61 +8166,60 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   protected commitActionReadiness(repository: RepositorySnapshot): CommitReadiness {
+    const copy = this.commitCopy;
     const fixup = this.commitFixup();
     if (fixup && (fixup.repositoryId !== repository.id || fixup.repositoryPath !== repository.path)) {
-      return { ready: false, icon: 'warning', message: 'The fixup target belongs to another checkout. Cancel fixup mode before committing here.' };
+      return { ready: false, icon: 'warning', message: copy.wrongFixupCheckout };
     }
     if (this.git.busy()) {
-      return { ready: false, icon: 'warning', message: 'Git is busy. Wait for the current operation to finish.' };
+      return { ready: false, icon: 'warning', message: copy.busy };
     }
     if (this.repositoryOperation().historyNoCommit) {
-      return { ready: false, icon: 'warning', message: 'Finish the no-commit replay from the operation banner before creating another commit.' };
+      return { ready: false, icon: 'warning', message: copy.finishReplay };
     }
     const split = this.repositoryOperation().rebaseSplit;
     if (split?.preparing) {
-      return { ready: false, icon: 'warning', message: 'The split reset needs attention. Abort it from the operation banner before committing.' };
+      return { ready: false, icon: 'warning', message: copy.abortSplitPreparation };
     }
     if (split && split.partCount >= 500) {
-      return { ready: false, icon: 'warning', message: 'This split reached the 500-part safety limit. Continue or abort the rebase.' };
+      return { ready: false, icon: 'warning', message: copy.splitLimit };
     }
     if (split && this.commitPolicy().allowEmpty) {
-      return { ready: false, icon: 'warning', message: 'Empty commits are unavailable while splitting a commit.' };
+      return { ready: false, icon: 'warning', message: copy.emptySplit };
     }
     if (split && !repository.status.staged) {
-      return { ready: false, icon: 'warning', message: 'Stage selected changes for the next split commit.' };
+      return { ready: false, icon: 'warning', message: copy.stageSplit };
     }
     if (fixup) {
       if (repository.headOid !== fixup.target.expectedHeadOid || repository.status.branch !== fixup.target.expectedBranch) {
-        return { ready: false, icon: 'warning', message: 'HEAD or branch changed since this fixup target was selected. Cancel and prepare it again.' };
+        return { ready: false, icon: 'warning', message: copy.staleFixup };
       }
-      if (!repository.status.staged) return { ready: false, icon: 'warning', message: 'Stage changes to create this fixup commit.' };
-      return { ready: true, icon: 'check', message: `Ready to create a fixup commit for “${fixup.subject}”. Only staged changes will be included; nothing will be pushed.` };
+      if (!repository.status.staged) return { ready: false, icon: 'warning', message: copy.stageFixup };
+      return { ready: true, icon: 'check', message: copy.fixupReady(fixup.subject) };
     }
     if (!repository.status.staged && !this.amendPrevious() && !this.commitPolicy().allowEmpty) {
-      return { ready: false, icon: 'warning', message: 'Stage at least one changed file to continue.' };
+      return { ready: false, icon: 'warning', message: copy.stageBeforeCommit };
     }
     if (!this.commitMessage().trim()) {
-      return { ready: false, icon: 'edit', message: 'Write a commit summary to continue.' };
+      return { ready: false, icon: 'edit', message: copy.summaryRequired };
     }
 
     let action: string;
     if (!split && this.amendPrevious()) {
-      action = 'amend the previous commit';
+      action = copy.amendAction;
     } else if (!repository.status.staged && this.commitPolicy().allowEmpty) {
-      action = 'create an empty commit';
+      action = copy.emptyAction;
     } else {
-      action = `commit ${repository.status.staged} staged ${repository.status.staged === 1 ? 'file' : 'files'}`;
+      action = copy.stagedAction(repository.status.staged);
     }
-    let message = `Ready to ${action}.`;
+    let message = copy.ready(action);
     if (this.pushAfterCommit()) {
       const plan = this.branchPushPlan();
-      if (plan?.kind === 'push') message = `Ready to ${action}, then push to ${plan.remote.name}/${plan.branch}.`;
+      if (plan?.kind === 'push') message = copy.pushReady(action, plan.remote.name, plan.branch);
       else if (plan?.kind === 'publish') {
-        message = `Ready to ${action}, then review publishing ${plan.branch}${plan.remote ? ' to ' + plan.remote.name : ''}.`;
+        message = copy.publishReady(action, plan.branch, plan.remote?.name);
       } else {
-        message += repository.headOid && !repository.status.branch
-          ? ' Detached HEAD: the commit stays local.'
-          : ' No push destination is available. The commit stays local.';
+        message = copy.localReady(action, !!repository.headOid && !repository.status.branch);
       }
     }
     return { ready: true, icon: 'check', message };
@@ -8224,7 +8227,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   protected readonly commitPushButtonSuffix = computed(() => {
     const kind = this.pushAfterCommit() ? this.branchPushPlan()?.kind : null;
-    return kind === 'push' ? ' and push' : kind === 'publish' ? ' and review publishing' : '';
+    return kind === 'push' ? this.commitCopy.pushSuffix : kind === 'publish' ? this.commitCopy.publishSuffix : '';
   });
 
   protected async commit(): Promise<void> {

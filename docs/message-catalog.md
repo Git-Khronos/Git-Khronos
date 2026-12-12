@@ -39,6 +39,17 @@ repository confirmations, and history review actions and warnings.
 The production build measured 1,397,971 startup bytes with the same guard.
 These are emitted bytes, not a startup timing measurement.
 
-The remaining source strings include rich Git review paragraphs, file
-confirmation details, and extended Changes and commit-form copy. No new
-locale is enabled.
+The `25838848` Debian archive (SHA-256
+`24a81d11775f4bafc7b8a101547a0a4ca1edce89a797c979c31a01b532bc1fc6`)
+passed 22 smoke, 30 Changes recap, and 12 merge-parent replay scenarios
+in packaged WebKitGTK, on private Xvfb. The extracted archive, build
+receipt, and exact-package reports are retained under
+`target/local-review/catalog-followup-53-IAJdQH/candidate-9NpFzx/`.
+
+File, history, and repository reviews can use typed rich parts for code
+and emphasized placeholders. The view renders each part with a text
+binding and the fixed semantic element; it does not interpret catalog
+entries or repository data as HTML. File-operation labels and warnings
+and commit readiness, submit text, and primary field labels are also in
+the catalog. The production guard measured 1,399,669 startup bytes for
+this checkpoint (331 bytes of headroom). No new locale is enabled.

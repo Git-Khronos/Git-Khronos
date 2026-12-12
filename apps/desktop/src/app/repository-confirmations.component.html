@@ -2,7 +2,7 @@
   @if (remote(); as candidate) {
     <section #dialog class="confirmation-dialog" role="alertdialog" aria-modal="true" aria-labelledby="remove-remote-title" (click)="$event.stopPropagation()" (keydown)="handleKey($event)">
       <div class="confirmation-icon danger"><gk-icon name="trash" [size]="19" /></div>
-      <div class="confirmation-copy"><span>{{ messages.removeRemoteTitle }}</span><h2 id="remove-remote-title">{{ candidate.name }}</h2>@if (remoteRepositoryPath(); as path) { <p class="repository-editor-source">Checkout: <code>{{ path }}</code></p> }<p>{{ messages.removeRemoteWarning }}</p></div>
+      <div class="confirmation-copy"><span>{{ messages.removeRemoteTitle }}</span><h2 id="remove-remote-title">{{ candidate.name }}</h2>@if (remoteRepositoryPath(); as path) { <p class="repository-editor-source"><gk-inline-review-text [parts]="messages.checkout(path)" /></p> }<p>{{ messages.removeRemoteWarning }}</p></div>
       <footer><button type="button" (click)="remoteClosed.emit()">{{ messages.cancel }}</button><button class="confirm-action danger" type="button" [disabled]="git.busy()" (click)="remoteConfirmed.emit()">{{ messages.removeRemote }}</button></footer>
     </section>
   } @else if (sparseAction(); as action) {
@@ -11,7 +11,7 @@
       <div class="confirmation-copy">
         <span>{{ action === 'disable' ? messages.disableSparseTitle : messages.updateSparseTitle }}</span>
         <h2 id="sparse-checkout-title">{{ action === 'disable' ? messages.restoreTreeQuestion : messages.applySelectionQuestion }}</h2>
-        @if (sparseRepositoryPath(); as path) { <p class="repository-editor-source">Checkout: <code>{{ path }}</code></p> }
+        @if (sparseRepositoryPath(); as path) { <p class="repository-editor-source"><gk-inline-review-text [parts]="messages.checkout(path)" /></p> }
         <p>{{ action === 'disable' ? messages.restoreTreeWarning : messages.selectionWarning(sparsePaths().length) }}</p>
         @if (action === 'set') {
           @if (sparsePaths().length) {
@@ -30,7 +30,7 @@
       <div class="confirmation-copy">
         <span>{{ action.deleteBranch ? messages.removeWorktreeAndBranch : messages.removeWorktree }}</span>
         <h2 id="remove-worktree-title">{{ action.branch || git.pathLabel(action.path) }}</h2>
-        @if (worktreeRepositoryPath(); as path) { <p class="repository-editor-source">Checkout: <code>{{ path }}</code></p> }
+        @if (worktreeRepositoryPath(); as path) { <p class="repository-editor-source"><gk-inline-review-text [parts]="messages.checkout(path)" /></p> }
         <p>{{ action.deleteBranch ? messages.deleteBranchWarning : messages.removeWorktreeWarning }}</p>
         @if (action.changes) {
           <label class="force-delete-option"><input type="checkbox" [disabled]="git.busy()" [checked]="forceWorktreeRemoval()" (change)="worktreeForceChanged.emit($any($event.target).checked)" /> {{ messages.forceRemoval(action.changes) }}</label>
@@ -44,9 +44,9 @@
       <div class="confirmation-copy">
         <span>{{ messages.rewriteUpstream }}</span>
         <h2 id="force-push-title">{{ messages.forcePushTitle(review.branchName) }}</h2>
-        @if (forcePushRepositoryPath(); as path) { <p class="repository-editor-source">Checkout: <code>{{ path }}</code></p> }
-        <p>Push local commit <code [title]="review.expectedHeadOid">{{ review.expectedHeadOid.slice(0, 12) }}</code> to <strong>{{ review.remote }}/{{ review.remoteBranch }}</strong> only if it still points to the fetched commit <code [title]="review.expectedRemoteOid">{{ review.expectedRemoteOid.slice(0, 12) }}</code>.</p>
-        <p>Git uses a pinned <code>--force-with-lease</code>. If the remote changed after the fetch, the push is rejected even if a background fetch updates the local tracking ref.</p>
+        @if (forcePushRepositoryPath(); as path) { <p class="repository-editor-source"><gk-inline-review-text [parts]="messages.checkout(path)" /></p> }
+        <p><gk-inline-review-text [parts]="messages.forcePushScope(review.expectedHeadOid, review.remote, review.remoteBranch, review.expectedRemoteOid)" /></p>
+        <p><gk-inline-review-text [parts]="messages.forceWithLeaseHint" /></p>
         @if (forcePushDestination(); as destination) {
           <p>{{ messages.destinationHeading(destination.destinations.length) }}</p>
           <ul class="force-push-destinations" tabindex="0" [attr.aria-label]="messages.destinationsLabel">
@@ -64,7 +64,7 @@
       <div class="confirmation-copy">
         <span>{{ messages.publishTitle }}</span>
         <h2>{{ branch }}</h2>
-        @if (publishRepositoryPath(); as path) { <p class="repository-editor-source">Checkout: <code>{{ path }}</code></p> }
+        @if (publishRepositoryPath(); as path) { <p class="repository-editor-source"><gk-inline-review-text [parts]="messages.checkout(path)" /></p> }
         <p>{{ messages.publishDescription }}</p>
         @if (git.repository()?.remotes?.length) {
           <label class="upstream-picker">{{ messages.remoteLabel }}<select name="publishRemote" [attr.aria-label]="messages.publishRemoteLabel" [disabled]="git.busy()" [value]="publishRemote()" (change)="publishRemoteChanged.emit($any($event.target).value)">

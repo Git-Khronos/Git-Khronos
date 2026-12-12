@@ -1,5 +1,6 @@
-import type { ResetMode } from '@git-khronos/contracts';
+import type { ResetMode, ResetPreview } from '@git-khronos/contracts';
 import type { PendingHistoryAction } from '../history-review-dialog.component';
+import type { ReviewTextPart } from '../inline-review-text.component';
 
 /** Copy for the lazy native Git history confirmation. No action authorization. */
 export const HISTORY_REVIEW_MESSAGES = {
@@ -72,5 +73,33 @@ export const HISTORY_REVIEW_MESSAGES = {
   refreshPreview: 'Review a new preview',
   revertHookWarning: "A failed hook can leave an inverse step staged inside Git's sequence. Close this confirmation and review current changes. If Continue refuses staged changes, explicitly commit the reviewed inverse step, then Continue; or Abort the sequence. Do not replay the whole selection again.",
   mergeHookWarning: 'A failed hook can leave applied changes staged. Close this confirmation and review them before retrying. Use Continue or Abort if Git reports an active operation; otherwise commit explicitly or restore the original tip.',
+  checkoutCommit: (oid: string, path: string): readonly ReviewTextPart[] => [
+    'Check out ', { code: oid.slice(0, 8), title: oid }, ' in ', { strong: path }, '.',
+  ],
+  checkoutDetached: [
+    'This leaves you in ', { strong: 'detached HEAD' },
+    ', not on a branch. Existing branch pointers do not move. Switch back to a branch to resume work there, or create a branch to keep new commits.',
+  ] satisfies readonly ReviewTextPart[],
+  currentBranch: (branch: string): readonly ReviewTextPart[] => ['Current branch: ', { strong: branch }, '.'],
+  splitScope: (oid: string): readonly ReviewTextPart[] => [
+    'Move detached HEAD ', { code: oid.slice(0, 8), title: oid },
+    " to its parent, keeping this commit's changes unstaged. Nothing is discarded or committed automatically. Requires a clean intentional Edit stop.",
+  ],
+  cherryPickTarget: (branch: string, noCommit: boolean): readonly ReviewTextPart[] => noCommit
+    ? ['Switch to ', { strong: branch }, ", then apply this commit's changes there without committing."]
+    : ['Switch to ', { strong: branch }, ", then apply this commit's changes there as a new commit."],
+  resetBranch: (branch: string): readonly ReviewTextPart[] => [
+    'Choose what happens to changes after moving ', { strong: branch },
+    ' to this commit. Remote branches are not changed.',
+  ],
+  detachedHead: 'detached HEAD',
+  resetScope: (from: string, to: string, count: number, mode: ResetPreview['mode']): readonly ReviewTextPart[] => [
+    { code: from }, ' to ', { code: to },
+    mode === 'mixed' ? ` · ${count} index paths affected` : ` · ${count} tracked paths affected`,
+  ],
+  resetRecovery: [
+    'Original history and staged/unstaged tracked contents will be saved before resetting. Recover them on a new branch from ',
+    { strong: 'Recovery History' }, ', even after restarting.',
+  ] satisfies readonly ReviewTextPart[],
   cancel: 'Cancel',
 } as const;

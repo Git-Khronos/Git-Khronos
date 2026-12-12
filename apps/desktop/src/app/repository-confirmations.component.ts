@@ -2,6 +2,7 @@ import { afterRenderEffect, ChangeDetectionStrategy, Component, ElementRef, inje
 import type { Remote, PushDestinationReview } from '@git-khronos/contracts';
 import { GitKhronosService } from './git-khronos.service';
 import { IconComponent } from './icon.component';
+import { InlineReviewTextComponent } from './inline-review-text.component';
 import { REPOSITORY_REVIEW_MESSAGES } from './messages/repository-review.messages';
 
 export interface ForcePushReview {
@@ -23,7 +24,7 @@ export interface WorktreeRemovalReview {
 
 @Component({
   selector: 'gk-repository-confirmations',
-  imports: [IconComponent],
+  imports: [IconComponent, InlineReviewTextComponent],
   templateUrl: './repository-confirmations.component.html',
   styleUrl: './repository-confirmations.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -1,123 +1,119 @@
 @if (action(); as action) {
   @if (action.kind === 'discard-bulk' && choicePaths(); as paths) {
-    <section class="blocked-discard-choice" aria-label="Choose eligible files for a fresh discard review">
+    <section class="blocked-discard-choice" [attr.aria-label]="messages.chooseForReview">
       @if (paths.length) {
-        <p>No files have been changed. Select eligible files to review. A fresh preview is required before confirmation.</p>
+        <p>{{ messages.choiceReady }}</p>
       } @else {
-        <p>No files have been changed. Go back to recheck eligibility, or cancel to leave the working files unchanged.</p>
+        <p>{{ messages.choiceEmpty }}</p>
       }
       @if (action.preview?.blockedPaths?.length) {
         <div class="blocked-discard-path-group">
-          <p>Still blocked; these paths will remain unchanged:</p>
-          <ul class="discard-preview-paths">@for (path of action.preview.blockedPaths; track path) { <li>{{ path }}@if (oversizedPaths().has(path)) { <span> · Too large to save for recovery</span> }</li> }</ul>
+          <p>{{ messages.blocked }}</p>
+          <ul class="discard-preview-paths">@for (path of action.preview.blockedPaths; track path) { <li>{{ path }}@if (oversizedPaths().has(path)) { <span>{{ messages.tooLarge }}</span> }</li> }</ul>
         </div>
       }
       @if (action.preview?.skippedPaths?.length) {
         <div class="blocked-discard-path-group">
-          <p>Also excluded from this operation:</p>
+          <p>{{ messages.alsoExcluded }}</p>
           <ul class="discard-preview-paths">@for (path of action.preview.skippedPaths; track path) { <li>{{ path }}</li> }</ul>
-          <p>Conflicts, submodule working trees, and nested repositories are not changed.</p>
+          <p>{{ messages.excludedNotChanged }}</p>
         </div>
       }
       <fieldset [disabled]="busy() || loading()">
-        <legend>Eligible files</legend>
+        <legend>{{ messages.eligibleFiles }}</legend>
         <div class="blocked-discard-selection">
-          <button type="button" [attr.aria-disabled]="paths.length === selectedPaths().length" (click)="selectAllChanged.emit(true)">Select all eligible</button>
+          <button type="button" [attr.aria-disabled]="paths.length === selectedPaths().length" (click)="selectAllChanged.emit(true)">{{ messages.selectAll }}</button>
           @if (visibleChoicePaths().length > 0 && visibleChoicePaths().length < paths.length) {
-            <button type="button" [attr.aria-disabled]="allShownSelected()" (click)="selectShownRequested.emit(visibleChoicePaths())">Select shown files</button>
+            <button type="button" [attr.aria-disabled]="allShownSelected()" (click)="selectShownRequested.emit(visibleChoicePaths())">{{ messages.selectShown }}</button>
           }
-          <button type="button" [attr.aria-disabled]="!selectedPaths().length" (click)="selectAllChanged.emit(false)">Clear selection</button>
+          <button type="button" [attr.aria-disabled]="!selectedPaths().length" (click)="selectAllChanged.emit(false)">{{ messages.clearSelection }}</button>
         </div>
         @if (paths.length > 1) {
-          <label class="discard-path-filter">Filter eligible files by path
+          <label class="discard-path-filter">{{ messages.filterEligible }}
             <input #filter type="search" [value]="pathQuery()" (input)="pathQuery.set(filter.value)" />
           </label>
         }
-        <p role="status">{{ selectedPaths().length }} of {{ paths.length }} eligible files selected.
+        <p role="status">{{ messages.selectedCount(selectedPaths().length, paths.length) }}
           @if (visibleChoicePaths().length !== paths.length) {
-            {{ visibleChoicePaths().length }} shown. The filter does not change the selection.
-            @if (hiddenSelectedCount(); as hidden) { {{ hidden }} selected outside the filter. }
+            {{ messages.shownCount(visibleChoicePaths().length) }}
+            @if (hiddenSelectedCount(); as hidden) { {{ messages.hiddenCount(hidden) }} }
           }
         </p>
         @for (path of visibleChoicePaths(); track path) {
           <label>
             <input type="checkbox" [checked]="selectedPathSet().has(path)"
-              aria-label="Select {{ path }} for fresh discard review"
+              [attr.aria-label]="messages.selectForReview(path)"
               (change)="togglePath.emit(path)">
             <code>{{ path }}</code>
           </label>
         } @empty {
-          <p>{{ paths.length ? 'No eligible paths match this filter.' : 'No files are currently eligible.' }}</p>
+          <p>{{ paths.length ? messages.noMatches : messages.noEligible }}</p>
         }
       </fieldset>
       @if (error()) { <p class="blocked-discard-choice-error" role="alert">{{ error() }}</p> }
-      @if (loading()) { <p role="status">Preparing a fresh native preview…</p> }
+      @if (loading()) { <p role="status">{{ messages.preparingPreview }}</p> }
     </section>
   } @else {
     @if (action.kind === 'discard-bulk' && action.preview; as preview) {
       @if (preview.blockedPaths.length) {
-        <p>No files were discarded. The paths below cannot be discarded with recovery.
+        <p>{{ messages.blockedDiscard }}
           @if (preview.paths.length) {
-            To continue, choose eligible files for a fresh preview.
+            {{ messages.chooseAgain }}
           } @else {
-            No files are currently eligible. Recheck eligibility after resolving the blockers, or cancel.
+            {{ messages.recheckOrCancel }}
           }
         </p>
         <ul class="discard-preview-paths">@for (path of preview.blockedPaths; track path) { <li>{{ path }}@if (oversizedPaths().has(path)) { <span> · Too large to save for recovery</span> }</li> }</ul>
       } @else {
-        <p>Restore tracked files to their staged contents and delete {{ preview.untracked }} untracked files. Staged contents and ignored files remain untouched. A recovery capture is saved before discarding and remains available after restart.</p>
+        <p>{{ messages.discardBulk(preview.untracked) }}</p>
       }
       @if (preview.paths.length) {
-        @if (preview.blockedPaths.length) { <p>Eligible files, not changed:</p> }
+        @if (preview.blockedPaths.length) { <p>{{ messages.eligibleNotChanged }}</p> }
         <ul class="discard-preview-paths">@for (path of preview.paths; track path) { <li>{{ path }}</li> }</ul>
       }
-      @if (preview.skippedPaths.length) { <p>Also excluded: conflicts, submodule working trees, and nested repositories.</p><ul class="discard-preview-paths">@for (path of preview.skippedPaths; track path) { <li>{{ path }}</li> }</ul> }
+      @if (preview.skippedPaths.length) { <p>{{ messages.excludedPaths }}</p><ul class="discard-preview-paths">@for (path of preview.skippedPaths; track path) { <li>{{ path }}</li> }</ul> }
     } @else if (action.kind === 'recover-discard') {
-      <p>{{ action.recovery?.restored ? 'Discard these recovered edits again only if the captured patch still matches the working files.' : 'Apply the captured changes to the working files. Git checks the patch first and refuses conflicting edits. Staged contents are unchanged.' }}</p>
+      <p>{{ messages.recovery(!!action.recovery?.restored) }}</p>
     } @else if (action.kind === 'forget-discard') {
-      <p>Permanently remove this recovery capture. Working files are unchanged, but this capture can no longer recover discarded data.</p>
+      <p>{{ messages.forget }}</p>
     } @else if (action.kind === 'discard') {
-      <p>{{ action.untracked ? 'Delete this untracked file from disk.' : 'Replace the working copy with the staged version.' }} A recovery capture must be saved before discarding. Use Undo or Recovery History to restore it.</p>
+      <p>{{ messages.discard(action.untracked) }}</p>
     } @else if (action.kind === 'discard-hunk') {
-      <p>Discard only hunk {{ (action.hunkIndex ?? 0) + 1 }} from the working copy. Other staged and unstaged changes remain intact. Use Undo or Recovery History to restore it.</p>
+      <p>{{ messages.discardHunk((action.hunkIndex ?? 0) + 1) }}</p>
     } @else if (action.kind === 'stash-hunk') {
       @if (action.stashSelections; as selections) {
-        <p>Save the listed hunks in one stash before removing them. Staged selections are removed from the index and working files. Unstaged selections are removed only from working files. Unselected changes stay intact. Overlapping or changed hunks require a fresh selection.</p>
+        <p>{{ messages.stashSelection }}</p>
         <ul class="discard-preview-paths">
           @for (selection of selections; track (selection.staged ? 'staged:' : 'unstaged:') + selection.path) {
-            <li><strong>{{ selection.path }}</strong>: Hunks {{ displayHunkNumbers(selection.hunkIndices) }} ({{ selection.staged ? 'staged' : 'unstaged' }})</li>
+            <li><strong>{{ selection.path }}</strong>: {{ messages.hunkScope(displayHunkNumbers(selection.hunkIndices), !!selection.staged) }}</li>
           }
         </ul>
       } @else {
-        <p>Save hunk {{ (action.hunkIndex ?? 0) + 1 }} to Stashes before removing it from the working file. Other changes and the index are left alone.</p>
+        <p>{{ messages.stashHunk((action.hunkIndex ?? 0) + 1) }}</p>
       }
     } @else if (action.kind === 'discard-lines') {
-      <p>Discard {{ action.lineIndices?.length ?? 0 }} selected changed lines from the working copy. Other changes remain intact, and Undo can restore them.</p>
+      <p>{{ messages.discardLines(action.lineIndices?.length ?? 0) }}</p>
     } @else if (action.kind === 'restore-commit') {
-      <p>Replace {{ (action.paths?.length ?? 1) > 1 ? 'these files' : 'this file' }} in the working directory with {{ (action.paths?.length ?? 1) > 1 ? 'their' : 'its' }} state at {{ (action.oid || '').slice(0, 8) }} and stage the result for your next commit.</p>
+      <p>{{ messages.restore((action.paths?.length ?? 1) > 1, (action.oid || '').slice(0, 8)) }}</p>
     } @else {
-      @if (action.untracked) {
-        <p>This adds or reuses a rule in the repository’s .gitignore. Tracked files stay tracked. No files are deleted or staged.</p>
-      } @else {
-        <p>This adds or reuses a rule in the repository’s .gitignore and stages removal of this file from Git’s index. The file stays on disk.</p>
-      }
+      <p>{{ messages.ignore(action.untracked) }}</p>
       @if (action.patternKind === 'extension') {
-        <p>The rule may also ignore other untracked files and directories with this extension throughout the repository.{{ action.untracked ? '' : ' Other tracked files stay tracked.' }}</p>
+        <p>{{ messages.ignoreExtension(action.untracked) }}</p>
       } @else if (action.patternKind === 'directory') {
-        <p>The rule may also ignore other untracked files in this directory and its subdirectories.{{ action.untracked ? '' : ' Other tracked files stay tracked.' }}</p>
+        <p>{{ messages.ignoreDirectory(action.untracked) }}</p>
       }
     }
     @if (action.kind === 'discard-lines' && action.path.includes('/')) {
-      <p>Discarding individual lines is available only for files in the repository root.</p>
+      <p>{{ messages.linesRootOnly }}</p>
     }
     @if (action.recovery; as recovery) {
       @if (recovery.stateWarning) { <p role="alert">{{ recovery.stateWarning }}</p> }
-      @if (recovery.paths.length) { <p>Files in this capture:</p><ul class="discard-preview-paths">@for (path of recovery.paths; track $index) { <li><code>{{ displayRecoveryPath(path) }}</code></li> }</ul> }
-      @if (recovery.pathsTruncated) { <p>Additional files are not shown. This action affects the entire capture.</p> }
-      @if (recovery.pathsError) { <p role="alert">File list unavailable: {{ recovery.pathsError }} {{ action.kind === 'forget-discard' ? 'This capture may contain files not shown here.' : 'This action may affect files not shown here.' }}</p> }
-      @if (!recovery.contentSha256) { <p role="alert">Changes to this capture after review cannot be detected. Inspect the saved patch before continuing.</p> }
+      @if (recovery.paths.length) { <p>{{ messages.capturedFiles }}</p><ul class="discard-preview-paths">@for (path of recovery.paths; track $index) { <li><code>{{ displayRecoveryPath(path) }}</code></li> }</ul> }
+      @if (recovery.pathsTruncated) { <p>{{ messages.capturedPathsTruncated }}</p> }
+      @if (recovery.pathsError) { <p role="alert">{{ messages.capturedPathsUnavailable(recovery.pathsError, action.kind === 'forget-discard') }}</p> }
+      @if (!recovery.contentSha256) { <p role="alert">{{ messages.captureNotComparable }}</p> }
     }
-    @if (loading()) { <p role="status">Refreshing the file list for a new preview…</p> }
+    @if (loading()) { <p role="status">{{ messages.refreshing }}</p> }
     @if (error()) { <p class="blocked-discard-choice-error" role="alert">{{ error() }}</p> }
   }
 }

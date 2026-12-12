@@ -72,6 +72,24 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test('review catalog preserves both the accessible title and literal checkout path', async ({ page }) => {
+  const path = '/owned/repo <em>& text';
+  await page.evaluate(path => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const git = app.git;
+    git.repositories.update((items: any[]) => items.map(item =>
+      item.id === git.activeRepositoryId() ? { ...item, path } : item));
+    (window as any).__openScopedReview('sparse-set');
+  }, path);
+  const review = page.getByRole('alertdialog', { name: 'Apply this directory selection?' });
+  const scope = review.locator('.repository-editor-source');
+  await expect(scope).toHaveText('Checkout: ' + path);
+  await expect(scope.locator('code')).toHaveText(path);
+  await expect(scope.locator('em')).toHaveCount(0);
+  await review.getByRole('button', { name: 'Cancel' }).click();
+  expect(await calls(page)).toEqual([]);
+});
+
 for (const force of [false, true]) {
   test(`branch delete refuses a moved tip with force=${force}`, async ({ page }) => {
     const branch = page.getByRole('button', { name: 'Local branch feature/partial-staging', exact: true }).first();

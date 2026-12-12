@@ -1392,19 +1392,19 @@
               </section>
             } @else {
             <label class="commit-field">
-              <span>Summary</span>
+              <span>{{ commitCopy.summary }}</span>
               <input
                 #commitSummary
                 id="commit-summary"
                 name="summary"
-                aria-label="Commit summary"
+                [attr.aria-label]="commitCopy.summaryLabel"
                 [gkTextValue]="commitMessage()"
                 (gkTextValueChange)="commitMessage.set($event)"
               />
             </label>
             <label class="commit-field commit-description-field">
-              <span>Description</span>
-              <textarea id="commit-description" name="description" aria-label="Commit description" rows="3" [gkTextValue]="commitDescription()" (gkTextValueChange)="commitDescription.set($event)"></textarea>
+              <span>{{ commitCopy.description }}</span>
+              <textarea id="commit-description" name="description" [attr.aria-label]="commitCopy.descriptionLabel" rows="3" [gkTextValue]="commitDescription()" (gkTextValueChange)="commitDescription.set($event)"></textarea>
             </label>
             @if (repo.commitTemplate !== null || repo.commitTemplateError) {
               @defer {
@@ -1457,13 +1457,13 @@
               }
             </div>
             <div class="commit-options">
-              <label class="commit-option"><input type="checkbox" name="pushAfter" aria-label="Push after committing" [checked]="pushAfterCommit()" (change)="pushAfterCommit.set($any($event.target).checked)" /> Push after commit</label>
-              <label class="commit-option"><input type="checkbox" name="amend" aria-label="Amend previous commit" [checked]="!operationState.rebaseSplit && amendPrevious()" (change)="toggleAmend($any($event.target).checked)" [disabled]="!repo.headOid || !!operationState.rebaseSplit" /> Amend previous</label>
-              <label class="commit-option" title="Override signing for this commit using Git's configured key and format"><input type="checkbox" name="signCommit" aria-label="Sign this commit" [checked]="signCommit()" (change)="signCommit.set($any($event.target).checked)" /> Sign commit</label>
-              <label class="commit-option" title="Bypass only Git's pre-commit and commit-msg hooks. Other hooks may still run; their side effects are not rolled back. Use only when intentional."><input type="checkbox" name="skipHooks" aria-label="Skip verification hooks" [checked]="skipGitHooks()" (change)="skipGitHooks.set($any($event.target).checked)" /> Skip hooks</label>
+              <label class="commit-option"><input type="checkbox" name="pushAfter" [attr.aria-label]="commitCopy.pushLabel" [checked]="pushAfterCommit()" (change)="pushAfterCommit.set($any($event.target).checked)" /> Push after commit</label>
+              <label class="commit-option"><input type="checkbox" name="amend" [attr.aria-label]="commitCopy.amendLabel" [checked]="!operationState.rebaseSplit && amendPrevious()" (change)="toggleAmend($any($event.target).checked)" [disabled]="!repo.headOid || !!operationState.rebaseSplit" /> Amend previous</label>
+              <label class="commit-option" title="Override signing for this commit using Git's configured key and format"><input type="checkbox" name="signCommit" [attr.aria-label]="commitCopy.signLabel" [checked]="signCommit()" (change)="signCommit.set($any($event.target).checked)" /> Sign commit</label>
+              <label class="commit-option" title="Bypass only Git's pre-commit and commit-msg hooks. Other hooks may still run; their side effects are not rolled back. Use only when intentional."><input type="checkbox" name="skipHooks" [attr.aria-label]="commitCopy.skipHooksLabel" [checked]="skipGitHooks()" (change)="skipGitHooks.set($any($event.target).checked)" /> Skip hooks</label>
             </div>
             @if (skipGitHooks()) {
-              <p class="commit-hook-warning" role="status" aria-live="polite" aria-atomic="true">This commit will bypass Git's pre-commit and commit-msg hooks only. Other hooks may still run; their side effects are not rolled back.</p>
+              <p class="commit-hook-warning" role="status" aria-live="polite" aria-atomic="true">{{ commitCopy.skipHooksWarning }}</p>
             }
             }
             </div>
@@ -1471,7 +1471,7 @@
             <p id="commit-readiness" class="commit-readiness" [class.ready]="commitReadiness.ready" aria-live="polite" aria-atomic="true"><gk-icon [name]="commitReadiness.icon" [size]="12" />{{ commitReadiness.message }}</p>
             <button class="primary" type="submit" aria-describedby="commit-readiness" [title]="commitReadiness.message" [disabled]="!commitReadiness.ready">
               <gk-icon name="git-commit" [size]="13" />
-              {{ commitFixup() ? 'Create fixup commit' : !operationState.rebaseSplit && amendPrevious() ? 'Amend previous commit' : !repo.status.staged && commitPolicy().allowEmpty ? 'Create commit without staged changes' : repo.status.staged ? 'Commit changes to ' + repo.status.staged + ' ' + (repo.status.staged === 1 ? 'file' : 'files') : 'Stage files to commit' }}{{ (!commitFixup() && (repo.status.staged || amendPrevious() || commitPolicy().allowEmpty)) ? commitPushButtonSuffix() : '' }}
+              {{ commitCopy.submit(!!commitFixup(), !operationState.rebaseSplit && amendPrevious(), repo.status.staged, commitPolicy().allowEmpty) }}{{ (!commitFixup() && (repo.status.staged || amendPrevious() || commitPolicy().allowEmpty)) ? commitPushButtonSuffix() : '' }}
             </button>
           </form>
           </div>
@@ -2122,17 +2122,16 @@
   @if (pendingFileAction(); as action) {
     @let currentReview = ownsFileActionReview(action);
     @let ignoreRuleOnly = action.kind === 'ignore' && action.untracked;
-    @let ignoreLabel = ignoreRuleOnly ? 'Add ignore rule' : 'Ignore and stop tracking';
     <div class="confirmation-backdrop" [class.over-recovery]="recoveryHistoryOpen() && savedDiscardConfirmation()" (click)="dismissFileConfirmation(true, action)">
       <section #fileConfirmationDialog class="confirmation-dialog" [class.discard-recovery-confirmation]="action.recovery"
         [class.choosing-discard-paths]="action.kind === 'discard-bulk' && blockedDiscardChoicePaths() !== null" role="alertdialog" aria-modal="true"
         [attr.aria-labelledby]="action.recovery || action.kind === 'discard' ? 'file-confirmation-operation file-confirmation-title' : 'file-confirmation-title'" (click)="$event.stopPropagation()" (keydown)="handleFileConfirmationKeydown($event)">
         <div class="confirmation-icon" [class.danger]="!ignoreRuleOnly && action.kind !== 'restore-commit' && action.kind !== 'stash-hunk'"><gk-icon [name]="action.kind === 'ignore' ? 'file' : action.kind === 'stash-hunk' ? 'archive' : action.kind === 'restore-commit' ? 'archive-restore' : 'trash'" [size]="19" /></div>
         <div class="confirmation-copy">
-          <span id="file-confirmation-operation">{{ action.kind === 'discard-bulk' ? 'Discard unstaged changes' : action.kind === 'recover-discard' ? (action.recovery?.restored ? 'Discard recovered changes again' : 'Recover discarded changes') : action.kind === 'forget-discard' ? 'Remove recovery capture' : action.kind === 'discard' ? 'Discard changes' : action.kind === 'discard-hunk' ? 'Discard hunk' : action.kind === 'discard-lines' ? 'Discard selected lines' : action.kind === 'stash-hunk' ? (action.stashSelections ? 'Review stash selection' : 'Stash hunk') : action.kind === 'restore-commit' ? 'Restore from commit' : ignoreLabel }}</span>
-          <h2 id="file-confirmation-title">{{ action.stashSelections ? 'Stash selected hunks' : action.kind === 'restore-commit' && (action.paths?.length ?? 0) > 1 ? (action.paths?.length ?? 0) + ' selected files' : action.path }}</h2>
+          <span id="file-confirmation-operation">{{ fileReviewCopy.action(action, false) }}</span>
+          <h2 id="file-confirmation-title">{{ fileReviewCopy.heading(action) }}</h2>
           @if (!currentReview) {
-            <p role="alert">The checkout, branch or HEAD changed. Cancel and open a fresh file review before continuing.</p>
+            <p role="alert">{{ fileReviewCopy.reviewStale }}</p>
           }
           @defer (on immediate) {
             <gk-file-confirmation-details [action]="action" [choicePaths]="blockedDiscardChoicePaths()"
@@ -2142,26 +2141,26 @@
               (selectAllChanged)="selectBlockedDiscardChoicePaths($event, action)"
               (selectShownRequested)="selectShownBlockedDiscardChoicePaths($event, action)" />
           } @loading {
-            <p role="status">Loading file action review…</p>
+            <p role="status">{{ fileReviewCopy.loadingReview }}</p>
           } @error {
-            <p role="alert">The file action review could not load. No changes were made. Restart the application to retry.</p>
+            <p role="alert">{{ fileReviewCopy.loadError }}</p>
           }
         </div>
         <footer>
-          <button type="button" data-file-dialog-cancel (click)="dismissFileConfirmation(true, action)">Cancel</button>
+          <button type="button" data-file-dialog-cancel (click)="dismissFileConfirmation(true, action)">{{ fileReviewCopy.cancel }}</button>
           @if (action.kind === 'discard-bulk' && blockedDiscardChoicePaths() !== null) {
-            <button type="button" (click)="returnToBlockedDiscardReview(action)" [disabled]="!currentReview || git.busy() || blockedDiscardChoiceLoading()">Back to blocked review</button>
+            <button type="button" (click)="returnToBlockedDiscardReview(action)" [disabled]="!currentReview || git.busy() || blockedDiscardChoiceLoading()">{{ fileReviewCopy.backToBlockedReview }}</button>
             <button class="confirm-action" type="button" [disabled]="!currentReview || git.busy() || blockedDiscardChoiceLoading() || !blockedDiscardChoiceSelectedPaths().length" (click)="previewBlockedDiscardChoice(action)">
-              {{ blockedDiscardChoiceLoading() ? 'Preparing preview…' : 'Preview selected files' }}
+              {{ blockedDiscardChoiceLoading() ? fileReviewCopy.preparingPreview : fileReviewCopy.previewSelected }}
             </button>
           } @else {
             @if (action.kind === 'discard-bulk' && (action.preview?.blockedPaths?.length ?? 0) > 0) {
               <button type="button" data-choose-root-files (click)="chooseEligibleFilesFromBlockedDiscard(action)"
                 [disabled]="!currentReview || git.busy() || blockedDiscardChoiceLoading() || fileConfirmationDetailsReady() !== action">
-                {{ blockedDiscardChoiceLoading() ? 'Refreshing file list…' : action.preview?.paths?.length ? 'Choose eligible files…' : 'Recheck eligibility' }}
+                {{ blockedDiscardChoiceLoading() ? fileReviewCopy.refreshingList : action.preview?.paths?.length ? fileReviewCopy.chooseEligible : fileReviewCopy.recheck }}
               </button>
             }
-            <button class="confirm-action" [class.danger]="!ignoreRuleOnly && action.kind !== 'restore-commit' && action.kind !== 'recover-discard' && action.kind !== 'stash-hunk'" type="button" [disabled]="!currentReview || git.busy() || fileConfirmationDetailsReady() !== action || (action.kind === 'discard-bulk' && (action.preview?.blockedPaths.length ?? 0) > 0)" (click)="confirmFileAction(action)">{{ action.kind === 'discard-bulk' ? 'Discard captured changes' : action.kind === 'recover-discard' ? (action.recovery?.restored ? 'Discard again' : 'Recover changes') : action.kind === 'forget-discard' ? 'Remove capture' : action.kind === 'discard' ? 'Discard changes' : action.kind === 'discard-hunk' ? 'Discard hunk' : action.kind === 'discard-lines' ? 'Discard selected lines' : action.kind === 'stash-hunk' ? 'Save to Stashes' : action.kind === 'restore-commit' ? 'Restore and stage ' + ((action.paths?.length ?? 1) === 1 ? 'file' : (action.paths?.length ?? 1) + ' files') : ignoreLabel }}</button>
+            <button class="confirm-action" [class.danger]="!ignoreRuleOnly && action.kind !== 'restore-commit' && action.kind !== 'recover-discard' && action.kind !== 'stash-hunk'" type="button" [disabled]="!currentReview || git.busy() || fileConfirmationDetailsReady() !== action || (action.kind === 'discard-bulk' && (action.preview?.blockedPaths.length ?? 0) > 0)" (click)="confirmFileAction(action)">{{ fileReviewCopy.action(action, true) }}</button>
           }
         </footer>
       </section>

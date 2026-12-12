@@ -1,3 +1,5 @@
+import type { ReviewTextPart } from '../inline-review-text.component';
+
 /** English source catalog for the lazy repository confirmation view. */
 export const REPOSITORY_REVIEW_MESSAGES = {
   cancel: 'Cancel',
@@ -38,6 +40,16 @@ export const REPOSITORY_REVIEW_MESSAGES = {
   multipleDestinationsWarning: 'Git pushes to each destination. A later failure can leave earlier destinations updated; inspect the results before retrying.',
   configurationWarning: 'Git configuration is re-checked before starting the push. A change requires a new review.',
   reviewingDestinations: 'Reviewing configured push destinations…',
+  checkout: (path: string): readonly ReviewTextPart[] => ['Checkout: ', { code: path }],
+  forcePushScope: (local: string, remote: string, branch: string, fetched: string): readonly ReviewTextPart[] => [
+    'Push local commit ', { code: local.slice(0, 12), title: local }, ' to ',
+    { strong: `${remote}/${branch}` }, ' only if it still points to the fetched commit ',
+    { code: fetched.slice(0, 12), title: fetched }, '.',
+  ],
+  forceWithLeaseHint: [
+    'Git uses a pinned ', { code: '--force-with-lease' },
+    '. If the remote changed after the fetch, the push is rejected even if a background fetch updates the local tracking ref.',
+  ] satisfies readonly ReviewTextPart[],
   forcePushWithLease: 'Force Push with Lease',
   publishLabel: (branch: string): string => `Publish ${branch}`,
   publishTitle: 'Publish branch',
