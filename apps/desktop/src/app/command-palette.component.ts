@@ -35,7 +35,6 @@ export class CommandPaletteComponent {
   readonly scope = input.required<CommandPaletteScope>();
   readonly visit = input.required<number>();
   readonly query = input.required<string>();
-  readonly shortcutKey = input.required<string>();
   readonly recent = input.required<readonly string[]>();
   readonly notice = input<{ readonly message: string; readonly hideActions: boolean; readonly error?: boolean } | null>(null);
   readonly commandActions = computed(() => this.notice()?.hideActions ? [] :

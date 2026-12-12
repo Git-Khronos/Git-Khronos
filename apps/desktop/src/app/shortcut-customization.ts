@@ -132,13 +132,16 @@ function install(compiled: CompiledShortcutOverrides, platform: ShortcutPlatform
 
 export function configuredShortcut(compiled: CompiledShortcutOverrides, event: ShortcutEvent,
   platform: ShortcutPlatform, scope: ShortcutScope, original: ShortcutId | undefined): ShortcutId | undefined {
+  // A physical default (for example the numbered workspace keys) can emit
+  // a different logical character with Shift on a non-US layout.
+  if (original && !Object.hasOwn(compiled.overrides, original)) return original;
   const key = scope === 'editing' ? null : customShortcutKey(event, platform);
   if (key && scope !== 'editing') {
     const replacement = compiled.indexes[scope].get(key)
       ?? (scope === 'terminal' ? undefined : compiled.indexes.workspace.get(key));
     if (replacement) return replacement;
   }
-  return original && !Object.hasOwn(compiled.overrides, original) ? original : undefined;
+  return undefined;
 }
 
 export function loadShortcutOverrides(raw: string): void {

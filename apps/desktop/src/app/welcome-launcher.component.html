@@ -19,7 +19,7 @@
     }
     <div class="hero-actions">
       <button #openRepositoryAction class="primary large welcome-open-action" type="button" title="Open a local repository ({{ openShortcut() }})" [attr.aria-keyshortcuts]="openAriaShortcut()" (click)="repositoryChosen.emit()">
-        <span class="welcome-action-icon"><gk-icon name="folder-git" [size]="18" /></span><span class="welcome-action-copy"><strong>Open repository</strong><small>Use an existing local working copy</small></span><kbd>{{ openShortcut() }}</kbd>
+        <span class="welcome-action-icon"><gk-icon name="folder-git" [size]="18" /></span><span class="welcome-action-copy"><strong>Open repository</strong><small>Use an existing local working copy</small></span><kbd>{{ openShortcut().replace('Shift','⇧').replaceAll('+',' ') }}</kbd>
       </button>
       <button class="secondary large" type="button" (click)="repositoryManagerOpened.emit('clone')"><span class="welcome-action-icon"><gk-icon name="copy" [size]="17" /></span><span class="welcome-action-copy"><strong>Clone repository</strong><small>Download from a remote URL</small></span></button>
       <button class="secondary large" type="button" (click)="repositoryManagerOpened.emit('init')"><span class="welcome-action-icon"><gk-icon name="plus" [size]="17" /></span><span class="welcome-action-copy"><strong>Initialize repository</strong><small>Create a repository in a folder</small></span></button>

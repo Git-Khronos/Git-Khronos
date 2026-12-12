@@ -43,6 +43,13 @@ describe('custom shortcuts', () => {
     expect(configuredShortcut(result.compiled, { ...event, key: 's' }, 'other', 'changes', 'stageAll')).toBeUndefined();
   });
 
+  it('does not shadow a fixed physical binding with a logical key on another layout', () => {
+    const result = compileShortcutOverrides({ palette: 'g' }, 'other');
+    if (!('compiled' in result)) throw new Error('Owned configuration must compile');
+    const event = { key: 'G', code: 'Digit1', ctrlKey: true, metaKey: false, altKey: false, shiftKey: true };
+    expect(configuredShortcut(result.compiled, event, 'other', 'workspace', 'workspace')).toBe('workspace');
+  });
+
   it('displays the effective chord but leaves untouched actions at their default', () => {
     const result = compileShortcutOverrides({ palette: 'g' }, 'apple');
     if (!('compiled' in result)) throw new Error('Owned configuration must compile');

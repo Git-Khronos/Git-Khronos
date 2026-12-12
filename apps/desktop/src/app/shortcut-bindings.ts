@@ -164,6 +164,7 @@ const remap = signal<{ resolve: RemappedShortcut; display: (id: ShortcutId, plat
 export function installShortcutRemap(resolve: RemappedShortcut, display: NonNullable<ReturnType<typeof remap>>['display']): void {
   remap.set({ resolve, display });
 }
+export const customShortcutChord = (id: ShortcutId, platform: ShortcutPlatform) => remap()?.display(id, platform);
 
 export function shortcutForEvent(event: ShortcutEvent, platform: ShortcutPlatform = 'other',
   scope: ShortcutScope = 'workspace'): ShortcutId | undefined {
@@ -197,7 +198,7 @@ export interface DisplayChord {
 }
 
 export function shortcutChords(id: ShortcutId, platform: ShortcutPlatform): DisplayChord[] {
-  const replacement = remap()?.display(id, platform);
+  const replacement = customShortcutChord(id, platform);
   if (replacement) return [replacement];
   const apple = platform === 'apple';
   const bindings = bindingsOn(id, platform);

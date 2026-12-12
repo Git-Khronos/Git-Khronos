@@ -15,7 +15,7 @@
           [placeholder]="scope() === 'files' ? 'Search files or enter an exact historical path' : scope() === 'branches' ? 'Search local and remote branches' : 'Search commands, repos, refs, and files'"
           autocomplete="off" [ngModel]="query()" (ngModelChange)="queryChanged.emit($event)"
           (keydown)="handleSearchKey($event)" />
-        @if (scope() !== 'branches') { <kbd>{{ scope() === 'files' ? shortcutKey() + ' Shift H' : shortcutKey() + ' P' }}</kbd> }
+        @if (scope() !== 'branches') { <kbd>{{ source().hint(scope() === 'files' ? 'fileHistory' : 'palette') }}</kbd> }
       </label>
       <button class="palette-close" type="button" aria-label="Close command palette"
         title="Close command palette (Esc)" (click)="closed.emit()"><gk-icon name="x" [size]="15" /></button>

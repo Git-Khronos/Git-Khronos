@@ -335,7 +335,7 @@ def customize_shortcuts(driver, fixtures, report):
 
     _chord(driver, '/')
     driver.activate_visible_by_key(shortcuts + ' button', 'Restore all defaults')
-    driver.wait(f'''return document.querySelector({launcher!r})?.getAttribute("aria-keyshortcuts") === "Control+P"''')
+    driver.wait(f'''return document.querySelector({launcher!r})?.getAttribute("aria-keyshortcuts") === "Control+P Meta+P"''')
     driver.key('\ue00c')
     _chord(driver, 'p')
     driver.wait(f'return !!document.querySelector({palette!r})')

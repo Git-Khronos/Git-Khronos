@@ -133,7 +133,7 @@ import type { CommitEditFieldChange, CommitEditFormView } from './commit-edit-fo
 import { InteractiveRebaseEditorComponent, type InteractiveRebaseState, type RebaseAction, type RebaseStepView } from './interactive-rebase-editor.component';
 import { HistoryReviewDialogComponent, type PendingHistoryAction } from './history-review-dialog.component';
 import { calculateVirtualWindow, type VirtualWindow } from './virtual-list';
-import { matchesShortcut, shortcutChords, shortcutForEvent, shortcutPlatform, type ShortcutId } from './shortcut-bindings';
+import { customShortcutChord, matchesShortcut, shortcutChords, shortcutForEvent, shortcutPlatform, type ShortcutId } from './shortcut-bindings';
 import {
   boundedGraphLaneOffset,
   buildGraphSegmentPath,
@@ -1064,8 +1064,16 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly shortcutPlatform = shortcutPlatform(
     typeof navigator === 'undefined' ? '' : navigator.platform,
   );
-  protected readonly hint = (id: ShortcutId) => shortcutChords(id, this.shortcutPlatform)[0].keys.join(' ');
-  protected readonly ariaShortcut = (id: ShortcutId) => this.hint(id).replace('Ctrl', 'Control').replace('⌘', 'Meta').replaceAll(' ', '+');
+  protected readonly hint = (id: ShortcutId, separator = ' ') => {
+    const chords = shortcutChords(id, this.shortcutPlatform);
+    return (id === 'redo' && this.shortcutPlatform === 'apple' ? chords[1] ?? chords[0] : chords[0]).keys.join(separator);
+  };
+  protected readonly ariaShortcut = (id: ShortcutId) => {
+    const custom = customShortcutChord(id, this.shortcutPlatform);
+    if (custom) return custom.keys.join('+').replace('Ctrl', 'Control').replace('⌘', 'Meta');
+    const keys = this.hint(id, '+').split('+').slice(1).join('+');
+    return 'Control+' + keys + ' Meta+' + keys;
+  };
   protected readonly primaryShortcutKey = this.shortcutPlatform === 'apple' ? '⌘' : 'Ctrl';
   protected readonly alternateShortcutKey = this.shortcutPlatform === 'apple' ? 'Option' : 'Alt';
   protected readonly favoriteShortcut = this.shortcutPlatform === 'apple' ? '⌘ Control' : 'Ctrl Alt';
