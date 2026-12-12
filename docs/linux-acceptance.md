@@ -6394,6 +6394,30 @@ local tag and unrelated remote refs stayed intact. No hosted remote was used.
 The baseline report, exact candidate archive, source/build receipts, and
 test logs are retained under `target/local-review/stale-remote-tags-43-Xe4cAC/`.
 
+## Custom application shortcuts
+
+For [#44](https://github.com/Git-Khronos/Git-Khronos/issues/44), open
+**Keyboard Shortcuts → Customize shortcuts**. Change an eligible command
+by recording an available Ctrl+Shift chord (Command+Shift on Apple
+platforms). Restore one default from the edit panel or all defaults
+from the footer. Focus navigation and the shortcut-reference entry
+stay fixed. The app checks its own overlapping contexts; it does not
+register or detect desktop-wide shortcuts.
+
+The extracted archive from `a8baddcf` (SHA-256
+`e7f6b09ed1cbdfaf4b96a5904f0032fd04465730a82cefeca62951cf472b4229`)
+passed all 93 `native-setup-keyboard` scenarios in WebKitGTK on private
+Xvfb. Native key input remapped Command Palette, refused a duplicate key,
+left the editor and checkout unchanged, then restored the default.
+Renderer coverage verifies persistence across reloads, reserved chords,
+effective accessibility labels and the default keyboard routes. Unit tests
+cover context overlap, preserving physical aliases and platform modifiers.
+
+The workspace startup closure measured 1,399,759 bytes against the unchanged
+1,400,000-byte limit. This is a bundle-size check, not a startup timing claim.
+The exact package, receipts and reports are under
+`target/local-review/custom-shortcuts-44-hvm3aE/`.
+
 ## Stale worktree move, remove and repair reviews
 
 For [#21](https://github.com/Git-Khronos/Git-Khronos/issues/21), the extracted

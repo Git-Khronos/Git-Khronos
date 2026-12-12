@@ -585,7 +585,7 @@ The capability matrix leaves shortcut configurability open; fixed defaults can c
 
 **Acceptance:** Allow remapping and restoring defaults, detect conflicting bindings by context, and retain editor text entry, browser defaults and keyboard-only navigation.
 
-**Evidence:** [git-feature-parity.md · U01](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L449) · **Dependencies:** [GK-B011](#gk-b011).
+**Evidence:** [Packaged custom application shortcut checks](linux-acceptance.md#custom-application-shortcuts) · **Dependencies:** [GK-B011](#gk-b011).
 
 ### GK-B043
 

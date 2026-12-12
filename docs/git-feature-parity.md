@@ -446,7 +446,7 @@ implemented in-app capability.
 
 | ID | Required behavior | Current assessment / evidence needed |
 | --- | --- | --- |
-| U01 | Provide keyboard-driven command discovery, configurable shortcuts and equivalent Git actions from appropriate contexts | Audit current palette/context menus; shortcut configurability needs discovery |
+| U01 | Provide keyboard-driven command discovery, configurable shortcuts and equivalent Git actions from appropriate contexts | The searchable reference supports application-local remaps, contextual conflict checks, and per-action/global reset. Focus navigation and existing Git protections remain. [Packaged Linux coverage](linux-acceptance.md#custom-application-shortcuts) verifies remap, refusal, and reset. Other platforms and wider palette/context-menu parity remain to audit |
 | U02 | Support documented drag/drop Git workflows with equivalent explicit previews and keyboard alternatives | Audit graph drag operations; enumerate any missing actions |
 | U03 | Preserve original identity while supporting themes, scaling, compact layouts, accessibility and large data | Audit all layouts and platforms; fallback-font layout and rapid rebase input fixes passed 1251 local renderer cases and 306 native scenario executions on package `05c1a4c1cd85`; remote verification remains pending |
 | U04 | Persist preferences/drafts/view state and restore context across restarts without replaying mutations | Partial: Linux editor draft recovery survives owned crash/relaunch, with inert review and explicit load/save/discard on the final package. Preferences, multiple workspaces and broader session restoration still require audit |
