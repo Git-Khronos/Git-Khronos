@@ -1910,7 +1910,49 @@ focus, and retry after the directory returned loaded the exact checkout
 without writes. An earlier WebDriver click did not open the overview on that
 display; pointer delivery was not verified there. The Wayland keyboard
 check was functional only, not a timing or presentation measurement.
-Original-protocol testing on owned WSLg is still needed before closing #5.
+
+#### Restore feedback: isolated WSLg regression check (#5)
+
+The failure notice implemented in `c9582576` was the only application
+change between the two tested revisions. Replaying the eight packaged
+private-Xvfb scenarios on that build confirmed the named progress
+pixels at **376–439 ms from launch** and **250–301 ms from GTK map**.
+In normal 20k / 100k restores the first sampled matches were 403 / 439
+ms from launch, 272 / 282 ms after map. Graph callbacks were at 657 / 743
+ms and file callbacks at 804 / 887 ms from launch. In the held keyboard
+cases, Enter to observed launcher focus was 70 ms at both sizes, before
+the reply was released. The failed restores showed a visible polite
+explanation and review action without graph or file controls. These
+are framebuffer samples and DOM observations, not WSLg presentation
+measurements. The separate [trusted selection checks](#marker-text-shadow-and-trusted-graph-feedback-4)
+exercise keyboard and pointer input on a later packaged build.
+
+The timing-only comparison on owned WSLg used those same two extracted
+archives (`942f5e73…` and `67d86a92…`), not the historical early-status
+baseline. It used the `71667af7` native harness, candidate first in
+15 balanced four-launch blocks, 30 cold restores per archive per size,
+1,000 dirty files, 1920 × 1187 CSS px at 1.3×, WebKitGTK 2.52.6, socket
+`239:12` versus live `40:44`. No deliberate hold, failure, profiling,
+input, pixel sampler or CSS override. Early status was **off in both**
+so this compares the feedback change, not the feature rollout.
+Independent replay checked all 60 launch receipts and both fixtures.
+
+| Commits | Graph callback p95 before → after | First-file callback p95 before → after |
+| --- | ---: | ---: |
+| 20k | 1,272 → 1,320 ms (+3.7%) | 1,617 → 1,633 ms (+0.9%) |
+| 100k | 1,485 → 1,424 ms (−4.1%) | 1,959 → 1,765 ms (−9.9%) |
+
+Both graph comparisons stayed inside the 5% regression limit. At 20k
+first-file p95 was **15 ms later** before rounding, while the candidate
+had earlier first-file medians in 8/15 blocks. At 100k it was earlier in
+11/15 blocks. The earlier sampled 100k slowdown did not repeat. This
+does not establish performance neutrality or a general speedup. Keep
+the failure feedback; neither this test nor the visible-state checks
+replace the separate 25% first-file rollout requirement in #3.
+
+Exact packages, source commits, receipts, runner, transfer checksum,
+reports and independent nearest-rank replay:
+`target/local-review/wslg-feedback-paired-JGiOlo/`.
 
 #### Timing the native system-info command
 
