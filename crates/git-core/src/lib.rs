@@ -3200,7 +3200,7 @@ fn commit_with_policy_inner(
         return Err(AppError::new(
             "commitCancellationUnavailable",
             "Only an ordinary commit can be canceled.",
-            Some("Review the current Git operation before committing.".into()),
+            Some("Review the current Git operation before committing."),
         ));
     }
     if let Some(split) = &operations.rebase_split

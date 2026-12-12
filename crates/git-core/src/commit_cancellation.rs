@@ -100,7 +100,9 @@ pub fn commit_with_cancellation(
         Err(AppError::new(
             "commitCancellationUncertain",
             "Git stopped, but the commit state needs review: HEAD changed, the index is locked, or the checkout could not be verified.",
-            Some("Inspect the current commit and staged changes before retrying. Your draft was kept.".into()),
+            Some(
+                "Inspect the current commit and staged changes before retrying. Your draft was kept.",
+            ),
         ))
     })
 }

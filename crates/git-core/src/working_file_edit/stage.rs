@@ -46,7 +46,7 @@ pub(super) fn verify_index_review(
         return Err(AppError::new(
             "workingFileStageReviewChanged",
             "The selected file's index entry changed. No staging was published.",
-            Some("Retain any unsaved draft and reload the editor before staging again.".into()),
+            Some("Retain any unsaved draft and reload the editor before staging again."),
         ));
     }
     Ok(())
@@ -172,7 +172,7 @@ pub(super) fn stage(
         AppError::new(
             "workingFileStageUnconfirmed",
             format!("Could not confirm index publication: {error}"),
-            Some("Inspect the index before staging again.".into()),
+            Some("Inspect the index before staging again."),
         )
     })?;
     let mut next = edit.clone();

@@ -16,8 +16,19 @@ import { jammyCiBuildRecipe } from './jammy-ci-build-recipe.mjs';
 
 const repositoryRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 
+async function preparePackageIdentityFixture(root) {
+  await mkdir(join(root, 'tools'));
+  await copyFile(join(repositoryRoot, 'tools/desktop-ci-package-identity.sh'), join(root, 'tools/desktop-ci-package-identity.sh'));
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  git('-c', 'user.name=Owned Fixture', '-c', 'user.email=fixture@example.test',
+    '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-qm', 'Producer fixture');
+  return git('rev-parse', 'HEAD');
+}
+
 function expectJammyContainer(job) {
-  const image = job.match(/^    runs-on: ubuntu-24\.04\n    container:\n(?:      #[^\n]*\n)*      image: (buildpack-deps:jammy-curl@sha256:[a-f0-9]{64})[ \t]*$/m)?.[1];
+  assert.match(job, /^    runs-on: ubuntu-24\.04[ \t]*$/m);
+  const image = job.match(/^    container:\n(?:      #[^\n]*\n)*      image: (buildpack-deps:jammy-curl@sha256:[a-f0-9]{64})[ \t]*$/m)?.[1];
   assert.ok(image, 'use a digest-pinned Jammy container with CA certificates already installed');
   assert.match(job, /test "\$ID:\$VERSION_ID:\$\(dpkg --print-architecture\)" = ubuntu:22\.04:amd64/);
   assert.match(job, /test -s \/etc\/ssl\/certs\/ca-certificates\.crt\n[^\n]*signed-by=\/usr\/share\/keyrings\/ubuntu-archive-keyring\.gpg\] https:\/\/azure\.archive\.ubuntu\.com\/ubuntu\/[\s\S]*?apt-get -o APT::Update::Error-Mode=any update/);
@@ -338,7 +349,8 @@ test('packaged CI gates the native lanes on one verified archive and not on each
   assert.doesNotMatch(producer, /actions\/setup-python/);
   assert.match(native, /install -d -o "\$GIT_KHRONOS_CI_NATIVE_USER" -g "\$GIT_KHRONOS_CI_NATIVE_USER" test-results\/native/);
   assert.match(native, /persist-credentials: false/);
-  assert.match(producer, /node tools\/check-linux-abi\.mjs[\s\S]*?sha256sum --check SHA256SUMS\)[\s\S]*?name: ubuntu-package\n\s+path: ubuntu-package\/\*/);
+  assert.match(producer, /package-sha256: \$\{\{ steps\.seal-package\.outputs\.package-sha256 \}\}/);
+  assert.match(producer, /node tools\/check-linux-abi\.mjs[\s\S]*?bash tools\/desktop-ci-package-identity\.sh seal ubuntu-package "\$GITHUB_SHA" "\$GITHUB_OUTPUT"[\s\S]*?name: ubuntu-package\n\s+path: ubuntu-package\/\*/);
   assert.doesNotMatch(tool, /^\s*needs:/m);
   assert.match(tool, /setup\.sh --fetch "\$RUNNER_TEMP\/jammy-ci-lfs"/);
   assert.match(tool, /name: jammy-ci-lfs\n\s+path: \$\{\{ runner\.temp \}\}\/jammy-ci-lfs\/\*\.tar\.gz/);
@@ -397,11 +409,13 @@ test('packaged CI gates the native lanes on one verified archive and not on each
   }
   assert.match(native, /if \[\[ "\$BUILD_RESULT" != success \]\]; then[\s\S]*?exit 1/);
   assert.match(installed, /needs: \[packaged-build, jammy-webdriver\]\n[\s\S]*?artifact-name: ubuntu-package/);
+  assert.match(installed, /package-sha256: \$\{\{ needs\.packaged-build\.outputs\.package-sha256 \}\}/);
   assert.match(installed, /shared-webdriver-artifact: \$\{\{ needs\.jammy-webdriver\.result == 'success' && 'jammy-ci-webdriver' \|\| '' \}\}/);
   assert.match(native, /uses: actions\/download-artifact@v7\n\s+with:\n\s+name: ubuntu-package\n\s+path: ubuntu-package/);
-  const check = native.match(/id: verify-native-package\n\s+run: \|\n([\s\S]*?)(?=      - name:)/)?.[1].replace(/^          /gm, '');
+  const check = native.match(/id: verify-native-package\n\s+env:\n\s+PRODUCER_SHA256: \$\{\{ needs\.packaged-build\.outputs\.package-sha256 \}\}\n\s+run: \|\n([\s\S]*?)(?=      - name:)/)?.[1].replace(/^          /gm, '');
   assert.ok(check);
-  assert.match(native, /if: \$\{\{ !cancelled\(\) && steps\.verify-native-package\.outcome == 'success' \}\}[\s\S]*?name: packaged-native-[^\n]+\n\s+path: test-results\/native\/\n/);
+  assert.match(native, /id: stage-native-diagnostics\n\s+if: \$\{\{ !cancelled\(\) && steps\.verify-native-package\.outcome == 'success' \}\}\n\s+run: python3 tools\/stage-native-ci-diagnostics\.py test-results\/native test-results\/native-ci-upload/);
+  assert.match(native, /if: \$\{\{ !cancelled\(\) && steps\.stage-native-diagnostics\.outcome == 'success' \}\}[\s\S]*?name: packaged-native-[^\n]+\n\s+path: test-results\/native-ci-upload\/\n/);
   const rendererRunner = await readFile(join(repositoryRoot, 'tools/run-ci-renderer-shard.sh'), 'utf8');
   const benchmark = await readFile(join(repositoryRoot, '.github/workflows/renderer-benchmark.yml'), 'utf8');
   assert.match(ci, /run: bash tools\/run-ci-renderer-shard\.sh/);
@@ -423,6 +437,7 @@ test('packaged CI gates the native lanes on one verified archive and not on each
 
   const root = await mkdtemp(join(tmpdir(), 'gk-ci-archive-handoff-'));
   t.after(() => rm(root, { recursive: true, force: true }));
+  const commit = await preparePackageIdentityFixture(root);
   const artifact = join(root, 'ubuntu-package');
   await mkdir(artifact);
   const archiveName = 'Git-Khronos_0.1.6_amd64.deb';
@@ -431,9 +446,12 @@ test('packaged CI gates the native lanes on one verified archive and not on each
   const bytes = 'verified fixture bytes';
   await writeFile(archive, bytes);
   const checksum = createHash('sha256').update(bytes).digest('hex');
-  await writeFile(join(artifact, 'SHA256SUMS'), `${checksum}  ${archiveName}\n`);
+  const seal = execFileSync('bash', ['tools/desktop-ci-package-identity.sh', 'seal', 'ubuntu-package', commit, 'producer-output'],
+    { cwd: root, encoding: 'utf8' });
+  assert.match(seal, /Desktop CI package identity:/);
+  assert.equal(await readFile(join(root, 'producer-output'), 'utf8'), `package-sha256=${checksum}\n`);
   const run = () => spawnSync('bash', ['-c', check], {
-    cwd: root, env: { ...process.env, GITHUB_ENV: githubEnv }, encoding: 'utf8',
+    cwd: root, env: { ...process.env, GITHUB_ENV: githubEnv, GITHUB_SHA: commit, PRODUCER_SHA256: checksum }, encoding: 'utf8',
   });
   const valid = run();
   assert.equal(valid.status, 0, valid.stderr);
@@ -986,33 +1004,59 @@ test('hosted release signing is opt-in, isolated, and cannot fall back after fai
   }
 });
 
-test('installed CI pins native runs to the Debian entry of a verified multi-asset manifest', async t => {
-  const workflow = await readFile(new URL('../.github/workflows/linux-package-acceptance.yml', import.meta.url), 'utf8');
-  const blocks = [...workflow.matchAll(/- name: Verify the build job's exact artifact checksums\n\s+working-directory: ubuntu-package\n\s+shell: bash\n\s+run: \|\n([\s\S]*?)(?=      - name:|      - uses:)/g)];
+test('installed CI pins producer archives and separately verifies publisher manifests', async t => {
+  const workflow = (await readFile(new URL('../.github/workflows/linux-package-acceptance.yml', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
+  const blocks = [...workflow.matchAll(/^      - name: Verify the build job's exact artifact checksums\n((?:^ {8}.*\n)+)/gm)];
   assert.equal(blocks.length, 2);
-  assert.equal(blocks[0][1], blocks[1][1]);
+  const [ubuntu, debian] = blocks.map(match => match[1].replace(/^[ \t]*#[^\n]*\n/gm, ''));
+  assert.equal(ubuntu, debian);
+  assert.match(blocks[0][1], /PRODUCER_SHA256: \$\{\{ inputs\.package-sha256 \}\}/);
+  assert.match(blocks[0][1], /EXPECTED_COMMIT: \$\{\{ inputs\.ref \}\}/);
+  assert.match(blocks[0][1], /PUBLISHER_ARCHIVE: \$\{\{ inputs\.expect-update-trust \}\}/);
+  const script = blocks[0][1].split('        run: |\n')[1]?.replace(/^          /gm, '');
+  assert.ok(script, 'Missing the installed-package verification script');
   for (const line of workflow.split('\n').filter(line => /tools\/run-native-suites\.sh|--installed --package/.test(line))) {
     assert.match(line, /--expect-package-sha256 "\$(PACKAGE_SHA256|4)"/);
   }
   const root = await mkdtemp(join(tmpdir(), 'gk-installed-archive-handoff-'));
   t.after(() => rm(root, { recursive: true, force: true }));
+  const artifact = join(root, 'ubuntu-package');
+  await mkdir(artifact);
+  const commit = await preparePackageIdentityFixture(root);
   const name = 'Git-Khronos_0.1.6_amd64.deb';
   const digest = createHash('sha256').update('owned Debian package').digest('hex');
   const other = createHash('sha256').update('owned SBOM').digest('hex');
-  await writeFile(join(root, name), 'owned Debian package');
-  await writeFile(join(root, 'package.cdx.json'), 'owned SBOM');
+  await writeFile(join(artifact, name), 'owned Debian package');
+  await writeFile(join(artifact, 'package.cdx.json'), 'owned SBOM');
+  await writeFile(join(artifact, 'SOURCE_COMMIT'), `${commit}\n`);
   const envFile = join(root, 'github-env');
-  const run = () => spawnSync('bash', ['-c', blocks[0][1]], {
-    cwd: root, env: { ...process.env, GITHUB_ENV: envFile }, encoding: 'utf8',
+  const run = (publisher, producerSha256) => spawnSync('bash', ['-c', script], {
+    cwd: root, encoding: 'utf8',
+    env: { ...process.env, GITHUB_ENV: envFile, EXPECTED_COMMIT: commit,
+      PUBLISHER_ARCHIVE: publisher, PRODUCER_SHA256: producerSha256 },
   });
-  const manifest = join(root, 'SHA256SUMS');
+  const expectedEnv = `PACKAGE=${join(artifact, name)}\nPACKAGE_SHA256=${digest}\n`;
+  const manifest = join(artifact, 'SHA256SUMS');
+  await writeFile(manifest, `${digest}  ${name}\n`);
+  for (const publisher of ['false', 'true']) {
+    const result = run(publisher, digest);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(await readFile(envFile, 'utf8'), expectedEnv);
+    await unlink(envFile);
+  }
+  for (const [publisher, producer] of [['false', ''], ['false', other], ['true', other]]) {
+    const result = run(publisher, producer);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /producer job/);
+    await assert.rejects(readFile(envFile), { code: 'ENOENT' });
+  }
   await writeFile(manifest, `${other}  package.cdx.json\n${digest}  ${name}\n`);
-  const valid = run();
+  const valid = run('true', '');
   assert.equal(valid.status, 0, valid.stderr);
-  assert.equal(await readFile(envFile, 'utf8'), `PACKAGE=${join(root, name)}\nPACKAGE_SHA256=${digest}\n`);
+  assert.equal(await readFile(envFile, 'utf8'), expectedEnv);
   await unlink(envFile);
   await writeFile(manifest, `${other}  package.cdx.json\n`);
-  assert.notEqual(run().status, 0);
+  assert.notEqual(run('true', '').status, 0);
   await assert.rejects(readFile(envFile), { code: 'ENOENT' });
 });
 
