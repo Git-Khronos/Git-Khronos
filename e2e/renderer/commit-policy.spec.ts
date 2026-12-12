@@ -60,6 +60,36 @@ async function setup(page: Page, staged: number): Promise<void> {
 const compoundCommands = (page: Page) => page.evaluate(() =>
   (window as any).__commitPolicy.calls.filter((call: { command: string }) => ['stage_all', 'commit_changes'].includes(call.command)));
 
+test('reload restores message and added co-authors but not one-shot commit consent', async ({ page }) => {
+  await setup(page, 1);
+  const summary = page.getByLabel('Commit summary', { exact: true });
+  const description = page.getByLabel('Commit description', { exact: true });
+  await summary.fill('Draft with a collaborator');
+  await description.fill('First paragraph\n\nSecond paragraph');
+  await page.getByRole('button', { name: 'Add co-author', exact: true }).click();
+  await page.locator('input[name=coAuthorName]').fill('Owned Collaborator');
+  await page.locator('input[name=coAuthorEmail]').fill('owned@example.test');
+  await page.locator('.manual-coauthor button').click();
+  await page.getByLabel('Push after committing').check();
+  await page.getByLabel('Amend previous commit').check();
+  await page.reload();
+  await expect(summary).toHaveValue('Draft with a collaborator');
+  await expect(description).toHaveValue('First paragraph\n\nSecond paragraph');
+  await expect(page.getByRole('button', { name: 'Remove co-author Owned Collaborator' })).toBeVisible();
+  await expect(page.getByLabel('Push after committing')).not.toBeChecked();
+  await expect(page.getByLabel('Amend previous commit')).not.toBeChecked();
+});
+
+test('a successfully submitted message does not reappear after reload', async ({ page }) => {
+  await setup(page, 1);
+  const summary = page.getByLabel('Commit summary', { exact: true });
+  await summary.fill('Already committed, do not restore');
+  await page.locator('.commit-form button[type=submit]').click();
+  await expect(summary).toHaveValue('');
+  await page.reload();
+  await expect(summary).toHaveValue('');
+});
+
 for (const outcome of ['early', 'uncertain'] as const) {
   test(`canceling an ordinary commit (${outcome}) retains the draft and never submits a retry`, async ({ page }) => {
     await setup(page, 1);

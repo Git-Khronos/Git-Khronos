@@ -323,10 +323,11 @@ test('occupied branch requires explicit navigation and sends no checkout command
   ]);
   expect(calls.findIndex((entry: any) => entry.command === 'refresh_repository'))
     .toBeLessThan(calls.findIndex((entry: any) => entry.command === 'open_repository'));
-  expect(await page.evaluate(() => {
+  expect(await page.evaluate(sourcePath => {
     const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
-    return app.commitDrafts.get((window as any).__checkoutWorktree.sourceId)?.summary;
-  })).toBe('Keep my source draft');
+    const key = 'git-khronos.commit-draft.v1:' + JSON.stringify([app.git.activeWorkspaceId(), sourcePath]);
+    return JSON.parse(localStorage.getItem(key) ?? 'null')?.summary;
+  }, fixture.sourcePath)).toBe('Keep my source draft');
 });
 
 test('available local branches still use one ordinary native checkout', async ({ page }) => {

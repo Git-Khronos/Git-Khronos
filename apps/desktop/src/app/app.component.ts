@@ -104,6 +104,8 @@ import { StashOptionsDialogComponent, type StashDialogRequest } from './stash-op
 import { HistorySearchComponent, type HistorySearchOpenOptions } from './history-search.component';
 import { restoreHistorySearchFocus } from './history-search-focus';
 import { captureDestructiveReviewFocus, restoreDestructiveReviewFocus, type DestructiveReviewFocus } from './destructive-review-focus';
+import { commitDraftKey, commitDraftWorkspacePrefix, loadCommitDraftText, persistCommitDraftText,
+  removeWorkspaceCommitDraftText, type CommitDraftText } from './commit-draft-storage';
 import type { HistorySearchService } from './history-search.service';
 import { FetchOptionsDialogComponent, type FetchDialogRequest } from './fetch-options-dialog.component';
 import { PreferencesDialogComponent } from './preferences-dialog.component';
@@ -2438,7 +2440,12 @@ export class AppComponent implements OnInit, OnDestroy {
   private referenceOpenSnapshot: Record<ReferenceSection, boolean> | null = null;
   private readonly commitDrafts = new Map<string, CommitDraft>();
   private readonly commitCoAuthorInputs = new Map<string, { name: string; email: string }>();
-  private draftRepositoryId: string | null = null;
+  private readonly visibleCommitDraftKey = signal<string | null>(null);
+  private readonly visibleCommitDraftText = computed<CommitDraftText>(() => ({
+    summary: this.commitMessage(), description: this.commitDescription(), coAuthors: this.coAuthors(),
+  }));
+  private lastCommitDraftText: CommitDraftText | null = null;
+  private readonly commitDraftPersistence = effect(() => this.flushCommitDraftText());
   private commitListElement: HTMLElement | null = null;
   private commitListResizeObserver: ResizeObserver | null = null;
   private readonly graphHeaderSyncEffect = effect(() => {
@@ -4525,6 +4532,7 @@ export class AppComponent implements OnInit, OnDestroy {
     const initialization = this.git.initialize();
     if (this.git.restoringStartupRepository()) this.loadGraphViewport(true);
     await initialization;
+    this.restoreCommitDraft();
     if (!this.git.browserPreview()) {
       try {
         this.repositoryChangeUnlisten = await events.repositoryChanged.listen(({ payload }) => {
@@ -4534,7 +4542,6 @@ export class AppComponent implements OnInit, OnDestroy {
         // Periodic status refresh and focus refresh remain available as fallbacks.
       }
     }
-    this.restoreCommitDraft();
     this.loadGraphPreferences();
     if (!GIT_KHRONOS_BROWSER_PREVIEW_FIXTURES) {
       return;
@@ -8212,7 +8219,8 @@ export class AppComponent implements OnInit, OnDestroy {
     const submission = this.commitSubmission();
     const isFixup = this.commitFixup() !== null;
     const tab = this.commitTabLease();
-    const savedAtSubmit = this.commitDrafts.get(repository.id);
+    const key = this.visibleCommitDraftKey();
+    const savedAtSubmit = key ? this.commitDrafts.get(key) : undefined;
     const { message, pushAfter, options } = submission;
     const pushTarget = pushAfter && this.branchPushPlan() ? this.commitPushTarget() : null;
     const committed = await this.git.commit(isFixup ? '' : message, {
@@ -8224,17 +8232,21 @@ export class AppComponent implements OnInit, OnDestroy {
 
     // A successful commit only consumes its own draft, even if the user
     // already saved a new draft by switching to another checkout.
-    const saved = this.commitDrafts.get(repository.id);
-    if (!isFixup && (saved === savedAtSubmit || saved?.submission === submission)) {
-      this.commitDrafts.delete(repository.id);
-    }
     const current = this.git.repository();
     const ownsTab = current?.id === repository.id && current.path === repository.path && this.commitTabLease() === tab;
-    if (ownsTab && this.commitSubmission() === submission) {
+    const ownsSubmission = ownsTab && this.commitSubmission() === submission;
+    const saved = key ? this.commitDrafts.get(key) : undefined;
+    if (!isFixup && key && (saved === savedAtSubmit || saved?.submission === submission)
+      && (this.visibleCommitDraftKey() !== key || ownsSubmission)) {
+      this.commitDrafts.delete(key);
+      persistCommitDraftText(key, null);
+    }
+    if (ownsSubmission) {
       // The manual fields aren't trailers until Add is used. Keep that
       // separate draft without retaining a message that was already committed.
       this.resetCommitForm(true);
       this.applyCommitTemplate();
+      this.lastCommitDraftText = this.visibleCommitDraftText();
     }
     if (pushTarget !== null) {
       if (!ownsTab || current.status.branch !== repository.status.branch) {
@@ -8375,14 +8387,25 @@ export class AppComponent implements OnInit, OnDestroy {
     await this.commit();
   }
 
+  @HostListener('window:pagehide')
+  protected flushCommitDraftText(): void {
+    const key = this.visibleCommitDraftKey();
+    if (!key) return;
+    const text = this.visibleCommitDraftText();
+    if (text === this.lastCommitDraftText) return;
+    this.lastCommitDraftText = text;
+    persistCommitDraftText(key, text);
+  }
+
   protected saveCommitDraft(): void {
-    const repositoryId = this.draftRepositoryId ?? this.git.activeRepositoryId();
-    if (!repositoryId) return;
+    const key = this.visibleCommitDraftKey();
+    if (!key) return;
+    this.flushCommitDraftText();
     const name = this.coAuthorName();
     const email = this.coAuthorEmail();
-    if (name || email) this.commitCoAuthorInputs.set(repositoryId, { name, email });
-    else this.commitCoAuthorInputs.delete(repositoryId);
-    this.commitDrafts.set(repositoryId, {
+    if (name || email) this.commitCoAuthorInputs.set(key, { name, email });
+    else this.commitCoAuthorInputs.delete(key);
+    this.commitDrafts.set(key, {
       submission: this.commitSubmission(),
       summary: this.commitMessage(),
       description: this.commitDescription(),
@@ -8395,35 +8418,43 @@ export class AppComponent implements OnInit, OnDestroy {
     });
   }
 
-  private restoreCommitDraft(discardedRepositoryId?: string): void {
-    const repositoryId = this.git.activeRepositoryId();
-    if (this.draftRepositoryId && this.draftRepositoryId !== discardedRepositoryId) {
-      if (this.draftRepositoryId === repositoryId) return;
+  private restoreCommitDraft(discardedKey?: string): void {
+    const workspaceId = this.git.activeWorkspaceId();
+    const repository = this.git.repository();
+    const key = workspaceId && repository ? commitDraftKey(workspaceId, repository.path) : null;
+    const previous = this.visibleCommitDraftKey();
+    if (previous && previous !== discardedKey) {
+      if (previous === key) return;
       // Opening a checkout can leave the outgoing form editable while native
       // work is pending. Save the live fields at handoff, not just at dispatch.
       this.saveCommitDraft();
     }
-    this.draftRepositoryId = repositoryId;
+    this.visibleCommitDraftKey.set(key);
     this.resetCommitForm();
-    if (!repositoryId) return;
-    const coAuthorInput = this.commitCoAuthorInputs.get(repositoryId);
+    if (!key) return;
+    const coAuthorInput = this.commitCoAuthorInputs.get(key);
     if (coAuthorInput) {
       this.coAuthorName.set(coAuthorInput.name);
       this.coAuthorEmail.set(coAuthorInput.email);
     }
-    const draft = this.commitDrafts.get(repositoryId);
-    if (!draft) {
+    const draft = this.commitDrafts.get(key);
+    const text = draft ?? loadCommitDraftText(key);
+    if (text) {
+      this.commitMessage.set(text.summary);
+      this.commitDescription.set(text.description);
+      this.coAuthors.set(text.coAuthors.map((author) => ({ ...author })));
+    } else {
       this.applyCommitTemplate();
-      return;
     }
-    this.commitMessage.set(draft.summary);
-    this.commitDescription.set(draft.description);
-    this.coAuthors.set(draft.coAuthors.map((author) => ({ ...author })));
-    this.amendPrevious.set(draft.amend);
-    this.skipGitHooks.set(draft.skipHooks);
-    this.signCommit.set(draft.sign);
-    this.pushAfterCommit.set(draft.pushAfter);
-    this.commitPolicy.set(draft.policy);
+    if (draft) {
+      this.amendPrevious.set(draft.amend);
+      this.skipGitHooks.set(draft.skipHooks);
+      this.signCommit.set(draft.sign);
+      this.pushAfterCommit.set(draft.pushAfter);
+      this.commitPolicy.set(draft.policy);
+    }
+    // Hydration or an automatic template is not an edit to device storage.
+    this.lastCommitDraftText = this.visibleCommitDraftText();
   }
 
   private resetCommitForm(keepManualCoAuthor = false): void {
@@ -11726,8 +11757,14 @@ export class AppComponent implements OnInit, OnDestroy {
   protected closeRepository(repoId: string): void {
     const wasActive = repoId === this.git.activeRepositoryId();
     const terminalWasOpen = this.terminalOpen();
-    this.commitDrafts.delete(repoId);
-    this.commitCoAuthorInputs.delete(repoId);
+    const workspaceId = this.git.activeWorkspaceId();
+    const repository = this.git.repositories().find(item => item.id === repoId);
+    const key = workspaceId && repository ? commitDraftKey(workspaceId, repository.path) : undefined;
+    if (key) {
+      this.commitDrafts.delete(key);
+      this.commitCoAuthorInputs.delete(key);
+      persistCommitDraftText(key, null);
+    }
     this.terminalRepositoryIds.update((ids) => ids.filter((id) => id !== repoId));
     this.git.closeRepository(repoId);
     if (terminalWasOpen) {
@@ -11741,7 +11778,7 @@ export class AppComponent implements OnInit, OnDestroy {
       this.terminalRepositoryId.set(null);
     }
     if (wasActive) {
-      this.restoreCommitDraft(repoId);
+      this.restoreCommitDraft(key);
       this.selectWip();
       this.loadGraphPreferences();
     }
@@ -12206,8 +12243,13 @@ export class AppComponent implements OnInit, OnDestroy {
     if (!workspace) return;
     this.saveCommitDraft();
     if (!await this.git.deleteWorkspace(workspace.id)) return;
+    const prefix = commitDraftWorkspacePrefix(workspace.id);
+    const outgoing = this.visibleCommitDraftKey();
+    for (const key of this.commitDrafts.keys()) if (key.startsWith(prefix)) this.commitDrafts.delete(key);
+    for (const key of this.commitCoAuthorInputs.keys()) if (key.startsWith(prefix)) this.commitCoAuthorInputs.delete(key);
+    removeWorkspaceCommitDraftText(workspace.id);
     this.closeWorkspaceDelete();
-    this.restoreCommitDraft();
+    this.restoreCommitDraft(outgoing?.startsWith(prefix) ? outgoing : undefined);
     if (this.git.repository()) {
       this.syncOpenTerminalToActiveRepository();
       this.selectWip();

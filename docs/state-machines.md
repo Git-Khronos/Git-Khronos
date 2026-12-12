@@ -1265,6 +1265,15 @@ tab's draft. An optional push uses
 the original consent only while the same tab, checkout, and branch remain
 active; otherwise the user must review and push explicitly.
 
+Draft text is stored on the device under a stable workspace ID and native
+checkout path. After restart the renderer hydrates only the summary, body,
+and added co-authors; command options, including amend, hooks, and push,
+remain in-session state and must be reviewed again. An automatic commit
+template is not a storage edit. Closing a tab or deleting a workspace
+removes its draft; committing consumes only the submitted draft, not edits
+made after dispatch. Restoration does not stage, commit, push, or write
+checkout configuration.
+
 ### Detached checkout review
 
 Current checkout labels use the native status branch and HEAD OID, not the
