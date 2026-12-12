@@ -3157,3 +3157,53 @@ click stopwatch without resolving the common delivery gap. Do not
 delay input or attribute the gap to a particular transition. No
 production change or WSLg qualification. Protocol, preflights, archive,
 reports and replay: `target/local-review/recap-settled-31-2s3mhj/`.
+
+##### History content opacity transitions
+
+A separate #31 diagnostic removed only opacity from the transition
+properties of graph row content. It kept the filter transition, row
+background transitions, actual opacity values and branch highlighting.
+Both conditions proceeded immediately at the verified hover checkpoint.
+The same traced package and private Xvfb protocol used ABBA/BAAB,
+24 measured visits per condition per profile, excluding warmups.
+
+In two untimed preflights (12 visits), all 26 rendered rows matched in
+settled classes, geometry, colors, opacity, filters and hit tests over
+three states: selected commit under the pointer, pointer moved to Changes,
+then Changes selected. The four dimmed commits kept branch column,
+graph, subject and author opacity of .62, .38, .72 and .86 respectively;
+all returned to 1 after leaving the row. This checks settled properties
+and center hit tests, not visual equivalence during the transition.
+
+Computed transition properties matched on all 130 content elements
+before and after each return. At the checkpoint every control had
+16 opacity transitions and every override had none. All 96 visits
+kept 25 background transitions and had unique request joins and exact
+totals. The unchanged-porcelain staged and unstaged controls passed.
+Milliseconds, normal → override; labels measured at a frame callback.
+
+| Edits | Event start → processing start median | Click capture → labels median / p95 | Submission → reaction median | Checkpoint → labels median |
+| --- | ---: | ---: | ---: | ---: |
+| 8 | 35.5 → 34 | 77.5 / 121 → 72.5 / 166 | 46.1 → 41.8 | 146.5 → 137.5 |
+| 128 | 36.5 → 34 | 85 / 130 → 86 / 109 | 35.5 → 35.7 | 151 → 151.5 |
+
+The 8-edit click median decreased in both launches, but its pooled
+p95 rose. At 128 edits the median rose in one launch and fell in the
+other. The independent task marker still ran within 2 ms of the fetch
+reaction on every visit. No consistent improvement on this shared host;
+no production change. Retained archive, preflights, timing reports,
+protocol and replay: `target/local-review/recap-opacity-31-SPXZuR/`.
+
+##### Graph settings hit testing after the divider fix
+
+The separate overlap fix (`9312b8c0`) was checked on the unmodified
+[hosted Jammy archive](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49013591261/job/150758504879)
+from `b8c243f8`, SHA-256
+`cd6b35587e2b07f227e6a85207764db2a9e6c9263e15eeddcac74cfd6228d420`.
+With no style overrides, all 15 menu points hit the dialog in both
+the 8- and 128-edit private Xvfb fixtures. A trusted click on the
+Horizontal Scrolling control at the divider (x=1277 CSS pixels) toggled
+the setting. Escape dismissed the dialog and restored the divider hit
+target at the same point. This was packaged WebKitGTK behavior, not a
+timing run or a compositor test. Archive, producer identity, harness
+and reports: `target/local-review/menu-overlay-1OY1EQ/`.
