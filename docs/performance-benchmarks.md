@@ -114,6 +114,49 @@ pnpm nx run desktop:native-large-history-search-cancellation -- \
   --package "$archive" --expect-package-sha256 "$sha256"
 ```
 
+### Stage and unstage across paged Changed Files
+
+The exact Debian archive from `d090f0e3` (SHA-256
+`aace8d2f066148ded21c31fd12008b0d997520caf5868c9a7b7c8229ee84948c`)
+ran in two private Xvfb (1920×1080) sessions on WSL2. Each session
+repeated each action six times on an owned checkout with 2,003 tracked
+edits (1,002 staged, 1,001 unstaged at setup). For single-file actions,
+trusted **Show more** clicks admitted all native status pages before
+timing either **Home** or **End** of the virtual list. No filter reduced
+the list to one row. The harness hit-tested each exact Stage or Unstage
+control before its trusted click.
+
+The bulk controls act directly, without a confirmation dialog. Before
+activating each one, the harness reviewed the exact section counts and
+verified that only 1,000 status entries were loaded; a known trailing path
+was not present in the list. Independent stock Git checks after **every**
+action verified index paths, modes and blob IDs, cached and uncached
+membership, and unchanged HEAD, refs and working bytes. The bulk actions
+included the paths outside the loaded list.
+
+| Action | First feedback, median (range), ms | Confirmed activity, median (range), ms |
+| --- | ---: | ---: |
+| Stage, Home | 42.5 (26–77) | 105 (73–170) |
+| Unstage, Home | 38.5 (26–54) | 99 (77–140) |
+| Stage, End | 35 (25–114) | 75.5 (64–193) |
+| Unstage, End | 32 (20–59) | 95.5 (66–159) |
+| Stage All | 33 (21–70) | 88 (60–156) |
+| Unstage All | 28.5 (15–64) | 191 (161–381) |
+
+First feedback starts at the trusted event timestamp and includes renderer
+delivery. Confirmation starts at renderer delivery and ends at the
+success activity observed in a frame callback. The independent Git
+verification follows that observation; it is not part of either interval.
+These are frame/DOM observations, not paint. Later rows did not have a
+consistent slowdown in this sample. **Unstage All** gave prompt feedback
+but took longer to confirm than Stage All. This is a baseline with 12
+samples per action, not a p95, a root-cause attribution, or a speedup.
+
+```sh
+pnpm nx run desktop:native-paged-stage-feedback -- \
+  --package "$archive" --expect-package-sha256 "$sha256"
+```
+
 ### First trusted input in a large committed diff
 
 This separate probe uses a commit that replaces 3,000 source lines in each of

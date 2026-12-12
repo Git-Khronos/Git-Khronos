@@ -142,6 +142,11 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite mainline-replay --headless" }
     },
+    "native-paged-stage-feedback": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite paged-stage-feedback --headless" }
+    },
     "native-large-history-search-responsiveness": {
       "executor": "nx:run-commands",
       "cache": false,

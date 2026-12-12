@@ -1907,7 +1907,7 @@ def main():
     suites = (
         "smoke", "full", "environment", "performance", "large-repo-performance", "recovery", "integrity-ui", "gitlab", "gitlab-connect", "gitlab-connect-after-smoke",
         "gitlab-connect-refused", "gitlab-fork-ui", "file-tools", "configured-tools", "git-documentation", "file-manager-launch",
-        "worktrees", "stale-worktree-reviews", "stale-branch-delete-reviews", "setup-keyboard", "remote-reviews", "push-reconciliation", "replay-restart", "mainline-replay", "merge-parent-inspector", "graph-filter-worktree", "combined-history-search", "sparse-changed-line-paging", "large-history-search-responsiveness", "large-history-search-cancellation", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
+        "worktrees", "stale-worktree-reviews", "stale-branch-delete-reviews", "setup-keyboard", "remote-reviews", "push-reconciliation", "replay-restart", "mainline-replay", "merge-parent-inspector", "graph-filter-worktree", "combined-history-search", "sparse-changed-line-paging", "large-history-search-responsiveness", "large-history-search-cancellation", "paged-stage-feedback", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
         "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "workspace-restore", "editor-close", "working-file-editor", "editor-rewrite-reviews",
         "workspace-batch", "workspace-overview-parallel", "workspace-clone", "workspace-clone-options", "workspace-clone-recipe", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
@@ -2134,7 +2134,7 @@ def main():
         and not args.inherited_git_environment
     ):
         parser.error(f"{args.suite} requires a checksum-pinned extracted package on private Xvfb")
-    if args.suite in ("mainline-replay", "merge-parent-inspector", "graph-filter-worktree", "combined-history-search", "sparse-changed-line-paging", "large-history-search-responsiveness", "large-history-search-cancellation") and not (
+    if args.suite in ("mainline-replay", "merge-parent-inspector", "graph-filter-worktree", "combined-history-search", "sparse-changed-line-paging", "large-history-search-responsiveness", "large-history-search-cancellation", "paged-stage-feedback") and not (
         args.headless and not args.installed and expected_package_sha256 is not None
         and not args.inherited_git_environment
     ):
@@ -2360,7 +2360,7 @@ def main():
                 report["startupGitTrace"] = trace_name
             if args.suite in ("performance", "large-repo-performance", "large-diff-performance",
                               "commit-preview-performance", "commit-diff-first-input", "graph-filter-wheel", "wrapped-diff-performance", "cold-start-performance",
-                              "large-history-search-responsiveness", "large-history-search-cancellation"):
+                              "large-history-search-responsiveness", "large-history-search-cancellation", "paged-stage-feedback"):
                 report["performanceContext"] = {
                     "display": "private-xvfb" if args.headless else "existing-session",
                     "earlyStatusExperimentRequested": early_status_experiment,
@@ -2373,7 +2373,7 @@ def main():
                 }
                 report["performanceContext"].update(performance_render_overrides(application_env))
                 if args.suite in ("commit-preview-performance", "commit-diff-first-input", "graph-filter-wheel", "wrapped-diff-performance", "cold-start-performance",
-                              "large-history-search-responsiveness", "large-history-search-cancellation"):
+                              "large-history-search-responsiveness", "large-history-search-cancellation", "paged-stage-feedback"):
                     del report["performanceContext"]["fixtureOrder"], report["performanceContext"]["scrollOffsetsPx"]
                     report["performanceContext"]["probeVersion"] = 1
                     report["performanceContext"]["installed"] = report["installedExecutable"]
@@ -2973,6 +2973,9 @@ def main():
             elif args.suite == "replay-restart":
                 from native_replay_restart_scenarios import replay_restart
                 repository, repo_id = replay_restart(driver, fixtures, report)
+            elif args.suite == "paged-stage-feedback":
+                from native_paged_stage_feedback_scenarios import paged_stage_feedback
+                repository, repo_id = paged_stage_feedback(driver, fixtures, report)
             elif args.suite == "large-history-search-cancellation":
                 from native_large_history_search_scenarios import large_history_search_cancellation
                 repository, repo_id = large_history_search_cancellation(driver, fixtures, report)

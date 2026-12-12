@@ -725,7 +725,7 @@ The current warm stage test scopes to one file; bulk and offscreen behavior can 
 
 **Acceptance:** On a paged dirty fixture, capture trusted action, visible feedback and verified Git result separately for single and reviewed bulk stage/unstage.
 
-**Evidence:** [linux-acceptance.md](linux-acceptance.md#startup-and-ordinary-interaction-limits) · **Dependencies:** None.
+**Evidence:** [Packaged stage and unstage baseline across paged Changed Files](performance-benchmarks.md#stage-and-unstage-across-paged-changed-files) · **Dependencies:** None.
 
 ### GK-B057
 
