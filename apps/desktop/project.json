@@ -127,6 +127,11 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite signed-commit --headless" }
     },
+    "native-signing-cancel": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite signing-cancel --headless" }
+    },
     "native-empty-commit": {
       "executor": "nx:run-commands",
       "cache": false,
