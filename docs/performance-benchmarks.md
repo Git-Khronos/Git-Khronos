@@ -3050,3 +3050,30 @@ other. In the first 8-edit launch p95 rose from 125 to 142 ms. The
 delivery gap remained. No reliable speedup, production change or WSLg
 result. Package, style and event records, protocol and replay:
 `target/local-review/recap-bg-31-M18Q8M/`.
+
+##### History panel compositing hint: no benefit and a menu regression
+
+The next #31 diagnostic changed only the history panel’s computed
+`will-change` from `auto` to `opacity`, without changing opacity.
+It does not prove which layers WebKit allocated. In all 96 visits the
+sampled graph row, node, SVG edge, subject, working-tree row and panel
+retained visible styles, dimensions and center hit targets. Git totals,
+freshness checks and unique request attribution passed. Using the same
+traced package, immediate dispatch and four-launch ABBA/BAAB protocol,
+median / p95 milliseconds to the exact-label frame callback were:
+
+| Edited paths | Normal | Panel hint |
+| --- | ---: | ---: |
+| 8 | 86 / 130 | 86 / 135 |
+| 128 | 98.5 / 119 | 99 / 116 |
+
+A separate preflight on each profile right-clicked the rightmost visible
+column heading. The fixed graph settings dialog crossed into the inspector.
+Even in the control, the inspector resizer intercepted six of 15 sampled
+points inside the dialog (3 CSS pixels on either side of the panel edge,
+at three heights). With the hint, the inspector intercepted six **more**
+points further inside the overlap, despite identical dialog bounds.
+These are hit tests, not screenshot comparisons. Reject the hint; no
+meaningful speedup or production styling change. Exact package, both
+preflights, timing reports, scripts and replay:
+`target/local-review/recap-panel-31-39KYSh/`.
