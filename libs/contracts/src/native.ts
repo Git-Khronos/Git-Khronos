@@ -320,6 +320,7 @@ export type HostedEntry = { number: string; title: string; state: string; author
  * Workflow rows only: GitHub's positive attempt number, when reported.
  */
 runAttempt: number | null }
+export type HostedFilteredPullPage = { scope: HostedPullFilterScope; account: string; page: HostingPage }
 export type HostedForkInspection = { account: HostedAccount; source: HostedRepositoryIdentity; network: HostedRepositoryIdentity; repository: HostedRepository }
 export type HostedForkIntent = { account: HostedAccount; source: HostedRepositoryIdentity; network: HostedRepositoryIdentity; destination: HostedForkOwner; name: string; defaultBranchOnly: boolean; forkingAllowed: boolean | null }
 export type HostedForkOwner = { id: string; login: string; kind: HostedForkOwnerKind }
@@ -340,6 +341,10 @@ export type HostedInlineCommentPage = { account: string; accountId: string; comm
 export type HostedInlineCommentQuery = { pullNumber: number; headOid: string; page: number; expectedAccountId: string | null }
 export type HostedInlineSuggestion = { startLine: number; endLine: number; replacement: string; url: string }
 export type HostedMergeMethod = "merge" | "squash" | "rebase"
+export type HostedPullFilterQuery = { page: number; state: HostingState; filters: HostedPullFilters; scope: HostedPullFilterScope | null }
+export type HostedPullFilterScope = { accountId: string; repository: string; repositoryId: string; state: HostingState; filters: HostedPullFilters }
+export type HostedPullFilters = { text: string; author: HostedPullMatch | null; head: HostedPullMatch | null; base: HostedPullMatch | null }
+export type HostedPullMatch = { value: string; exclude: boolean }
 export type HostedPullTemplateQuery = { kind: "list" } | { kind: "preview"; source: HostedPullTemplateSource; path: string }
 export type HostedPullTemplateResult = { kind: "list"; source: HostedPullTemplateSource; paths: string[] } | { kind: "preview"; source: HostedPullTemplateSource; path: string; body: string }
 export type HostedPullTemplateSource = { repository: string; repositoryId: string; accountId: string; branch: string; revision: string }
@@ -929,6 +934,7 @@ export const inspect_hosted_repository: (args: { fullName: string; repositoryId:
 export const prepare_hosted_clone: (args: { contextId: string; request: HostedCloneRequest; operationId: string }) => Promise<PreparedHostedClone> = /* @__PURE__ */ __bindCommand__("prepare_hosted_clone");
 export const execute_hosted_clone: (args: { contextId: string; token: string; operationId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("execute_hosted_clone");
 export const discard_hosted_clone_plan: (args: { contextId: string; token: string }) => Promise<boolean> = /* @__PURE__ */ __bindCommand__("discard_hosted_clone_plan");
+export const load_hosted_filtered_pull_page: (args: { repoId: string; remote: string; query: HostedPullFilterQuery; operationId: string }) => Promise<HostedFilteredPullPage> = /* @__PURE__ */ __bindCommand__("load_hosted_filtered_pull_page");
 export const load_hosted_pull_templates: (args: { repoId: string; remote: string; query: HostedPullTemplateQuery; operationId: string }) => Promise<HostedPullTemplateResult> = /* @__PURE__ */ __bindCommand__("load_hosted_pull_templates");
 export const prepare_hosted_write: (args: { repoId: string; remote: string; request: HostedWriteRequest; operationId: string }) => Promise<PreparedHostedWrite> = /* @__PURE__ */ __bindCommand__("prepare_hosted_write");
 export const load_hosted_forks: (args: { query: HostedForkQuery; operationId: string }) => Promise<HostedForkPage> = /* @__PURE__ */ __bindCommand__("load_hosted_forks");
@@ -1264,6 +1270,7 @@ export type CommandMap = {
   prepare_hosted_clone: typeof prepare_hosted_clone;
   execute_hosted_clone: typeof execute_hosted_clone;
   discard_hosted_clone_plan: typeof discard_hosted_clone_plan;
+  load_hosted_filtered_pull_page: typeof load_hosted_filtered_pull_page;
   load_hosted_pull_templates: typeof load_hosted_pull_templates;
   prepare_hosted_write: typeof prepare_hosted_write;
   load_hosted_forks: typeof load_hosted_forks;

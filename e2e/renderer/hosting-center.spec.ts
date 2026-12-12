@@ -18,7 +18,7 @@ test.beforeEach(async ({ page }) => {
     const git = app.git;
     git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer test' }));
     git.repositories.update((items: any[]) => items.map(repo => ({ ...repo, remotes: [{ name: 'origin', fetchUrl: 'git@github.com:team/repo.git', pushUrl: 'git@github.com:fork/repo.git' }] })));
-    const fixture = { calls: [] as any[], hold: false, jobsHold: false, inlineHold: false, inlineSuggestion: false, threadsHold: false, jobsFail: false, fail: false, partial: false, emptyIssuesFirst: false, finish: null as (() => void) | null };
+    const fixture = { calls: [] as any[], hold: false, jobsHold: false, inlineHold: false, inlineSuggestion: false, threadsHold: false, jobsFail: false, fail: false, partial: false, emptyIssuesFirst: false, changedFilterAccount: false, finish: null as (() => void) | null };
     (window as any).__hosting = fixture;
     (window as any).__TAURI_INTERNALS__ = { invoke: async (command: string, args: any) => {
       fixture.calls.push({ command, args });
@@ -28,6 +28,15 @@ test.beforeEach(async ({ page }) => {
         const page = { repository: 'team/repo', page: index, nextPage: index < 3 ? index + 1 : null, mayHaveMore: index < 3, entries: fixture.emptyIssuesFirst && args.section === 'issues' && index === 1 ? [] : [{ number: String(11 + index), title: '<script>literal title</script>', state: `${args.query?.state ?? 'open'} · draft`, author: 'reviewer', url: `https://github.com/team/repo/pull/${11 + index}`, branch: 'feature', commitOid: 'a'.repeat(40), body: 'Original pull description', runAttempt: 2 }] };
         if (fixture.hold) return new Promise(resolve => fixture.finish = () => resolve(page));
         return page;
+      }
+      if (command === 'load_hosted_filtered_pull_page') {
+        const { page: index, filters, state, scope } = args.query;
+        if (scope && fixture.changedFilterAccount) throw { kind: 'hostingStale', message: 'This filtered list belongs to a different GitHub account.', hint: null };
+        const value = { scope: { repository: 'team/repo', repositoryId: '44', accountId: '791', state, filters }, account: 'fixture-reader',
+          page: { repository: 'team/repo', page: index, nextPage: index === 1 ? 2 : null, mayHaveMore: index === 1,
+            entries: index === 1 ? [] : [{ number: '33', title: 'Matching pull request', state, author: 'target', url: 'https://github.com/team/repo/pull/33', branch: 'feature-extra', commitOid: 'a'.repeat(40), body: '<b>literal</b>', runAttempt: null }] } };
+        if (fixture.hold) return new Promise(resolve => fixture.finish = () => resolve(value));
+        return value;
       }
       if (command === 'list_ci_providers') return (window as any).__ciProviders ?? [{ id: 'githubActions', label: 'GitHub Actions', available: true }];
       if (command === 'load_ci_runs') {
@@ -567,4 +576,66 @@ test('the CI/CD sidebar switches between available providers using the keyboard'
   const dialog = page.getByRole('dialog', { name: 'Workspace center' });
   await expect(dialog.getByRole('combobox', { name: 'CI/CD provider' })).toHaveValue('fixtureCi');
   await expect(dialog.getByRole('region', { name: 'Run jobs' })).toBeVisible();
+});
+
+test('exact pull-request filters combine across empty provider pages and keep scope when paging back', async ({ page }) => {
+  const dialog = await open(page);
+  await dialog.getByText('Filter pull requests across pages', { exact: true }).click();
+  await dialog.getByLabel('Title or description text').fill('literal');
+  await dialog.getByLabel('Author login', { exact: true }).fill('target');
+  await dialog.getByLabel('Source branch', { exact: true }).fill('feature');
+  await dialog.getByRole('checkbox', { name: 'Exclude matching source branch' }).check();
+  await dialog.getByLabel('Destination branch', { exact: true }).fill('main');
+  await dialog.getByLabel('Record state').selectOption('closed');
+  const load = dialog.getByRole('button', { name: 'Load from GitHub' });
+  await load.click();
+  await expect(dialog.getByText('No pull requests match on this page.')).toBeVisible();
+  await expect(dialog.getByText('Filtered GitHub pull requests for team/repo · Account: fixture-reader')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Next hosted records page' }).click();
+  await expect(dialog.getByRole('heading', { name: '#33 Matching pull request' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Previous hosted records page' }).click();
+  await expect(dialog.getByText('No pull requests match on this page.')).toBeVisible();
+  const calls = await page.evaluate(() => (window as any).__hosting.calls.filter(
+    (call: any) => call.command === 'load_hosted_filtered_pull_page').map((call: any) => [call.args.remote, call.args.query]));
+  const filters = { text: 'literal', author: { value: 'target', exclude: false }, head: { value: 'feature', exclude: true }, base: { value: 'main', exclude: false } };
+  const scope = { repository: 'team/repo', repositoryId: '44', accountId: '791', state: 'closed', filters };
+  expect(calls).toEqual([
+    ['origin', { page: 1, state: 'closed', filters, scope: null }],
+    ['origin', { page: 2, state: 'closed', filters, scope }],
+    ['origin', { page: 1, state: 'closed', filters, scope }],
+  ]);
+  await page.evaluate(() => { (window as any).__hosting.changedFilterAccount = true; });
+  await dialog.getByRole('button', { name: 'Next hosted records page' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('different GitHub account');
+  await expect(dialog.getByRole('button', { name: 'Inspect #33' })).toHaveCount(0);
+});
+
+test('editing pull-request filters cancels the in-flight query even when the draft returns to the same value', async ({ page }) => {
+  const dialog = await open(page);
+  await dialog.getByText('Filter pull requests across pages', { exact: true }).click();
+  const author = dialog.getByLabel('Author login', { exact: true });
+  const load = dialog.getByRole('button', { name: 'Load from GitHub' });
+  await author.fill('first');
+  await page.evaluate(() => { (window as any).__hosting.hold = true; });
+  await load.click();
+  await expect(dialog.getByText('Loading hosted data…')).toBeVisible();
+  await author.fill('second');
+  await author.fill('first');
+  const cancellations = () => page.evaluate(() => {
+    const calls = (window as any).__hosting.calls;
+    const pending = calls.find((call: any) => call.command === 'load_hosted_filtered_pull_page');
+    return calls.filter((call: any) => call.command === 'cancel_git_operation' && call.args.operationId === pending?.args.operationId).length;
+  });
+  await expect.poll(cancellations).toBe(1);
+  await page.evaluate(() => { const fixture = (window as any).__hosting; fixture.hold = false; fixture.finish(); });
+  await expect(load).toBeEnabled();
+  await expect(dialog.getByText('Filtered GitHub pull requests for team/repo · Account: fixture-reader')).toHaveCount(0);
+  await load.click();
+  await expect(dialog.getByText('No pull requests match on this page.')).toBeVisible();
+  await dialog.getByLabel('Hosted section').selectOption('issues');
+  await expect(dialog.getByText('Filter pull requests across pages', { exact: true })).toHaveCount(0);
+  await load.click();
+  await expect(dialog.getByText('1 records loaded for team/repo.', { exact: false })).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__hosting.calls.filter(
+    (call: any) => call.command === 'load_hosting_page').at(-1)?.args.section)).toBe('issues');
 });

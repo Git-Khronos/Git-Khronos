@@ -3,8 +3,17 @@ import { HostedInlineCommentsComponent } from './hosted-inline-comments.componen
 import { HostedReviewThreadsComponent } from './hosted-review-threads.component';
 import { HostedWritePanelComponent, type HostedWriteIntent } from './hosted-write-panel.component';
 import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
-import { ipc, type HostedCommentSide, type HostedEntry, type HostedReview, type HostedReviewFile, type HostingPage, type HostingSection, type HostingState, type HostedReviewQuery } from '@git-khronos/contracts';
+import { ipc, type HostedCommentSide, type HostedEntry, type HostedReview, type HostedReviewFile, type HostingPage, type HostingSection, type HostingState, type HostedReviewQuery, type HostedPullFilters, type HostedPullFilterScope, type HostedPullMatch } from '@git-khronos/contracts';
 import { GitKhronosService } from './git-khronos.service';
+
+const pullMatchFields = [
+  { key: 'author', label: 'Author login', placeholder: 'octocat' },
+  { key: 'head', label: 'Source branch', placeholder: 'feature/topic' },
+  { key: 'base', label: 'Destination branch', placeholder: 'main' },
+] as const;
+type PullMatchField = typeof pullMatchFields[number]['key'];
+type PullFilterDraft = { text: string } & Record<PullMatchField, HostedPullMatch>;
+type PullPageScope = { scope: HostedPullFilterScope; account: string };
 
 @Component({
   selector: 'gk-hosting-panel',
@@ -21,6 +30,24 @@ import { GitKhronosService } from './git-khronos.service';
       <button type="button" [disabled]="!remote() || busy() || git.busy() || git.browserPreview()" (click)="openWrite('createPull')">Create pull request</button>
       @if (busy()) { <button type="button" [disabled]="cancelling()" (click)="cancel()">Cancel hosted request</button> }
     </div>
+    @if (section() === 'pullRequests') {
+      <details class="pull-filters">
+        <summary>Filter pull requests across pages</summary>
+        <p>Combine filters with the selected record state, then choose Load from GitHub. Author logins and branch names are exact.</p>
+        <div class="tools">
+          <div class="field"><label for="hosting-pull-text">Title or description text</label><input id="hosting-pull-text" type="search" maxlength="256" [value]="pullDraft().text" (input)="changePullText($any($event.target).value)" /></div>
+          @for (field of pullMatchFields; track field.key) {
+            <div class="field">
+              <label [for]="'hosting-pull-' + field.key">{{ field.label }}</label>
+              <input [id]="'hosting-pull-' + field.key" [placeholder]="field.placeholder" [attr.maxlength]="field.key === 'author' ? 96 : 1024"
+                [value]="pullDraft()[field.key].value" (input)="changePullMatch(field.key, $any($event.target).value)" />
+              <label class="filter-toggle"><input type="checkbox" [checked]="pullDraft()[field.key].exclude"
+                (change)="changePullExclusion(field.key, $any($event.target).checked)" /> Exclude matching {{ field.label.toLowerCase() }}</label>
+            </div>
+          }
+        </div>
+      </details>
+    }
     <p>Repository: {{ git.repository()?.path ?? 'No repository selected' }}</p>
     @if (writeIntent(); as intent) { <gk-hosted-write-panel [remote]="remote()" [intent]="intent" (dismiss)="closeWrite()" (submitted)="invalidateHostedSnapshot()" (unconfirmed)="invalidateHostedSnapshot()" /> }
     @if (!remotes().length) { <p>Select a repository with a github.com fetch remote. Other hosting providers remain accessible through repository browser links.</p> }
@@ -28,9 +55,13 @@ import { GitKhronosService } from './git-khronos.service';
     @if (busy()) { <p role="status">Loading hosted data…</p> }
     @if (visiblePage(); as page) {
       <p data-hosted-page-status tabindex="-1" role="status">{{ page.entries.length }} records loaded for {{ page.repository }}. Snapshot from the last explicit load.</p>
-      <label>Filter this page<input type="search" [value]="query()" (input)="query.set($any($event.target).value)" /></label>
+      @if (visiblePullScope(); as source) {
+        <p>Filtered GitHub pull requests for {{ source.scope.repository }} · Account: {{ source.account }}</p>
+      } @else {
+        <label>Filter this page<input type="search" [value]="query()" (input)="query.set($any($event.target).value)" /></label>
+      }
       @if (page.mayHaveMore) { <p>More records may exist. Use the page controls to continue reading.</p> }
-      <gk-hosted-pager label="hosted records" [page]="page.page" [more]="page.nextPage !== null" [disabled]="busy() || git.busy()" (pageChange)="load($event)" />
+      <gk-hosted-pager label="hosted records" [page]="page.page" [more]="page.nextPage !== null" [disabled]="busy() || git.busy()" (pageChange)="load($event, true)" />
       @for (entry of entries(); track entry.number) {
         <article><h4>#{{ entry.number }} {{ entry.title }}</h4><p>{{ entry.state }} · {{ entry.author }} @if (entry.branch) { · {{ entry.branch }} }</p>
           @if (entry.commitOid) { <code>{{ entry.commitOid }}</code> }
@@ -38,7 +69,7 @@ import { GitKhronosService } from './git-khronos.service';
           <div class="tools"><button type="button" [disabled]="git.busy()" (click)="open(entry)">Open #{{ entry.number }} on GitHub</button>
           @if (section() === 'pullRequests') { <button type="button" [disabled]="busy() || git.busy()" (click)="inspect(entry)">Inspect #{{ entry.number }}</button> }</div>
         </article>
-      } @empty { <p>{{ page.entries.length ? 'No records match this filter.' : 'No records on this API page.' }}</p> }
+      } @empty { <p>{{ visiblePullScope() ? 'No pull requests match on this page.' : page.entries.length ? 'No records match this filter.' : 'No records on this API page.' }}</p> }
     }
     @if (visibleReview(); as review) {
       <section aria-label="Pull request inspection" data-hosted-review-status tabindex="-1"><h3>Pull request #{{ reviewNumber() }}</h3><p>{{ review.headBranch }} → {{ review.baseBranch }}</p><code>Head commit: {{ review.headOid }}</code>
@@ -102,6 +133,9 @@ import { GitKhronosService } from './git-khronos.service';
     .tools { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; margin: 12px 0; } .field { flex: 1 1 200px; min-width: 0; } label { display: block; }
     input, select { display: block; box-sizing: border-box; width: 100%; margin-top: 4px; } button, input, select { padding: 7px 10px; min-height: 32px; color: var(--text); background: var(--inspector-row); border: 1px solid var(--inspector-divider); }
     button { cursor: pointer; } button:disabled { opacity: .5; cursor: default; } button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .pull-filters { border: 1px solid var(--inspector-divider); border-radius: 5px; padding: 8px; }
+    .filter-toggle { display: flex; align-items: center; gap: 5px; margin-top: 6px; }
+    .filter-toggle input { width: auto; margin: 0; min-height: auto; }
     article, section { border: 1px solid var(--inspector-divider); padding: 14px; margin: 12px 0; border-radius: 5px; } pre { white-space: pre-wrap; max-height: 400px; overflow: auto; } summary { cursor: pointer; padding: 8px 0; } [role=alert] { color: var(--danger); }
   `],
 })
@@ -113,10 +147,25 @@ export class HostingPanelComponent implements OnDestroy {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private selectedReview: HostedEntry | null = null;
   readonly query = signal('');
+  protected readonly pullMatchFields = pullMatchFields;
+  protected readonly pullDraft = signal<PullFilterDraft>({
+    text: '', author: { value: '', exclude: false }, head: { value: '', exclude: false }, base: { value: '', exclude: false },
+  });
+  private readonly filters = computed<HostedPullFilters | null>(() => {
+    if (this.section() !== 'pullRequests') return null;
+    const draft = this.pullDraft();
+    const rule = (field: HostedPullMatch) => {
+      const value = field.value.trim();
+      return value ? { value, exclude: field.exclude } : null;
+    };
+    const result = { text: draft.text.trim(), author: rule(draft.author), head: rule(draft.head), base: rule(draft.base) };
+    return result.text || result.author || result.head || result.base ? result : null;
+  });
+
   readonly busy = signal(false);
   readonly cancelling = signal(false);
   readonly error = signal('');
-  readonly page = signal<{ key: string; value: HostingPage } | null>(null);
+  readonly page = signal<{ key: string; value: HostingPage; pullScope: PullPageScope | null } | null>(null);
   readonly review = signal<{ key: string; value: HostedReview } | null>(null);
   readonly reviewNumber = signal('');
   readonly writeIntent = signal<HostedWriteIntent | null>(null);
@@ -126,8 +175,11 @@ export class HostingPanelComponent implements OnDestroy {
   private destroyed = false;
   readonly remotes = computed(() => (this.git.repository()?.remotes ?? []).filter(remote => /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)/.test(remote.fetchUrl)));
   private readonly key = computed(() => JSON.stringify([this.git.activeRepositoryReadScope(), this.remote(), this.remotes().find(remote => remote.name === this.remote())?.fetchUrl, this.section(), this.state()]));
-  readonly visiblePage = computed(() => this.page()?.key === this.key() ? this.page()!.value : null);
-  readonly visibleReview = computed(() => this.review()?.key === this.key() ? this.review()!.value : null);
+  private readonly readKey = computed(() => JSON.stringify([this.key(), this.filters()]));
+  private readonly visibleRecord = computed(() => this.page()?.key === this.readKey() ? this.page() : null);
+  readonly visiblePage = computed(() => this.visibleRecord()?.value ?? null);
+  protected readonly visiblePullScope = computed(() => this.visibleRecord()?.pullScope ?? null);
+  readonly visibleReview = computed(() => this.review()?.key === this.readKey() ? this.review()!.value : null);
   readonly fileCommentSides = computed(() => new Map(
     this.visibleReview()?.files.map(file => [file, new Set(file.commentLines.map(line => line.side))]),
   ));
@@ -137,7 +189,7 @@ export class HostingPanelComponent implements OnDestroy {
   });
   constructor() {
     effect(() => { const remotes = this.remotes(); if (!remotes.some(remote => remote.name === this.remote())) this.remote.set(remotes.find(remote => remote.name === 'origin')?.name ?? remotes[0]?.name ?? ''); });
-    effect(() => { this.key(); this.error.set(''); this.writeIntent.set(null); if (this.operation) { this.operation.cancelled = true; void ipc.cancel_git_operation({ operationId: this.operation.id }).catch(() => undefined); } });
+    effect(() => { this.key(); this.invalidateHostedSnapshot(); this.error.set(''); this.writeIntent.set(null); if (this.operation) { this.operation.cancelled = true; void ipc.cancel_git_operation({ operationId: this.operation.id }).catch(() => undefined); } });
     effect(() => {
       this.git.activeCheckoutScope();
       untracked(() => {
@@ -145,43 +197,76 @@ export class HostingPanelComponent implements OnDestroy {
       });
     });
   }
+  protected changePullText(text: string): void {
+    this.updatePullDraft(draft => ({ ...draft, text }));
+  }
+  protected changePullMatch(field: PullMatchField, value: string): void {
+    this.updatePullDraft(draft => ({ ...draft, [field]: { ...draft[field], value } }));
+  }
+  protected changePullExclusion(field: PullMatchField, exclude: boolean): void {
+    this.updatePullDraft(draft => ({ ...draft, [field]: { ...draft[field], exclude } }));
+  }
+  private updatePullDraft(update: (draft: PullFilterDraft) => PullFilterDraft): void {
+    const key = this.readKey();
+    this.pullDraft.update(update);
+    if (key === this.readKey()) return;
+    this.invalidateHostedSnapshot();
+    this.error.set('');
+    if (this.writeIntent()?.kind !== 'createPull') this.writeIntent.set(null);
+    const operation = this.operation;
+    if (operation && !operation.cancelled) {
+      operation.cancelled = true;
+      void ipc.cancel_git_operation({ operationId: operation.id }).catch(() => undefined);
+    }
+  }
   private async run(action: (repoId: string, id: string) => Promise<void>): Promise<void> {
     const repoId = this.git.activeRepositoryId();
     if (!repoId || this.busy() || this.git.busy() || !this.remote()) return;
-    const operation = { id: crypto.randomUUID(), cancelled: false }; const key = this.key();
+    const operation = { id: crypto.randomUUID(), cancelled: false }; const key = this.readKey();
     this.operation = operation; this.busy.set(true); this.cancelling.set(false); this.error.set('');
     try {
       const outcome = await this.git.run('Loading hosted repository data…', async report => {
         await action(repoId, operation.id);
-        if (this.destroyed || operation.cancelled || this.key() !== key) throw { kind: 'operationCancelled', message: 'Hosted request cancelled.', hint: null };
+        if (this.destroyed || operation.cancelled || this.readKey() !== key) throw { kind: 'operationCancelled', message: 'Hosted request cancelled.', hint: null };
         report('Hosted repository snapshot loaded');
       }, repoId, operation.id);
-      if (!this.destroyed && this.key() === key && outcome !== 'success') {
+      if (!this.destroyed && this.readKey() === key && outcome !== 'success') {
         const message = operation.cancelled ? 'Hosted request cancelled.' : this.git.error() ?? 'Hosted request failed.';
         this.error.set(message); this.page.set(null); this.review.set(null);
       }
     } finally { this.operation = null; this.busy.set(false); this.cancelling.set(false); }
   }
-  async load(page = 1): Promise<void> {
+  async load(page = 1, paging = false): Promise<void> {
     if (this.busy() || this.git.busy()) return;
+    const current = this.visibleRecord();
+    if (paging && !current) return;
     this.retireTargetedWrite();
     this.selectedReview = null;
-    const state = this.state();
-    const key = this.key(), remote = this.remote(), section = this.section();
+    const state = this.state(), filters = this.filters();
+    const key = this.readKey(), remote = this.remote(), section = this.section();
     this.page.set(null); this.review.set(null); this.query.set('');
     await this.run(async (repoId, id) => {
-      const value = await ipc.load_hosting_page({ repoId, remote, section, query: { page, state, branch: null }, operationId: id });
-      if (!this.destroyed && !this.operation?.cancelled && key === this.key()) { this.page.set({ key, value }); this.focusResult('[data-hosted-page-status]', key); }
+      let value: HostingPage;
+      let pullScope: PullPageScope | null = null;
+      if (filters) {
+        const scope = paging ? current?.pullScope?.scope ?? null : null;
+        const result = await ipc.load_hosted_filtered_pull_page({ repoId, remote, query: { page, state, filters, scope }, operationId: id });
+        value = result.page;
+        pullScope = { scope: result.scope, account: result.account };
+      } else {
+        value = await ipc.load_hosting_page({ repoId, remote, section, query: { page, state, branch: null }, operationId: id });
+      }
+      if (!this.destroyed && !this.operation?.cancelled && key === this.readKey()) { this.page.set({ key, value, pullScope }); this.focusResult('[data-hosted-page-status]', key); }
     });
   }
   async inspect(entry: HostedEntry, query: HostedReviewQuery = { filesPage: 1, reviewsPage: 1, checksPage: 1, statusesPage: 1 }): Promise<void> {
     if (this.busy() || this.git.busy() || !this.visiblePage()?.entries.includes(entry) || this.section() !== 'pullRequests') return;
     this.retireTargetedWrite();
     this.selectedReview = entry;
-    const key = this.key(), remote = this.remote(); this.review.set(null); this.reviewNumber.set(entry.number);
+    const key = this.readKey(), remote = this.remote(); this.review.set(null); this.reviewNumber.set(entry.number);
     await this.run(async (repoId, id) => {
       const value = await ipc.load_hosted_review({ repoId, remote, pullNumber: Number(entry.number), expectedHeadOid: entry.commitOid, query, operationId: id });
-      if (!this.destroyed && !this.operation?.cancelled && key === this.key()) { this.review.set({ key, value }); this.focusResult('[data-hosted-review-status]', key); }
+      if (!this.destroyed && !this.operation?.cancelled && key === this.readKey()) { this.review.set({ key, value }); this.focusResult('[data-hosted-review-status]', key); }
     });
   }
   reviewPage(field: keyof HostedReviewQuery, page: number): void {
@@ -239,7 +324,7 @@ export class HostingPanelComponent implements OnDestroy {
   }
   invalidateHostedSnapshot(): void { this.page.set(null); this.review.set(null); this.selectedReview = null; }
   private focusResult(selector: string, key: string): void {
-    setTimeout(() => { if (!this.destroyed && this.key() === key) this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus(); });
+    setTimeout(() => { if (!this.destroyed && this.readKey() === key) this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus(); });
   }
   async cancel(): Promise<void> {
     if (!this.operation || this.cancelling()) return;

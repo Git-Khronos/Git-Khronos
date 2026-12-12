@@ -821,6 +821,8 @@ State paging exists; text/person/branch combinations and exclusion semantics are
 
 **Evidence:** [git-feature-parity.md · H03](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L422) · **Dependencies:** None.
 
+**Packaged verification:** [Paged GitHub pull-request filters](linux-acceptance.md#paged-github-pull-request-filters).
+
 ### GK-B065
 
 **Attach a reviewed GitLab fork remote after verifying ancestry** · Enhancement · P2 · score 19 (impact 3, frequency 3, evidence 3, unblock 1; effort 2/3)

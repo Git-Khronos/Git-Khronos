@@ -39,6 +39,16 @@ def response(endpoint, config, state=None):
     source_prefix = "repos/" + config.get("sourceRepository", config["repository"])
     if not parsed.query and parsed.path in config.get("templateResponses", {}):
         return config["templateResponses"][parsed.path]
+    filters = config.get("pullFilterResponses")
+    if filters and parsed.path == prefix:
+        return {"id": config["repositoryId"], "full_name": config["repository"]}
+    if filters and parsed.path == prefix + "/pulls":
+        query = parse_qs(parsed.query)
+        if query != {"state": ["closed"], "sort": ["created"], "direction": ["desc"], "per_page": ["25"], "page": query.get("page")}:
+            raise ValueError("Unowned pull filter query")
+        if query.get("page") not in (["1"], ["2"]):
+            raise ValueError("Unowned pull filter page")
+        return filters[query["page"][0]]
     if config.get("allowForks"):
         if parsed.path == "users/" + config.get("forkOwner", config.get("actor", "owned-author")):
             return {"login": parsed.path.removeprefix("users/"), "id": config.get("forkOwnerId", 501),

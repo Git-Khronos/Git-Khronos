@@ -23,7 +23,7 @@ pub(crate) enum RecordSection {
     Issues,
     Workflows,
 }
-#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, specta::Type)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum HostingState {
     #[default]
@@ -962,7 +962,7 @@ fn number(value: &Value, key: &str) -> Result<String, AppError> {
             )
         })
 }
-fn parse_page(
+pub(crate) fn parse_page(
     repository: &str,
     section: RecordSection,
     value: Value,

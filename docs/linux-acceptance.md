@@ -2241,6 +2241,30 @@ selection, review and clone without contacting GitHub. The suite checks that
 the selected directories are present, an excluded blob remains missing, and
 a remote refusing the partial clone leaves the new repository without checkout.
 
+## Paged GitHub pull-request filters
+
+The extracted Debian package from `f72363b5` plus the retained tested overlay
+(SHA-256 `912dd226d7ac7d9902016d2e211871524027527eb00f81aa9d3c6e06bd6062f9`) passed `hosted-pull-filters` in
+packaged WebKitGTK on private Xvfb. The owned GitHub CLI fixture verified that
+combined text, author, source-branch exclusion, destination-branch inclusion,
+and closed-state filters kept an exact match on page two after an empty
+filtered page one. Excluding a complete branch name did not hide a different
+branch sharing that prefix. An account ID change under the same login refused
+pagination before any pull-request records were requested. The provider
+received only scoped reads, no filter text or write; the local checkout
+footprint was unchanged.
+
+The four focused Rust cases were also exercised in the 61-test hosted core
+run. Chromium passed 52 cases and browser WebKit passed 25, including
+cancellation when a draft filter changes and returns to its former value.
+Filtered navigation reads live provider pages; it does not promise a frozen
+list when GitHub records change between requests.
+
+Source overlay, build receipt, archive, checksum and provider-request logs
+are retained under `target/local-review/pr-filters-66-HvADxR/`. The workspace startup
+asset budget passed at 1,399,836 bytes (limit 1,400,000); this was not WSLg
+startup qualification.
+
 ## GitHub pull-request templates in creation review
 
 The extracted Debian package from `a7cbd07c` plus the retained tested overlay

@@ -104,6 +104,7 @@ mod commit_cancellation;
 pub use commit_cancellation::{COMMIT_CANCELLATION_AVAILABLE, commit_with_cancellation};
 mod ci;
 mod git_cancellation;
+mod hosted_pull_filters;
 mod hosted_pull_templates;
 mod hosting;
 pub use branch_workflow::{
@@ -199,6 +200,10 @@ mod hosting_writes;
 pub use ci::{
     CiProviderId, CiProviderInfo, CiRun, CiRunStatus, CiRunsPage, CiRunsQuery, list_ci_providers,
     load_ci_run_details, load_ci_runs,
+};
+pub use hosted_pull_filters::{
+    HostedFilteredPullPage, HostedPullFilterQuery, HostedPullFilterScope, HostedPullFilters,
+    HostedPullMatch, load_hosted_filtered_pull_page,
 };
 pub use hosted_pull_templates::{
     HostedPullTemplateQuery, HostedPullTemplateResult, HostedPullTemplateSource,

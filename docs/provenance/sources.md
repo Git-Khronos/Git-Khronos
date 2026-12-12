@@ -2675,3 +2675,12 @@ official REST [branch](https://docs.github.com/en/rest/branches/branches#get-a-b
 [blob](https://docs.github.com/en/rest/git/blobs#get-a-blob) contracts inform the
 bounded repository-scoped read. Preview and edit ownership were implemented
 independently; no provider code or templates were copied.
+
+## Exact GitHub pull-request filters
+
+GitHub's [pull-request list contract](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests)
+defines repository, state, candidate ordering, pagination and record fields.
+GitHub's [branch search documentation](https://docs.github.com/en/search-github/searching-on-github/searching-issues-and-pull-requests#search-by-branch-name)
+describes prefix matching for head search. Exact include and exclude matching
+therefore uses the literal fields from the repository's pull-request list
+instead of the search grammar. No provider implementation code was reused.
