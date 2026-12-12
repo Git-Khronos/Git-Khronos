@@ -675,7 +675,7 @@ The roadmap leaves string externalization open; startup and risky confirmations 
 
 **Acceptance:** Move startup, Changes and core Git dialog text into the supported catalog, keeping interpolation, message meaning, English defaults and screen-reader labels stable.
 
-**Evidence:** [ROADMAP.md](../ROADMAP.md#linux-daily-driver-beta--in-progress) · **Dependencies:** None.
+**Evidence:** [Renderer source catalogs and exact-package verification](message-catalog.md) · **Dependencies:** None.
 
 ### GK-B052
 

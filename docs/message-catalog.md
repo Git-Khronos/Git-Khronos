@@ -65,3 +65,14 @@ navigation and filtered selection guidance. Route, payload and accessibility
 relationships are still owned by the UI and native state machines. Raw Git
 output, ref names, path data, Git flags and project branding are not
 translation keys. No new locale is enabled.
+
+The `338ab4b1` Debian archive (SHA-256
+`ab32cd0be790129d7f59ee15d9faf806c22785b8eef4625c6f59a7c2a63a3198`)
+passed 129 packaged WebKitGTK scenarios on private Xvfb: smoke (22),
+Changes line recaps (30), merge/rebase review (5), stash reviews (12),
+stash restore (6), signed tags (5), remote reviews (41), and selective
+discard (8). Two focused renderer runs passed 142 and 92 cases. The
+exact build stayed below the 1,400,000-byte startup limit at 1,398,789
+bytes. These are size and functional checks, not WSLg timing evidence.
+Archive, build receipt, source identity and reports:
+`target/local-review/catalog-followup-53-IAJdQH/core-candidate-oJht9t/`.
