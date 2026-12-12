@@ -120,7 +120,7 @@ def file_history_parent_versions(driver, fixtures, report):
     row = f'{pane} .history-entry[data-history-oid="{left_oid}"]'
     driver.activate_visible_by_key(row + ' .history-parents')
     read_version(row, 1, base, source)
-    driver.activate_visible_by_key('[aria-label="Back to changed files"]')
+    driver.activate_visible_by_key('[aria-label="Back to commit graph"]')
     report["scenarios"].append("native-history-rename-row-opens-the-exact-single-parent-content")
 
     open_history(merge_oid, f"Open diff for {left} renamed to {merged}")
@@ -128,7 +128,7 @@ def file_history_parent_versions(driver, fixtures, report):
     driver.activate_visible_by_key(anchor + ' .history-parents')
     read_version(anchor, 1, left_oid, left)
     read_version(anchor, 2, right_oid, right)
-    driver.activate_visible_by_key('[aria-label="Back to changed files"]')
+    driver.activate_visible_by_key('[aria-label="Back to commit graph"]')
     report["scenarios"].append("native-history-merge-revision-opens-both-parent-specific-rename-paths")
 
     open_history(merge_oid, f"Open diff for {added}")
@@ -136,14 +136,14 @@ def file_history_parent_versions(driver, fixtures, report):
     driver.wait(f"""return [...document.querySelectorAll({(anchor + ' .parent-version')!r})]
         .filter(row => row.textContent.includes('File absent')).length === 2;""")
     assert not driver.script(f"return !!document.querySelector({(anchor + ' .parent-version button')!r})")
-    driver.activate_visible_by_key('[aria-label="Back to changed files"]')
+    driver.activate_visible_by_key('[aria-label="Back to commit graph"]')
     report["scenarios"].append("native-history-merge-distinguishes-absent-files-from-parent-versions")
 
     open_history(deleted_oid, f"Open diff for {merged}")
     row = f'{pane} .history-entry[data-history-oid="{deleted_oid}"]'
     driver.activate_visible_by_key(row + ' .history-parents')
     read_version(row, 1, merge_oid, merged)
-    driver.activate_visible_by_key('[aria-label="Back to changed files"]')
+    driver.activate_visible_by_key('[aria-label="Back to commit graph"]')
     assert checkout_footprint(fixtures, repository, (added,)) == before
     assert not any((repository / path).exists() for path in (source, left, right, merged))
     report["scenarios"].append("native-history-deletion-opens-last-parent-bytes-without-changing-checkout")

@@ -4501,6 +4501,29 @@ a scrolled list and focusing the list if the original row disappeared.
 The exact packaged receipts are under
 `target/local-review/dev-changed-file-history-return.iW0REP`.
 
+### Exact parent versions in File History
+
+The extracted Debian archive from `4e9c14dd` (SHA-256
+`4ce78233188e5b3cda2b1bf4811d2c6d10fce01a0f9e44e29b67791f496d467c`)
+passed all five `desktop:native-working-file-history` scenarios on private
+Xvfb. The keyboard-driven checks opened the pre-rename path from a history
+row, two distinct renamed parent paths from the pinned merge revision,
+and the last version of a deleted file. A file introduced in the merge was
+absent on both parents and offered no preview action. Stock Git checked the
+displayed revision, literal path and contents. The preview restored focus
+to its action, and refs, index, config and working files stayed unchanged.
+The broader `desktop:native-file-history` suite also passed all 34 scenarios
+on the same archive.
+
+The pinned diff-revision action does not change paging or try to reconstruct
+merge topology from Git's rename-following log. Core tests distinguish missing
+shallow parent objects from absent files. Renderer tests cover retiring a
+lookup on reload. The package receipts, exact archive, source checksums and
+reports are retained under `target/local-review/file-history-parents-42-jwaSvZ/`.
+Production initial renderer bytes stayed at 299,932. The workspace startup
+closure measured 1,399,848 bytes against its unchanged 1,400,000-byte budget;
+these are bundle sizes, not timings.
+
 The CRLF-pointer regression first asks Git LFS to accept the pointer, writes it
 as an unreachable Git blob, and verifies that cleanup retains the referenced
 object and rejects a stale pre-pointer removal preview without changing HEAD or

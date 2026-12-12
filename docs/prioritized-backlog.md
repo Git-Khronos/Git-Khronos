@@ -565,7 +565,7 @@ File History follows renames and exposes exact copied paths, but additional pare
 
 **Acceptance:** Open the correct parent file and path from a renamed row across one- and two-parent commits, including deletion and absent-file cases.
 
-**Evidence:** [git-feature-parity.md · G09](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L260) · **Dependencies:** None.
+**Evidence:** [Packaged exact parent versions](linux-acceptance.md#exact-parent-versions-in-file-history) · **Dependencies:** None.
 
 ### GK-B041
 
