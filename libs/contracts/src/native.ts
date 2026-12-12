@@ -328,6 +328,7 @@ export type HostedCloneTransport = "https" | "ssh"
 export type HostedCommentAnchor = { line: number; side: HostedCommentSide; startLine: number | null }
 export type HostedCommentLine = { line: number; side: HostedCommentSide; rangeStart: number; excerpt: string }
 export type HostedCommentSide = "LEFT" | "RIGHT"
+export type HostedCommitRevision = { repository: string; repositoryNodeId: string; pullNodeId: string; number: number; baseOid: string; headOid: string }
 export type HostedEntry = { number: string; title: string; state: string; author: string; url: string; branch: string; commitOid: string; body: string;
 /**
  * Workflow rows only: GitHub's positive attempt number, when reported.
@@ -354,6 +355,9 @@ export type HostedInlineCommentPage = { account: string; accountId: string; comm
 export type HostedInlineCommentQuery = { pullNumber: number; headOid: string; page: number; expectedAccountId: string | null }
 export type HostedInlineSuggestion = { startLine: number; endLine: number; replacement: string; url: string }
 export type HostedMergeMethod = "merge" | "squash" | "rebase"
+export type HostedPullCommit = { oid: string; headline: string; author: string | null; committedAt: string; url: string }
+export type HostedPullCommitPage = { revision: HostedCommitRevision; account: string; accountId: string; commits: HostedPullCommit[]; total: number; nextCursor: string | null }
+export type HostedPullCommitQuery = { revision: HostedCommitRevision; cursor: string | null; expectedAccountId: string | null; expectedTotal: number | null }
 export type HostedPullFilterQuery = { page: number; state: HostingState; filters: HostedPullFilters; scope: HostedPullFilterScope | null }
 export type HostedPullFilterScope = { accountId: string; repository: string; repositoryId: string; state: HostingState; filters: HostedPullFilters }
 export type HostedPullFilters = { text: string; author: HostedPullMatch | null; head: HostedPullMatch | null; base: HostedPullMatch | null }
@@ -371,7 +375,7 @@ export type HostedRepositoryPage = { account: HostedAccount; query: HostedReposi
 export type HostedRepositoryQuery = { page: number; expectedAccountId: string | null; visibility: HostedRepositoryVisibility; affiliation: HostedRepositoryAffiliation; sort: HostedRepositorySort; direction: HostedRepositoryDirection }
 export type HostedRepositorySort = "fullName" | "updated" | "pushed" | "created"
 export type HostedRepositoryVisibility = "all" | "public" | "private"
-export type HostedReview = { headOid: string; baseBranch: string; headBranch: string; files: HostedReviewFile[]; reviews: HostedReviewStatus[]; checks: HostedReviewStatus[]; filesMayHaveMore: boolean; reviewsMayHaveMore: boolean; checksMayHaveMore: boolean; statusesMayHaveMore: boolean; legacyState: string | null; legacyStatuses: HostedReviewStatus[]; currentReviews: HostedReviewDecision[]; query: HostedReviewQuery; sections: HostedReviewSections; warnings: string[] }
+export type HostedReview = { headOid: string; commitRevision?: HostedCommitRevision | null; baseBranch: string; headBranch: string; files: HostedReviewFile[]; reviews: HostedReviewStatus[]; checks: HostedReviewStatus[]; filesMayHaveMore: boolean; reviewsMayHaveMore: boolean; checksMayHaveMore: boolean; statusesMayHaveMore: boolean; legacyState: string | null; legacyStatuses: HostedReviewStatus[]; currentReviews: HostedReviewDecision[]; query: HostedReviewQuery; sections: HostedReviewSections; warnings: string[] }
 export type HostedReviewDecision = { name: string; state: string; commitOid: string; submittedAt: string }
 export type HostedReviewEvent = "approve" | "requestChanges" | "comment"
 export type HostedReviewFile = { path: string; state: string; additions: number; deletions: number; patch: string | null; commentBlobOid: string | null; commentLines: HostedCommentLine[] }
@@ -1128,6 +1132,7 @@ export const resize_terminal: (args: { sessionId: string; rows: number; cols: nu
 export const close_terminal: (args: { sessionId: string }) => Promise<null> = /* @__PURE__ */ __bindCommand__("close_terminal");
 export type DeferredHostingCommandMap = {
   load_hosted_reviewer_page: (args: { repoId: string; remote: string; query: HostedReviewerQuery; operationId: string }) => Promise<HostedReviewerPage>;
+  load_hosted_pull_commits: (args: { repoId: string; remote: string; query: HostedPullCommitQuery; operationId: string }) => Promise<HostedPullCommitPage>;
   load_ci_job_log: (args: { repoId: string; remote: string; provider: CiProviderId; selection: CiRunSelection; page: number; job: string; operationId: string }) => Promise<CiJobLogPreview>;
   load_hosted_filtered_pull_page: (args: { repoId: string; remote: string; query: HostedPullFilterQuery; operationId: string }) => Promise<HostedFilteredPullPage>;
   load_hosted_pull_templates: (args: { repoId: string; remote: string; query: HostedPullTemplateQuery; operationId: string }) => Promise<HostedPullTemplateResult>;

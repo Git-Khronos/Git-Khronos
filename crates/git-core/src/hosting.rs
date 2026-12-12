@@ -179,6 +179,8 @@ pub struct HostedReviewStatus {
 #[serde(rename_all = "camelCase")]
 pub struct HostedReview {
     pub head_oid: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit_revision: Option<HostedCommitRevision>,
     pub base_branch: String,
     pub head_branch: String,
     pub files: Vec<HostedReviewFile>,
@@ -732,7 +734,9 @@ fn load_review_from(
     let (legacy_state, statuses) = statuses
         .map(|(state, items)| (Some(state), items))
         .unwrap_or_default();
-    let result = HostedReview {
+    let revision = hosting_pr_commits::capture_revision(repository, pull_number, &pull);
+    let mut result = HostedReview {
+        commit_revision: None,
         head_oid: head_oid.clone(),
         head_branch: text(head, "ref"),
         base_branch: pull
@@ -823,6 +827,10 @@ fn load_review_from(
             "The pull request changed while loading. Reload before reviewing.",
             None,
         ));
+    }
+    let final_revision = hosting_pr_commits::capture_revision(repository, pull_number, &latest);
+    if revision.is_some() && revision == final_revision {
+        result.commit_revision = revision;
     }
     Ok(result)
 }

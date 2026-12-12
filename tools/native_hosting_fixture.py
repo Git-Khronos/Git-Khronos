@@ -122,7 +122,11 @@ def response(endpoint, config, state=None):
     if route.startswith("/actions/runs/") and "/attempts/" in route:
         return workflow_attempt(config, route, query, page)
     if route == "/pulls/1":
-        return pull_record(config, 1)
+        record = pull_record(config, 1)
+        if config.get("allowPullCommitLists"):
+            record["node_id"] = "PR_owned"
+            record["base"]["repo"]["node_id"] = "R_owned"
+        return record
     if route == "/pulls/1/files":
         return [{"filename": "owned.txt" if page == 1 else "second.txt", "sha": config.get("fileBlobOid", "d" * 40),
                  "status": "modified", "additions": 1 if page == 1 else 2, "deletions": 1,
@@ -341,12 +345,33 @@ def change_thread(payload, config, state):
     return {"data": {action: {"thread": {"id": thread_id, "isResolved": resolve}}}}
 
 
+def pull_commits(payload, config):
+    owner, name = config["repository"].split("/")
+    variables = payload["variables"]
+    cursor = variables.get("after")
+    if (not payload["query"].lstrip().startswith("query KhronosPullCommits(")
+            or variables != {"owner": owner, "name": name, "number": 1, "first": 25, "after": cursor}
+            or cursor not in (None, "owned-commit-cursor")
+            or not os.environ.get("GH_TOKEN", "").startswith("owned-token-")):
+        raise ValueError("Unowned commit connection query")
+    second = cursor is not None
+    oid = config["oid"] if second else config["firstCommit"]
+    return {"data": {"viewer": {"id": "U_owned", "login": acting_account(config)},
+        "repository": {"id": "R_owned", "nameWithOwner": config["repository"],
+        "pullRequest": {"id": "PR_owned", "number": 1, "baseRefOid": config["baseOid"],
+            "headRefOid": config.get("movedHead", config["oid"]), "commits": {
+                "totalCount": 2, "pageInfo": {"hasNextPage": not second, "endCursor": "owned-last" if second else "owned-commit-cursor"},
+                "nodes": [{"commit": {"oid": oid, "messageHeadline": "Owned second commit" if second else "Owned first commit",
+                    "committedDate": "2026-01-02T03:04:05Z", "author": {"name": "Fixture"}}}],
+            }}}}}
+
+
 def main(argv):
     gate = Path(os.environ["KHRONOS_NATIVE_HOSTING_GATE"])
     config = json.loads((gate / "config.json").read_text())
     if argv == ["auth", "token", "--hostname", "github.com"]:
         if not (config.get("allowWrites") or config.get("allowDiscovery") or config.get("allowForks")
-                or config.get("allowThreads") or config.get("incomingSuggestion")):
+                or config.get("allowThreads") or config.get("incomingSuggestion") or config.get("allowPullCommitLists")):
             raise ValueError("Fixture authentication is disabled")
         print("owned-token-" + config.get("actor", "owned-author"))
         return
@@ -354,7 +379,7 @@ def main(argv):
         raise ValueError("Only an explicit owned API request is allowed")
     method, endpoint = argv[4], argv[7]
     with_input = len(argv) == 10 and argv[8:] == ["--input", "-"]
-    graphql = method == "POST" and endpoint == "graphql" and with_input and config.get("allowThreads")
+    graphql = method == "POST" and endpoint == "graphql" and with_input and (config.get("allowThreads") or config.get("allowPullCommitLists"))
     writing = method in ("POST", "PUT") and endpoint != "graphql" and with_input and (config.get("allowWrites") or config.get("allowForks"))
     if not (writing or graphql) and (method != "GET" or len(argv) != 8):
         raise ValueError("Unowned write request")
@@ -375,7 +400,9 @@ def main(argv):
     if graphql:
         state_path = gate / "write-state.json"
         state = json.loads(state_path.read_text()) if state_path.exists() else {}
-        if payload["query"].lstrip().startswith("mutation "):
+        if config.get("allowPullCommitLists") and payload["query"].lstrip().startswith("query KhronosPullCommits("):
+            result = pull_commits(payload, config)
+        elif payload["query"].lstrip().startswith("mutation "):
             if not config.get("allowThreadWrites"):
                 raise ValueError("Fixture conversation writes are disabled")
             result = change_thread(payload, config, state)

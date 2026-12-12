@@ -7410,3 +7410,17 @@ single POST, the distinction between requested and unconfirmed recipients,
 and unchanged local repository state. A separate denial control using
 the same package refuses the POST before any change, and the read-back
 confirms no requested recipient. No live PR was changed in these checks.
+
+### Pull-request revision commits
+
+Run `tools/native_acceptance.py --suite hosted-pull-commits --headless` with
+the archive and its expected SHA-256. Use a Linux environment without visible
+Windows launchers: on WSL the native opener prefers the host, so the suite
+refuses to dispatch the link if it detects Windows PowerShell. A private
+display alone does not isolate the browser.
+
+The offline GitHub CLI fixture returns two cursor pages, then changes the
+head on a backwards read. The owned Linux opener must receive the first
+commit's exact URL. No rows may survive the stale response. The suite also
+checks GraphQL read operations and an unchanged checkout; it does not
+exercise a live GitHub repository.

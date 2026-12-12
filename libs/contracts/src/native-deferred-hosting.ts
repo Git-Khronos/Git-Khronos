@@ -11,6 +11,7 @@ function __bindOptionalCommand__<Args extends Record<string, unknown>, R>(comman
 }
 
 export const load_hosted_reviewer_page: DeferredHostingCommandMap["load_hosted_reviewer_page"] = /* @__PURE__ */ __bindCommand__("load_hosted_reviewer_page");
+export const load_hosted_pull_commits: DeferredHostingCommandMap["load_hosted_pull_commits"] = /* @__PURE__ */ __bindCommand__("load_hosted_pull_commits");
 export const load_ci_job_log: DeferredHostingCommandMap["load_ci_job_log"] = /* @__PURE__ */ __bindCommand__("load_ci_job_log");
 export const load_hosted_filtered_pull_page: DeferredHostingCommandMap["load_hosted_filtered_pull_page"] = /* @__PURE__ */ __bindCommand__("load_hosted_filtered_pull_page");
 export const load_hosted_pull_templates: DeferredHostingCommandMap["load_hosted_pull_templates"] = /* @__PURE__ */ __bindCommand__("load_hosted_pull_templates");

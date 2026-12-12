@@ -15,6 +15,7 @@ const deferredHosting = new Set([
   'load_hosted_filtered_pull_page',
   'load_hosted_reviewer_page',
   'load_hosted_pull_templates',
+  'load_hosted_pull_commits',
   'prepare_gitlab_fork_remote',
 ]);
 

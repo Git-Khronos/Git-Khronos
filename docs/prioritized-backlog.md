@@ -973,6 +973,8 @@ Text file inspection exists, but full revision and commit context remains incomp
 
 **Acceptance:** Page commits for the selected PR revision, distinguish stale or force-pushed HEAD, and link each commit to matching details without showing another revision's data.
 
+**Verification:** Core and WebKit checks plus packaged `hosted-pull-commits` cover cursor navigation, the exact commit URL and stale-head rejection against owned fixtures.
+
 **Evidence:** [git-feature-parity.md · H05](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L424) · **Dependencies:** None.
 
 ### GK-B078

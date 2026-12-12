@@ -49,6 +49,8 @@ test.beforeEach(async ({ page }) => {
       if (command === 'load_hosted_review') {
         const query = args.query ?? { filesPage: 1, reviewsPage: 1, checksPage: 1, statusesPage: 1 };
         return { headOid: args.expectedHeadOid, baseBranch: 'main', headBranch: 'feature', query,
+          ...(fixture.commitRevision ? { commitRevision: { repository: 'team/repo', repositoryNodeId: 'R_owned',
+            pullNodeId: 'PR_owned', number: args.pullNumber, baseOid: 'b'.repeat(40), headOid: args.expectedHeadOid } } : {}),
           sections: { files: true, reviews: true, checks: !fixture.partial, statuses: !fixture.partial },
           warnings: fixture.partial ? ['Check runs could not be loaded.', 'Commit status contexts could not be loaded.'] : [],
           files: [{ path: query.filesPage === 1 ? 'file.ts' : 'file-page-2.ts', state: 'modified', additions: 1, deletions: 2, patch: null, commentBlobOid: null, commentLines: [] }],
@@ -57,6 +59,14 @@ test.beforeEach(async ({ page }) => {
           checks: fixture.partial ? [] : [{ name: 'unit', state: 'completed · failure', body: '' }],
           legacyStatuses: fixture.partial ? [] : [{ name: 'external-ci', state: 'failure', body: 'Owned failed status' }], legacyState: fixture.partial ? null : 'failure',
           filesMayHaveMore: query.filesPage < 2, reviewsMayHaveMore: query.reviewsPage < 2, checksMayHaveMore: query.checksPage < 2, statusesMayHaveMore: query.statusesPage < 2 };
+      }
+      if (command === 'load_hosted_pull_commits') {
+        if (fixture.commitRevisionStale) throw { kind: 'staleHostedPullRevision', message: 'The pull request head changed. Reload the pull request to view its new commits.' };
+        const second = args.query.cursor === 'commits-next', oid = (second ? 'a' : 'c').repeat(40);
+        return { revision: args.query.revision, account: 'fixture-reader', accountId: 'U_reader', total: 2,
+          nextCursor: second ? null : 'commits-next',
+          commits: [{ oid, headline: second ? 'Second owned commit' : '<b>First commit</b>', author: 'Fixture',
+            committedAt: '2026-01-02T03:04:05Z', url: `https://github.com/team/repo/commit/${oid}` }] };
       }
       if (command === 'load_hosted_inline_comments') {
         const page = args.query.page;
@@ -751,4 +761,32 @@ test('GitHub issue branch review cannot be applied after its base or checkout mo
   await expect(dialog.getByRole('region', { name: 'Local branch from GitHub issue' })).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__hosting.calls.filter(
     (call: any) => call.command === 'create_branch_reference'))).toHaveLength(0);
+});
+
+test('pages the inspected PR commits, opens the exact OID, and removes stale revision rows', async ({ page }) => {
+  await page.evaluate(() => (window as any).__hosting.commitRevision = true);
+  const dialog = await open(page);
+  await dialog.getByRole('button', { name: 'Load from GitHub', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Inspect #12', exact: true }).click();
+  const panel = dialog.locator('gk-hosted-pull-commits');
+  const calls = (command: string) => page.evaluate((name) =>
+    (window as any).__hosting.calls.filter((call: any) => call.command === name).map((call: any) => call.args), command);
+  await panel.getByText('Commits in this pull request', { exact: true }).click();
+  expect(await calls('load_hosted_pull_commits')).toHaveLength(0);
+  await panel.getByRole('button', { name: 'Load pull request commits' }).click();
+  const first = panel.getByRole('button', { name: '<b>First commit</b>', exact: true });
+  await expect(first).toBeVisible();
+  await expect(panel.locator('ol b')).toHaveCount(0);
+  await first.click();
+  expect((await calls('open_external_url')).at(-1)?.url).toBe(`https://github.com/team/repo/commit/${'c'.repeat(40)}`);
+  await panel.getByRole('button', { name: 'Next commits page' }).click();
+  await expect(panel.getByRole('button', { name: 'Second owned commit' })).toBeVisible();
+  expect((await calls('load_hosted_pull_commits')).at(-1)?.query).toEqual({ revision: { repository: 'team/repo',
+    repositoryNodeId: 'R_owned', pullNodeId: 'PR_owned', number: 12, baseOid: 'b'.repeat(40), headOid: 'a'.repeat(40) },
+    cursor: 'commits-next', expectedAccountId: 'U_reader', expectedTotal: 2,
+  });
+  await page.evaluate(() => (window as any).__hosting.commitRevisionStale = true);
+  await panel.getByRole('button', { name: 'Previous commits page' }).click();
+  await expect(panel.getByRole('alert')).toContainText('The pull request head changed');
+  await expect(panel.getByRole('listitem')).toHaveCount(0);
 });

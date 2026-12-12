@@ -2743,3 +2743,10 @@ Used for configuration behavior only; no external implementation reused.
 
 Used for wire behavior and account/permission boundaries. No implementation
 code reused.
+
+## GitHub pull-request revision commits
+
+The [REST list limit](https://docs.github.com/en/rest/pulls/pulls#list-commits-on-a-pull-request)
+informed the choice of a paged [pull request connection](https://docs.github.com/en/graphql/reference/pulls)
+with [commit fields](https://docs.github.com/en/graphql/reference/commits).
+Used for provider semantics only. No external code copied.

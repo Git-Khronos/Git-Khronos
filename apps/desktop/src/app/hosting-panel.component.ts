@@ -1,3 +1,4 @@
+import { HostedPullCommitsComponent } from './hosted-pull-commits.component';
 import { HostedPagerComponent } from './hosted-pager.component';
 import { HostedIssueBranchComponent, type HostedIssueBranchContext } from './hosted-issue-branch.component';
 import { load_hosted_filtered_pull_page } from '@git-khronos/contracts/deferred-hosting';
@@ -19,7 +20,7 @@ type PullPageScope = { scope: HostedPullFilterScope; account: string };
 
 @Component({
   selector: 'gk-hosting-panel',
-  imports: [HostedPagerComponent, HostedWritePanelComponent, HostedInlineCommentsComponent, HostedReviewThreadsComponent, HostedIssueBranchComponent],
+  imports: [HostedPullCommitsComponent, HostedPagerComponent, HostedWritePanelComponent, HostedInlineCommentsComponent, HostedReviewThreadsComponent, HostedIssueBranchComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h3>Reviews and checks</h3>
@@ -92,6 +93,9 @@ type PullPageScope = { scope: HostedPullFilterScope; account: string };
           <h4>Review history</h4>
           <gk-hosted-pager label="review history" [page]="review.query.reviewsPage" [more]="review.reviewsMayHaveMore" [disabled]="busy() || git.busy()" (pageChange)="reviewPage('reviewsPage', $event)" />
           @for (item of review.reviews; track $index) { <article><strong>{{ item.name }} · {{ item.state }}</strong><pre>{{ item.body }}</pre></article> } @empty { <p>No review events on this page.</p> }
+        }
+        @if (review.commitRevision; as revision) {
+          <gk-hosted-pull-commits [remote]="remote()" [revision]="revision" [disabled]="busy() || git.busy()" />
         }
         <gk-hosted-inline-comments [remote]="remote()" [pullNumber]="+reviewNumber()" [headOid]="review.headOid"
           [disabled]="busy() || git.busy()" (reply)="openReply($event, review)" (replyRetired)="retireReply()" />

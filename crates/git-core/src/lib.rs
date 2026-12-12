@@ -210,6 +210,7 @@ pub use hosted_repositories::{
     inspect_hosted_repository, load_hosted_repository_page,
 };
 mod hosted_suggestion_apply;
+mod hosting_pr_commits;
 mod hosting_reviewers;
 mod hosting_threads;
 mod hosting_writes;
@@ -235,6 +236,10 @@ pub use hosting::{
     HostedReviewQuery, HostedReviewSections, HostedReviewStatus, HostingPage, HostingQuery,
     HostingSection, HostingState, load_hosted_inline_comments, load_hosted_review,
     load_hosted_workflow_jobs, load_hosting_page,
+};
+pub use hosting_pr_commits::{
+    HostedCommitRevision, HostedPullCommit, HostedPullCommitPage, HostedPullCommitQuery,
+    load_hosted_pull_commits,
 };
 pub use hosting_reviewers::{
     HostedReviewerKind, HostedReviewerOutcome, HostedReviewerPage, HostedReviewerQuery,
