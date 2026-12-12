@@ -1059,7 +1059,7 @@ Existing external tool tests cover multiple file actions, but historical rename 
 
 **Qualify incremental bundle interoperability with standalone Git** · Qualification · P3 · score 18 (impact 3, frequency 3, evidence 2, unblock 1; effort 2/3)
 
-Owned bundle scenarios do not prove round trips across the supported Git-version matrix.
+The packaged incremental bundle suite passed with Git 2.39.5 and 2.56.1 in both roles. See [cross-version exchange](linux-acceptance.md#cross-version-incremental-bundle-exchange).
 
 **Acceptance:** Export and import incremental bundles with independently invoked Git at supported baselines; check exact prerequisite and tip handling, including readable refusal when prerequisites are absent.
 

@@ -1,5 +1,7 @@
 """Exercise incremental bundle review through installed WebKit and verify the Git artifact."""
 import json
+import os
+import subprocess
 
 from native_folder_picker import respond_to_owned_picker
 from native_worktree_scenarios import checkout_footprint
@@ -90,4 +92,67 @@ def incremental_bundle_export(driver, fixtures, report):
     assert checkout_footprint(fixtures, source, ('fixture.txt', 'offline payload.bin')) == source_before
     report['incrementalBundle'] = {'base': base, 'tip': tip, 'bytes': written, 'picker': picker}
     report['scenarios'].append('native-incremental-bundle-requires-the-base-and-imports-only-the-new-recovery-tip')
+    # Exercise both directions with an independent Git process.
+    # An explicit peer allows a cross-version run without changing app PATH.
+    executable = os.environ.get('GK_BUNDLE_PEER_GIT', 'git')
+
+    def peer(path, *args, missing=False, stdin=None):
+        result = subprocess.run([executable, '-C', str(path), *args], env=fixtures.env | {'LC_ALL': 'C'},
+                                input=stdin, capture_output=True, timeout=30)
+        if missing:
+            assert result.returncode != 0 and base.encode() in result.stderr, result.stderr
+        else:
+            assert result.returncode == 0, result.stderr
+        return result.stdout if args[0] == 'show' else result.stdout.rstrip(b'\n')
+
+    def assert_absent(path, oid):
+        result = peer(path, 'cat-file', '--batch-check', stdin=(oid + '\n').encode())
+        assert result == (oid + ' missing').encode(), result
+
+    peer_version = peer(source, '--version').decode()
+    peer_receiver = fixtures.root / 'peer-receiver'
+    peer(fixtures.root, 'clone', '--single-branch', '--branch', 'main',
+         receiver.as_uri(), str(peer_receiver))
+    peer(peer_receiver, 'config', 'user.name', 'Standalone Git')
+    peer(peer_receiver, 'config', 'user.email', 'peer@example.test')
+    assert peer(peer_receiver, 'rev-parse', 'HEAD') == base.encode()
+    assert_absent(peer_receiver, tip)
+    peer(empty, 'bundle', 'verify', str(bundle), missing=True)
+    peer(peer_receiver, 'bundle', 'verify', str(bundle))
+    peer(peer_receiver, 'fetch', '--no-tags', str(bundle), 'refs/heads/main:refs/heads/received')
+    assert peer(peer_receiver, 'rev-parse', 'refs/heads/received') == tip.encode()
+    assert peer(peer_receiver, 'rev-parse', 'refs/heads/received^') == base.encode()
+    assert peer(peer_receiver, 'show', 'refs/heads/received:offline payload.bin') == b'\x00\xff\x01\x02'
+    assert peer(peer_receiver, 'rev-parse', 'HEAD') == base.encode()
+    report['scenarios'].append('standalone-git-verifies-and-fetches-app-bundle-without-moving-head')
+
+    # Use a distinct tip, absent from the app receiver, for the reverse handoff.
+    (peer_receiver / 'peer.txt').write_text('standalone Git payload\n')
+    peer(peer_receiver, 'add', '--', 'peer.txt')
+    peer(peer_receiver, 'commit', '-qm', 'Standalone tip')
+    peer_tip = peer(peer_receiver, 'rev-parse', 'HEAD').decode()
+    assert_absent(receiver, peer_tip)
+    peer_bundle = fixtures.root / 'peer.bundle'
+    peer(peer_receiver, 'bundle', 'create', str(peer_bundle), base + '..refs/heads/main')
+    header = peer_bundle.read_bytes().split(b'\n\n', 1)[0].splitlines()
+    assert [line.split(b' ')[0] for line in header if line.startswith(b'-')] == [b'-' + base.encode()]
+    try:
+        driver.invoke('review_git_bundle', repoId=empty_id, file=str(peer_bundle))
+    except RuntimeError as err:
+        message = json.loads(str(err))['message']
+        assert 'prerequisite' in message.lower() and base in message, message
+    else:
+        raise AssertionError('Standalone incremental bundle accepted without the prerequisite')
+    assert not fixtures.git(empty, 'for-each-ref')
+    reviewed = driver.invoke('review_git_bundle', repoId=receiver_id, file=str(peer_bundle))
+    peer_ref, = reviewed['request']['tips']
+    imported = driver.invoke('import_git_bundle', repoId=receiver_id, request=reviewed['request'], tip=peer_ref)
+    assert fixtures.git(receiver, 'rev-parse', imported) == peer_tip
+    assert fixtures.git(receiver, 'rev-parse', imported + '^') == base
+    assert fixtures.git(receiver, 'show', imported + ':peer.txt') == 'standalone Git payload'
+    final = checkout_footprint(fixtures, receiver)
+    assert set(final['references'].splitlines()) == {*receiver_after['references'].splitlines(), f'{peer_tip} {imported}'}
+    assert {**final, 'references': receiver_after['references']} == receiver_after
+    report['incrementalBundle'].update(peerGit=peer_version, peerTip=peer_tip, refusal=message)
+    report['scenarios'].append('app-verifies-and-imports-standalone-incremental-bundle-only-with-base')
     return source, repo_id

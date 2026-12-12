@@ -7460,3 +7460,21 @@ It stops the owned command, observes its exit and explicitly confirms
 cleanup. The private directory must disappear and the checkout, index,
 references and config must match the initial state. This exercises the
 packaged IPC handoff, not a third-party GUI.
+
+### Cross-version incremental bundle exchange
+
+Run the headless `bundle-incremental-export` suite twice on the same
+checksum-pinned package. Set PATH for the app's Git and set
+`GK_BUNDLE_PEER_GIT` to an absolute standalone Git executable, then swap
+the versions. A relocated Git needs matching helpers and templates. Check
+`git` and `incrementalBundle.peerGit` in each report; without an override
+the peer uses Git on PATH and does not prove a version pairing.
+
+The packaged 0.2.0 archive (SHA-256
+`64f2ecb9c13bc33d8abe9094e365b21d53dcc825652fcfb82482fd9be0dd82ab`)
+passed with Git 2.39.5 and 2.56.1 in both roles. Each receiver lacks the
+incoming tip before transfer. Standalone Git verifies the app's export
+and fetches its binary payload. The app reviews and imports the peer's
+different tip into a recovery ref. Both reject an empty receiver and
+identify the missing base. These are local exchange checks, not installed
+distribution tests.
