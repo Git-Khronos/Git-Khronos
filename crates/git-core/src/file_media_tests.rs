@@ -261,7 +261,8 @@ fn canonical_lfs_pointers_expose_identity_and_declared_length_without_fetching()
             view.lfs,
             Some(FileLfsPointer {
                 sha256: hash.clone(),
-                size: "12345".into()
+                size: "12345".into(),
+                availability: None,
             })
         );
         assert!(view.data_url.is_none());
@@ -360,4 +361,80 @@ fn json_preview_requires_complete_bounded_text_on_the_selected_path() {
     ));
     assert!(large.json_text.is_none());
     assert!(large.message.unwrap().contains("1 MiB"));
+}
+
+#[test]
+fn primary_cache_inspection_is_read_only_and_distinguishes_absence_and_size() {
+    struct Fixture(PathBuf);
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let mut nonce = [0; 12];
+    getrandom::fill(&mut nonce).unwrap();
+    let suffix: String = nonce.iter().map(|byte| format!("{byte:02x}")).collect();
+    let fixture = Fixture(
+        fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("khronos-lfs-media-{suffix}")),
+    );
+    fs::create_dir(&fixture.0).unwrap();
+    let git = |args: &[&str]| {
+        ensure_success(
+            "prepare owned LFS media fixture",
+            &run_git(&fixture.0, args).unwrap(),
+        )
+        .unwrap()
+    };
+    git(&["init", "--initial-branch=main"]);
+    git(&["config", "lfs.storage", "not-created-by-inspection"]);
+    let pointer = lfs_pointer(
+        format!(
+            "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 4\n",
+            "abcd".repeat(16)
+        )
+        .as_bytes(),
+    )
+    .unwrap();
+    let objects = fixture
+        .0
+        .join(".git")
+        .join("not-created-by-inspection")
+        .join("objects");
+    assert_eq!(primary_lfs_objects(&fixture.0), Some(objects.clone()));
+    assert_eq!(
+        primary_lfs_cache_state(None, &pointer),
+        FileLfsCacheState::Unknown
+    );
+    assert_eq!(
+        primary_lfs_cache_state(Some(&objects), &pointer),
+        FileLfsCacheState::Missing
+    );
+    assert!(!objects.parent().unwrap().exists());
+    let prefix = objects.join("ab").join("cd");
+    fs::create_dir_all(&prefix).unwrap();
+    let object = prefix.join(&pointer.sha256);
+    fs::write(&object, b"bad").unwrap();
+    assert_eq!(
+        primary_lfs_cache_state(Some(&objects), &pointer),
+        FileLfsCacheState::SizeMismatch
+    );
+    fs::write(&object, b"size").unwrap();
+    assert_eq!(
+        primary_lfs_cache_state(Some(&objects), &pointer),
+        FileLfsCacheState::PresentBySize
+    );
+    assert_eq!(fs::read(&object).unwrap(), b"size");
+    #[cfg(unix)]
+    {
+        fs::remove_file(&object).unwrap();
+        let other = fixture.0.join("other");
+        fs::write(&other, b"size").unwrap();
+        std::os::unix::fs::symlink(other, &object).unwrap();
+        assert_eq!(
+            primary_lfs_cache_state(Some(&objects), &pointer),
+            FileLfsCacheState::Unknown
+        );
+    }
 }

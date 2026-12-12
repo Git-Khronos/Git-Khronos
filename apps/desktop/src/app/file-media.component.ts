@@ -1,6 +1,6 @@
 import { afterNextRender, ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, Injector, input, output, signal, untracked, viewChild } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { ipc, type FileComparisonRequest, type FileMediaComparison, type FileMediaSide } from '@git-khronos/contracts';
+import { ipc, type FileComparisonRequest, type FileMediaComparison, type FileMediaSide, type LfsFetchPreview } from '@git-khronos/contracts';
 import { CancellableOperation } from './cancellable-operation';
 import { GitKhronosService } from './git-khronos.service';
 import { MarkdownPreviewComponent } from './markdown-preview.component';
@@ -11,6 +11,13 @@ export interface FileMediaSelection { repoId: string; request: FileComparisonReq
 interface MediaOperation {
   read: CancellableOperation;
   dismissed: boolean;
+}
+
+interface LfsReviewTarget {
+  selection: FileMediaSelection;
+  side: FileMediaSide;
+  scope: string;
+  remote: string;
 }
 
 @Component({
@@ -72,6 +79,53 @@ interface MediaOperation {
               @if (entry.side.message) { <p class="notice">{{ entry.side.message }}</p> }
               @if (entry.side.lfs; as pointer) {
                 <p>Referenced LFS object: {{ pointer.size }} bytes</p><code class="identity">{{ pointer.sha256 }}</code>
+                @if (pointer.availability; as availability) {
+                  <dl aria-label="Git LFS availability">
+                    <div><dt>Local cache</dt><dd>
+                      @switch (availability.cache) {
+                        @case ('presentBySize') { Found in the primary cache; size matches, hash not verified. }
+                        @case ('missing') { Not found in the primary local cache. }
+                        @case ('sizeMismatch') { Cached file does not match the declared size. }
+                        @default { Primary local cache could not be checked. }
+                      }
+                    </dd></div>
+                    <div><dt>Git LFS</dt><dd>
+                      @switch (availability.tool) {
+                        @case ('available') { Available }
+                        @case ('unavailable') { Not available on PATH. Install Git LFS and reload content. }
+                        @default { Availability could not be checked. }
+                      }
+                    </dd></div>
+                    <div><dt>Remote</dt><dd>Opening file details does not contact the remote.</dd></div>
+                  </dl>
+                  @if (canReviewLfs(entry.side)) {
+                    <div class="notice">
+                      <label>LFS fetch remote
+                        <select #remote (change)="retireLfsReview(entry.side)" [disabled]="git.busy()">
+                          @for (destination of lfsRemotes(); track destination.name) {
+                            <option [value]="destination.name">{{ destination.name }}</option>
+                          }
+                        </select>
+                      </label>
+                      <button type="button" [disabled]="git.busy() || !!lfsReview()" (click)="reviewLfs(entry.side, remote.value)">Review LFS fetch</button>
+                      @if (lfsReview(); as review) {
+                        @if (review.target.side === entry.side && ownsLfsTarget(review.target)) {
+                          @if (review.preview; as preview) {
+                            <p>Download this object from {{ preview.remote }} for {{ preview.file }} at committed HEAD <code>{{ preview.head }}</code>. Working files, index and references stay unchanged.</p>
+                            <p>Git LFS may initialize its local cache and format metadata. It does not hydrate this file.</p>
+                            <button type="button" [disabled]="git.busy()" (click)="confirmLfs()">Fetch reviewed LFS object</button>
+                            <button type="button" [disabled]="git.busy()" (click)="retireLfsReview(entry.side)">Back</button>
+                          } @else { <p role="status">Reviewing committed HEAD…</p> }
+                        }
+                      }
+                    </div>
+                  }
+                  @if (lfsOutcome(); as outcome) {
+                    @if (outcome.target.side === entry.side && ownsLfsTarget(outcome.target)) {
+                      <p role="status">{{ outcome.message }}</p>
+                    }
+                  }
+                }
               }
               @if (safeImage(entry.side); as url) {
                 @if (imageErrors()[entry.position]) {
@@ -137,7 +191,7 @@ interface MediaOperation {
   `,
 })
 export class FileMediaComponent {
-  private readonly git = inject(GitKhronosService);
+  protected readonly git = inject(GitKhronosService);
   private readonly injector = inject(Injector);
   private readonly cancelControl = viewChild<ElementRef<HTMLButtonElement>>('cancelControl');
   private readonly retryControl = viewChild<ElementRef<HTMLButtonElement>>('retryControl');
@@ -172,6 +226,9 @@ export class FileMediaComponent {
     ] : [];
   });
   readonly hasImage = computed(() => !!this.content() && [this.content()!.before, this.content()!.after].some(side => side.state === 'raster' || side.state === 'svg'));
+  readonly lfsRemotes = computed(() => this.git.repository()?.remotes ?? []);
+  readonly lfsReview = signal<{ target: LfsReviewTarget; preview: LfsFetchPreview | null } | null>(null);
+  readonly lfsOutcome = signal<{ target: LfsReviewTarget; message: string } | null>(null);
   private generation = 0;
   private operation: MediaOperation | null = null;
 
@@ -181,8 +238,88 @@ export class FileMediaComponent {
       untracked(() => { this.preferredView.set(null); this.zoom.set(null); void this.load(selected); });
       cleanup(() => this.stop());
     });
+    effect(() => {
+      const review = this.lfsReview();
+      if (review && !this.ownsLfsTarget(review.target)) this.lfsReview.set(null);
+      const outcome = this.lfsOutcome();
+      if (outcome && !this.ownsLfsTarget(outcome.target)) this.lfsOutcome.set(null);
+    });
+  }
+  canReviewLfs(side: FileMediaSide): boolean {
+    const pointer = side.lfs;
+    return pointer?.availability?.tool === 'available' && pointer.availability.cache !== 'presentBySize'
+      && Number.isSafeInteger(Number(pointer.size)) && this.lfsRemotes().length > 0;
+  }
+  ownsLfsTarget(target: LfsReviewTarget): boolean {
+    return target.scope === this.git.activeCheckoutScope() && target.selection === this.selection()
+      && target.selection.repoId === this.git.activeRepositoryId()
+      && this.visibleSides().some(entry => entry.side === target.side);
+  }
+  retireLfsReview(side: FileMediaSide): void {
+    if (this.lfsReview()?.target.side === side) this.lfsReview.set(null);
+    if (this.lfsOutcome()?.target.side === side) this.lfsOutcome.set(null);
+  }
+  async reviewLfs(side: FileMediaSide, remote: string): Promise<void> {
+    const selection = this.selection(), pointer = side.lfs;
+    if (!selection || !pointer || !this.canReviewLfs(side) || this.lfsReview() || this.git.busy()
+        || !this.lfsRemotes().some(destination => destination.name === remote)) return;
+    const target = { selection, side, scope: this.git.activeCheckoutScope(), remote };
+    if (!this.ownsLfsTarget(target)) return;
+    const pending = { target, preview: null };
+    this.lfsReview.set(pending);
+    this.lfsOutcome.set(null);
+    let admitted = false;
+    try {
+      const expectedSize = Number(pointer.size);
+      const preview = await ipc.lfs_fetch_preview({
+        repoId: selection.repoId, file: side.path, remote, expectedOid: pointer.sha256, expectedSize,
+      });
+      if (this.lfsReview() !== pending || !this.ownsLfsTarget(target)) return;
+      if (preview.file !== side.path || preview.remote !== remote || preview.head !== this.git.repository()?.headOid
+          || preview.oid !== pointer.sha256 || preview.size !== expectedSize) {
+        this.lfsOutcome.set({ target, message: 'File, remote or committed HEAD changed; review again. No transfer started.' });
+        return;
+      }
+      admitted = true;
+      this.lfsReview.set({ target, preview });
+    } catch (error) {
+      if (this.lfsReview() === pending && this.ownsLfsTarget(target)) {
+        this.lfsOutcome.set({ target, message: this.git.formatError(error) });
+      }
+    } finally {
+      if (!admitted && this.lfsReview() === pending) this.lfsReview.set(null);
+    }
+  }
+  async confirmLfs(): Promise<void> {
+    const review = this.lfsReview(), repository = this.git.repository();
+    if (!review?.preview || !repository || this.git.busy() || !this.ownsLfsTarget(review.target)) return;
+    this.lfsReview.set(null);
+    let failureKind: unknown = null;
+    const preview = review.preview;
+    const operationId = crypto.randomUUID();
+    // A selected LFS fetch changes only the cache. Do not refresh or clear
+    // comparison state as if this transfer had changed the checkout.
+    const result = await this.git.run(`Fetching LFS object for ${preview.file}…`, async report => {
+      try {
+        await ipc.lfs_fetch_object({ repoId: repository.id, preview, operationId });
+        report('Reviewed LFS object fetched into local storage; working files were not hydrated');
+      } catch (error) {
+        if (typeof error === 'object' && error && 'kind' in error) failureKind = error.kind;
+        throw error;
+      }
+    }, repository.id, operationId, false, false);
+    if (!this.ownsLfsTarget(review.target)) return;
+    this.lfsOutcome.set({
+      target: review.target,
+      message: result === 'success' ? 'Object downloaded. Reload content to check the local cache.'
+        : failureKind === 'lfsAccessDenied' ? 'Git LFS reported that the reviewed remote denied access.'
+        : result === 'cancelled' ? 'Fetch cancelled; remote availability was not established.'
+        : 'Fetch failed; remote availability was not established. See the Git operation error.',
+    });
   }
   private stop(): void {
+    this.lfsReview.set(null);
+    this.lfsOutcome.set(null);
     this.generation++;
     const operation = this.operation;
     this.operation = null;

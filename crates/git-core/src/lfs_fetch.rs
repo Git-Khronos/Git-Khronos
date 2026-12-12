@@ -18,33 +18,35 @@ pub fn preview_lfs_fetch(
     expected_oid: &str,
     expected_size: u64,
 ) -> Result<LfsFetchPreview, AppError> {
-    validate_fetch_file(file)?;
-    validate_remote_name(path, remote)?;
-    require_remote(path, remote)?;
-    ensure_lfs_available(path)?;
-    let output = run_git(path, &["rev-parse", "--verify", "HEAD^{commit}"])?;
-    ensure_success("read committed HEAD for selective LFS fetch", &output)?;
-    let head = String::from_utf8(output.stdout)
-        .map_err(|_| stale_fetch())?
-        .trim()
-        .to_owned();
-    let object = committed_object(path, &head, file)?;
-    if object.oid != expected_oid || object.size != expected_size {
-        return Err(AppError::new(
-            "stagedLfsObjectNotFetchable",
-            "The inspected LFS object does not match this path in committed HEAD.",
-            Some(
-                "Fetch here only downloads a reviewed committed object. Commit the intended pointer or use local Git LFS for staged-only objects.",
-            ),
-        ));
-    }
-    Ok(LfsFetchPreview {
-        file: file.into(),
-        remote: remote.into(),
-        head,
-        oid: object.oid,
-        size: object.size,
-        settings: settings_fingerprint(path)?,
+    without_lazy_fetch(|| {
+        validate_fetch_file(file)?;
+        validate_remote_name(path, remote)?;
+        require_remote(path, remote)?;
+        ensure_lfs_available(path)?;
+        let output = run_git(path, &["rev-parse", "--verify", "HEAD^{commit}"])?;
+        ensure_success("read committed HEAD for selective LFS fetch", &output)?;
+        let head = String::from_utf8(output.stdout)
+            .map_err(|_| stale_fetch())?
+            .trim()
+            .to_owned();
+        let object = committed_object(path, &head, file)?;
+        if object.oid != expected_oid || object.size != expected_size {
+            return Err(AppError::new(
+                "stagedLfsObjectNotFetchable",
+                "The inspected LFS object does not match this path in committed HEAD.",
+                Some(
+                    "Fetch here only downloads a reviewed committed object. Commit the intended pointer or use local Git LFS for staged-only objects.",
+                ),
+            ));
+        }
+        Ok(LfsFetchPreview {
+            file: file.into(),
+            remote: remote.into(),
+            head,
+            oid: object.oid,
+            size: object.size,
+            settings: settings_fingerprint(path)?,
+        })
     })
 }
 
@@ -64,7 +66,7 @@ pub fn fetch_lfs_object(
         return Err(stale_fetch());
     }
     let include = format!("--include=/{}", preview.file);
-    let result = run_mutation_with_cancellation(
+    let result = run_transport_with_diagnostics(
         path,
         &[
             "-c",
@@ -85,8 +87,11 @@ pub fn fetch_lfs_object(
             &preview.remote,
             &preview.head,
         ],
-        "fetch the reviewed LFS object into local storage",
         Some(cancellation),
+        None,
+        None,
+        &[],
+        Some(&preview.oid),
     );
     if let Err(mut error) = result {
         error.hint = Some(format!(
@@ -108,6 +113,37 @@ pub fn fetch_lfs_object(
         ));
     }
     Ok(())
+}
+
+// Git LFS may replace an HTTP error's status-specific diagnostic with the
+// server's arbitrary message. Do not recover a status from an unstructured
+// message or classify a not-found response as an authorization failure.
+pub(super) fn reported_access_denial(stderr: &[u8], oid: &str) -> bool {
+    let output = String::from_utf8_lossy(stderr);
+    let mut lines = output.lines().peekable();
+    let prefix = format!("[{oid}] ");
+    while let Some(line) = lines.next() {
+        if line
+            .strip_prefix("batch response: Authorization error: ")
+            .is_some_and(|endpoint| {
+                endpoint.starts_with("https://") || endpoint.starts_with("http://")
+            })
+            && lines.peek() == Some(&"Check that you have proper access to the repository")
+        {
+            return true;
+        }
+        if let Some(details) = line.strip_prefix(&prefix) {
+            for code in [": [401] ", ": [403] "] {
+                if details
+                    .split_once(code)
+                    .is_some_and(|(summary, detail)| !summary.is_empty() && summary == detail)
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 fn validate_fetch_file(file: &str) -> Result<(), AppError> {
@@ -198,6 +234,28 @@ fn stale_fetch() -> AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_specific_reported_lfs_denial_is_classified() {
+        let oid = "ab".repeat(32);
+        for diagnostic in [
+            "batch response: Authorization error: http://127.0.0.1/owned/objects/batch\nCheck that you have proper access to the repository".to_owned(),
+            format!("[{oid}] Not authorized: [401] Not authorized"),
+            format!("[{oid}] Access denied: [403] Access denied"),
+        ] {
+            assert!(reported_access_denial(diagnostic.as_bytes(), &oid));
+        }
+        for diagnostic in [
+            "batch response: Authorization error: an arbitrary message".to_owned(),
+            "batch response: Repository or object not found: http://127.0.0.1/owned/objects/batch\nCheck that it exists and that you have proper access to it".to_owned(),
+            "batch response: Forbidden (403)".to_owned(),
+            format!("[{oid}] Not found: [404] Not found"),
+            format!("[{oid}] Message: [403] Different message"),
+            format!("[{}] Access denied: [403] Access denied", "cd".repeat(32)),
+        ] {
+            assert!(!reported_access_denial(diagnostic.as_bytes(), &oid));
+        }
+    }
 
     #[test]
     fn selective_fetch_filters_refuse_patterns_but_keep_literal_spaces_and_option_looking_paths() {

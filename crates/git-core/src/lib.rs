@@ -11742,6 +11742,26 @@ fn run_transport_with_stdout_limit(
     stdout_limit: Option<usize>,
     environment: &[(&str, &str)],
 ) -> Result<(Output, bool), AppError> {
+    run_transport_with_diagnostics(
+        path,
+        args,
+        cancellation,
+        clone_url,
+        stdout_limit,
+        environment,
+        None,
+    )
+}
+
+fn run_transport_with_diagnostics(
+    path: &Path,
+    args: &[&str],
+    cancellation: Option<&CancellationToken>,
+    clone_url: Option<(&str, &Path)>,
+    stdout_limit: Option<usize>,
+    environment: &[(&str, &str)],
+    reviewed_lfs_oid: Option<&str>,
+) -> Result<(Output, bool), AppError> {
     authentication::validate_arguments(args)?;
     let mut command = git_command_for(path, true);
     command.arg("-c").arg(if authentication::interactive() {
@@ -11791,7 +11811,35 @@ fn run_transport_with_stdout_limit(
         Ok((output, true))
     } else {
         let facts = diagnostics.expect("transport capture always collects diagnostic facts");
-        authentication::check_output_with_facts(output, args, facts).map(|output| (output, false))
+        let lfs_denial = !output.status.success()
+            && reviewed_lfs_oid.is_some_and(|oid| {
+                // Operate on complete lines of the bounded excerpt only. Raw
+                // transport text never leaves this boundary.
+                let end = output
+                    .stderr
+                    .iter()
+                    .rposition(|byte| *byte == b'\n')
+                    .unwrap_or(0);
+                lfs_fetch::reported_access_denial(&output.stderr[..end], oid)
+            });
+        authentication::check_output_with_facts(output, args, facts)
+            .map(|output| (output, false))
+            .map_err(|error| {
+                if lfs_denial
+                    && matches!(
+                        error.kind.as_str(),
+                        "gitTransportFailure" | "authenticationRequired"
+                    )
+                {
+                    AppError::new(
+                        "lfsAccessDenied",
+                        "Git LFS reported that the remote denied access to the reviewed object.",
+                        Some("Check the LFS credentials and permissions for the reviewed remote."),
+                    )
+                } else {
+                    error
+                }
+            })
     }
 }
 
@@ -12133,10 +12181,11 @@ fn run_git_with_stdout_limit_and_cancellation(
     limit: usize,
     cancellation: Option<&CancellationToken>,
 ) -> Result<(Output, bool), AppError> {
-    // These commands inspect local LFS metadata. In particular, `lfs env`
-    // fingerprints effective settings before and inside an authenticated action;
-    // transport-only configuration would make an unchanged review look stale.
-    let local_lfs_metadata = matches!(args, ["lfs", "env" | "ls-files", ..]);
+    // These LFS invocations are local. A missing version command is not
+    // a transport failure. In particular, `lfs env` fingerprints effective
+    // settings before and inside an authenticated action; transport-only
+    // configuration would make an unchanged review look stale.
+    let local_lfs_metadata = matches!(args, ["lfs", "version" | "env" | "ls-files", ..]);
     if authentication::is_transport(args) && !local_lfs_metadata {
         return run_transport_with_stdout_limit(path, args, cancellation, None, Some(limit), &[]);
     }

@@ -171,7 +171,10 @@ previousPath: string | null }
 export type FileHistoryCursor = { revision: string; requestedRevision?: string; path: string; historicalPath: string; offset: number }
 export type FileHistoryEntry = { oid: string; authorName: string; authorEmail: string; authoredAt: string; subject: string }
 export type FileHistoryPage = { entries: HistoricalFileEntry[]; cursor: FileHistoryCursor | null; complete: boolean }
-export type FileLfsPointer = { sha256: string; size: string }
+export type FileLfsAvailability = { cache: FileLfsCacheState; tool: FileLfsToolState }
+export type FileLfsCacheState = "presentBySize" | "missing" | "sizeMismatch" | "unknown"
+export type FileLfsPointer = { sha256: string; size: string; availability: FileLfsAvailability | null }
+export type FileLfsToolState = "available" | "unavailable" | "unknown"
 export type FileMediaComparison = { before: FileMediaSide; after: FileMediaSide }
 export type FileMediaSide = { label: string; path: string; state: FileMediaState; oid: string | null;
 /**

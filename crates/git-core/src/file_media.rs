@@ -34,11 +34,36 @@ pub struct RasterMetadata {
     pub height: u32,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum FileLfsCacheState {
+    PresentBySize,
+    Missing,
+    SizeMismatch,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum FileLfsToolState {
+    Available,
+    Unavailable,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FileLfsAvailability {
+    pub cache: FileLfsCacheState,
+    pub tool: FileLfsToolState,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct FileLfsPointer {
     pub sha256: String,
     pub size: String,
+    pub availability: Option<FileLfsAvailability>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, specta::Type)]
@@ -139,6 +164,7 @@ fn lfs_pointer(bytes: &[u8]) -> Option<FileLfsPointer> {
     Some(FileLfsPointer {
         sha256: oid?,
         size: size?,
+        availability: None,
     })
 }
 
@@ -378,17 +404,116 @@ fn present(side: FileComparisonSide) -> FileMediaSide {
     result
 }
 
+// Do not run `git lfs env`: even a fresh repository gets cache directories
+// created by that command. Resolve only the configured primary cache; reference
+// stores and the server are outside this inspection.
+fn primary_lfs_objects(path: &Path) -> Option<PathBuf> {
+    let (storage, truncated) = run_git_with_stdout_limit(
+        path,
+        &["config", "--null", "--get", "lfs.storage"],
+        16 * 1024,
+    )
+    .ok()?;
+    if truncated {
+        return None;
+    }
+    let storage = match storage.status.code()? {
+        0 => PathBuf::from(std::str::from_utf8(storage.stdout.strip_suffix(b"\0")?).ok()?),
+        1 if storage.stdout.is_empty() => PathBuf::new(),
+        _ => return None,
+    };
+    if storage.is_absolute() {
+        return Some(storage.join("objects"));
+    }
+    let (common, truncated) = run_git_with_stdout_limit(
+        path,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        16 * 1024,
+    )
+    .ok()?;
+    if truncated || !common.status.success() {
+        return None;
+    }
+    let common = Path::new(std::str::from_utf8(common.stdout.strip_suffix(b"\n")?).ok()?);
+    if !common.is_absolute() {
+        return None;
+    }
+    let storage = if storage.as_os_str().is_empty() {
+        Path::new("lfs")
+    } else {
+        &storage
+    };
+    Some(common.join(storage).join("objects"))
+}
+
+fn primary_lfs_cache_state(objects: Option<&Path>, pointer: &FileLfsPointer) -> FileLfsCacheState {
+    use FileLfsCacheState::*;
+    let (Some(objects), Ok(size)) = (objects, pointer.size.parse::<u64>()) else {
+        return Unknown;
+    };
+    let hash = &pointer.sha256;
+    let object = objects.join(&hash[..2]).join(&hash[2..4]).join(hash);
+    if object
+        .components()
+        .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        return Unknown;
+    }
+    let mut current = PathBuf::new();
+    for component in object.components() {
+        current.push(component);
+        if matches!(component, std::path::Component::Prefix(_)) {
+            continue;
+        }
+        match fs::symlink_metadata(&current) {
+            Ok(entry) if current == object && entry.is_file() => {
+                return if entry.len() == size {
+                    PresentBySize
+                } else {
+                    SizeMismatch
+                };
+            }
+            Ok(entry) if current != object && entry.is_dir() => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Missing,
+            _ => return Unknown,
+        }
+    }
+    Unknown
+}
+
 pub fn read_file_media(
     path: &Path,
     request: &FileComparisonRequest,
     cancellation: &CancellationToken,
 ) -> Result<FileMediaComparison, AppError> {
     let content = read_file_comparison(path, request, cancellation)?;
-    let before = present(content.before);
+    let mut before = present(content.before);
     if cancellation.is_cancelled() {
         return Err(operation_cancelled());
     }
-    let after = present(content.after);
+    let mut after = present(content.after);
+    if before.lfs.is_some() || after.lfs.is_some() {
+        git_cancellation::with(Some(cancellation), || {
+            git_cancellation::inspect_within(LFS_SNAPSHOT_BUDGET, || {
+                without_lazy_fetch(|| {
+                    let objects = primary_lfs_objects(path);
+                    let tool = match ensure_lfs_available(path) {
+                        Ok(()) => FileLfsToolState::Available,
+                        Err(error) if error.kind == "lfsUnavailable" => {
+                            FileLfsToolState::Unavailable
+                        }
+                        Err(_) => FileLfsToolState::Unknown,
+                    };
+                    for pointer in [&mut before.lfs, &mut after.lfs].into_iter().flatten() {
+                        pointer.availability = Some(FileLfsAvailability {
+                            cache: primary_lfs_cache_state(objects.as_deref(), pointer),
+                            tool,
+                        });
+                    }
+                })
+            })
+        });
+    }
     if cancellation.is_cancelled() {
         return Err(operation_cancelled());
     }

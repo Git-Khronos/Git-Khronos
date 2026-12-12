@@ -869,6 +869,8 @@ The expanded diagnostics roadmap is open; a pointer alone cannot distinguish abs
 
 **Evidence:** [ROADMAP.md](../ROADMAP.md#full-power-suite) · **Dependencies:** None.
 
+**Packaged verification:** [LFS availability in file details](linux-acceptance.md#lfs-availability-in-file-details).
+
 ### GK-B069
 
 **Export and preview-import a portable workspace layout** · Enhancement · P2 · score 19 (impact 3, frequency 3, evidence 3, unblock 1; effort 2/3)

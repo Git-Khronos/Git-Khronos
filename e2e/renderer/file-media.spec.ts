@@ -31,6 +31,19 @@ async function prepare(page: Page, side = raster(), mode = 'ready', before = sid
         if (state.mode === 'error') return Promise.reject({ message: 'Owned media read refused' });
         return Promise.resolve(state.response);
       }
+      if (command === 'lfs_fetch_preview') {
+        const preview = {
+          file: args.file, remote: args.remote, oid: args.expectedOid, size: args.expectedSize,
+          head: git.repository().headOid, settings: 'owned mock settings',
+        };
+        if (state.mode === 'lfs-held') {
+          return new Promise(resolve => { state.finishLfs = () => resolve(preview); });
+        }
+        return Promise.resolve(preview);
+      }
+      if (command === 'lfs_fetch_object' && state.mode === 'lfs-denied') {
+        return Promise.reject({ kind: 'lfsAccessDenied', message: 'Git LFS reported that the remote denied access to the reviewed object.' });
+      }
       if (command === 'cancel_git_operation') {
         const reply = state.cancelReplies.shift() ?? true;
         if (reply === 'error') return Promise.reject({ message: 'Cancellation IPC refused' });
@@ -587,4 +600,64 @@ test('invalid JSON points to its first syntax error in the original CRLF source'
   await expect(after.getByRole('textbox')).toBeFocused();
   await expect(after.locator('.json-error')).toHaveText('}');
   expect(await page.evaluate(() => getSelection()?.toString())).toBe('}');
+});
+
+test('shows local LFS cache and tool states independently without a remote request', async ({ page }) => {
+  const pointer = (cache: string, tool: string) => ({
+    ...raster(), raster: null, dataUrl: null, state: 'lfsPointer',
+    lfs: { sha256: 'a'.repeat(64), size: '9007199254740993', availability: { cache, tool } },
+  });
+  await prepare(page, pointer('missing', 'available') as any, 'ready', pointer('presentBySize', 'unavailable') as any);
+  const before = page.getByRole('article', { name: 'Before content' });
+  const after = page.getByRole('article', { name: 'After content' });
+  await expect(before).toContainText('Found in the primary cache; size matches, hash not verified.');
+  await expect(before).toContainText('Not available on PATH');
+  await expect(after).toContainText('Not found in the primary local cache.');
+  await expect(after).toContainText('Available');
+  await expect(after).toContainText('Referenced LFS object: 9007199254740993 bytes');
+  await expect(after).toContainText('Opening file details does not contact the remote.');
+  expect(await page.evaluate(() => (window as any).__media.calls
+    .map((call: { command: string }) => call.command).filter((command: string) => command.includes('lfs')))).toEqual([]);
+});
+
+
+test('LFS denial is only attributed after a confirmed fetch and stays with that side', async ({ page }) => {
+  const pointer = { ...raster(), raster: null, dataUrl: null, state: 'lfsPointer',
+    lfs: { sha256: 'a'.repeat(64), size: '23', availability: { cache: 'missing', tool: 'available' } } };
+  await prepare(page, pointer as any, 'lfs-denied');
+  const lifecycle = () => page.evaluate(() => (window as any).__media.calls
+    .filter((call: { command: string }) => call.command.startsWith('lfs_fetch'))
+    .map((call: { command: string }) => call.command));
+  const before = page.getByRole('article', { name: 'Before content' });
+  const after = page.getByRole('article', { name: 'After content' });
+  await expect(after).toContainText('Opening file details does not contact the remote.');
+  expect(await lifecycle()).toEqual([]);
+  await after.getByRole('button', { name: 'Review LFS fetch' }).click();
+  await expect(after).toContainText('Working files, index and references stay unchanged.');
+  expect(await lifecycle()).toEqual(['lfs_fetch_preview']);
+  await after.getByRole('button', { name: 'Fetch reviewed LFS object' }).click();
+  await expect(after.getByRole('status')).toHaveText('Git LFS reported that the reviewed remote denied access.');
+  await expect(before).not.toContainText('reviewed remote denied access');
+  expect(await lifecycle()).toEqual(['lfs_fetch_preview', 'lfs_fetch_object']);
+});
+
+
+test('a late LFS fetch review cannot cross a retired content side', async ({ page }) => {
+  const pointer = { ...raster(), raster: null, dataUrl: null, state: 'lfsPointer',
+    lfs: { sha256: 'a'.repeat(64), size: '23', availability: { cache: 'missing', tool: 'available' } } };
+  await prepare(page, pointer as any, 'lfs-held');
+  const before = page.getByRole('article', { name: 'Before content' });
+  const after = page.getByRole('article', { name: 'After content' });
+  await after.getByRole('button', { name: 'Review LFS fetch' }).click();
+  await expect(after.getByRole('status')).toHaveText('Reviewing committed HEAD…');
+  await page.getByRole('button', { name: 'Before only' }).click();
+  await expect(after).toHaveCount(0);
+  await expect(before.getByRole('button', { name: 'Review LFS fetch' })).toBeEnabled();
+  await page.evaluate(() => (window as any).__media.finishLfs());
+  await page.getByRole('button', { name: 'Both sides' }).click();
+  await expect(after.getByRole('button', { name: 'Review LFS fetch' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Fetch reviewed LFS object' })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__media.calls
+    .filter((call: { command: string }) => call.command.startsWith('lfs_fetch'))
+    .map((call: { command: string }) => call.command))).toEqual(['lfs_fetch_preview']);
 });

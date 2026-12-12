@@ -99,7 +99,9 @@ def file_media_comparisons(driver, fixtures, original_repository, report):
 
         pointer = call('pointer-image')['after']
         assert pointer['state'] == 'lfsPointer' and pointer['dataUrl'] is None
-        assert pointer['lfs'] == dict(sha256='ab' * 32, size='18446744073709551615')
+        assert pointer['lfs']['sha256'] == 'ab' * 32
+        assert pointer['lfs']['size'] == '18446744073709551615'
+        assert pointer['lfs']['availability']['cache'] == 'missing'
         svg_after = call('svg-image')['after']
         assert svg_after['state'] == 'svg'
         assert base64.b64decode(svg_after['dataUrl'].split(',', 1)[1], validate=True) == dirty['svg-image']

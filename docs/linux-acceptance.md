@@ -4331,6 +4331,30 @@ shorter deadlines and verifies the owned helpers are reaped on Linux; it
 does not exercise the packaged UI or replace the packaged profile. These
 targets do not extend the Jammy baseline requirements.
 
+### LFS availability in file details
+
+The `lfs-file-availability` suite needs Git LFS with JSON-capable `ls-files`.
+It uses an owned loopback LFS endpoint and a repository with a custom primary
+cache. It checks that opening a pointer and opening the fetch review send no
+requests; only confirming the selected object sends a request. It exercises
+a recognizable access denial and a successful reviewed cache-only retry,
+checking the exact object request, the resulting cache bytes, and unchanged
+HEAD, references, index and working file. Passive file details leave
+configuration unchanged. On the fixture's previously uninitialized repository,
+an explicit Git LFS review may initialize the local cache directories and add
+its format-version marker; the fixture allows only that config change and no
+network activity before confirmation. The primary cache label checks size
+only, not the object's hash or availability in another cache.
+The fixture simulates a missing Git LFS version command independently of the
+already cached object. To replace an eligible working pointer with verified
+local contents, use the separate Git preferences hydration review. The file
+details action never hydrates. This suite does not qualify hosted authentication.
+
+```sh
+python3 tools/native_acceptance.py --suite lfs-file-availability --headless \
+  --package "$archive" --expect-package-sha256 "$sha256"
+```
+
 The opt-in `desktop:native-workspace-overview-parallel` profile holds
 three owned checkout reads. It verifies two start together, a third stays
 queued until a slot is free, and publishing the local counts leaves refs,
