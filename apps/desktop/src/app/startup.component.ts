@@ -8,6 +8,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { STARTUP_SHELL_MESSAGES } from './messages/startup-shell.messages';
 
 /**
  * Tiny first-paint shell. The full repository workspace is loaded only after
@@ -22,10 +23,10 @@ import {
         <span class="startup-mark" aria-hidden="true">GK</span>
         <strong>Git Khronos</strong>
         @if (phase() === 'failed') {
-          <p role="alert">The workspace could not be loaded.</p>
-          <button type="button" (click)="retry()">Retry</button>
+          <p role="alert">{{ messages.workspaceUnavailable }}</p>
+          <button type="button" (click)="retry()">{{ messages.retry }}</button>
         } @else {
-          <p role="status">Loading your workspace…</p>
+          <p role="status">{{ messages.loadingWorkspace }}</p>
         }
       </main>
     }
@@ -41,6 +42,7 @@ import {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class StartupComponent implements OnInit {
+  protected readonly messages = STARTUP_SHELL_MESSAGES;
   private readonly outlet = viewChild.required('appOutlet', { read: ViewContainerRef });
   private readonly environmentInjector = inject(EnvironmentInjector);
   protected readonly phase = signal<'loading' | 'ready' | 'failed'>('loading');

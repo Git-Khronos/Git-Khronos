@@ -2,79 +2,79 @@
   @if (remote(); as candidate) {
     <section #dialog class="confirmation-dialog" role="alertdialog" aria-modal="true" aria-labelledby="remove-remote-title" (click)="$event.stopPropagation()" (keydown)="handleKey($event)">
       <div class="confirmation-icon danger"><gk-icon name="trash" [size]="19" /></div>
-      <div class="confirmation-copy"><span>Remove remote</span><h2 id="remove-remote-title">{{ candidate.name }}</h2>@if (remoteRepositoryPath(); as path) { <p class="repository-editor-source">Checkout: <code>{{ path }}</code></p> }<p>This removes the remote configuration and its remote-tracking branches. The remote repository itself is not deleted.</p></div>
-      <footer><button type="button" (click)="remoteClosed.emit()">Cancel</button><button class="confirm-action danger" type="button" [disabled]="git.busy()" (click)="remoteConfirmed.emit()">Remove Remote</button></footer>
+      <div class="confirmation-copy"><span>{{ messages.removeRemoteTitle }}</span><h2 id="remove-remote-title">{{ candidate.name }}</h2>@if (remoteRepositoryPath(); as path) { <p class="repository-editor-source">Checkout: <code>{{ path }}</code></p> }<p>{{ messages.removeRemoteWarning }}</p></div>
+      <footer><button type="button" (click)="remoteClosed.emit()">{{ messages.cancel }}</button><button class="confirm-action danger" type="button" [disabled]="git.busy()" (click)="remoteConfirmed.emit()">{{ messages.removeRemote }}</button></footer>
     </section>
   } @else if (sparseAction(); as action) {
     <section #dialog class="confirmation-dialog" role="alertdialog" aria-modal="true" aria-labelledby="sparse-checkout-title" (click)="$event.stopPropagation()" (keydown)="handleKey($event)">
       <div class="confirmation-icon"><gk-icon name="folder-git" [size]="19" /></div>
       <div class="confirmation-copy">
-        <span>{{ action === 'disable' ? 'Disable sparse checkout' : 'Update sparse checkout' }}</span>
-        <h2 id="sparse-checkout-title">{{ action === 'disable' ? 'Restore the complete working tree?' : 'Apply this directory selection?' }}</h2>
+        <span>{{ action === 'disable' ? messages.disableSparseTitle : messages.updateSparseTitle }}</span>
+        <h2 id="sparse-checkout-title">{{ action === 'disable' ? messages.restoreTreeQuestion : messages.applySelectionQuestion }}</h2>
         @if (sparseRepositoryPath(); as path) { <p class="repository-editor-source">Checkout: <code>{{ path }}</code></p> }
-        <p>@if (action === 'disable') { Git will restore every tracked file. This can take time and use substantial disk space in a large repository. } @else if (sparsePaths().length) { Git will keep {{ sparsePaths().length }} selected {{ sparsePaths().length === 1 ? 'directory' : 'directories' }} plus root-level files in the working tree. Changed or conflicted files stay and are listed. } @else { No directories are selected, so only root-level files will remain in the working tree. Changed or conflicted files stay and are listed. }</p>
+        <p>{{ action === 'disable' ? messages.restoreTreeWarning : messages.selectionWarning(sparsePaths().length) }}</p>
         @if (action === 'set') {
           @if (sparsePaths().length) {
-            <ul class="sparse-path-review" aria-label="Selected directories" tabindex="0">
+            <ul class="sparse-path-review" [attr.aria-label]="messages.selectedDirectories" tabindex="0">
               @for (path of sparsePaths(); track $index) { <li><code>{{ path }}</code></li> }
             </ul>
           }
-          <p class="sparse-index-review">Index: {{ sparseIndex() ? 'Sparse' : 'Full' }}</p>
+          <p class="sparse-index-review">{{ sparseIndex() ? messages.sparseIndex : messages.fullIndex }}</p>
         }
       </div>
-      <footer><button type="button" (click)="sparseClosed.emit()">Cancel</button>@if (action === 'set') { <button type="button" [disabled]="git.busy()" (click)="sparseEditRequested.emit()">Back to Edit</button> }<button class="confirm-action" type="button" [disabled]="git.busy()" (click)="sparseConfirmed.emit()">{{ action === 'disable' ? 'Restore All Files' : 'Apply Selection' }}</button></footer>
+      <footer><button type="button" (click)="sparseClosed.emit()">{{ messages.cancel }}</button>@if (action === 'set') { <button type="button" [disabled]="git.busy()" (click)="sparseEditRequested.emit()">{{ messages.backToEdit }}</button> }<button class="confirm-action" type="button" [disabled]="git.busy()" (click)="sparseConfirmed.emit()">{{ action === 'disable' ? messages.restoreAllFiles : messages.applySelection }}</button></footer>
     </section>
   } @else if (worktree(); as action) {
     <section #dialog class="confirmation-dialog" role="alertdialog" aria-modal="true" aria-labelledby="remove-worktree-title" (click)="$event.stopPropagation()" (keydown)="handleKey($event)">
       <div class="confirmation-icon danger"><gk-icon name="trash" [size]="19" /></div>
       <div class="confirmation-copy">
-        <span>{{ action.deleteBranch ? 'Remove worktree and delete branch' : 'Remove worktree' }}</span>
+        <span>{{ action.deleteBranch ? messages.removeWorktreeAndBranch : messages.removeWorktree }}</span>
         <h2 id="remove-worktree-title">{{ action.branch || git.pathLabel(action.path) }}</h2>
         @if (worktreeRepositoryPath(); as path) { <p class="repository-editor-source">Checkout: <code>{{ path }}</code></p> }
-        <p>{{ action.deleteBranch ? 'Remove this working directory and delete its branch. The branch tip is saved in Recovery History first.' : 'Detach and delete this working directory. Shared Git history is not removed.' }}</p>
+        <p>{{ action.deleteBranch ? messages.deleteBranchWarning : messages.removeWorktreeWarning }}</p>
         @if (action.changes) {
-          <label class="force-delete-option"><input type="checkbox" [disabled]="git.busy()" [checked]="forceWorktreeRemoval()" (change)="worktreeForceChanged.emit($any($event.target).checked)" /> Force removal and discard {{ action.changes }} uncommitted {{ action.changes === 1 ? 'file' : 'files' }}</label>
+          <label class="force-delete-option"><input type="checkbox" [disabled]="git.busy()" [checked]="forceWorktreeRemoval()" (change)="worktreeForceChanged.emit($any($event.target).checked)" /> {{ messages.forceRemoval(action.changes) }}</label>
         }
       </div>
-      <footer><button type="button" (click)="worktreeClosed.emit()">Cancel</button><button class="confirm-action danger" type="button" [disabled]="action.changes > 0 && !forceWorktreeRemoval()" (click)="worktreeConfirmed.emit()">{{ action.deleteBranch ? 'Remove and delete branch' : 'Remove worktree' }}</button></footer>
+      <footer><button type="button" (click)="worktreeClosed.emit()">{{ messages.cancel }}</button><button class="confirm-action danger" type="button" [disabled]="action.changes > 0 && !forceWorktreeRemoval()" (click)="worktreeConfirmed.emit()">{{ action.deleteBranch ? messages.removeAndDeleteBranch : messages.removeWorktree }}</button></footer>
     </section>
   } @else if (forcePush(); as review) {
     <section #dialog class="confirmation-dialog" role="alertdialog" aria-modal="true" aria-labelledby="force-push-title" (click)="$event.stopPropagation()" (keydown)="handleKey($event)">
       <div class="confirmation-icon danger"><gk-icon name="warning" [size]="19" /></div>
       <div class="confirmation-copy">
-        <span>Rewrite upstream history</span>
-        <h2 id="force-push-title">Force push {{ review.branchName }}</h2>
+        <span>{{ messages.rewriteUpstream }}</span>
+        <h2 id="force-push-title">{{ messages.forcePushTitle(review.branchName) }}</h2>
         @if (forcePushRepositoryPath(); as path) { <p class="repository-editor-source">Checkout: <code>{{ path }}</code></p> }
         <p>Push local commit <code [title]="review.expectedHeadOid">{{ review.expectedHeadOid.slice(0, 12) }}</code> to <strong>{{ review.remote }}/{{ review.remoteBranch }}</strong> only if it still points to the fetched commit <code [title]="review.expectedRemoteOid">{{ review.expectedRemoteOid.slice(0, 12) }}</code>.</p>
         <p>Git uses a pinned <code>--force-with-lease</code>. If the remote changed after the fetch, the push is rejected even if a background fetch updates the local tracking ref.</p>
         @if (forcePushDestination(); as destination) {
-          <p>Configured push {{ destination.destinations.length === 1 ? 'destination' : 'destinations' }} (credentials omitted):</p>
-          <ul class="force-push-destinations" tabindex="0" aria-label="Configured push destinations">
+          <p>{{ messages.destinationHeading(destination.destinations.length) }}</p>
+          <ul class="force-push-destinations" tabindex="0" [attr.aria-label]="messages.destinationsLabel">
             @for (target of destination.destinations; track $index) { <li><code>{{ target }}</code></li> }
           </ul>
-          @if (destination.destinations.length > 1) { <p>Git pushes to each destination. A later failure can leave earlier destinations updated; inspect the results before retrying.</p> }
-          <p>Git configuration is re-checked before starting the push. A change requires a new review.</p>
-        } @else { <p role="status">Reviewing configured push destinations…</p> }
+          @if (destination.destinations.length > 1) { <p>{{ messages.multipleDestinationsWarning }}</p> }
+          <p>{{ messages.configurationWarning }}</p>
+        } @else { <p role="status">{{ messages.reviewingDestinations }}</p> }
       </div>
-      <footer><button type="button" (click)="forcePushClosed.emit()">Cancel</button><button class="confirm-action danger" type="button" [disabled]="git.busy() || !forcePushDestination()" (click)="forcePushConfirmed.emit()">Force Push with Lease</button></footer>
+      <footer><button type="button" (click)="forcePushClosed.emit()">{{ messages.cancel }}</button><button class="confirm-action danger" type="button" [disabled]="git.busy() || !forcePushDestination()" (click)="forcePushConfirmed.emit()">{{ messages.forcePushWithLease }}</button></footer>
     </section>
   } @else if (publishBranch(); as branch) {
-    <form #dialog novalidate class="confirmation-dialog upstream-dialog" role="dialog" aria-modal="true" aria-label="Publish {{ branch }}" (submit)="$event.preventDefault(); publishConfirmed.emit()" (click)="$event.stopPropagation()" (keydown)="handleKey($event)">
+    <form #dialog novalidate class="confirmation-dialog upstream-dialog" role="dialog" aria-modal="true" [attr.aria-label]="messages.publishLabel(branch)" (submit)="$event.preventDefault(); publishConfirmed.emit()" (click)="$event.stopPropagation()" (keydown)="handleKey($event)">
       <div class="confirmation-icon"><gk-icon name="push" [size]="19" /></div>
       <div class="confirmation-copy">
-        <span>Publish branch</span>
+        <span>{{ messages.publishTitle }}</span>
         <h2>{{ branch }}</h2>
         @if (publishRepositoryPath(); as path) { <p class="repository-editor-source">Checkout: <code>{{ path }}</code></p> }
-        <p>Push this branch and remember the selected remote as its upstream for future Pull and Push actions.</p>
+        <p>{{ messages.publishDescription }}</p>
         @if (git.repository()?.remotes?.length) {
-          <label class="upstream-picker">Remote<select name="publishRemote" aria-label="Publish remote" [disabled]="git.busy()" [value]="publishRemote()" (change)="publishRemoteChanged.emit($any($event.target).value)">
+          <label class="upstream-picker">{{ messages.remoteLabel }}<select name="publishRemote" [attr.aria-label]="messages.publishRemoteLabel" [disabled]="git.busy()" [value]="publishRemote()" (change)="publishRemoteChanged.emit($any($event.target).value)">
             @for (remote of git.repository()?.remotes ?? []; track remote.name) { <option [value]="remote.name" [selected]="publishRemote() === remote.name">{{ remote.name }}</option> }
           </select></label>
         } @else {
-          <div class="publish-empty"><span>No remotes are configured. Add a Git remote before publishing this branch.</span><button type="button" [disabled]="git.busy()" (click)="publishAddRemote.emit()"><gk-icon name="plus" [size]="11" />Add Remote</button></div>
+          <div class="publish-empty"><span>{{ messages.addRemoteWarning }}</span><button type="button" [disabled]="git.busy()" (click)="publishAddRemote.emit()"><gk-icon name="plus" [size]="11" />{{ messages.addRemote }}</button></div>
         }
       </div>
-      <footer><span></span><button type="button" (click)="publishClosed.emit()">Cancel</button><button class="confirm-action" type="submit" [disabled]="!publishRemote() || git.busy()">Publish Branch</button></footer>
+      <footer><span></span><button type="button" (click)="publishClosed.emit()">{{ messages.cancel }}</button><button class="confirm-action" type="submit" [disabled]="!publishRemote() || git.busy()">{{ messages.publishBranch }}</button></footer>
     </form>
   }
 </div>

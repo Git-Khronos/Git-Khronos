@@ -2,6 +2,7 @@ import { afterRenderEffect, ChangeDetectionStrategy, Component, ElementRef, inje
 import type { Remote, PushDestinationReview } from '@git-khronos/contracts';
 import { GitKhronosService } from './git-khronos.service';
 import { IconComponent } from './icon.component';
+import { REPOSITORY_REVIEW_MESSAGES } from './messages/repository-review.messages';
 
 export interface ForcePushReview {
   repositoryId: string;
@@ -28,6 +29,7 @@ export interface WorktreeRemovalReview {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class RepositoryConfirmationsComponent {
+  protected readonly messages = REPOSITORY_REVIEW_MESSAGES;
   protected readonly git = inject(GitKhronosService);
   private readonly dialog = viewChild<ElementRef<HTMLElement>>('dialog');
   readonly remote = input<Remote | null>(null);
