@@ -191,11 +191,14 @@ for (const theme of ['khronos', 'midnight'] as const) {
       page.locator('gk-mail-patch-panel'),
       page.locator('gk-bundle-exchange-panel'),
     ];
-    for (const panel of panels) {
-      const summary = panel.locator(':scope > details > summary');
+    const summaries = [
+      panels[0].locator(':scope > details > summary').filter({ hasText: /^Non-pruning maintenance$/ }),
+      ...panels.slice(1).map(panel => panel.locator(':scope > details > summary')),
+    ];
+    for (const summary of summaries) {
       await summary.focus();
       await page.keyboard.press('Enter');
-      await expect(panel.locator(':scope > details')).toHaveAttribute('open', '');
+      await expect(summary.locator('..')).toHaveAttribute('open', '');
     }
     await panels[0].getByRole('button', { name: 'Review maintenance', exact: true }).click();
     for (const [width, zoom] of [[1100, 100], [700, 150]]) {
