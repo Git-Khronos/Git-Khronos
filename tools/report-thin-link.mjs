@@ -1,0 +1,126 @@
+// Private build diagnostic, not a complete SBOM. Run on trusted local Cargo
+// outputs before cache pruning. Never infer absence of code from a missing row.
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { lstatSync, readFileSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { isCliEntry } from './cli-entry.mjs';
+
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const utf8 = new TextDecoder('utf-8', { fatal: true });
+function read(file) {
+  const stat = lstatSync(file);
+  if (!stat.isFile() || !stat.size) throw new Error('Missing regular evidence file: ' + file);
+  return readFileSync(file);
+}
+
+function checkIdentity(record, workspace) {
+  const root = dirname(record.manifest_path);
+  const registry = /^registry\+https:\/\/github\.com\/rust-lang\/crates\.io-index#([\w-]+)@([\w.+-]+)$/.exec(record.package_id);
+  const matches = registry
+    ? basename(root) === registry[1] + '-' + registry[2]
+    : (root === workspace || root.startsWith(workspace + '/'))
+      && record.package_id.startsWith('path+' + pathToFileURL(root).href + '#');
+  if (!matches || basename(record.manifest_path) !== 'Cargo.toml'
+      || !resolve(record.target.src_path).startsWith(root + '/')) {
+    throw new Error('Cargo identity disagrees with source manifest');
+  }
+}
+
+function archiveEvidence(record, workspace, release) {
+  const files = record.filenames.filter(file => file.endsWith('.rlib'));
+  if (!files.length) return;
+  checkIdentity(record, workspace);
+  const [file] = files;
+  const stem = basename(file, '.rlib').slice(3);
+  const target = record.target;
+  if (files.length !== 1 || !file.startsWith(release + '/build/') || resolve(file) !== file
+      || !basename(file).startsWith('lib' + target.name + '-')
+      || !/^[0-9a-f]{16}$/.test(stem.slice(target.name.length + 1))) {
+    throw new Error('Unexpected release archive: ' + file);
+  }
+  const dep = read(join(dirname(file), stem + '.d'));
+  const sources = [target.src_path, relative(workspace, target.src_path)];
+  const lines = utf8.decode(dep).split('\n');
+  if (!lines.some(line => sources.some(src =>
+    (line + ' ').startsWith(file + ': ' + src.replaceAll(' ', '\\ ') + ' ')))) {
+    throw new Error('Unconfirmed archive source: ' + file);
+  }
+  const members = execFileSync('ar', ['t', file], { encoding: 'utf8' }).split('\n')
+    .filter(name => name.endsWith('.rcgu.o'));
+  if (members.some(name => !name.startsWith(stem + '.'))) throw new Error('Archive member identity mismatch');
+  return { packageId: record.package_id, file, archiveSha256: sha(read(file)), depSha256: sha(dep), members };
+}
+
+export function linkRanges(map, archives, section, launcher) {
+  const owners = new Map();
+  for (const archive of archives) {
+    for (const member of archive.members) {
+      if (owners.has(member)) throw new Error('Ambiguous archive member: ' + member);
+      owners.set(member, archive);
+    }
+  }
+  const lines = map.trimEnd().split('\n');
+  if (lines[0].trim().split(/\s+/).join(' ') !== 'VMA LMA Size Align Out In Symbol') {
+    throw new Error('Expected LLD map header');
+  }
+  const ranges = [];
+  let found = false;
+  let end = section.start;
+  for (let i = 1; i < lines.length; i++) {
+    const row = /^\s*([a-f0-9]+)\s+[a-f0-9]+\s+([a-f0-9]+)\s+\d+\s+(.+)$/.exec(lines[i]);
+    if (!row) throw new Error('Invalid LLD row ' + (i + 1));
+    const start = Number.parseInt(row[1], 16);
+    const size = Number.parseInt(row[2], 16);
+    const input = row[3];
+    if (input === '.text') {
+      if (found || start !== section.start || size !== section.size) {
+        throw new Error('Map disagrees with ELF .text');
+      }
+      found = true;
+    }
+    const match = /^(.+):\(\.text(?:\.[^)]*)?\)$/.exec(input);
+    if (!match || !size) continue;
+    if (!found || start < end || start + size > section.start + section.size) {
+      throw new Error('Invalid text range at line ' + (i + 1));
+    }
+    end = start + size;
+    const object = basename(match[1]);
+    const member = object.startsWith(launcher + '.') && object.endsWith('.rcgu.o.rcgu.o')
+      ? object.slice(launcher.length + 1, -'.rcgu.o'.length) : null;
+    const owner = owners.get(member);
+    ranges.push({ line: i + 1, start, size, object, packageId: owner?.packageId ?? null });
+  }
+  if (!ranges.some(range => range.packageId)) throw new Error('No positive Cargo text attribution');
+  return ranges;
+}
+
+export function reportThinLink(workspace, executable, messages, mapPath) {
+  const cargo = read(messages);
+  const records = utf8.decode(cargo).trimEnd().split('\n').map(line => JSON.parse(line));
+  const finished = records.filter(record => record.reason === 'build-finished');
+  const artifacts = records.filter(record => record.reason === 'compiler-artifact');
+  const bins = artifacts.filter(record => record.target.kind.includes('bin'));
+  if (finished.length !== 1 || finished[0] !== records.at(-1) || finished[0].success !== true
+      || bins.length !== 1 || bins[0].fresh !== false || bins[0].executable !== executable
+      || bins[0].target.name !== basename(executable) || basename(dirname(executable)) !== 'release') {
+    throw new Error('Expected a single successful fresh release link');
+  }
+  checkIdentity(bins[0], workspace);
+  const archives = artifacts.filter(record => record.target.kind.some(kind => ['lib', 'rlib'].includes(kind)))
+    .map(record => archiveEvidence(record, workspace, dirname(executable))).filter(Boolean);
+  const elf = execFileSync('readelf', ['-SW', executable], { encoding: 'utf8' });
+  const text = /\]\s+\.text\s+PROGBITS\s+(\w+)\s+\w+\s+(\w+)\s+\w+\s+AX\s/.exec(elf);
+  if (!text) throw new Error('Missing ELF text section');
+  const section = { start: Number.parseInt(text[1], 16), size: Number.parseInt(text[2], 16) };
+  const map = read(mapPath);
+  const ranges = linkRanges(utf8.decode(map), archives, section, basename(executable).replaceAll('-', '_'));
+  return { executableSha256: sha(read(executable)), messagesSha256: sha(cargo), mapSha256: sha(map),
+    section, archives, ranges };
+}
+
+if (isCliEntry(import.meta)) {
+  if (process.argv.length !== 6) throw new Error('Expected WORKSPACE RELEASE_BIN CARGO.jsonl LLD.map');
+  console.log(JSON.stringify(reportThinLink(...process.argv.slice(2).map(file => resolve(file)))));
+}

@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { linkRanges, reportThinLink } from './report-thin-link.mjs';
+
+const archives = ['one', 'two'].map(packageId => ({ packageId, members: ['same-' + packageId + '.rcgu.o'] }));
+const map = ` VMA LMA Size Align Out In Symbol
+  100 100 f 16 .text
+  100 100 4 1 /build/out/app.same-one.rcgu.o.rcgu.o:(.text.first)
+  100 100 4 1 first
+  104 104 3 1 /build/out/app.same-two.rcgu.o.rcgu.o:(.text.second)
+  107 107 0 1 /build/out/app.same-two.rcgu.o.rcgu.o:(.text.empty)
+  107 107 1 1 /build/out/app.unknown.rcgu.o.rcgu.o:(.text.unknown)
+  108 108 2 1 /build/out/app.same-one.rcgu.o.rcgu.o:(.data)`;
+const parse = (input, entries = archives) => linkRanges(input, entries, { start: 256, size: 15 }, 'app');
+
+test('distinguishes same-name crates by exact member and keeps unattributed text visible', () => {
+  assert.deepEqual(parse(map).map(row => [row.line, row.packageId, row.size]),
+    [[3, 'one', 4], [5, 'two', 3], [7, null, 1]]);
+});
+
+test('rejects ambiguous members, malformed maps, overlapping ranges and different ELF bounds', () => {
+  assert.throws(() => parse(map, [...archives, archives[0]]), /Ambiguous/);
+  assert.throws(() => parse(map, []), /No positive/);
+  assert.throws(() => parse(map.slice(5)), /header/);
+  assert.throws(() => parse(map + '\nbroken'), /row/);
+  assert.throws(() => parse(map.replace('104 104', '103 103')), /range/);
+  assert.throws(() => parse(map.replace('f 16', 'e 16')), /ELF/);
+  assert.throws(() => parse(map.replace('107 107 1', '107 107 9')), /range/);
+});
+
+test('collects an offline release rlib and refuses stale Cargo evidence', {
+  skip: process.platform !== 'linux' || process.arch !== 'x64',
+}, t => {
+  const root = mkdtempSync(join(tmpdir(), 'gk-thin-'));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  mkdirSync(join(root, 'src'));
+  copyFileSync(new URL('../rust-toolchain.toml', import.meta.url), join(root, 'rust-toolchain.toml'));
+  writeFileSync(join(root, 'Cargo.toml'), `[workspace]
+[package]
+name = "link-probe"
+version = "1.0.0"
+edition = "2024"
+[lib]
+crate-type = ["rlib"]
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+`);
+  writeFileSync(join(root, 'src/lib.rs'), '#[inline(never)] pub fn probe(x: u64) -> u64 { x.rotate_left(7) }');
+  writeFileSync(join(root, 'src/main.rs'), 'fn main() { println!("{}", link_probe::probe(std::hint::black_box(42))); }');
+  const target = join(root, 'target');
+  const bin = join(target, 'release/link-probe');
+  const messages = join(root, 'messages.jsonl');
+  const link = join(root, 'probe.map');
+  const cargo = execFileSync('cargo', ['rustc', '--offline', '--release', '--bins',
+    '--message-format=json-render-diagnostics', '--', '-Clink-arg=-Xlinker', '-Clink-arg=-Map=' + link],
+  { cwd: root, env: { ...process.env, CARGO_TARGET_DIR: target }, encoding: 'utf8' });
+  writeFileSync(messages, cargo);
+  const collect = () => reportThinLink(root, bin, messages, link);
+  const report = collect();
+  assert.ok(report.ranges.some(row => row.packageId === report.archives[0].packageId));
+  writeFileSync(messages, cargo.replaceAll('"fresh":false', '"fresh":true'));
+  assert.throws(collect, /fresh/);
+  writeFileSync(messages, cargo + cargo);
+  assert.throws(collect, /single/);
+  writeFileSync(messages, cargo.replace('src/lib.rs', 'src/wrong.rs'));
+  assert.throws(collect, /source/);
+  writeFileSync(messages, cargo.replace('path+file:', 'path+wrong:'));
+  assert.throws(collect, /identity/);
+});
