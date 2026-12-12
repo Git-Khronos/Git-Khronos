@@ -411,6 +411,8 @@ Hook execution and refusal have coverage, but preservation through cancel, retry
 
 **Evidence:** [git-feature-parity.md · G25](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L276) · **Dependencies:** None.
 
+**Local verification:** [Packaged commit-hook cancellation and refusal](linux-acceptance.md#canceling-or-rejecting-git-commit-hooks), implementation `bae3cae9`.
+
 ### GK-B028
 
 **Qualify editor save and stage against an external rewrite** · Qualification · P2 · score 24 (impact 5, frequency 3, evidence 2, unblock 1; effort 2/3)

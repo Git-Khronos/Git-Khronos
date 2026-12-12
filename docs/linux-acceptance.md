@@ -6497,3 +6497,30 @@ uses disposable repositories and does not create a worktree of the
 application checkout. All 28 packaged `detached-checkout` cases and 44
 renderer repository confirmation tests also passed. Receipt and reports:
 `target/local-review/branch-delete-28-o1MukO/`.
+
+
+### Canceling or rejecting Git commit hooks
+
+The extracted Debian package from clean source `bae3cae9` (SHA-256
+`5294349ba6e7937c8b8efac9889dfde7fd52b5ce7537f82e49fc164ded7a284c`)
+passed all five `commit-hook-acceptance` scenarios on private Xvfb.
+
+- Canceling a held pre-commit hook stopped its owned process. HEAD, index,
+  refs, configuration, working bytes, and the original draft stayed
+  unchanged; the app did not leave an index lock.
+- A rejecting commit-msg hook left the same Git footprint. The original
+  summary and body survived switching to another tab and returning; the
+  other tab's draft was independent. An explicit retry ran both verification
+  hooks and created exactly one commit with the original message and staged
+  tree, without including unstaged or untracked content.
+- Canceling a held post-commit hook stopped the hook but did not undo the
+  commit Git had already published. The app retained the draft and asked
+  for inspection before retrying instead of reporting a clean cancellation.
+
+All three packaged `commit-responsiveness` cases, two focused real-Git
+cancellation tests, 43 commit-policy renderer tests, generated contract
+verification and the state-machine crosswalk passed. Archive and receipt:
+`target/local-review/commit-hooks-29-qu9Fx8/candidate/`; preceding diagnostic
+and source-check logs are in its parent. This qualifies ordinary Linux
+commits, not a Linux amend, fixup or sequencer commit, and not cancellation
+on another platform.
