@@ -5089,3 +5089,51 @@ coverage or replace independent release review. Leave #8 open.
 
 Anonymous retrieval receipts, exact archive checksums, and downloads:
 `target/local-review/public-native-sources-aMjgEw/`.
+
+#### Resolve the published executable's direct ELF providers
+
+For #8, a separate provider-only replay used the signed 0.2.0 Debian
+archive SHA-256
+`a821c7bc502501005eaddb8b2cb0aa56d2fc563665504be483490258c9ab433c`.
+The extracted executable SHA-256
+`27038c2af8bfde67cccdaed0415571e3579f6e40c0ba26740e56fccfa81431cf`
+matched all five prior installed lifecycle logs. Its 17 direct ELF
+requirements matched the previous archive reconciliation.
+
+The same five base image IDs were used in disposable containers. Resolve
+the extracted executable against the distribution libraries, identify each
+actual library and owner with the loader and dpkg, record its SHA-256,
+collect the installed copyright file, and compare the exact source
+package/version's downloaded descriptor and file checksums against the
+APT source index. The app was not installed or launched in this replay.
+Jammy here checks library resolution only, not stock Git compatibility.
+
+| Provider replay | Direct names | Binary packages | Source descriptors | Prior logged versions matched (per name) |
+| --- | ---: | ---: | ---: | ---: |
+| Ubuntu 22.04 | 17 | 11 | 10 | 12 |
+| Ubuntu 24.04 | 17 | 11 | 10 | 12 |
+| Ubuntu 26.04 | 17 | 11 | 10 | 12 |
+| Debian 12 | 17 | 11 | 10 | 13 |
+| Debian 13 | 17 | 11 | 10 | 11 |
+
+All 85 owner names agreed with the earlier lifecycle logs. Those logs
+recorded setup versions for 60 of the 85 names; all 60 matched. The other
+25 are **not** historical version matches. Each replay had 10 distinct
+copyright texts. These are external system libraries, not extra files
+bundled in the Debian payload.
+
+Three installed glibc source versions were no longer in the active Ubuntu
+indexes. For `2.35-0ubuntu3.18` (Jammy), `2.39-0ubuntu8.9` (Noble) and
+`2.43-2ubuntu2.4` (Resolute), retrieve the exact descriptor via Launchpad,
+not the current revision. Check the historical updates InRelease signature
+with the image's Ubuntu archive keyring, then the main Sources.xz digest,
+descriptor digest and source file list. The [Ubuntu snapshots](https://snapshot.ubuntu.com/)
+were 2026-12-01 UTC for Jammy and 2026-10-01 UTC for Noble and Resolute.
+An appended byte in a comparison descriptor failed verification.
+
+The 50 distinct source records are metadata checks, **not** downloads of
+all source trees, proof of exhaustive transitive or plugin coverage, or an
+independent licensing review. Preserve the release gate. Evidence, pinned
+images, APT transcripts, descriptors, copyright texts and offline replay:
+`target/local-review/publisher-elf-8-fRgKVw/`; verified.json SHA-256
+`4772e7874b4360243a4e6b301723c877389d8ead0e2e7a5a67caf705b12ae5d1`.
