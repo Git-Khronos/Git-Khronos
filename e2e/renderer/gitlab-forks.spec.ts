@@ -52,6 +52,19 @@ test.beforeEach(async ({ page }) => {
         project: fixture.mismatch === 'fork' ? { ...project, id: 'changed' } : project,
         namespace: { id: '9007199254740997', name: 'Owned group', fullPath: 'group/nested', kind: 'group' }, importState: fixture.state,
         cloneHttps: 'https://git.example.test:9443/group/nested/owned-fork.git', cloneSsh: 'ssh://git@ssh.example.test:2222/group/nested/owned-fork.git' };
+      else if (command === 'prepare_gitlab_fork_remote') {
+        const request = args.request, token = 'owned-fork-remote-' + ++fixture.next;
+        const url = (transport: string) => transport === 'https' ? 'https://git.example.test:9443/group/nested/owned-fork.git' : 'ssh://git@ssh.example.test:2222/group/nested/owned-fork.git';
+        const review = { account, source, fork: project, remoteName: request.remoteName, sourceRemote: request.sourceRemote,
+          matching: request.matching, fetchUrl: url(request.fetchTransport), pushUrl: url(request.pushTransport) };
+        fixture.plans[token] = { contextId: args.contextId, repoId: args.repoId, review };
+        value = { token, review };
+      } else if (command === 'execute_gitlab_fork_remote') {
+        const plan = fixture.plans[args.token];
+        if (!plan || plan.contextId !== args.contextId || plan.repoId !== args.repoId) throw Error('Not the owned attachment review');
+        delete fixture.plans[args.token];
+        value = plan.review;
+      } else if (command === 'discard_gitlab_fork_remote') { delete fixture.plans[args.token]; value = true; }
       else if (command === 'inspect_gitlab_project') value = { account, project,
         cloneHttps: 'https://git.example.test:9443/group/nested/owned-fork.git', cloneSsh: 'ssh://git@ssh.example.test:2222/group/nested/owned-fork.git' };
       else if (command === 'prepare_gitlab_clone') {
@@ -176,4 +189,57 @@ test('a changed account view retires the old clone review without retargeting it
   expect(await page.evaluate(() => Object.keys((window as any).__forks.plans))).toEqual([]);
   expect(await calls(page, 'execute_gitlab_clone')).toEqual([]);
   await expect(forks(page)).toContainText('The selected account or source changed. Reload forks.');
+});
+
+async function openAttachment(page: Page) {
+  await page.evaluate(() => {
+    const { git } = (window as any).__forks;
+    git.repositories.update((items: any[]) => items.map(repo => ({ ...repo, remotes: [
+      { name: 'origin', fetchUrl: 'https://git.example.test:9443/team/upstream.git', pushUrl: 'https://git.example.test:9443/team/upstream.git' },
+      { name: 'fork', fetchUrl: 'https://example.test/old.git', pushUrl: 'https://example.test/old.git' },
+    ] })));
+  });
+  await inspect(page);
+  await details(page).getByRole('button', { name: 'Review attaching a local remote' }).click();
+  return details(page).getByRole('region', { name: 'GitLab fork local remote' });
+}
+
+test('replacing a GitLab fork remote reviews separate exact URLs and consumes only the native token', async ({ page }) => {
+  const panel = await openAttachment(page);
+  await panel.getByLabel('Remote change').selectOption('replace');
+  await expect(panel.getByRole('button', { name: 'Prepare remote review' })).toBeDisabled();
+  await panel.getByLabel('Remote to change').selectOption('fork');
+  await panel.getByLabel('Push transport').selectOption('ssh');
+  await panel.getByRole('button', { name: 'Prepare remote review' }).click();
+  const review = panel.locator('[data-gitlab-remote-review]');
+  await expect(review).toContainText('https://git.example.test:9443/group/nested/owned-fork.git');
+  await expect(review).toContainText('ssh://git@ssh.example.test:2222/group/nested/owned-fork.git');
+  await expect(review).toBeFocused();
+  expect(await calls(page, 'execute_gitlab_fork_remote')).toHaveLength(0);
+  const preparation = (await calls(page, 'prepare_gitlab_fork_remote'))[0].args;
+  expect(preparation).toMatchObject({ connectionId, request: {
+    selection: { sourceProjectId: '10', sourceFullPath: 'team/upstream', forkProjectId: '9007199254740995', forkFullPath: 'group/nested/owned-fork' },
+    sourceRemote: 'origin', remoteName: 'fork', matching: 'replace', fetchTransport: 'https', pushTransport: 'ssh',
+  } });
+  await panel.getByRole('button', { name: 'Apply reviewed remote' }).click();
+  await expect(panel.getByRole('status')).toContainText('Remote fork updated.');
+  const applied = await calls(page, 'execute_gitlab_fork_remote');
+  expect(applied).toHaveLength(1);
+  expect(applied[0].args).toEqual({ repoId: preparation.repoId, contextId: preparation.contextId, token: 'owned-fork-remote-1', operationId: expect.any(String) });
+});
+
+test('a checkout change discards a late GitLab attachment preview without applying it', async ({ page }) => {
+  const panel = await openAttachment(page);
+  await panel.getByLabel('New remote name').fill('owned-fork');
+  await page.evaluate(() => { (window as any).__forks.hold = 'prepare_gitlab_fork_remote'; });
+  await panel.getByRole('button', { name: 'Prepare remote review' }).click();
+  await expect(panel.getByRole('button', { name: 'Cancel remote operation' })).toBeEnabled();
+  await page.evaluate(() => {
+    const { git } = (window as any).__forks;
+    git.repositories.update((items: any[]) => items.map(repo => ({ ...repo, path: repo.path + '-different' })));
+  });
+  await page.evaluate(() => (window as any).__forks.release());
+  await expect.poll(async () => (await calls(page, 'discard_gitlab_fork_remote')).length).toBe(1);
+  await expect(panel.getByRole('button', { name: 'Apply reviewed remote' })).toHaveCount(0);
+  expect(await calls(page, 'execute_gitlab_fork_remote')).toHaveLength(0);
 });

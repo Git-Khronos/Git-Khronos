@@ -833,6 +833,8 @@ GitLab fork creation exists, but verified ancestry and reviewed local remote att
 
 **Evidence:** [git-feature-parity.md · H02](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L421) · **Dependencies:** None.
 
+**Packaged verification:** [Reviewed GitLab fork remote attachment](linux-acceptance.md#reviewed-gitlab-fork-remote-attachment).
+
 ### GK-B066
 
 **Bulk-select clone candidates from a hosted catalogue** · Enhancement · P2 · score 19 (impact 3, frequency 3, evidence 3, unblock 1; effort 2/3)

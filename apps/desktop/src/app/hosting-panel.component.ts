@@ -1,4 +1,5 @@
 import { HostedPagerComponent } from './hosted-pager.component';
+import { load_hosted_filtered_pull_page } from '@git-khronos/contracts/deferred-hosting';
 import { HostedInlineCommentsComponent } from './hosted-inline-comments.component';
 import { HostedReviewThreadsComponent } from './hosted-review-threads.component';
 import { HostedWritePanelComponent, type HostedWriteIntent } from './hosted-write-panel.component';
@@ -250,7 +251,7 @@ export class HostingPanelComponent implements OnDestroy {
       let pullScope: PullPageScope | null = null;
       if (filters) {
         const scope = paging ? current?.pullScope?.scope ?? null : null;
-        const result = await ipc.load_hosted_filtered_pull_page({ repoId, remote, query: { page, state, filters, scope }, operationId: id });
+        const result = await load_hosted_filtered_pull_page({ repoId, remote, query: { page, state, filters, scope }, operationId: id });
         value = result.page;
         pullScope = { scope: result.scope, account: result.account };
       } else {

@@ -142,9 +142,15 @@ pub use gitlab_forks::{
     inspect_gitlab_namespace_with, load_gitlab_fork_page_with, load_gitlab_namespace_page_with,
 };
 mod gitlab_fork_reconcile;
+mod gitlab_fork_remote;
 mod gitlab_https;
 mod gitlab_project_locator;
 pub use gitlab_fork_reconcile::reconcile_gitlab_fork_with;
+pub use gitlab_fork_remote::{
+    GitLabForkRemoteAction, GitLabForkRemotePlan, GitLabForkRemoteRequest, GitLabForkRemoteReview,
+    RevalidatedGitLabForkRemote, apply_revalidated_gitlab_fork_remote, prepare_gitlab_fork_remote,
+    revalidate_gitlab_fork_remote,
+};
 pub use gitlab_https::{GitLabForkHttpsTransport, GitLabHttpsTransport};
 mod gitlab_fork_dispatch;
 pub use gitlab_fork_dispatch::{GitLabForkDispatch, GitLabForkPostReply, GitLabForkWriteTransport};

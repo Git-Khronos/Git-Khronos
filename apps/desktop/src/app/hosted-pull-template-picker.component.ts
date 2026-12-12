@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, effect, input, output, signal, untracked } from '@angular/core';
+import { load_hosted_pull_templates } from '@git-khronos/contracts/deferred-hosting';
 import { ipc, type HostedPullTemplateQuery, type HostedPullTemplateResult } from '@git-khronos/contracts';
 
 type Catalog = Extract<HostedPullTemplateResult, { kind: 'list' }>;
@@ -116,7 +117,7 @@ export class HostedPullTemplatePickerComponent implements OnDestroy {
     this.operation = operationId;
     this.pending.set(true);
     try {
-      const result = await ipc.load_hosted_pull_templates({ repoId, remote, query, operationId });
+      const result = await load_hosted_pull_templates({ repoId, remote, query, operationId });
       if (!current()) return;
       if (result.kind === 'list' && query.kind === 'list') {
         this.catalog.set(result);

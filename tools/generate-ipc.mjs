@@ -4,13 +4,26 @@ import ts from 'typescript';
 
 // Rust is the only schema. The TypeScript AST adapter keeps existing named
 // argument calls ergonomic without parsing Rust or duplicating its signatures.
+// Hosting workflows opened by the user need not put command wrappers in
+// the common startup module. The Rust registry still defines every wire type.
+const deferredHosting = new Set([
+  'discard_gitlab_fork_remote',
+  'execute_gitlab_fork_remote',
+  'load_hosted_filtered_pull_page',
+  'load_hosted_pull_templates',
+  'prepare_gitlab_fork_remote',
+]);
+
 export function adaptBindings(source) {
+  return adaptBindingFiles(source).main;
+}
+
+export function adaptBindingFiles(source) {
   const file = ts.createSourceFile('native.ts', source, ts.ScriptTarget.Latest, true);
   const declaration = file.statements.flatMap(statement => ts.isVariableStatement(statement)
     ? [...statement.declarationList.declarations] : [])
     .find(declaration => declaration.name.getText(file) === 'commands');
   if (!declaration || !ts.isObjectLiteralExpression(declaration.initializer)) throw new Error('Missing generated commands');
-  const names = [];
   const entries = declaration.initializer.properties.map(method => {
     if (!ts.isMethodDeclaration(method) || !method.type) throw new Error('Unexpected generated command');
     let command;
@@ -34,8 +47,8 @@ export function adaptBindings(source) {
       : '{}';
     const optional = fields.every(field => field.nullable);
     const bind = optional ? '__bindOptionalCommand__' : '__bindCommand__';
-    names.push(command);
-    return `export const ${command}: (args${optional ? '?' : ''}: ${args}) => ${method.type.getText(file)} = /* @__PURE__ */ ${bind}(${JSON.stringify(command)});`;
+    const signature = `(args${optional ? '?' : ''}: ${args}) => ${method.type.getText(file)}`;
+    return { command, signature, bind };
   });
   const statement = file.statements.find(statement => ts.isVariableStatement(statement)
     && statement.declarationList.declarations.includes(declaration));
@@ -58,25 +71,43 @@ function __bindOptionalCommand__<Args extends Record<string, unknown>, R>(comman
 }
 
 `;
-  const output = transport + '\n' + binders
-    + entries.join('\n')
-    + '\nexport type CommandMap = {\n' + names.map(name => `  ${name}: typeof ${name};`).join('\n') + '\n};\n';
-  // Exported documentation can leave spaces before line breaks. Normalize at
-  // generation time so freshness checks and checked-in output stay identical.
-  return output.replace(/[ \t]+$/gm, '');
+  const deferred = entries.filter(entry => deferredHosting.has(entry.command));
+  const immediate = entries.filter(entry => !deferredHosting.has(entry.command));
+  const emit = ({ command, bind }, signature) =>
+    `export const ${command}: ${signature} = /* @__PURE__ */ ${bind}(${JSON.stringify(command)});`;
+  const main = transport + '\n' + binders
+    + immediate.map(entry => emit(entry, entry.signature)).join('\n')
+    + '\nexport type DeferredHostingCommandMap = {\n'
+    + deferred.map(({ command, signature }) => `  ${command}: ${signature};`).join('\n')
+    + '\n};\nexport type CommandMap = DeferredHostingCommandMap & {\n'
+    + immediate.map(({ command }) => `  ${command}: typeof ${command};`).join('\n') + '\n};\n';
+  const hosted = '// Generated from the Rust command registry by tools/generate-ipc.mjs. Do not edit.\n'
+    + "import { safeInvoke as TAURI_INVOKE } from './safe-json';\n"
+    + "import type { DeferredHostingCommandMap } from './native';\n"
+    + binders
+    + deferred.map(entry => emit(entry, `DeferredHostingCommandMap[${JSON.stringify(entry.command)}]`)).join('\n')
+    + '\n';
+  // Exported documentation can leave spaces before line breaks.
+  return { main: main.replace(/[ \t]+$/gm, ''), hosted };
+
 }
 
 if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file:').href) {
   const result = spawnSync('cargo', ['run', '--locked', '--quiet', '-p', 'git-khronos-desktop', '--features', 'export-ipc', '--example', 'export-ipc'],
     { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
   if (result.status !== 0) throw new Error(result.stderr || result.error?.message || 'IPC generation failed');
-  const output = adaptBindings(result.stdout);
-  const path = 'libs/contracts/src/native.ts';
-  if (process.argv.includes('--check')) {
-    if (readFileSync(path, 'utf8') !== output) throw new Error('Native IPC bindings are stale. Run pnpm nx run contracts:generate');
-    console.log('Native IPC bindings are current.');
-  } else {
-    writeFileSync(path, output);
-    console.log(`Generated ${path}`);
+  const output = adaptBindingFiles(result.stdout);
+  const files = [
+    ['libs/contracts/src/native.ts', output.main],
+    ['libs/contracts/src/native-deferred-hosting.ts', output.hosted],
+  ];
+  for (const [path, content] of files) {
+    if (process.argv.includes('--check')) {
+      if (readFileSync(path, 'utf8') !== content) throw new Error(`Native IPC bindings are stale at ${path}. Run pnpm nx run contracts:generate`);
+    } else {
+      writeFileSync(path, content);
+      console.log(`Generated ${path}`);
+    }
   }
+  if (process.argv.includes('--check')) console.log('Native IPC bindings are current.');
 }

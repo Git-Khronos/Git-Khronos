@@ -204,6 +204,130 @@ pub fn discard_hosted_fork_remote(
     discard(&mut plans, &repo_id, &context_id, &token)
 }
 
+#[derive(Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PreparedGitLabForkRemote {
+    token: String,
+    review: core::GitLabForkRemoteReview,
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub async fn prepare_gitlab_fork_remote(
+    repo_id: String,
+    context_id: String,
+    connection_id: String,
+    request: core::GitLabForkRemoteRequest,
+    operation_id: String,
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<PreparedGitLabForkRemote, AppError> {
+    gitlab_commands::main_label(window.label())?;
+    fork_commands::context(&context_id)?;
+    let (cancellation, _operation) = register_active_operation(&app, operation_id.clone())?;
+    let completed = cancellation.clone();
+    let app_for_read = app.clone();
+    let connection_for_read = connection_id.clone();
+    let plan = with_repository_background_read(repo_id.clone(), app.clone(), move |path| {
+        app_for_read
+            .state::<gitlab_commands::GitLabAccounts>()
+            .read(
+                &connection_for_read,
+                &operation_id,
+                &cancellation,
+                |transport, instance, account| {
+                    core::prepare_gitlab_fork_remote(
+                        path,
+                        request,
+                        transport,
+                        instance,
+                        account,
+                        &cancellation,
+                    )
+                },
+            )
+    })
+    .await?;
+    if completed.is_cancelled() {
+        return Err(canceled());
+    }
+    let review = plan.review.clone();
+    let state = app.state::<AppState>();
+    let token = format!(
+        "gitlab-fork-remote-{}",
+        state.next_id.fetch_add(1, Ordering::Relaxed)
+    );
+    let mut plans = state.gitlab_fork_remote_plans.lock().map_err(state_error)?;
+    insert(
+        &mut plans,
+        repo_id,
+        context_id,
+        token.clone(),
+        (connection_id, plan),
+    )?;
+    Ok(PreparedGitLabForkRemote { token, review })
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub async fn execute_gitlab_fork_remote(
+    repo_id: String,
+    context_id: String,
+    token: String,
+    operation_id: String,
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<core::GitLabForkRemoteReview, AppError> {
+    gitlab_commands::main_label(window.label())?;
+    fork_commands::context(&context_id)?;
+    let (cancellation, _operation) = register_active_operation(&app, operation_id.clone())?;
+    let (connection, plan) = {
+        let state = app.state::<AppState>();
+        let mut plans = state.gitlab_fork_remote_plans.lock().map_err(state_error)?;
+        take(&mut plans, &repo_id, &context_id, &token)?
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let session = repository_session(&repo_id, &state)?;
+        // Use the connection bound to the review. Release the read lease
+        // before waiting for the local operation lock; publication performs
+        // a separate final config/checkout comparison under Git's lock.
+        let checked = app.state::<gitlab_commands::GitLabAccounts>().read(
+            &connection,
+            &operation_id,
+            &cancellation,
+            |transport, instance, account| {
+                core::revalidate_gitlab_fork_remote(
+                    &session.path,
+                    plan,
+                    transport,
+                    instance,
+                    account,
+                    &cancellation,
+                )
+            },
+        )?;
+        let _guard = operation_lock(&session.operation, &cancellation, Duration::from_secs(10))?;
+        core::apply_revalidated_gitlab_fork_remote(&session.path, checked, &cancellation)
+    })
+    .await
+    .map_err(background_task_error)?
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub fn discard_gitlab_fork_remote(
+    repo_id: String,
+    context_id: String,
+    token: String,
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, AppState>,
+) -> Result<bool, AppError> {
+    gitlab_commands::main_label(window.label())?;
+    let mut plans = state.gitlab_fork_remote_plans.lock().map_err(state_error)?;
+    discard(&mut plans, &repo_id, &context_id, &token)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

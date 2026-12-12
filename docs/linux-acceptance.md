@@ -2241,6 +2241,33 @@ selection, review and clone without contacting GitHub. The suite checks that
 the selected directories are present, an excluded blob remains missing, and
 a remote refusing the partial clone leaves the new repository without checkout.
 
+## Reviewed GitLab fork remote attachment
+
+The extracted Debian package from `80ed9aff` plus the retained tested overlay
+(SHA-256 `5596a1f3af98808867694cc088889e8bc61640c8602230877b1ccf830bd6177e`) passed three
+`gitlab-fork-remote` scenarios in packaged WebKitGTK on private Xvfb.
+Using an owned TLS GitLab fixture, the app proved direct upstream ancestry
+and personal ownership with a read-only account, showed different HTTPS fetch
+and SSH push addresses, and added a local remote. It refused to write after
+the provider changed a reviewed URL, then updated only the selected remote
+after a new review. The previous upstream, custom fetch refspec, branch
+configuration, refs, index and working files were preserved. The provider
+saw only GET requests, with no Git fetch or push. Git core fixtures separately
+cover group Owner permissions, revocation, provider drift, config drift and
+an external Git config lock.
+
+The same archive passed four GitHub fork-remote scenarios and one scenario
+each for GitHub pull-request templates and filters. Chromium passed 69
+renderer cases and browser WebKit passed 17. The final build kept five
+hosting-only IPC wrappers out of the startup module, using the same generated
+Rust signatures and safe transport; the workspace startup asset total was
+1,399,700 bytes (limit 1,400,000), down from 1,400,083 in the rejected
+unsplit candidate. This is a byte count, not a startup timing measurement.
+An initial native invocation that selected the preceding archive from the
+wrong Cargo target directory was rejected. The matching build receipt,
+source overlay, checksums and exact package evidence are retained under
+`target/local-review/gitlab-fork-remote-67-jy6RiO/`.
+
 ## Paged GitHub pull-request filters
 
 The extracted Debian package from `f72363b5` plus the retained tested overlay

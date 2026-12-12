@@ -1,0 +1,17 @@
+// Generated from the Rust command registry by tools/generate-ipc.mjs. Do not edit.
+import { safeInvoke as TAURI_INVOKE } from './safe-json';
+import type { DeferredHostingCommandMap } from './native';
+
+// Named-argument functions derived from the generated command AST.
+function __bindCommand__<Args extends Record<string, unknown>, R>(command: string): (args: Args) => Promise<R> {
+  return args => TAURI_INVOKE<R>(command, args);
+}
+function __bindOptionalCommand__<Args extends Record<string, unknown>, R>(command: string): (args?: Args) => Promise<R> {
+  return (args: Args | Record<string, never> = {}) => TAURI_INVOKE<R>(command, args);
+}
+
+export const load_hosted_filtered_pull_page: DeferredHostingCommandMap["load_hosted_filtered_pull_page"] = /* @__PURE__ */ __bindCommand__("load_hosted_filtered_pull_page");
+export const load_hosted_pull_templates: DeferredHostingCommandMap["load_hosted_pull_templates"] = /* @__PURE__ */ __bindCommand__("load_hosted_pull_templates");
+export const prepare_gitlab_fork_remote: DeferredHostingCommandMap["prepare_gitlab_fork_remote"] = /* @__PURE__ */ __bindCommand__("prepare_gitlab_fork_remote");
+export const execute_gitlab_fork_remote: DeferredHostingCommandMap["execute_gitlab_fork_remote"] = /* @__PURE__ */ __bindCommand__("execute_gitlab_fork_remote");
+export const discard_gitlab_fork_remote: DeferredHostingCommandMap["discard_gitlab_fork_remote"] = /* @__PURE__ */ __bindCommand__("discard_gitlab_fork_remote");

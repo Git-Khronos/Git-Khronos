@@ -2684,3 +2684,11 @@ GitHub's [branch search documentation](https://docs.github.com/en/search-github/
 describes prefix matching for head search. Exact include and exclude matching
 therefore uses the literal fields from the repository's pull-request list
 instead of the search grammar. No provider implementation code was reused.
+
+## Reviewed GitLab fork remotes
+
+The [GitLab Projects API](https://docs.gitlab.com/api/projects/#get-a-single-project)
+defines the upstream project, project and namespace identities, advertised Git
+URLs, and the connected user's project/group access. The independent
+attachment reuses verified API reads and the application's local Git config
+lock; it does not submit a provider write or pass provider tokens to Git.

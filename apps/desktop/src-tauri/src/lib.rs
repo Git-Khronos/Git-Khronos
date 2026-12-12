@@ -163,6 +163,12 @@ struct AppState {
     hosted_fork_remote_plans: Mutex<
         HashMap<String, fork_remote_commands::Cached<git_khronos_git_core::HostedForkRemotePlan>>,
     >,
+    gitlab_fork_remote_plans: Mutex<
+        HashMap<
+            String,
+            fork_remote_commands::Cached<(String, git_khronos_git_core::GitLabForkRemotePlan)>,
+        >,
+    >,
     hosted_clone_plans: Mutex<HashMap<String, hosted_repository_commands::CachedClone>>,
     branch_workflow_plans: Mutex<HashMap<String, branch_workflow_commands::CachedPlan>>,
     active_operations: Arc<Mutex<HashMap<String, CancellationToken>>>,
@@ -5915,6 +5921,9 @@ macro_rules! desktop_commands {
             fork_remote_commands::prepare_hosted_fork_remote,
             fork_remote_commands::execute_hosted_fork_remote,
             fork_remote_commands::discard_hosted_fork_remote,
+            fork_remote_commands::prepare_gitlab_fork_remote,
+            fork_remote_commands::execute_gitlab_fork_remote,
+            fork_remote_commands::discard_gitlab_fork_remote,
             hosting_commands::execute_hosted_write,
             hosting_commands::discard_hosted_write_plan,
             hosting_commands::prepare_local_hosted_suggestion,

@@ -3,11 +3,12 @@ import { ipc, type AppError, type GitLabAccount, type GitLabConnection, type Git
 import { GitKhronosService } from './git-khronos.service';
 import { GitLabForkCreateComponent } from './gitlab-fork-create.component';
 import { GitLabCloneComponent } from './gitlab-clone.component';
+import { GitLabForkRemoteComponent } from './gitlab-fork-remote.component';
 
 type Operation = { id: string; scope: string; cancelled: boolean };
 const sameAccount = (a: GitLabAccount, b: GitLabAccount) => a.origin === b.origin && a.id === b.id && a.login === b.login;
 @Component({
-  selector: 'gk-gitlab-forks', imports: [GitLabCloneComponent, GitLabForkCreateComponent], changeDetection: ChangeDetectionStrategy.OnPush,
+  selector: 'gk-gitlab-forks', imports: [GitLabCloneComponent, GitLabForkCreateComponent, GitLabForkRemoteComponent], changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './gitlab-forks.component.html', styleUrl: './gitlab-forks.component.scss',
 })
 export class GitLabForksComponent implements OnDestroy {
@@ -32,6 +33,8 @@ export class GitLabForksComponent implements OnDestroy {
   readonly notice = signal('');
   readonly cloneTarget = signal<{ key: string; connection: GitLabConnection; project: GitLabProject } | null>(null);
   private readonly clone = viewChild(GitLabCloneComponent);
+  readonly attaching = signal(false);
+  private readonly attachment = viewChild(GitLabForkRemoteComponent);
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
   private readonly errorBox = viewChild<ElementRef<HTMLElement>>('errorBox');
   private readonly details = viewChild<ElementRef<HTMLElement>>('details');
@@ -40,7 +43,7 @@ export class GitLabForksComponent implements OnDestroy {
     if (this.focusDetails() && this.details()) { this.details()!.nativeElement.focus(); this.focusDetails.set(false); }
   });
   private readonly focusError = afterRenderEffect(() => { if (this.error()) this.errorBox()?.nativeElement.focus(); });
-  readonly unavailable = computed(() => !!this.busy() || !!this.cloneTarget() || this.creating() || this.git.busy() || this.git.browserPreview());
+  readonly unavailable = computed(() => !!this.busy() || !!this.cloneTarget() || this.creating() || this.attaching() || this.git.busy() || this.git.browserPreview());
   readonly searchError = computed(() => new TextEncoder().encode(this.search()).byteLength > 256
     || /[\u0000-\u001f\u007f]/.test(this.search()) ? 'Use a single-line fork search of at most 256 bytes.' : '');
   readonly queryChanged = computed(() => !!this.page() && this.search() !== this.appliedSearch());
@@ -71,7 +74,7 @@ export class GitLabForksComponent implements OnDestroy {
   }
   private reset(): void {
     this.creator()?.dismiss(); this.creating.set(false);
-    this.clone()?.dismiss(); this.cloneTarget.set(null);
+    this.clone()?.dismiss(); this.cloneTarget.set(null); this.attaching.set(false);
     if (this.operation) { this.operation.cancelled = true; void ipc.cancel_git_operation({ operationId: this.operation.id }).catch(() => undefined); }
     this.operation = null; this.busy.set(''); this.cancelling.set(false); this.page.set(null); this.inspection.set(null);
     this.stale.set(false); this.error.set(''); this.notice.set('The selected account or source changed. Reload forks.');
@@ -123,6 +126,11 @@ export class GitLabForksComponent implements OnDestroy {
     const result = this.inspection(); if (!result || !this.canInspect(result.project) || (!result.cloneHttps && !result.cloneSsh)) return;
     this.cloneTarget.set({ key: crypto.randomUUID(), connection: this.connection(), project: result.project });
   }
+  startAttachment(): void {
+    const selected = this.inspection();
+    if (selected && this.canInspect(selected.project) && this.git.repository()?.remotes.length && (selected.cloneHttps || selected.cloneSsh)) this.attaching.set(true);
+  }
+  closeAttachment(): void { this.attaching.set(false); this.focusDetails.set(true); }
   closeClone(): void {
     this.clone()?.dismiss(); this.cloneTarget.set(null); this.focusDetails.set(true);
   }
@@ -143,11 +151,11 @@ export class GitLabForksComponent implements OnDestroy {
   startCreation(): void { if (!this.unavailable() && this.connection().canCreateFork) this.creating.set(true); }
   closeCreation(): void { this.creator()?.dismiss(); this.creating.set(false); this.heading()?.nativeElement.focus(); }
   inspectOutcomes(id: string | null): void { this.closeCreation(); this.outcomes.emit(id); }
-  executing(): boolean { return this.clone()?.executing() ?? false; }
+  executing(): boolean { return !!this.clone()?.executing() || !!this.attachment()?.executing(); }
   returnToProjects(): void { if (!this.unavailable()) { this.dismiss(); this.back.emit(); } }
   dismiss(): void {
     if (this.closing) return;
-    this.closing = true; this.creator()?.dismiss(); this.clone()?.dismiss();
+    this.closing = true; this.creator()?.dismiss(); this.clone()?.dismiss(); this.attaching.set(false);
     if (this.operation) { this.operation.cancelled = true; void ipc.cancel_git_operation({ operationId: this.operation.id }).catch(() => undefined); }
   }
   ngOnDestroy(): void { this.dismiss(); this.destroyed = true; }

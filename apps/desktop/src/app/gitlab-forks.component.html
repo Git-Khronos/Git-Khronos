@@ -31,7 +31,11 @@
         <dt>Import</dt><dd>{{ importLabel(selected.importState) }}</dd><dt>HTTPS Git address</dt><dd><code>{{ selected.cloneHttps ?? 'Not supplied' }}</code></dd><dt>SSH Git address</dt><dd><code>{{ selected.cloneSsh ?? 'Not supplied' }}</code></dd></dl>
       <p>The relationship describes the latest read. Import metadata does not confirm Git connectivity; cloning uses a separate destination and command review.</p>
       @if (selected.importState === 'failed') { <p role="status">The server reports a failed import. Review its state on the instance before attempting to clone partial data.</p> }
-      <div class="actions"><button type="button" [disabled]="!canInspect(selected.project)" (click)="inspectAgain()">Refresh selected fork relationship</button><button type="button" [disabled]="!canInspect(selected.project) || (!selected.cloneHttps && !selected.cloneSsh)" (click)="reviewClone()">Review cloning this project</button></div>
+      <div class="actions"><button type="button" [disabled]="!canInspect(selected.project)" (click)="inspectAgain()">Refresh selected fork relationship</button><button type="button" [disabled]="!canInspect(selected.project) || (!selected.cloneHttps && !selected.cloneSsh)" (click)="reviewClone()">Review cloning this project</button>
+        <button type="button" [disabled]="!canInspect(selected.project) || !git.repository()?.remotes?.length || (!selected.cloneHttps && !selected.cloneSsh)" (click)="startAttachment()">Review attaching a local remote</button></div>
+      @if (attaching()) {
+        <gk-gitlab-fork-remote [connection]="connection()" [inspection]="selected" (back)="closeAttachment()" />
+      }
     </section>
   }
   @for (target of cloneTarget() ? [cloneTarget()!] : []; track target.key) {

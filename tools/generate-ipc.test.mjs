@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { adaptBindings } from './generate-ipc.mjs';
+import { adaptBindingFiles, adaptBindings } from './generate-ipc.mjs';
 
 test('derives named arguments, native names, and nullable top-level options', () => {
   const source = `import { invoke as TAURI_INVOKE } from "@tauri-apps/api/core";
@@ -33,4 +33,19 @@ test('normalizes trailing exporter whitespace without changing literal spaces', 
   const output = adaptBindings(source);
   assert.doesNotMatch(output, /[ \t]+$/m);
   assert.match(output, /field: " ";\n/);
+});
+
+test('keeps explicitly deferred hosting wrappers out of the common runtime module', () => {
+  const { main, hosted } = adaptBindingFiles(`import { invoke as TAURI_INVOKE } from "@tauri-apps/api/core";
+  export const commands = {
+    async executeGitlabForkRemote(repoId: string): Promise<Review> {
+      return await TAURI_INVOKE("execute_gitlab_fork_remote", { repoId });
+    },
+    async systemInfo(): Promise<Info> { return await TAURI_INVOKE("system_info"); }
+  };`);
+  assert.doesNotMatch(main, /export const execute_gitlab_fork_remote/);
+  assert.match(main, /execute_gitlab_fork_remote: \(args: \{ repoId: string \}\) => Promise<Review>/);
+  assert.match(main, /export const system_info/);
+  assert.match(hosted, /export const execute_gitlab_fork_remote: DeferredHostingCommandMap/);
+  assert.doesNotMatch(hosted, /system_info/);
 });

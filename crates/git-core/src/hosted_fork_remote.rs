@@ -16,15 +16,15 @@ pub struct HostedForkRemoteRequest {
 // Effective configuration can contain credentials. Keep its exact comparison
 // bytes in native memory only, outside serialization, debugging and journals.
 #[derive(Clone, PartialEq, Eq)]
-struct Snapshot {
-    repository: PathBuf,
+pub(super) struct Snapshot {
+    pub(super) repository: PathBuf,
     git_dir: PathBuf,
     common_dir: PathBuf,
     git_dir_created: Option<SystemTime>,
     #[cfg(unix)]
     git_dir_identity: (u64, u64),
-    config: Vec<u8>,
-    local_entries: Vec<u8>,
+    pub(super) config: Vec<u8>,
+    pub(super) local_entries: Vec<u8>,
     effective: Vec<u8>,
 }
 
@@ -81,7 +81,7 @@ fn refused(message: &str) -> AppError {
         ),
     )
 }
-fn git_bytes(path: &Path, args: &[&str]) -> Result<Vec<u8>, AppError> {
+pub(super) fn git_bytes(path: &Path, args: &[&str]) -> Result<Vec<u8>, AppError> {
     let output = run_git(path, args)?;
     // Do not propagate config diagnostics, which can include private values.
     if !output.status.success() {
@@ -116,7 +116,7 @@ fn config_entries(path: &Path, file: &Path) -> Result<Vec<u8>, AppError> {
         &["config", "--file", file, "--includes", "--null", "--list"],
     )
 }
-fn snapshot(path: &Path) -> Result<Snapshot, AppError> {
+pub(super) fn snapshot(path: &Path) -> Result<Snapshot, AppError> {
     let repository = path
         .canonicalize()
         .map_err(|_| refused("The repository path cannot be resolved."))?;
@@ -293,9 +293,77 @@ impl Drop for ConfigLock {
         }
     }
 }
-fn quoted(value: &str) -> String {
+pub(super) fn quoted(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
+/// Publish an independently checked candidate with the same exclusive Git config
+/// lock and final snapshot comparison for hosted attachment providers.
+pub(super) fn publish_config(
+    path: &Path,
+    before: &Snapshot,
+    candidate: &[u8],
+    created: Instant,
+    cancellation: &CancellationToken,
+    verify: impl FnOnce(&[u8]) -> Result<(), AppError>,
+) -> Result<(), AppError> {
+    if cancellation.is_cancelled() {
+        return Err(operation_cancelled());
+    }
+    let config = config_path(before);
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let lock_path = config.with_extension("lock");
+    let file = options.open(&lock_path).map_err(|_| {
+        refused("Git configuration is locked or cannot be written. Existing locks are preserved.")
+    })?;
+    let mut lock = ConfigLock {
+        path: lock_path,
+        file,
+        published: false,
+    };
+    // The lock excludes cooperating external Git writers before the final CAS.
+    if snapshot(path)? != *before {
+        return Err(refused(
+            "The configuration changed before its write lock was acquired.",
+        ));
+    }
+    lock.file
+        .write_all(candidate)
+        .map_err(|_| refused("The prepared configuration could not be written."))?;
+    verify(&config_entries(path, &lock.path)?)?;
+    let permissions = fs::metadata(&config)
+        .map_err(|_| refused("Configuration permissions cannot be inspected."))?
+        .permissions();
+    lock.file
+        .set_permissions(permissions)
+        .and_then(|_| lock.file.sync_all())
+        .map_err(|_| refused("The prepared configuration could not be persisted."))?;
+    if created.elapsed() >= Duration::from_secs(15 * 60)
+        || snapshot(path)? != *before
+        || !lock.owned()
+    {
+        return Err(refused(
+            "The attachment became stale before publishing configuration.",
+        ));
+    }
+    if cancellation.is_cancelled() {
+        return Err(operation_cancelled());
+    }
+    fs::rename(&lock.path, &config)
+        .map_err(|_| refused("The prepared configuration could not be published."))?;
+    lock.published = true;
+    #[cfg(unix)]
+    fs::File::open(&before.common_dir).and_then(|file| file.sync_all()).map_err(|_| AppError::new(
+        "hostedForkRemoteDurability", "The remote configuration was replaced, but directory durability could not be confirmed.",
+        Some("Inspect the existing remote before preparing another attachment. No automatic retry is performed.")))?;
+    Ok(())
+}
+
 fn execute_with(
     path: &Path,
     plan: &HostedForkRemotePlan,
@@ -329,39 +397,14 @@ fn execute_with(
     {
         return Err(refused("The reviewed account, fork or attachment changed."));
     }
-    let config = config_path(&plan.snapshot);
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let lock_path = config.with_extension("lock");
-    let file = options.open(&lock_path).map_err(|_| {
-        refused("Git configuration is locked or cannot be written. Existing locks are preserved.")
-    })?;
-    let mut lock = ConfigLock {
-        path: lock_path,
-        file,
-        published: false,
-    };
-    // The lock excludes cooperating external Git writers before the final CAS.
-    if snapshot(path)? != plan.snapshot {
-        return Err(refused(
-            "The configuration changed before its write lock was acquired.",
-        ));
-    }
     let addition = format!(
         "\n\n[remote {}]\n\turl = {}\n\tfetch = {}\n",
         quoted(&plan.remote_name),
         quoted(&plan.url),
         quoted(&plan.fetch_refspec)
     );
-    lock.file
-        .write_all(&plan.snapshot.config)
-        .and_then(|_| lock.file.write_all(addition.as_bytes()))
-        .map_err(|_| refused("The prepared configuration could not be written."))?;
+    let mut candidate = plan.snapshot.config.clone();
+    candidate.extend_from_slice(addition.as_bytes());
     let mut expected = plan.snapshot.local_entries.clone();
     expected.extend_from_slice(
         format!(
@@ -370,36 +413,22 @@ fn execute_with(
         )
         .as_bytes(),
     );
-    if config_entries(path, &lock.path)? != expected {
-        return Err(refused(
-            "The prepared configuration would alter existing values.",
-        ));
-    }
-    let permissions = fs::metadata(&config)
-        .map_err(|_| refused("Configuration permissions cannot be inspected."))?
-        .permissions();
-    lock.file
-        .set_permissions(permissions)
-        .and_then(|_| lock.file.sync_all())
-        .map_err(|_| refused("The prepared configuration could not be persisted."))?;
-    if plan.created.elapsed() >= Duration::from_secs(15 * 60)
-        || snapshot(path)? != plan.snapshot
-        || !lock.owned()
-    {
-        return Err(refused(
-            "The attachment became stale before publishing configuration.",
-        ));
-    }
-    if cancellation.is_cancelled() {
-        return Err(operation_cancelled());
-    }
-    fs::rename(&lock.path, &config)
-        .map_err(|_| refused("The prepared configuration could not be published."))?;
-    lock.published = true;
-    #[cfg(unix)]
-    fs::File::open(&plan.snapshot.common_dir).and_then(|file| file.sync_all()).map_err(|_| AppError::new(
-        "hostedForkRemoteDurability", "The remote configuration was replaced, but directory durability could not be confirmed.",
-        Some("Inspect the existing remote before preparing another attachment. No automatic retry is performed.")))?;
+    publish_config(
+        path,
+        &plan.snapshot,
+        &candidate,
+        plan.created,
+        cancellation,
+        |actual| {
+            if actual == expected {
+                Ok(())
+            } else {
+                Err(refused(
+                    "The prepared configuration would alter existing values.",
+                ))
+            }
+        },
+    )?;
     // Publication is a confirmed local outcome even if cancellation races it.
     Ok(HostedForkRemoteReceipt {
         remote_name: plan.remote_name.clone(),

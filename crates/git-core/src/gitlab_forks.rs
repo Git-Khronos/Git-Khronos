@@ -385,6 +385,46 @@ pub fn inspect_gitlab_fork_with(
     selection: &GitLabForkSelection,
     cancellation: &CancellationToken,
 ) -> Result<GitLabForkInspection, AppError> {
+    inspect_fork_relationship(
+        transport,
+        instance,
+        expected,
+        selection,
+        cancellation,
+        false,
+    )
+    .map(|(inspection, _)| inspection)
+}
+
+pub(super) struct ForkAttachmentProof {
+    pub source_https: Option<String>,
+    pub source_ssh: Option<String>,
+    pub group_owner: bool,
+}
+
+pub(super) fn inspect_fork_for_attachment(
+    transport: &mut (impl GitLabReadTransport + ?Sized),
+    instance: &GitLabInstance,
+    expected: &GitLabAccount,
+    selection: &GitLabForkSelection,
+    cancellation: &CancellationToken,
+) -> Result<(GitLabForkInspection, ForkAttachmentProof), AppError> {
+    let (inspection, proof) =
+        inspect_fork_relationship(transport, instance, expected, selection, cancellation, true)?;
+    Ok((
+        inspection,
+        proof.ok_or_else(|| refused("Could not verify the attachment transports."))?,
+    ))
+}
+
+fn inspect_fork_relationship(
+    transport: &mut (impl GitLabReadTransport + ?Sized),
+    instance: &GitLabInstance,
+    expected: &GitLabAccount,
+    selection: &GitLabForkSelection,
+    cancellation: &CancellationToken,
+    attachment: bool,
+) -> Result<(GitLabForkInspection, Option<ForkAttachmentProof>), AppError> {
     arguments(instance, expected, 1, "")?;
     if !canonical_id(&selection.source_project_id)
         || !canonical_id(&selection.fork_project_id)
@@ -397,7 +437,7 @@ pub fn inspect_gitlab_fork_with(
         return Err(refused("Select distinct valid source and fork identities."));
     }
     account(transport, instance, expected, cancellation)?;
-    let (source, _) = selected_project(
+    let (source, source_value) = selected_project(
         transport,
         instance,
         &selection.source_project_id,
@@ -438,16 +478,38 @@ pub fn inspect_gitlab_fork_with(
     let clone_https =
         gitlab_clone::clone_url(&value, "http_url_to_repo", &project.full_path, false)?;
     let clone_ssh = gitlab_clone::clone_url(&value, "ssh_url_to_repo", &project.full_path, true)?;
+    let proof = if attachment {
+        Some(ForkAttachmentProof {
+            source_https: gitlab_clone::clone_url(
+                &source_value,
+                "http_url_to_repo",
+                &source.full_path,
+                false,
+            )?,
+            source_ssh: gitlab_clone::clone_url(
+                &source_value,
+                "ssh_url_to_repo",
+                &source.full_path,
+                true,
+            )?,
+            group_owner: value["permissions"]["group_access"]["access_level"].as_u64() == Some(50),
+        })
+    } else {
+        None
+    };
     account(transport, instance, expected, cancellation)?;
-    Ok(GitLabForkInspection {
-        account: expected.clone(),
-        source,
-        project,
-        namespace,
-        import_state,
-        clone_https,
-        clone_ssh,
-    })
+    Ok((
+        GitLabForkInspection {
+            account: expected.clone(),
+            source,
+            project,
+            namespace,
+            import_state,
+            clone_https,
+            clone_ssh,
+        },
+        proof,
+    ))
 }
 
 #[cfg(test)]

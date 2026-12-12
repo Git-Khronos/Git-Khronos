@@ -254,6 +254,9 @@ export type GitLabForkPhase = "awaitingConfirmation" | "acceptedPending" | "meta
 export type GitLabForkPrepareRequest = { sourceId: string; sourceFullPath: string; namespace: GitLabNamespaceSelection; projectPath: string; projectName: string | null }
 export type GitLabForkPreview = { account: GitLabAccount; source: GitLabProject; sourceEmpty: boolean | null; namespace: GitLabNamespace; projectPath: string; projectName: string | null; targetFullPath: string }
 export type GitLabForkQuery = { sourceProjectId: string; sourceFullPath: string; page: number; search: string }
+export type GitLabForkRemoteAction = "add" | "replace"
+export type GitLabForkRemoteRequest = { selection: GitLabForkSelection; sourceRemote: string; remoteName: string; matching: GitLabForkRemoteAction; fetchTransport: HostedCloneTransport; pushTransport: HostedCloneTransport }
+export type GitLabForkRemoteReview = { account: GitLabAccount; source: GitLabProject; fork: GitLabProject; namespace: GitLabNamespace; sourceRemote: string; remoteName: string; matching: GitLabForkRemoteAction; fetchUrl: string; pushUrl: string }
 export type GitLabForkSelection = { sourceProjectId: string; sourceFullPath: string; forkProjectId: string; forkFullPath: string }
 export type GitLabForksRequest = { connectionId: string; query: GitLabForkQuery; operationId: string }
 export type GitLabInspectForkRequest = { connectionId: string; selection: GitLabForkSelection; operationId: string }
@@ -479,6 +482,7 @@ export type PreparedFileToolStage = { token: string; sessionId: string; path: st
 export type PreparedFork = { token: string; preview: GitLabForkPreview }
 export type PreparedForkAcknowledgement = { token: string; status: HostedForkStatus; unresolved: boolean }
 export type PreparedGitLabClone = { token: string; plan: GitLabClonePlan }
+export type PreparedGitLabForkRemote = { token: string; review: GitLabForkRemoteReview }
 export type PreparedHostedClone = { token: string; plan: HostedClonePlan }
 export type PreparedHostedFork = { token: string; plan: HostedForkPlan }
 export type PreparedHostedForkRemote = { token: string; plan: HostedForkRemotePlan }
@@ -934,8 +938,6 @@ export const inspect_hosted_repository: (args: { fullName: string; repositoryId:
 export const prepare_hosted_clone: (args: { contextId: string; request: HostedCloneRequest; operationId: string }) => Promise<PreparedHostedClone> = /* @__PURE__ */ __bindCommand__("prepare_hosted_clone");
 export const execute_hosted_clone: (args: { contextId: string; token: string; operationId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("execute_hosted_clone");
 export const discard_hosted_clone_plan: (args: { contextId: string; token: string }) => Promise<boolean> = /* @__PURE__ */ __bindCommand__("discard_hosted_clone_plan");
-export const load_hosted_filtered_pull_page: (args: { repoId: string; remote: string; query: HostedPullFilterQuery; operationId: string }) => Promise<HostedFilteredPullPage> = /* @__PURE__ */ __bindCommand__("load_hosted_filtered_pull_page");
-export const load_hosted_pull_templates: (args: { repoId: string; remote: string; query: HostedPullTemplateQuery; operationId: string }) => Promise<HostedPullTemplateResult> = /* @__PURE__ */ __bindCommand__("load_hosted_pull_templates");
 export const prepare_hosted_write: (args: { repoId: string; remote: string; request: HostedWriteRequest; operationId: string }) => Promise<PreparedHostedWrite> = /* @__PURE__ */ __bindCommand__("prepare_hosted_write");
 export const load_hosted_forks: (args: { query: HostedForkQuery; operationId: string }) => Promise<HostedForkPage> = /* @__PURE__ */ __bindCommand__("load_hosted_forks");
 export const inspect_hosted_fork: (args: { selection: HostedForkSelection; operationId: string }) => Promise<HostedForkInspection> = /* @__PURE__ */ __bindCommand__("inspect_hosted_fork");
@@ -1094,7 +1096,14 @@ export const open_terminal: (args: { repoId: string; rows: number; cols: number;
 export const write_terminal: (args: { sessionId: string; data: number[] }) => Promise<null> = /* @__PURE__ */ __bindCommand__("write_terminal");
 export const resize_terminal: (args: { sessionId: string; rows: number; cols: number }) => Promise<null> = /* @__PURE__ */ __bindCommand__("resize_terminal");
 export const close_terminal: (args: { sessionId: string }) => Promise<null> = /* @__PURE__ */ __bindCommand__("close_terminal");
-export type CommandMap = {
+export type DeferredHostingCommandMap = {
+  load_hosted_filtered_pull_page: (args: { repoId: string; remote: string; query: HostedPullFilterQuery; operationId: string }) => Promise<HostedFilteredPullPage>;
+  load_hosted_pull_templates: (args: { repoId: string; remote: string; query: HostedPullTemplateQuery; operationId: string }) => Promise<HostedPullTemplateResult>;
+  prepare_gitlab_fork_remote: (args: { repoId: string; contextId: string; connectionId: string; request: GitLabForkRemoteRequest; operationId: string }) => Promise<PreparedGitLabForkRemote>;
+  execute_gitlab_fork_remote: (args: { repoId: string; contextId: string; token: string; operationId: string }) => Promise<GitLabForkRemoteReview>;
+  discard_gitlab_fork_remote: (args: { repoId: string; contextId: string; token: string }) => Promise<boolean>;
+};
+export type CommandMap = DeferredHostingCommandMap & {
   answer_authentication: typeof answer_authentication;
   pending_authentication: typeof pending_authentication;
   open_working_file_editor: typeof open_working_file_editor;
@@ -1270,8 +1279,6 @@ export type CommandMap = {
   prepare_hosted_clone: typeof prepare_hosted_clone;
   execute_hosted_clone: typeof execute_hosted_clone;
   discard_hosted_clone_plan: typeof discard_hosted_clone_plan;
-  load_hosted_filtered_pull_page: typeof load_hosted_filtered_pull_page;
-  load_hosted_pull_templates: typeof load_hosted_pull_templates;
   prepare_hosted_write: typeof prepare_hosted_write;
   load_hosted_forks: typeof load_hosted_forks;
   inspect_hosted_fork: typeof inspect_hosted_fork;
