@@ -1221,6 +1221,23 @@ hook can still be running after publication. The app preserves the draft
 on cancellation or failure, refreshes repository state, and never resubmits
 it automatically.
 
+### Working-file editor index review
+
+A file editor revision captures the target's index entry independently of
+the saved disk bytes. Saving to disk alone does not stage or adopt an
+external index update as a new review. Before staging, native Git prepares
+a private index under the real index lock, starting from the latest
+unrelated staging. The target entry must still match the review, and the
+saved file's bytes and identity must still match after the private Git add.
+Only then may the prepared index be published; a refusal leaves the real
+index unchanged. An external program writing directly past Git's lock is
+not serialized by this protocol.
+
+Save and Stage can save to disk and still refuse staging. Preserve that
+distinction and require a reload when the selected index entry changed or
+publication is uncertain. A deliberate reload creates a fresh review;
+a successful stage updates the current review to its new entry.
+
 ### Commit draft ownership
 
 Commit completion consumes only the submitted draft. Both the live form and
@@ -2718,7 +2735,7 @@ under review to disambiguate. Test-only modules are evidence, not owners.
 | `F55` | `windows_launcher` | — |
 | `F45`, `N16` | `incoming_repository_links`, `repository_link_commands` | `repository_link_inspection`, `repository_links` |
 | `F42`, `N06`, `N10` | `file_tool_commands`, `file_tool_reviews`, `file_tool_runtime` | `file_tools`, `file_tool_model`, `file_tool_process`, `file_tool_snapshots` |
-| `F38`, `N09` | `working_file_commands` | `working_file_bytes`, `working_file_edit`, `working_file_text` |
+| `F38`, `N09` | `working_file_commands` | `working_file_bytes`, `working_file_edit`, `working_file_edit/stage`, `working_file_text` |
 | `F39`, `F40`, `N09` | `editor_draft_recovery` | `draft_recovery`, `draft_recovery_editor`, `draft_recovery_inspection`, `draft_recovery_store` |
 | `F18`, `N19` | — | `discard`, `discard_layout` |
 | `F18`, `N06` | `recovery_commands` | `operation_recovery` |

@@ -5,7 +5,7 @@ use crate::{
 };
 use git_khronos_git_core::{
     AppError, CancellationToken, WorkingFileEdit, WorkingFileWriteStatus, WorkingTextEncoding,
-    open_working_file_edit, stage_path,
+    open_working_file_edit,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -403,7 +403,7 @@ async fn write(
                         Some(&editor.repository),
                         &token,
                         true,
-                        || stage_path(&session.path, current.path()),
+                        || current.stage_saved(&token),
                     )
                 },
             )
@@ -432,7 +432,7 @@ fn apply_write(
     revision: &str,
     action: WriteAction,
     token: &CancellationToken,
-    stage_file: impl FnOnce(&WorkingFileEdit) -> Result<(), AppError>,
+    stage_file: impl FnOnce(&WorkingFileEdit) -> Result<WorkingFileEdit, AppError>,
 ) -> Result<EditorWriteResult, AppError> {
     if value.id != revision {
         return Err(unavailable());
@@ -445,7 +445,7 @@ fn apply_write(
         let saved = edit.save(&text, token)?;
         (saved.status, saved.next, saved.warning)
     } else {
-        edit.verify_current(token)?;
+        edit.verify_stage_review(token)?;
         (WorkingFileWriteStatus::Unchanged, Some(edit.clone()), None)
     };
     // From here errors are result fields: a disk save may already have happened.
@@ -458,14 +458,24 @@ fn apply_write(
             let staged = current
                 .verify_current(token)
                 .and_then(|()| stage_file(current));
-            match staged {
-                Ok(()) => outcome = EditorStage::Staged,
+            let needs_reload = match staged {
+                Ok(next) => {
+                    outcome = EditorStage::Staged;
+                    let stale = next.verify_current(token).is_err();
+                    value.edit = Some(next);
+                    stale
+                }
                 Err(error) => {
                     outcome = EditorStage::Unconfirmed;
+                    let stale = matches!(
+                        error.kind.as_str(),
+                        "workingFileStageReviewChanged" | "workingFileStageUnconfirmed"
+                    ) || current.verify_current(token).is_err();
                     stage_error = Some(error);
+                    stale
                 }
-            }
-            if current.verify_current(token).is_err() {
+            };
+            if needs_reload {
                 value.edit = None;
                 warning = Some("Reload the working file before another save or stage; retain any unsaved draft.".into());
             }
@@ -619,7 +629,7 @@ mod tests {
                 stage: true,
             },
             &token,
-            |edit| stage_path(&fixture.0, edit.path()),
+            |edit| edit.stage_saved(&token),
         )
         .unwrap();
         assert_eq!(staged.disk, WorkingFileWriteStatus::Unchanged);
@@ -659,6 +669,48 @@ mod tests {
         assert_eq!(fixture.index(), b"before\n");
         assert!(saved.file.is_some());
         assert_ne!(value.id, "reviewed");
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn save_and_stage_reports_saved_disk_and_refuses_a_replaced_target_entry() {
+        let fixture = Fixture::new(b"original\n");
+        let mut value = fixture.revision();
+        std::fs::write(fixture.0.join("external"), b"externally staged\n").unwrap();
+        let oid = fixture.git(&["hash-object", "-w", "--", "external"]);
+        fixture.git(&[
+            "update-index",
+            "--cacheinfo",
+            "100644",
+            std::str::from_utf8(&oid).unwrap().trim_end(),
+            "literal [file].txt",
+        ]);
+        let original_index = std::fs::read(fixture.0.join(".git/index")).unwrap();
+        let token = CancellationToken::default();
+        let saved = apply_write(
+            &mut value,
+            "editor",
+            "reviewed",
+            WriteAction {
+                text: Some("new editor text\n".into()),
+                stage: true,
+            },
+            &token,
+            |edit| edit.stage_saved(&token),
+        )
+        .unwrap();
+        assert_eq!(saved.disk, WorkingFileWriteStatus::Saved);
+        assert!(matches!(saved.stage, EditorStage::Unconfirmed));
+        assert_eq!(
+            saved.stage_error.unwrap().kind,
+            "workingFileStageReviewChanged"
+        );
+        assert!(saved.file.is_none());
+        assert_eq!(fixture.disk(), b"new editor text\n");
+        assert_eq!(fixture.index(), b"externally staged\n");
+        assert_eq!(
+            std::fs::read(fixture.0.join(".git/index")).unwrap(),
+            original_index
+        );
     }
     #[cfg(target_os = "linux")]
     #[test]

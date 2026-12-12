@@ -1908,7 +1908,7 @@ def main():
         "smoke", "full", "environment", "performance", "large-repo-performance", "recovery", "integrity-ui", "gitlab", "gitlab-connect", "gitlab-connect-after-smoke",
         "gitlab-connect-refused", "gitlab-fork-ui", "file-tools", "configured-tools", "git-documentation", "file-manager-launch",
         "worktrees", "stale-worktree-reviews", "stale-branch-delete-reviews", "setup-keyboard", "remote-reviews", "push-reconciliation", "replay-restart", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
-        "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "workspace-restore", "editor-close", "working-file-editor",
+        "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "workspace-restore", "editor-close", "working-file-editor", "editor-rewrite-reviews",
         "workspace-batch", "workspace-overview-parallel", "workspace-clone", "workspace-clone-options", "workspace-clone-recipe", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
         "workspace-locate-nearby", "workspace-reopen", "feature-rebase", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-hunk", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "sparse-checkout",
@@ -1998,7 +1998,7 @@ def main():
         args.package and getattr(args, "expect_package_sha256", None)
     ):
         parser.error(f"{args.suite} requires a pinned package")
-    if args.suite in ("first-status-visits", "stale-branch-delete-reviews", "commit-hook-acceptance") and not args.describe_runner and (
+    if args.suite in ("first-status-visits", "stale-branch-delete-reviews", "commit-hook-acceptance", "editor-rewrite-reviews") and not args.describe_runner and (
         not args.headless or not args.package or not getattr(args, "expect_package_sha256", None)
     ):
         parser.error(f"{args.suite} requires --headless and a pinned package")
@@ -2406,6 +2406,8 @@ def main():
                               "local-mutation-responsiveness", "ignore-responsiveness", "discard-busy", "kernel-submission",
                               "lfs-diagnostic-deadlines"):
                 application_env.update(fixtures.history_environment())
+            if args.suite == "editor-rewrite-reviews":
+                application_env.update(fixtures.history_environment())
             if args.suite in ("file-history", "file-history-search-copy", "tracked-file-search", "stash-review"):
                 application_env.update(fixtures.history_environment())
             if args.suite in ("gitlab", "gitlab-connect", "gitlab-connect-after-smoke", "gitlab-connect-refused",
@@ -2482,6 +2484,9 @@ def main():
                     start_nearby=args.suite == "workspace-locate-nearby",
                 )
                 repo_id = driver.invoke("open_repository", path=str(repository))["id"]
+            elif args.suite == "editor-rewrite-reviews":
+                from native_editor_rewrite_scenarios import reviewed_editor_rewrites
+                repository, repo_id = reviewed_editor_rewrites(driver, fixtures, report)
             elif args.suite == "working-file-editor":
                 progress.enter_phase("working-file-editor")
                 from native_editor_scenarios import working_file_editor

@@ -2789,6 +2789,10 @@ const SPARSE_OUTSIDE_HINT: &str = "Add their directories to the sparse checkout 
 
 pub fn stage_path(path: &Path, file: &str) -> Result<(), AppError> {
     let output = run_git(path, &["--literal-pathspecs", "add", "--", file])?;
+    ensure_stage_path_success(file, &output)
+}
+
+fn ensure_stage_path_success(file: &str, output: &Output) -> Result<(), AppError> {
     if !output.status.success()
         && String::from_utf8_lossy(&output.stderr)
             .contains("outside of your sparse-checkout definition")
@@ -2799,7 +2803,7 @@ pub fn stage_path(path: &Path, file: &str) -> Result<(), AppError> {
             Some(SPARSE_OUTSIDE_HINT),
         ));
     }
-    ensure_success("stage that file", &output)
+    ensure_success("stage that file", output)
 }
 
 pub fn unstage_all(path: &Path) -> Result<(), AppError> {

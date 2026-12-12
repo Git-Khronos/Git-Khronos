@@ -1,6 +1,9 @@
 //! Explicit, bounded working-file saves with fresh byte/identity preconditions.
 use super::*;
 
+#[cfg(target_os = "linux")]
+mod stage;
+
 #[derive(Clone)]
 pub struct WorkingFileEdit {
     root: PathBuf,
@@ -9,6 +12,8 @@ pub struct WorkingFileEdit {
     text: DecodedWorkingText,
     identity: platform::Identity,
     context: RepositoryEditContext,
+    #[cfg(target_os = "linux")]
+    expected_index_entry: Vec<u8>,
     consumed: std::sync::Arc<std::sync::Mutex<bool>>,
 }
 impl std::fmt::Debug for WorkingFileEdit {
@@ -180,6 +185,8 @@ pub fn open_working_file_edit(
     let context = repository_context(&root, cancellation)?;
     let (bytes, identity) = platform::read(&root, file, cancellation)?;
     let text = decode_working_text(&bytes, encoding)?;
+    #[cfg(target_os = "linux")]
+    let expected_index_entry = stage::capture_entry(&root, file, cancellation)?;
     if repository_context(&root, cancellation)? != context {
         return Err(changed());
     }
@@ -190,6 +197,8 @@ pub fn open_working_file_edit(
         text,
         identity,
         context,
+        #[cfg(target_os = "linux")]
+        expected_index_entry,
         consumed: Default::default(),
     })
 }
@@ -242,6 +251,30 @@ impl WorkingFileEdit {
         }
         Ok(())
     }
+    /// Refuse a stale Stage Saved before advancing the editor revision.
+    pub fn verify_stage_review(&self, cancellation: &CancellationToken) -> Result<(), AppError> {
+        self.verify_current(cancellation)?;
+        #[cfg(target_os = "linux")]
+        return stage::verify_index_review(self, cancellation);
+        #[cfg(not(target_os = "linux"))]
+        Err(refused(
+            "Contained working-file staging is not supported on this platform.",
+        ))
+    }
+
+    /// Stage via the reviewed path and return its updated index baseline.
+    pub fn stage_saved(&self, cancellation: &CancellationToken) -> Result<Self, AppError> {
+        #[cfg(target_os = "linux")]
+        return stage::stage(self, cancellation);
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = cancellation;
+            Err(refused(
+                "Contained working-file staging is not supported on this platform.",
+            ))
+        }
+    }
+
     pub fn read_only_reason(&self) -> Option<&'static str> {
         platform::read_only_reason(&self.identity)
     }
@@ -303,6 +336,8 @@ impl WorkingFileEdit {
                     bytes,
                     identity,
                     context: self.context.clone(),
+                    #[cfg(target_os = "linux")]
+                    expected_index_entry: self.expected_index_entry.clone(),
                     consumed: Default::default(),
                 })
             }
@@ -941,6 +976,74 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+    #[test]
+    fn working_file_edit_stage_refuses_changed_target_then_accepts_fresh_review() {
+        let repo = Repository::new();
+        let path = "literal [file].txt";
+        fs::write(repo.0.join(path), b"base\n").unwrap();
+        fs::write(repo.0.join("sibling"), b"original sibling\n").unwrap();
+        repo.git(&["add", "--", path, "sibling"]);
+        repo.git(&["commit", "-qm", "Owned files"]);
+        fs::write(repo.0.join(path), b"saved file\n").unwrap();
+        let reviewed = repo.open(path, None);
+        fs::write(repo.0.join("external"), b"externally staged\n").unwrap();
+        let oid = repo.git(&["hash-object", "-w", "--", "external"]);
+        repo.git(&[
+            "update-index",
+            "--cacheinfo",
+            "100644",
+            std::str::from_utf8(&oid).unwrap().trim_end(),
+            path,
+        ]);
+        fs::write(repo.0.join("sibling"), b"externally changed sibling\n").unwrap();
+        repo.git(&["add", "--", "sibling"]);
+        let index = fs::read(repo.0.join(".git/index")).unwrap();
+        let token = CancellationToken::default();
+        assert_eq!(
+            reviewed.stage_saved(&token).unwrap_err().kind,
+            "workingFileStageReviewChanged"
+        );
+        assert_eq!(fs::read(repo.0.join(".git/index")).unwrap(), index);
+        assert_eq!(
+            repo.git(&["show", ":literal [file].txt"]),
+            b"externally staged\n"
+        );
+        let staged = repo.open(path, None).stage_saved(&token).unwrap();
+        assert_eq!(repo.git(&["show", ":literal [file].txt"]), b"saved file\n");
+        assert_eq!(
+            repo.git(&["show", ":sibling"]),
+            b"externally changed sibling\n"
+        );
+        let saved = staged.save("next saved revision\n", &token).unwrap();
+        saved.next.unwrap().stage_saved(&token).unwrap();
+        assert_eq!(
+            repo.git(&["show", ":literal [file].txt"]),
+            b"next saved revision\n"
+        );
+    }
+
+    #[test]
+    fn working_file_edit_stage_preserves_split_index_entries_in_a_sha256_checkout() {
+        let repo = Repository::new_format("sha256");
+        fs::write(repo.0.join("file"), b"original\n").unwrap();
+        fs::write(repo.0.join("sibling"), b"other original\n").unwrap();
+        repo.git(&["add", "--", "file", "sibling"]);
+        repo.git(&["commit", "-qm", "Owned files"]);
+        repo.git(&["config", "core.splitIndex", "true"]);
+        repo.git(&["update-index", "--split-index"]);
+        fs::write(repo.0.join("file"), b"saved\n").unwrap();
+        let reviewed = repo.open("file", None);
+        fs::write(repo.0.join("sibling"), b"kept staged\n").unwrap();
+        repo.git(&["add", "--", "sibling"]);
+        let config = fs::read(repo.0.join(".git/config")).unwrap();
+        let token = CancellationToken::default();
+        let staged = reviewed.stage_saved(&token).unwrap();
+        staged.verify_stage_review(&token).unwrap();
+        assert_eq!(repo.git(&["show", ":file"]), b"saved\n");
+        assert_eq!(repo.git(&["show", ":sibling"]), b"kept staged\n");
+        assert_eq!(fs::read(repo.0.join(".git/config")).unwrap(), config);
+        assert!(!repo.0.join(".git/index.lock").exists());
     }
     fn recovery_record(edit: &WorkingFileEdit) -> crate::draft_recovery::RecoveryDraftRecord {
         edit.recovery_binding()
