@@ -15,6 +15,8 @@ ANCHORED_RACE_CHECKOUT = 'first-status-anchored-head-race'
 
 
 def first_status_environment(fixtures):
+    from native_first_status_visit_scenarios import NAMES
+
     real_git = shutil.which('git', path=fixtures.env['PATH'])
     if real_git is None:
         raise RuntimeError('First-status acceptance requires Git')
@@ -23,6 +25,7 @@ def first_status_environment(fixtures):
     bin_dir = gate / 'bin'
     bin_dir.mkdir()
     git = bin_dir / 'git'
+    visit_cases = '\n'.join(f'{shlex.quote(str(fixtures.root / name))}) gate="$gate/{name}" ;;' for name in NAMES)
     git.write_text(f'''#!/bin/sh
 set -eu
 gate={shlex.quote(str(gate))}
@@ -30,6 +33,7 @@ case "${{2:-}}" in
   {shlex.quote(str(fixtures.root / CHECKOUT))}) ;;
   {shlex.quote(str(fixtures.root / RACE_CHECKOUT))}) gate="$gate/head-race" ;;
   {shlex.quote(str(fixtures.root / ANCHORED_RACE_CHECKOUT))}) gate="$gate/anchored-head-race" ;;
+  {visit_cases}
   *) gate= ;;
 esac
 if [ "${{1:-}}" = -C ] && [ -n "$gate" ]; then
@@ -56,6 +60,15 @@ if [ "${{1:-}}" = -C ] && [ -n "$gate" ]; then
     touch "$gate/tracked-only"
   fi
   if [ "$status:$porcelain:$complete" = yes:yes:yes ]; then
+    # Hold the first command for each visit case only; returning sessions are
+    # allowed to perform an independent read, including after a scripted error.
+    case "$gate" in
+      */first-status-visit-*)
+        if ! mkdir "$gate/claimed" 2>/dev/null; then
+          exec {shlex.quote(str(Path(real_git).resolve(strict=True)))} "$@"
+        fi
+        ;;
+    esac
     # A full diagnostic pipe must not block the app before it can read status.
     if [ "$gate" = {shlex.quote(str(gate))} ]; then
       touch "$gate/diagnostics-started"
@@ -70,6 +83,10 @@ if [ "${{1:-}}" = -C ] && [ -n "$gate" ]; then
       attempts=$((attempts + 1))
     done
     [ -f "$gate/release" ] || {{ echo 'Owned first-status gate was not released' >&2; exit 1; }}
+    if [ -f "$gate/fail" ]; then
+      echo 'Owned first-status visit error' >&2
+      exit 1
+    fi
   fi
 fi
 exec {shlex.quote(str(Path(real_git).resolve(strict=True)))} "$@"

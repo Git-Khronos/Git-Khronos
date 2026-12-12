@@ -1130,6 +1130,13 @@ The installed `first-status` release check holds the initial complete
 file scan while history is usable. It requires a loading state instead of
 false zeroes, then checks both real recaps and an unchanged Git footprint.
 
+With early status explicitly enabled in its owned process, the packaged
+`first-status-visits` matrix holds original Tauri replies across workspace
+leave/return and tab close/reopen. Same-HEAD branch switches and same-branch
+HEAD advances count as distinct scopes. Neither a retired success nor a
+retired error may publish after the visit is replaced. The new visit obtains
+its own authoritative complete status; the ordinary rollout default stays off.
+
 Both sides share a status scan capped at 4 MiB of stdout. A truncated
 scan is not used as a path list: the staged side falls back to the
 index diff, and the unstaged side verifies unmerged paths separately

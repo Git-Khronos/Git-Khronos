@@ -1914,7 +1914,7 @@ def main():
         "workspace-locate-nearby", "workspace-reopen", "feature-rebase", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-hunk", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "sparse-checkout",
         "stash-review", "stash-selection", "stash-hunk-batch", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "windowed-diff-keyboard", "large-diff-performance",
         "commit-preview-performance", "commit-diff-first-input", "wrapped-diff-performance", "cold-start-performance",
-        "watcher-checkout", "watcher-reftable", "watcher-worktree-reopen", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "first-status", "repository-creation-scope",
+        "watcher-checkout", "watcher-reftable", "watcher-worktree-reopen", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "first-status", "first-status-visits", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
         "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-clone", "hosted-fork-ui", "hosted-fork-remote", "hosted-inline-comments", "ci-runs", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history",
         "commit-responsiveness", "history-control-responsiveness", "local-mutation-responsiveness", "ignore-responsiveness", "hard-reset-recovery", "conflict-navigation", "conflict-draft-copy", "conflict-reuse-preferences", "revision-comparison", "comparison-patch", "branch-picker-exact", "previous-branch", "tag-preview", "history-depth", "repository-file-filter", "git-command-workflows", "git-command-workflows-ui",
@@ -1990,6 +1990,10 @@ def main():
         args.package and getattr(args, "expect_package_sha256", None)
     ):
         parser.error(f"{args.suite} requires a pinned package")
+    if args.suite == "first-status-visits" and not args.describe_runner and (
+        not args.headless or not args.package or not getattr(args, "expect_package_sha256", None)
+    ):
+        parser.error("first-status-visits requires --headless and a pinned package")
     if args.suite == "windowed-diff-keyboard" and not args.describe_runner and (
         not args.package or not getattr(args, "expect_package_sha256", None)
     ):
@@ -2300,7 +2304,7 @@ def main():
             listen_port, native_port = webdriver_ports()
             application_env = fixtures.env.copy()
             early_status_experiment = startup_only and os.environ.get("GIT_KHRONOS_EXPERIMENT_EARLY_STATUS") == "1"
-            if early_status_experiment:
+            if early_status_experiment or args.suite == "first-status-visits":
                 application_env["GIT_KHRONOS_EXPERIMENT_EARLY_STATUS"] = "1"
             if startup_only:
                 from native_startup_milestones import install_window_probe
@@ -2381,7 +2385,7 @@ def main():
             if args.suite == "hard-reset-recovery":
                 from native_hard_reset_scenarios import hard_reset_environment
                 application_env.update(hard_reset_environment(fixtures))
-            if args.suite == "first-status":
+            if args.suite in ("first-status", "first-status-visits"):
                 from native_first_status_scenarios import first_status_environment
                 application_env.update(first_status_environment(fixtures))
             if args.suite in ("full", "environment"):
@@ -2742,6 +2746,9 @@ def main():
             elif args.suite == "first-status":
                 from native_first_status_scenarios import first_status
                 repository, repo_id = first_status(driver, fixtures, report)
+            elif args.suite == "first-status-visits":
+                from native_first_status_visit_scenarios import first_status_visit_matrix
+                repository, repo_id = first_status_visit_matrix(driver, fixtures, report)
             elif args.suite == "repository-creation-scope":
                 from native_repository_creation_scenarios import repository_creation_scope
                 repository, repo_id = repository_creation_scope(driver, fixtures, report)

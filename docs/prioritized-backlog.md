@@ -363,6 +363,8 @@ The existing anchor and visit guard is safety-critical; additional overlapping d
 
 **Evidence:** [state-machines.md](state-machines.md) · **Dependencies:** None.
 
+**Local verification:** [Packaged first-status visit matrix](linux-acceptance.md#first-status-visit-retirement-with-held-packaged-replies).
+
 ### GK-B024
 
 **Measure graph wheel-scroll tail under active author and ref filters** · Investigation · P2 · score 24 (impact 4, frequency 4, evidence 2, unblock 2; effort 2/3)

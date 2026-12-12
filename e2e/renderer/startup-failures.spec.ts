@@ -92,6 +92,7 @@ type StartupLfsOutcome = 'available' | 'missing' | 'failed';
 
 async function holdSavedRepositoryStartup(
   page: Page, holdStatus = false, earlyStatus = false, lfsOutcome?: StartupLfsOutcome, fallbackPath?: string,
+  visitRace = false,
 ) {
   await page.goto('/');
   await expect(page.locator('.commit-row').first()).toBeVisible();
@@ -101,14 +102,37 @@ async function holdSavedRepositoryStartup(
     path: '/owned/startup-project',
     name: 'startup-project',
   }));
-  await page.addInitScript(({ repository, holdStatus, earlyStatus, lfsOutcome, fallbackPath }) => {
+  await page.addInitScript(({ repository, holdStatus, earlyStatus, lfsOutcome, fallbackPath, visitRace }) => {
     const scope = window as any;
     const fixture: any = { mounts: 0, calls: [] };
     scope.__savedStartup = fixture;
     const workspace = { id: 'default', name: 'Default',
       repositoryPaths: fallbackPath ? [fallbackPath, repository.path] : [repository.path],
       activeRepositoryPath: repository.path };
-    localStorage.setItem('git-khronos.workspaces.v1', JSON.stringify([workspace]));
+    localStorage.setItem('git-khronos.workspaces.v1', JSON.stringify(visitRace
+      ? [workspace, { id: 'away', name: 'Away', repositoryPaths: [], activeRepositoryPath: null }]
+      : [workspace]));
+    if (visitRace) {
+      localStorage.setItem('git-khronos.active-workspace.v1', workspace.id);
+      fixture.ownedOpenCount = 0;
+      fixture.laterReads = [];
+      const status = (path: string) => ({
+        ...repository.status, staged: 0, unstaged: 0, untracked: 1, conflicted: 0, filesUnscanned: false,
+        entryCount: 1, entriesTruncated: false,
+        entries: [{ path, indexStatus: '?', worktreeStatus: '?', conflicted: false }],
+      });
+      fixture.retiredStatus = status('retired.txt');
+      fixture.current = { ...repository, status: status('current.txt') };
+      fixture.moveCheckout = (checkout: 'branch' | 'head') => {
+        if (checkout === 'branch') {
+          fixture.current.status = { ...fixture.current.status, branch: 'current-branch' };
+        } else {
+          const headOid = '8'.repeat(40);
+          fixture.current = { ...fixture.current, headOid,
+            commits: fixture.current.commits.map((item: any, i: number) => i ? item : { ...item, oid: headOid }) };
+        }
+      };
+    }
     localStorage.setItem('git-khronos.recent-repositories.v1', JSON.stringify([repository.path]));
     new MutationObserver(records => {
       fixture.mounts += records.flatMap(record => [...record.addedNodes]).filter(node =>
@@ -128,6 +152,10 @@ async function holdSavedRepositoryStartup(
         if (command === 'plugin:event|listen') return Promise.resolve(1);
         if (command === 'incoming_repository_links') return Promise.resolve({ requests: [], overflowed: false });
         if (command === 'repository_link_read_policies') return Promise.resolve({});
+        if (command === 'open_repository' && visitRace && ++fixture.ownedOpenCount > 1) {
+          return Promise.resolve({ ...fixture.current, status: { ...fixture.current.status, filesUnscanned: true,
+            entries: [], entryCount: 0, untracked: 0 } });
+        }
         if (command === 'open_repository') return new Promise((resolve, reject) => {
           fixture.success = () => {
             const target = args.path === repository.path
@@ -160,11 +188,17 @@ async function holdSavedRepositoryStartup(
           patterns: [{ pattern: '*.psd', source: '.gitattributes', lockable: false, tracked: true }],
           state: 'owned-lfs-rules', rootAttributes: '*.psd filter=lfs diff=lfs merge=lfs -text\n',
         });
+        if (command === 'refresh_repository' && args.includeInitialFileStatus === true && visitRace) {
+          return new Promise(resolve => fixture.laterReads.push(() => resolve(fixture.current)));
+        }
         if (command === 'refresh_repository' && holdStatus && args.includeInitialFileStatus === true) {
           return new Promise(resolve => { fixture.statusReady = () => resolve(repository); });
         }
         if (command === 'refresh_repository_status' && args.startupCheckout) {
-          return new Promise(resolve => { fixture.earlyStatusReady = () => resolve(repository.status); });
+          return new Promise((resolve, reject) => {
+            fixture.earlyStatusReady = () => resolve(visitRace ? fixture.retiredStatus : repository.status);
+            fixture.earlyStatusError = () => reject({ kind: 'gitFailure', message: 'Owned retired status error' });
+          });
         }
         if (command === 'refresh_repository' && args.startupCheckout) {
           return new Promise(resolve => { fixture.metadataReady = () =>
@@ -176,7 +210,7 @@ async function holdSavedRepositoryStartup(
         return Promise.resolve(null);
       },
     };
-  }, { repository: snapshot, holdStatus, earlyStatus, lfsOutcome, fallbackPath });
+  }, { repository: snapshot, holdStatus, earlyStatus, lfsOutcome, fallbackPath, visitRace });
   await page.reload();
   await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.start)).toBe('function');
 }
@@ -334,6 +368,66 @@ for (const revisit of [false, true]) {
       expect(reads).toEqual([reads[0], { command: 'refresh_repository', args: reads[0].args }]);
     }
   });
+}
+
+for (const visit of ['workspace', 'reopen'] as const) {
+  for (const checkout of ['same', 'branch', 'head'] as const) {
+    for (const outcome of ['success', 'error'] as const) {
+      test(`first-status visit matrix: drops retired ${outcome} after ${visit} with ${checkout} checkout`, async ({ page }) => {
+        await holdSavedRepositoryStartup(page, true, true, undefined, undefined, true);
+        await page.evaluate(() => (window as any).__savedStartup.start());
+        await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.success)).toBe('function');
+        await page.evaluate(() => {
+          const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+          git.refreshStatusInBackground = async () => false;
+          (window as any).__savedStartup.success();
+        });
+        await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.earlyStatusReady)).toBe('function');
+        const panel = page.getByRole('region', { name: 'Working directory status' });
+        await expect(panel.getByRole('status')).toHaveText('Loading working directory changes…');
+
+        await page.evaluate(async ({ visit, checkout }) => {
+          const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+          const fixture = (window as any).__savedStartup;
+          fixture.original = { id: git.repository().id, scope: git.activeCheckoutScope(), head: git.repository().headOid, branch: git.repository().status.branch };
+          if (visit === 'workspace') await git.switchWorkspace('away');
+          else git.closeRepository();
+          if (checkout !== 'same') fixture.moveCheckout(checkout);
+          if (visit === 'workspace') await git.switchWorkspace('default');
+          else await git.reopenClosedRepository();
+          fixture.returned = { id: git.repository().id, scope: git.activeCheckoutScope(), head: git.repository().headOid, branch: git.repository().status.branch };
+        }, { visit, checkout });
+
+        const state = await page.evaluate(() => {
+          const { original, returned, calls, current } = (window as any).__savedStartup;
+          return { original, returned, targetHead: current.headOid, targetBranch: current.status.branch,
+            anchored: calls.filter((entry: any) => entry.command === 'refresh_repository_status' && entry.args.startupCheckout) };
+        });
+        expect(state.original.id).toBe(state.returned.id);
+        expect(state.original.scope).not.toBe(state.returned.scope);
+        expect(state.original.head !== state.targetHead).toBe(checkout === 'head');
+        expect(state.original.branch !== state.targetBranch).toBe(checkout === 'branch');
+        expect(state.anchored).toEqual([{ command: 'refresh_repository_status', args: {
+          repoId: state.original.id, startupCheckout: { headOid: state.original.head, branch: state.original.branch },
+        } }]);
+        await expect(panel.getByRole('status')).toHaveText('Loading working directory changes…');
+        await page.evaluate(outcome => {
+          const fixture = (window as any).__savedStartup;
+          if (outcome === 'success') fixture.earlyStatusReady();
+          else fixture.earlyStatusError();
+        }, outcome);
+        await expect.poll(() => page.evaluate(() => (window as any).__savedStartup.laterReads.length)).toBe(1);
+        await expect(panel.getByRole('status')).toHaveText('Loading working directory changes…');
+        await expect(panel.getByRole('alert')).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'View changes in retired.txt' })).toHaveCount(0);
+        await page.evaluate(() => (window as any).__savedStartup.laterReads.shift()());
+        await expect(page.getByRole('button', { name: 'View changes in current.txt' })).toBeVisible();
+        await expect(page.locator(`.commit-row[data-commit-oid="${state.targetHead}"]`).first()).toBeVisible();
+        await expect(page.getByRole('button', { name: 'View changes in retired.txt' })).toHaveCount(0);
+        await expect(panel).toHaveCount(0);
+      });
+    }
+  }
 }
 
 test('loads incoming-link code during system detection without subscribing early', async ({ page }) => {

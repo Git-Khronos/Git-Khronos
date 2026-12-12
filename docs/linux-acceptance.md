@@ -6415,3 +6415,30 @@ cancellation handling: successful siblings remain and later rows never
 start. The real-Git local depth test and all three monorepo clone tests
 passed. Package, source identity, receipt and logs:
 `target/local-review/batch-clone-24-bMrIPF/`.
+
+
+### First-status visit retirement with held packaged replies
+
+`first-status-visits` loads the same checksum-pinned archive as
+[per-repository clone scope](#per-repository-clone-scope-in-a-workspace-queue)
+on private Xvfb with early status enabled only for the test process. It
+holds the decoded native response to a real startup status read until
+after changing workspaces and returning, or closing and reopening the
+same checkout. A separate baseline suite leaves the experiment off.
+
+The packaged matrix passed all 12 combinations: both visit transitions,
+unchanged checkout / different branch at the same HEAD / different HEAD
+on the same branch, and a real success / an owned Git read error. The old
+response contained the retired file or the fixture's typed error. Neither
+became visible after release; the new visit showed only its real current
+file and HEAD. The app did not change the post-fixture refs, index, config,
+or working bytes. The existing six packaged `first-status` regressions
+passed on the same archive with their default settings.
+
+The source-level tests independently hold the new complete status reply
+after delivering the retired result, and require the current visit to
+keep its loading state until its own reply arrives. Exact source, package
+receipt, renderer logs and native reports:
+`target/local-review/first-status-visits-25-tEWsPc/`. This is visit-safety
+coverage, not a WSLg latency measurement; it does not change the rollout gate
+or experimental default.
