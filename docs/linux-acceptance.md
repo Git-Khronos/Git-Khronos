@@ -6442,3 +6442,37 @@ receipt, renderer logs and native reports:
 `target/local-review/first-status-visits-25-tEWsPc/`. This is visit-safety
 coverage, not a WSLg latency measurement; it does not change the rollout gate
 or experimental default.
+
+
+### Desktop CI package identity and bounded diagnostics
+
+The Jammy build seals the archive after the ABI check: `SOURCE_COMMIT` and
+`SHA256SUMS` accompany the download, and the same SHA-256 is passed
+independently to dependent jobs as a build-job output. The Jammy extracted
+and Ubuntu/Debian installed Desktop CI jobs require the checkout and artifact
+source to match the run commit, a single expected archive, and a byte digest
+matching both the downloaded manifest and the independent producer value.
+Only then do they export the package path and digest for native acceptance.
+The publisher release workflow keeps its separate publisher evidence path.
+See [GitHub's job-output documentation](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/pass-job-outputs)
+for the transport, not as evidence of test success.
+
+Desktop CI stages selected reports, progress, driver logs, screenshots and
+runtime logs for upload. It caps diagnostic payload at 32 MiB from at most
+32 run directories, with per-file limits and a receipt of omitted or clipped
+files. Clipped JSON has a text-only filename. The main run summary reports
+artifact verification, diagnostic upload and native job result separately:
+`Verified` is not a passed acceptance test.
+
+The local rehearsal used archive source `4f8e4c18`, SHA-256
+`00a333b4bfef3b220709569ac56a7e9440c64b0ee0e5d9183d2bc1617805f44a`.
+The actual gate accepted its original bytes and rejected a same-filename copy
+with altered bytes and a newly computed adjacent manifest. It exported
+nothing for the rejected case. The verified archive passed 22 smoke
+scenarios on private Xvfb and produced a bounded diagnostic bundle. Unit
+tests also cover wrong commits, missing pins, extra archives, symlink
+files and the main summary's failure/verification distinction. Local gate,
+workflow lint, suite logs and staged diagnostics:
+`target/local-review/desktop-ci-identity-27-Nm9k44/`. The hosted candidate
+run and artifact uploads still need confirmation; this is not promotion
+evidence.

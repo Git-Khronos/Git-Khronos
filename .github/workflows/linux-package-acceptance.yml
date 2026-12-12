@@ -12,6 +12,10 @@ on:
       ref:
         type: string
         required: true
+      package-sha256:
+        description: Independent build-job digest, required for Desktop CI artifacts
+        type: string
+        default: ""
       expect-update-trust:
         type: boolean
         default: false
@@ -73,10 +77,20 @@ jobs:
           name: ${{ inputs.artifact-name }}
           path: ubuntu-package
       - name: Verify the build job's exact artifact checksums
-        working-directory: ubuntu-package
+        id: verify-installed-package
         shell: bash
+        env:
+          PRODUCER_SHA256: ${{ inputs.package-sha256 }}
+          EXPECTED_COMMIT: ${{ inputs.ref }}
+          PUBLISHER_ARCHIVE: ${{ inputs.expect-update-trust }}
         run: |
           set -euo pipefail
+          if [[ "$PUBLISHER_ARCHIVE" != true || -n "$PRODUCER_SHA256" ]]; then
+            bash tools/desktop-ci-package-identity.sh verify ubuntu-package "$EXPECTED_COMMIT" "$GITHUB_ENV" "$PRODUCER_SHA256"
+            exit 0
+          fi
+          # Publisher qualification retains its independently verified release artifact path.
+          cd ubuntu-package
           sha256sum --check SHA256SUMS
           shopt -s nullglob
           packages=(Git-Khronos_*_amd64.deb)
@@ -289,8 +303,20 @@ jobs:
           path: test-results/native/**/report.json
           if-no-files-found: error
           retention-days: 7
+      - name: Stage bounded installed-package diagnostics
+        id: stage-installed-diagnostics
+        if: ${{ !cancelled() && !inputs.expect-update-trust && steps.verify-installed-package.outcome == 'success' }}
+        run: python3 tools/stage-native-ci-diagnostics.py test-results/native test-results/native-ci-upload --runtime-dir ubuntu-package
+      - name: Upload packaged acceptance diagnostics
+        uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.stage-installed-diagnostics.outcome == 'success' }}
+        with:
+          name: ubuntu-${{ matrix.ubuntu }}-${{ matrix.lane }}-${{ github.run_id }}
+          path: test-results/native-ci-upload/
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v6
-        if: always()
+        if: ${{ always() && inputs.expect-update-trust }}
         with:
           name: ubuntu-${{ matrix.ubuntu }}-${{ matrix.lane }}-${{ github.run_id }}
           path: |
@@ -322,10 +348,19 @@ jobs:
           name: ${{ inputs.artifact-name }}
           path: ubuntu-package
       - name: Verify the build job's exact artifact checksums
-        working-directory: ubuntu-package
+        id: verify-installed-package
         shell: bash
+        env:
+          PRODUCER_SHA256: ${{ inputs.package-sha256 }}
+          EXPECTED_COMMIT: ${{ inputs.ref }}
+          PUBLISHER_ARCHIVE: ${{ inputs.expect-update-trust }}
         run: |
           set -euo pipefail
+          if [[ "$PUBLISHER_ARCHIVE" != true || -n "$PRODUCER_SHA256" ]]; then
+            bash tools/desktop-ci-package-identity.sh verify ubuntu-package "$EXPECTED_COMMIT" "$GITHUB_ENV" "$PRODUCER_SHA256"
+            exit 0
+          fi
+          cd ubuntu-package
           sha256sum --check SHA256SUMS
           shopt -s nullglob
           packages=(Git-Khronos_*_amd64.deb)
@@ -438,8 +473,20 @@ jobs:
           path: test-results/native/**/report.json
           if-no-files-found: error
           retention-days: 7
+      - name: Stage bounded installed-package diagnostics
+        id: stage-installed-diagnostics
+        if: ${{ !cancelled() && !inputs.expect-update-trust && steps.verify-installed-package.outcome == 'success' }}
+        run: python3 tools/stage-native-ci-diagnostics.py test-results/native test-results/native-ci-upload --runtime-dir ubuntu-package
+      - name: Upload packaged acceptance diagnostics
+        uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && steps.stage-installed-diagnostics.outcome == 'success' }}
+        with:
+          name: debian-${{ matrix.debian }}-runtime-${{ github.run_id }}
+          path: test-results/native-ci-upload/
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v6
-        if: always()
+        if: ${{ always() && inputs.expect-update-trust }}
         with:
           name: debian-${{ matrix.debian }}-runtime-${{ github.run_id }}
           path: |

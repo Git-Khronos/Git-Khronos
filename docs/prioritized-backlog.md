@@ -387,6 +387,8 @@ Renderer-only success or a matching version string must not be interpreted as ex
 
 **Evidence:** [ROADMAP.md](../ROADMAP.md#near-term-priorities) · **Dependencies:** None.
 
+**Local verification:** [Desktop CI package identity and bounded diagnostics](linux-acceptance.md#desktop-ci-package-identity-and-bounded-diagnostics). Hosted candidate run pending.
+
 ### GK-B026
 
 **Qualify branch deletion after ref or worktree ownership moves** · Qualification · P2 · score 24 (impact 5, frequency 3, evidence 2, unblock 1; effort 2/3)

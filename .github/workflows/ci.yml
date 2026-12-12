@@ -304,6 +304,8 @@ jobs:
   packaged-build:
     name: Build and verify Jammy package
     runs-on: ubuntu-24.04
+    outputs:
+      package-sha256: ${{ steps.seal-package.outputs.package-sha256 }}
     container:
       # Jammy with CA certificates available before the first APT request.
       image: buildpack-deps:jammy-curl@sha256:1059119270cd21310714140aa3e39969245a3154ec3ae905ef8e60fa82f1a40f
@@ -414,12 +416,14 @@ jobs:
           fi
           pnpm nx run desktop:package-ubuntu --output-style=static
       - name: Gate the release ABI and capture one immutable runtime-test artifact
+        id: seal-package
         run: |
+          set -euo pipefail
           package=$(task --silent package:deb:path)
           mkdir -p ubuntu-package
           node tools/check-linux-abi.mjs "$package" > ubuntu-package/abi-build.json
           cp -- "$package" ubuntu-package/
-          (cd ubuntu-package && sha256sum -- *.deb > SHA256SUMS && sha256sum --check SHA256SUMS)
+          bash tools/desktop-ci-package-identity.sh seal ubuntu-package "$GITHUB_SHA" "$GITHUB_OUTPUT"
       - name: Save verified Jammy build outputs
         if: ${{ steps.jammy-cache-key.outputs.key != '' && steps.jammy-cache-restore.outputs.cache-hit != 'true' && !inputs.diagnose-rust-cache }}
         continue-on-error: true
@@ -589,15 +593,10 @@ jobs:
           path: ubuntu-package
       - name: Verify the exact package before native acceptance
         id: verify-native-package
+        env:
+          PRODUCER_SHA256: ${{ needs.packaged-build.outputs.package-sha256 }}
         run: |
-          set -euo pipefail
-          cd ubuntu-package
-          shopt -s nullglob
-          packages=(Git-Khronos_*_amd64.deb)
-          test "${#packages[@]}" -eq 1
-          expected=$(sha256sum -- "${packages[0]}")
-          test "$(cat SHA256SUMS)" = "$expected"
-          printf 'PACKAGE=%s\nPACKAGE_SHA256=%s\n' "$PWD/${packages[0]}" "${expected%% *}" >> "$GITHUB_ENV"
+          bash tools/desktop-ci-package-identity.sh verify ubuntu-package "$GITHUB_SHA" "$GITHUB_ENV" "$PRODUCER_SHA256"
       - name: Run packaged WebKitGTK acceptance
         if: matrix.lane == 'primary'
         run: |
@@ -643,12 +642,16 @@ jobs:
         if: matrix.lane == 'gitlab'
         run: |
           bash tools/run-packaged-ci-native.sh gitlab "$PACKAGE" "$PACKAGE_SHA256"
+      - name: Stage bounded packaged acceptance diagnostics
+        id: stage-native-diagnostics
+        if: ${{ !cancelled() && steps.verify-native-package.outcome == 'success' }}
+        run: python3 tools/stage-native-ci-diagnostics.py test-results/native test-results/native-ci-upload
       - name: Upload packaged acceptance diagnostics
         uses: actions/upload-artifact@v6
-        if: ${{ !cancelled() && steps.verify-native-package.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.stage-native-diagnostics.outcome == 'success' }}
         with:
           name: packaged-native-${{ env.NATIVE_SUITE }}-${{ github.run_id }}-attempt-${{ github.run_attempt }}-${{ matrix.lane }}
-          path: test-results/native/
+          path: test-results/native-ci-upload/
           if-no-files-found: error
           retention-days: 14
 
@@ -678,6 +681,7 @@ jobs:
     with:
       full-diagnostics: ${{ inputs.full-diagnostics == true }}
       artifact-name: ubuntu-package
+      package-sha256: ${{ needs.packaged-build.outputs.package-sha256 }}
       ref: ${{ github.sha }}
       shared-webdriver-artifact: ${{ needs.jammy-webdriver.result == 'success' && 'jammy-ci-webdriver' || '' }}
 

@@ -38,6 +38,20 @@ export function desktopCiSummary(pages) {
       : 'not confirmed';
   lines.push('', `**Jammy package:** ${packageMode}.`);
 
+  const nativeJobs = jobs.filter(job => /^(?:Jammy native acceptance \(|.*Installed package on (?:Ubuntu|Debian) )/.test(job.name));
+  const nativeGate = jobs.find(job => job.name === 'Jammy package and native acceptance');
+  lines.push('', `**Jammy native gate:** ${markdownText(nativeGate?.conclusion ?? 'not confirmed')}.`,
+    '', '| Native job | Exact artifact | Diagnostics | Job result |', '| --- | --- | --- | --- |');
+  for (const job of nativeJobs) {
+    const verify = step(job, 'Verify the exact package before native acceptance')
+      ?? step(job, "Verify the build job's exact artifact checksums");
+    const artifact = verify === 'success' ? 'Verified' : verify === 'failure' ? 'Rejected' : 'Not confirmed';
+    const upload = step(job, 'Upload packaged acceptance diagnostics');
+    const diagnostics = upload === 'success' ? 'Uploaded' : upload === 'failure' ? 'Upload failed' : 'Not confirmed';
+    lines.push(`| ${markdownText(job.name)} | ${artifact} | ${diagnostics} | ${markdownText(job.conclusion ?? 'not completed')} |`);
+  }
+  if (!nativeJobs.length) lines.push('| — | No native jobs reported | — | — |');
+
   const longest = jobs.filter(job => job.status === 'completed' && job.conclusion !== 'skipped')
     .map(job => ({ job, seconds: elapsed(job) }))
     .filter(({ seconds }) => seconds !== null)

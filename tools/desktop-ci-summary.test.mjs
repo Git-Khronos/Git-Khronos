@@ -42,6 +42,25 @@ test('requires a completed ABI gate and does not infer cache use from missing st
   assert.throws(() => desktopCiSummary([]), /GitHub workflow job pages/);
 });
 
+test('exposes native identity and diagnostics separately from the acceptance gate', () => {
+  const result = desktopCiSummary([{ jobs: [
+    { name: 'Jammy package and native acceptance', conclusion: 'failure' },
+    { name: 'Jammy native acceptance (primary)', conclusion: 'failure', steps: [
+      step('Verify the exact package before native acceptance', 'success'),
+      step('Upload packaged acceptance diagnostics', 'success'),
+    ] },
+    { name: 'Jammy native acceptance (file-tools)', conclusion: 'failure', steps: [
+      step('Verify the exact package before native acceptance', 'failure'),
+    ] },
+    { name: 'Ubuntu and Debian exact-artifact acceptance / Installed package on Ubuntu 24.04 (runtime)',
+      conclusion: 'success', steps: [step("Verify the build job's exact artifact checksums", 'success')] },
+  ] }]);
+  assert.match(result, /Jammy native gate:\*\* failure/);
+  assert.match(result, /primary\) \| Verified \| Uploaded \| failure/);
+  assert.match(result, /file-tools\) \| Rejected \| Not confirmed \| failure/);
+  assert.match(result, /Ubuntu 24\.04 \(runtime\) \| Verified \| Not confirmed \| success/);
+});
+
 test('CLI can consume a paginated GitHub JSON payload on stdin', () => {
   const file = fileURLToPath(new URL('./desktop-ci-summary.mjs', import.meta.url));
   const result = spawnSync(process.execPath, [file], {
