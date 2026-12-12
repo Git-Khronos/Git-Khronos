@@ -6396,6 +6396,34 @@ Archive, build receipt, source identity, and logs:
 acceptance, not a hosted CI result.
 
 
+### Reviewed mixed staged and unstaged hunk stash
+
+The extracted Debian package from clean source
+`4f2428631fd57c1465c453595c21dedd6754e167` (SHA-256
+`22bdede6661503f7e2d3d6ae039631530552b942d47720af5d1b8c2013c0ba65`)
+passed all five `stash-hunk-batch` WebKitGTK scenarios on private Xvfb.
+
+- Queuing hunk 1 from each side of the same partially staged file produced
+  one review with explicit staged and unstaged scopes. Stock Git showed
+  only the selected staged edit in the stash index parent and only the
+  selected unstaged edit in that parent's diff to the stash working tree.
+  The checkout retained both unselected edits, a sibling's staged and
+  working changes, and its original branch and HEAD.
+- Overlap and a working edit made after review each refused publication and
+  cleanup. The fixtures compared refs, the index checksum, and file bytes.
+- The two legacy unstaged-only batch scenarios still passed. Native core
+  tests also restored the stored scopes independently with stock Git and
+  verified safety under index-lock contention and state drift around
+  publication.
+
+The same archive passed all 12 `stash-selection` regression scenarios. The
+81 focused Chromium checks include exact IPC review fields and retention of
+a cleanup warning after an uncertain write. The package, matching build
+receipt, source fingerprints, and reports are retained in
+`target/local-review/mixed-stash-33-S6nWec/candidate-yGWLWk/`. This qualifies
+the Linux package; it does not claim Windows, macOS, or hosted CI coverage.
+
+
 ### Per-repository clone scope in a workspace queue
 
 The extracted Debian archive from `4f8e4c18`

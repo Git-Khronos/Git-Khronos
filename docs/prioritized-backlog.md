@@ -461,7 +461,7 @@ The app does not offer mixed staged and unstaged hunk selection; overlapping hun
 
 **Evidence:** [git-feature-parity.md · G18](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L269) · **Dependencies:** [GK-B020](#gk-b020).
 
-**Native publication checkpoint:** `prepare_mixed_stash_hunks` binds both exact native diffs and computes the two stash and cleanup images. `stash_prepared_mixed_hunks` stores a two-parent stash, retains working-file recovery, and uses Git's conventional index lock to publish only the reviewed cleanup. Core tests cover separate restores with stock Git, preservation of a sibling stage, held index lock, and drift before and after stash publication. Evidence is retained at `target/local-review/mixed-stash-33-S6nWec/`. The desktop IPC and checkout-scoped review now carry exact patches and hunk ordinals by file and side. Packaged acceptance is pending.
+**Local verification:** [Packaged mixed hunk stash](linux-acceptance.md#reviewed-mixed-staged-and-unstaged-hunk-stash). The Linux app reviews both sides of one file in a single checkout-scoped queue. The two sides are stored separately, overlap and drift are refused before publication, and only the selected edits are removed. Native tests restore the two scopes independently with stock Git.
 
 ### GK-B032
 
