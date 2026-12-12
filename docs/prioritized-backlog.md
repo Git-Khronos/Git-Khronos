@@ -423,6 +423,8 @@ Save and Stage Saved are separate; an external writer can retire the reviewed co
 
 **Evidence:** [git-feature-parity.md · G29](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L280) · **Dependencies:** None.
 
+**Baseline failure reproduced:** [Editor staging race diagnostic](linux-acceptance.md#editor-staging-races-baseline-diagnostic). Guarded publication remains to be implemented and verified.
+
 ### GK-B029
 
 **Reduce verified warm Changes recap cost without stale Git totals** · Investigation · P2 · score 24 (impact 3, frequency 5, evidence 3, unblock 2; effort 2/3)

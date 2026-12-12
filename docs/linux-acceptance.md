@@ -6524,3 +6524,21 @@ verification and the state-machine crosswalk passed. Archive and receipt:
 and source-check logs are in its parent. This qualifies ordinary Linux
 commits, not a Linux amend, fixup or sequencer commit, and not cancellation
 on another platform.
+
+
+### Editor staging races: baseline diagnostic
+
+The extracted `4f8e4c18` archive (SHA-256
+`00a333b4bfef3b220709569ac56a7e9440c64b0ee0e5d9183d2bc1617805f44a`)
+was tested with an owned Git-command gate while Save or Stage Saved was
+pending. The original editor correctly refused a file rewrite before native
+verification and preserved an unrelated index entry. Two later cases were
+not protected: a file rewrite after preflight but before Git add made Stage
+Saved put the external working bytes into the index; a separate change to
+the selected index entry was overwritten by the reviewed saved text.
+The diagnostics held only the selected Git boundary and compared the
+resulting stage-0 blobs and unrelated bytes with independent Git reads.
+
+These are open failures, not validated behavior. No editor change was made
+in this diagnostic. The exact probe, receipt and two reports are retained
+in `target/local-review/editor-rewrite-30-zlkF64/`.
