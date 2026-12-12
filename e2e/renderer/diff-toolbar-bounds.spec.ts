@@ -59,3 +59,13 @@ for (const width of [320, 700, 780, 1440, 1550, 1920]) {
     await assertToolbar(page);
   });
 }
+
+test('keeps stacked diff controls reachable in a 544×340 viewport', { tag: '@diff-workspace' }, async ({ page }) => {
+  await page.setViewportSize({ width: 544, height: 340 });
+  await page.goto('/?compare-commits&diff-viewer=split');
+  await assertToolbar(page);
+  await page.getByRole('group', { name: 'Diff layout', exact: true })
+    .getByRole('button', { name: 'Split', exact: true }).click();
+  await expect(page.locator('.diff-mode-split-compact')).toBeVisible();
+  await expect(page.locator('.split-diff-stacked-head')).toBeVisible();
+});

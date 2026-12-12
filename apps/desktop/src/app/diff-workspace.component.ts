@@ -8,6 +8,7 @@ import { calculateVirtualWindow } from './virtual-list';
 import { type DiffLine, diffLineSegments, renderDiffLines, splitRenderedDiff, summarizeRenderedDiff, tokenizeDiffLine } from './diff-rendering';
 
 import { DiffRowOffsets } from './diff-viewport';
+import { ViewportSizeDirective } from './viewport-size.directive';
 
 const REVISION_WINDOW_THRESHOLD = 128;
 const WORKING_TREE_WINDOW_THRESHOLD = 1_500;
@@ -24,7 +25,7 @@ class DiffTokensPipe {
 
 @Component({
   selector: 'gk-diff-workspace',
-  imports: [IconComponent, FileBlameComponent, FileHistoryComponent, FileMediaComponent, DiffTokensPipe],
+  imports: [IconComponent, FileBlameComponent, FileHistoryComponent, FileMediaComponent, DiffTokensPipe, ViewportSizeDirective],
   templateUrl: './diff-workspace.component.html',
   styleUrl: './diff-workspace.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -33,6 +34,10 @@ class DiffTokensPipe {
 })
 export class DiffWorkspaceComponent {
   readonly model = input.required<AppComponent['diffWorkspaceView']>();
+  protected readonly paneWidth = signal(Number.POSITIVE_INFINITY);
+  protected updatePaneWidth(width: number): void {
+    if (width > 0) this.paneWidth.set(width);
+  }
   private readonly injector = inject(Injector);
   private readonly fileMenuViewport = viewChild<ElementRef<HTMLElement>>('fileMenuViewport');
   protected readonly fileMenuRowHeight = 44;

@@ -1917,7 +1917,7 @@ def main():
         "watcher-checkout", "watcher-reftable", "watcher-worktree-reopen", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "destructive-review-focus", "first-status", "first-status-visits", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
         "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-clone", "hosted-fork-ui", "hosted-fork-remote", "hosted-inline-comments", "ci-runs", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history",
-        "commit-responsiveness", "commit-hook-acceptance", "history-control-responsiveness", "local-mutation-responsiveness", "ignore-responsiveness", "hard-reset-recovery", "conflict-navigation", "conflict-draft-copy", "conflict-reuse-preferences", "revision-comparison", "comparison-patch", "branch-picker-exact", "previous-branch", "tag-preview", "history-depth", "repository-file-filter", "offline-promised", "git-command-workflows", "git-command-workflows-ui",
+        "commit-responsiveness", "commit-hook-acceptance", "history-control-responsiveness", "local-mutation-responsiveness", "ignore-responsiveness", "hard-reset-recovery", "conflict-navigation", "conflict-draft-copy", "conflict-reuse-preferences", "revision-comparison", "comparison-patch", "branch-picker-exact", "previous-branch", "tag-preview", "history-depth", "repository-file-filter", "offline-promised", "compact-high-zoom", "git-command-workflows", "git-command-workflows-ui",
     )
     forced_inherited = ("environment",)
     parser = argparse.ArgumentParser(description=__doc__)
@@ -2134,7 +2134,7 @@ def main():
         and not args.inherited_git_environment
     ):
         parser.error(f"{args.suite} requires a checksum-pinned extracted package on private Xvfb")
-    if args.suite in ("mainline-replay", "merge-parent-inspector", "graph-filter-worktree", "combined-history-search", "sparse-changed-line-paging", "large-history-search-responsiveness", "large-history-search-cancellation", "paged-stage-feedback", "workspace-locate-metadata", "offline-promised") and not (
+    if args.suite in ("mainline-replay", "merge-parent-inspector", "graph-filter-worktree", "combined-history-search", "sparse-changed-line-paging", "large-history-search-responsiveness", "large-history-search-cancellation", "paged-stage-feedback", "workspace-locate-metadata", "offline-promised", "compact-high-zoom") and not (
         args.headless and not args.installed and expected_package_sha256 is not None
         and not args.inherited_git_environment
     ):
@@ -2790,6 +2790,9 @@ def main():
             elif args.suite == "offline-promised":
                 from native_offline_promised_scenarios import qualify_offline_promised
                 repository, repo_id = qualify_offline_promised(driver, fixtures, report, output)
+            elif args.suite == "compact-high-zoom":
+                from native_compact_high_zoom_scenarios import exercise
+                repository, repo_id = exercise(driver, fixtures, report, output)
             elif args.suite in ("git-command-workflows", "git-command-workflows-ui"):
                 from native_git_command_scenarios import git_command_workflows
                 repository, repo_id = git_command_workflows(driver, fixtures, report, keyboard_ui=args.suite == "git-command-workflows-ui")

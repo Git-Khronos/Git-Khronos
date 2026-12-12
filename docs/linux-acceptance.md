@@ -2334,8 +2334,26 @@ Computed grid placement confirmed row 3, and hit-testing hit all three
 layout buttons. The override was not shipped. A separate baseline run at
 the same zoom reached the discard confirmation by keyboard. Its confirm
 button was within the viewport and unobstructed; Escape canceled without
-changing the checkout. The production toolbar layout still requires an
-exact-package check.
+changing the checkout.
+
+The viewport-only fallback fixed the 544-pixel viewport, but did not fix an
+816-pixel viewport with a 515-pixel docked diff pane. The verified change
+uses the measured pane width. Extracted Debian archive SHA-256
+`c502b9688b5d84a8ba1ecd298e52026b0f98e20c2764ea40b04fcf4430fbbf96`
+passed on 1280 × 800 and 1920 × 1080 private displays at 100% and 200%.
+It preserved side-by-side comparison at 1027 CSS pixels, stacked the
+before and after views in narrower panes, and passed real pointer delivery
+to the previously covered layout controls. With the diff still open,
+returning to 100% on the wide display restored the side-by-side view.
+Neither the discard review nor keyboard cancellation changed the fixture.
+
+```sh
+python3 tools/native_acceptance.py --suite compact-high-zoom --headless \
+  --headless-display-size 1920x1080 --package "$PACKAGE" --expect-package-sha256 "$SHA256"
+```
+
+Repeat with `1280x800` to cover the smaller display. Neither check is a
+physical-monitor test or a WSLg compositor qualification.
 
 ## Focused diff line selection
 

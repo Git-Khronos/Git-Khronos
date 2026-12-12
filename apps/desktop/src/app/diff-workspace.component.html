@@ -2,6 +2,11 @@
 @if (view.activeDiff(); as diff) {
   <section
     class="diff-workspace"
+    gkViewportWidth
+    (gkViewportWidth)="updatePaneWidth($event)"
+    [class.stacked-split]="paneWidth() <= 820"
+    [class.compact-toolbar]="paneWidth() <= 600"
+    [class.narrowest-toolbar]="paneWidth() <= 360"
     tabindex="-1"
     [class.sidebar-collapsed]="!view.sidebarVisible()"
     [class.word-wrap]="view.diffWordWrap()"
