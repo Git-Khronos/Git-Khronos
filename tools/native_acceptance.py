@@ -1907,7 +1907,7 @@ def main():
     suites = (
         "smoke", "full", "environment", "performance", "large-repo-performance", "recovery", "integrity-ui", "gitlab", "gitlab-connect", "gitlab-connect-after-smoke",
         "gitlab-connect-refused", "gitlab-fork-ui", "file-tools", "configured-tools", "git-documentation", "file-manager-launch",
-        "worktrees", "stale-worktree-reviews", "stale-branch-delete-reviews", "setup-keyboard", "remote-reviews", "push-reconciliation", "replay-restart", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
+        "worktrees", "stale-worktree-reviews", "stale-branch-delete-reviews", "setup-keyboard", "remote-reviews", "push-reconciliation", "replay-restart", "mainline-replay", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
         "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "workspace-restore", "editor-close", "working-file-editor", "editor-rewrite-reviews",
         "workspace-batch", "workspace-overview-parallel", "workspace-clone", "workspace-clone-options", "workspace-clone-recipe", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
@@ -2134,6 +2134,11 @@ def main():
         and not args.inherited_git_environment
     ):
         parser.error("signing-cancel requires a checksum-pinned extracted package on private Xvfb")
+    if args.suite == "mainline-replay" and not (
+        args.headless and not args.installed and expected_package_sha256 is not None
+        and not args.inherited_git_environment
+    ):
+        parser.error("mainline-replay requires a checksum-pinned extracted package on private Xvfb")
     if args.suite == "application-update-consent" and not (
         args.headless and args.installed and {name for _, name in socket.if_nameindex()} == {"lo"}
     ):
@@ -2328,6 +2333,8 @@ def main():
             if args.suite == "signing-cancel":
                 for name in ("GPG_TTY", "GPG_AGENT_INFO"):
                     application_env.pop(name, None)
+            if args.suite == "mainline-replay":
+                application_env.update(LC_ALL="C.UTF-8", LANGUAGE="en")
             early_status_experiment = startup_only and os.environ.get("GIT_KHRONOS_EXPERIMENT_EARLY_STATUS") == "1"
             if early_status_experiment or args.suite == "first-status-visits":
                 application_env["GIT_KHRONOS_EXPERIMENT_EARLY_STATUS"] = "1"
@@ -2938,6 +2945,9 @@ def main():
             elif args.suite == "replay-restart":
                 from native_replay_restart_scenarios import replay_restart
                 repository, repo_id = replay_restart(driver, fixtures, report)
+            elif args.suite == "mainline-replay":
+                from native_mainline_replay_scenarios import mainline_replay
+                repository, repo_id = mainline_replay(driver, fixtures, report)
             elif args.suite == "push-reconciliation":
                 from native_push_reconciliation_scenarios import push_reconciliation
                 repository, repo_id = push_reconciliation(driver, fixtures, report)

@@ -132,6 +132,11 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite signing-cancel --headless" }
     },
+    "native-mainline-replay": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite mainline-replay --headless" }
+    },
     "native-empty-commit": {
       "executor": "nx:run-commands",
       "cache": false,
