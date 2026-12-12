@@ -701,6 +701,14 @@ content or a merge prediction. Bounded or unrepresentable listings are
 incomplete; even a complete empty intersection cannot authorize an apply
 or pop. The write retains its own identity checks and native guards.
 
+Mixed hunk selection has a read-only native planner. It binds the plan to
+the reviewed checkout and both exact native diffs, independently projects
+the two stash trees and the two cleanup images, and refuses edits that
+depend on lines from the other side. Verification repeats the selected
+file reads and checks the checkout and metadata directories. Unrelated
+index entries do not retire a plan. The planner is not wired to
+publication, cleanup, or a renderer action yet.
+
 ### Remote branch rename and deletion
 
 Tag and remote-branch actions require a menu and rendered review from the
@@ -2738,6 +2746,7 @@ under review to disambiguate. Test-only modules are evidence, not owners.
 | `F38`, `N09` | `working_file_commands` | `working_file_bytes`, `working_file_edit`, `working_file_edit/stage`, `working_file_text` |
 | `F39`, `F40`, `N09` | `editor_draft_recovery` | `draft_recovery`, `draft_recovery_editor`, `draft_recovery_inspection`, `draft_recovery_store` |
 | `F18`, `N19` | — | `discard`, `discard_layout` |
+| `F17` | — | `mixed_hunk_projection`, `mixed_stash_hunks` |
 | `F18`, `N06` | `recovery_commands` | `operation_recovery` |
 | `N02`, `N17` | — | `git_cancellation`, `no_lazy_fetch`, `process_pipe` |
 | `N04`, `N05` | — | `operation_storage` |

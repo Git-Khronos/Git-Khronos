@@ -375,6 +375,11 @@ pub use discard::{
     prepare_partial_discard_with_preview, recover_discarded_changes,
     recover_discarded_changes_reviewed, stash_reviewed_hunk, stash_reviewed_hunks,
 };
+#[cfg(target_os = "linux")]
+pub use discard::{
+    MixedStashHunkFile, MixedStashHunkPlan, MixedStashHunkSelection, MixedStashHunkSide,
+    prepare_mixed_stash_hunks,
+};
 
 pub const MINIMUM_GIT_VERSION: &str = "2.39.0";
 const EMPTY_TREE_OID: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";

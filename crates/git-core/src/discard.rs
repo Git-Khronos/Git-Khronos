@@ -36,6 +36,18 @@ struct GuardedChange {
 mod layout;
 
 #[cfg(target_os = "linux")]
+#[path = "mixed_hunk_projection.rs"]
+mod mixed_hunk_projection;
+#[cfg(target_os = "linux")]
+#[path = "mixed_stash_hunks.rs"]
+mod mixed_stash_hunks;
+#[cfg(target_os = "linux")]
+pub use mixed_stash_hunks::{
+    MixedStashHunkFile, MixedStashHunkPlan, MixedStashHunkSelection, MixedStashHunkSide,
+    prepare_mixed_stash_hunks,
+};
+
+#[cfg(target_os = "linux")]
 pub(super) struct DiscardBoundary {
     root: fs::File,
     git_directory: fs::File,
@@ -6307,6 +6319,148 @@ mod tests {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     fn stash_nested_hunk_preserves_index_and_unselected_changes() {
         assert_stash_hunk_preserves_index_and_unselected_changes("packages/core/café notes.txt");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn mixed_stash_plan_preserves_unrelated_changes_and_refuses_stale_or_overlapping_hunks() {
+        let repo = Repository::new();
+        let file = "mixed.txt";
+        let base: String = (1..=80).map(|row| format!("line {row:02}\n")).collect();
+        repo.write(file, base.as_bytes());
+        repo.write("sibling.txt", b"unrelated base\n");
+        stage_all(&repo.0).unwrap();
+        commit(&repo.0, "Base").unwrap();
+        let head = git_stdout(&repo.0, &["rev-parse", "HEAD"]).unwrap();
+        let kept_index = base.replace("line 03\n", "kept staged\nextra staged\n");
+        let live_index = kept_index.replace("line 12\n", "selected stage\n");
+        repo.write(file, live_index.as_bytes());
+        repo.write("sibling.txt", b"unrelated staged change\n");
+        stage_all(&repo.0).unwrap();
+        let live_work = live_index
+            .replace("line 50\n", "selected work\n")
+            .replace("line 71\n", "kept work\n");
+        repo.write(file, live_work.as_bytes());
+        repo.write("sibling.txt", b"unrelated working change\n");
+        let side = |staged, hunks| MixedStashHunkSide {
+            patch: working_tree_file_diff(&repo.0, file, staged).unwrap().patch,
+            hunks,
+        };
+        let mut selection = MixedStashHunkSelection {
+            file: file.into(),
+            staged: Some(side(true, vec![1])),
+            unstaged: Some(side(false, vec![0])),
+        };
+        let before_index = fs::read(repo.0.join(".git/index")).unwrap();
+        let prepare = |selection: &MixedStashHunkSelection| {
+            prepare_mixed_stash_hunks(
+                &repo.0,
+                std::slice::from_ref(selection),
+                head.trim(),
+                Some("main"),
+            )
+        };
+        let plan = prepare(&selection).unwrap();
+        let reviewed = &plan.files()[0];
+        let only_staged = base.replace("line 12\n", "selected stage\n");
+        assert_eq!(reviewed.stash_index, only_staged.as_bytes());
+        assert_eq!(
+            reviewed.stash_worktree,
+            only_staged
+                .replace("line 50\n", "selected work\n")
+                .as_bytes()
+        );
+        assert_eq!(reviewed.cleanup_index, kept_index.as_bytes());
+        assert_eq!(
+            reviewed.cleanup_worktree,
+            kept_index.replace("line 71\n", "kept work\n").as_bytes()
+        );
+        plan.verify_current(&repo.0).unwrap();
+        assert_eq!(fs::read(repo.0.join(".git/index")).unwrap(), before_index);
+        assert_eq!(fs::read(repo.0.join(file)).unwrap(), live_work.as_bytes());
+        assert_eq!(
+            fs::read(repo.0.join("sibling.txt")).unwrap(),
+            b"unrelated working change\n"
+        );
+        assert!(git_stdout(&repo.0, &["stash", "list"]).unwrap().is_empty());
+
+        let overlap = live_work.replace("selected stage\n", "also edited in working tree\n");
+        repo.write(file, overlap.as_bytes());
+        assert_eq!(
+            plan.verify_current(&repo.0).unwrap_err().kind,
+            "staleMixedStashHunks"
+        );
+        selection.unstaged = Some(side(false, vec![1]));
+        assert_eq!(
+            prepare(&selection).err().unwrap().kind,
+            "overlappingMixedStashHunks"
+        );
+        assert_eq!(fs::read(repo.0.join(".git/index")).unwrap(), before_index);
+        assert_eq!(fs::read(repo.0.join(file)).unwrap(), overlap.as_bytes());
+        assert!(git_stdout(&repo.0, &["stash", "list"]).unwrap().is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn mixed_stash_plan_handles_staged_only_file_and_keeps_external_index_scope() {
+        let repo = Repository::new();
+        repo.write("selected.txt", b"before\n");
+        repo.write("sibling.txt", b"sibling before\n");
+        stage_all(&repo.0).unwrap();
+        commit(&repo.0, "Base").unwrap();
+        repo.write("selected.txt", b"selected staged\n");
+        stage_path(&repo.0, "selected.txt").unwrap();
+        let head = git_stdout(&repo.0, &["rev-parse", "HEAD"]).unwrap();
+        let selection = MixedStashHunkSelection {
+            file: "selected.txt".into(),
+            staged: Some(MixedStashHunkSide {
+                patch: working_tree_file_diff(&repo.0, "selected.txt", true)
+                    .unwrap()
+                    .patch,
+                hunks: vec![0],
+            }),
+            unstaged: None,
+        };
+        let plan =
+            prepare_mixed_stash_hunks(&repo.0, &[selection], head.trim(), Some("main")).unwrap();
+        let file = &plan.files()[0];
+        assert_eq!(file.stash_index, b"selected staged\n");
+        assert_eq!(file.stash_worktree, b"selected staged\n");
+        assert_eq!(file.cleanup_index, b"before\n");
+        assert_eq!(file.cleanup_worktree, b"before\n");
+        repo.write("sibling.txt", b"external sibling stage\n");
+        stage_path(&repo.0, "sibling.txt").unwrap();
+        let new_index = fs::read(repo.0.join(".git/index")).unwrap();
+        plan.verify_current(&repo.0).unwrap();
+        assert_eq!(fs::read(repo.0.join(".git/index")).unwrap(), new_index);
+        repo.write(".gitattributes", b"selected.txt filter=owned\n");
+        assert_eq!(
+            plan.verify_current(&repo.0).unwrap_err().kind,
+            "unsupportedMixedStashHunks"
+        );
+        fs::remove_file(repo.0.join(".gitattributes")).unwrap();
+        ensure_success(
+            "set fixture index flag",
+            &run_git(
+                &repo.0,
+                &["update-index", "--skip-worktree", "selected.txt"],
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            plan.verify_current(&repo.0).unwrap_err().kind,
+            "unsupportedMixedStashHunks"
+        );
+        assert_eq!(
+            fs::read(repo.0.join("selected.txt")).unwrap(),
+            b"selected staged\n"
+        );
+        assert_eq!(
+            git_stdout(&repo.0, &["show", ":sibling.txt"]).unwrap(),
+            "external sibling stage\n"
+        );
+        assert!(git_stdout(&repo.0, &["stash", "list"]).unwrap().is_empty());
     }
 
     #[cfg(target_os = "linux")]

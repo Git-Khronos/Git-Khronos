@@ -461,7 +461,7 @@ The app does not offer mixed staged and unstaged hunk selection; overlapping hun
 
 **Evidence:** [git-feature-parity.md · G18](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L269) · **Dependencies:** [GK-B020](#gk-b020).
 
-**Prototype evidence only:** `target/local-review/mixed-stash-33-S6nWec/` demonstrates the standard two-parent stash shape for independent staged and unstaged hunks in the same file. Each parent-to-tree patch could be restored into its own scope without touching unrelated edits, and a clean peer accepted `git stash apply --index`. The overlapping working hunk failed without its staged preimage. A separate Rust projection prototype passed four checks, including real Git diffs with shifted offsets and exact overlap/stale refusal. This does not qualify app selection, publication or cleanup; those still need native review and guarded mutation wiring.
+**Native planning checkpoint:** `prepare_mixed_stash_hunks` now builds a read-only plan from the exact selected Git diffs and checked-out bytes. Core fixtures cover shifted same-file diffs, staged-only selection, stale input, overlap, and preservation of an external sibling stage. The independent Git oracle at `target/local-review/mixed-stash-33-S6nWec/` also verifies the two-parent stash shape and separate restores. Publication, guarded cleanup, and a checkout-scoped renderer review are still open.
 
 ### GK-B032
 
