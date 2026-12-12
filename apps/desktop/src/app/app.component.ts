@@ -133,8 +133,7 @@ import type { CommitEditFieldChange, CommitEditFormView } from './commit-edit-fo
 import { InteractiveRebaseEditorComponent, type InteractiveRebaseState, type RebaseAction, type RebaseStepView } from './interactive-rebase-editor.component';
 import { HistoryReviewDialogComponent, type PendingHistoryAction } from './history-review-dialog.component';
 import { calculateVirtualWindow, type VirtualWindow } from './virtual-list';
-import { matchesShortcut, shortcutForEvent, shortcutPlatform, type ShortcutId } from './shortcut-bindings';
-import { shortcutLabelsForPlatform } from './shortcut-labels';
+import { matchesShortcut, shortcutChords, shortcutForEvent, shortcutPlatform, type ShortcutId } from './shortcut-bindings';
 import {
   boundedGraphLaneOffset,
   buildGraphSegmentPath,
@@ -1065,17 +1064,16 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly shortcutPlatform = shortcutPlatform(
     typeof navigator === 'undefined' ? '' : navigator.platform,
   );
-  protected readonly shortcutLabels = shortcutLabelsForPlatform(
-    typeof navigator === 'undefined' ? '' : navigator.platform,
-  );
-  protected readonly primaryShortcutKey = this.shortcutLabels.primary;
-  protected readonly alternateShortcutKey = this.shortcutLabels.alternate;
-  protected readonly favoriteShortcut = this.shortcutLabels.favorite;
-  protected readonly fullscreenShortcut = this.shortcutLabels.fullscreen;
-  protected readonly undoShortcut = this.shortcutLabels.undo;
-  protected readonly redoShortcut = this.shortcutLabels.redo;
-  protected readonly firstCommitShortcut = this.shortcutLabels.firstCommit;
-  protected readonly lastCommitShortcut = this.shortcutLabels.lastCommit;
+  protected readonly hint = (id: ShortcutId) => shortcutChords(id, this.shortcutPlatform)[0].keys.join(' ');
+  protected readonly ariaShortcut = (id: ShortcutId) => this.hint(id).replace('Ctrl', 'Control').replace('⌘', 'Meta').replaceAll(' ', '+');
+  protected readonly primaryShortcutKey = this.shortcutPlatform === 'apple' ? '⌘' : 'Ctrl';
+  protected readonly alternateShortcutKey = this.shortcutPlatform === 'apple' ? 'Option' : 'Alt';
+  protected readonly favoriteShortcut = this.shortcutPlatform === 'apple' ? '⌘ Control' : 'Ctrl Alt';
+  protected readonly fullscreenShortcut = this.hint('fullscreen');
+  protected get undoShortcut(): string { return this.hint('undo'); }
+  protected get redoShortcut(): string { return this.hint('redo'); }
+  protected readonly firstCommitShortcut = this.shortcutPlatform === 'apple' ? '⌘ ↑' : 'Ctrl Home';
+  protected readonly lastCommitShortcut = this.shortcutPlatform === 'apple' ? '⌘ ↓' : 'Ctrl End';
   protected readonly commitMessage = signal('');
   protected readonly commitDescription = signal('');
   protected readonly stashMessage = signal('');
@@ -3907,6 +3905,7 @@ export class AppComponent implements OnInit, OnDestroy {
     git: this.git,
     appMenuOpen: this.appMenuOpen,
     fileContentDialog: this.fileContentDialog,
+    hint: this.hint,
     primaryShortcutKey: this.primaryShortcutKey,
     alternateShortcutKey: this.alternateShortcutKey,
     undoShortcut: this.undoShortcut,
@@ -4475,8 +4474,7 @@ export class AppComponent implements OnInit, OnDestroy {
     bisectVoteTarget: () => this.bisectVoteTarget(),
     primaryShortcutKey: this.primaryShortcutKey,
     alternateShortcutKey: this.alternateShortcutKey,
-    undoShortcut: this.undoShortcut,
-    redoShortcut: this.redoShortcut,
+    hint: this.hint,
     fullscreenShortcut: this.fullscreenShortcut,
     activeDiff: () => this.activeDiff(),
     appTheme: () => this.appTheme(),
@@ -5380,9 +5378,12 @@ export class AppComponent implements OnInit, OnDestroy {
       return;
     }
     const command = event.ctrlKey || event.metaKey;
-    const shortcut = shortcutForEvent(event, this.shortcutPlatform);
-    const matches = (id: ShortcutId) => shortcut === id;
     const target = event.target as HTMLElement | null;
+    const editing = !!target?.closest('input, textarea, select, [role="textbox"]') || !!target?.isContentEditable;
+    const terminalEditing = !!target?.closest('gk-terminal-panel');
+    const shortcut = shortcutForEvent(event, this.shortcutPlatform,
+      editing || terminalEditing ? 'editing' : this.diffViewerOpen() ? 'diff' : this.changesOpen() ? 'changes' : 'workspace');
+    const matches = (id: ShortcutId) => shortcut === id;
     if (matches('closePanel') && target?.closest('.detail-panel') && this.detailsVisible()) {
       event.preventDefault();
       this.setPanelVisibility('commit-panel', false);
@@ -5397,9 +5398,7 @@ export class AppComponent implements OnInit, OnDestroy {
       }
       return;
     }
-    const editing = !!target?.closest('input, textarea, select') || !!target?.isContentEditable;
     const inFileWorkspace = !!target?.closest('.diff-workspace, .diff-workspace-loading');
-    const terminalEditing = !!target?.closest('gk-terminal-panel');
     const terminalShortcut = matches('toggleTerminal');
     if (matches('nextRegion') || matches('previousRegion')) {
       if (target?.closest('[aria-modal="true"], [role="menu"], [role="dialog"]')) return;
@@ -11095,6 +11094,7 @@ export class AppComponent implements OnInit, OnDestroy {
     blameCount: () => this.git.fileBlame()?.length ?? 0,
     historyFileCount: () => this.loadedHistorySearch()?.files().length ?? 0,
     historyFileComplete: () => this.loadedHistorySearch()?.fileComplete() ?? false,
+    hint: this.hint,
     primaryShortcutKey: this.primaryShortcutKey,
     clearSelectedLines: () => this.selectedDiffLineGroups.set([]),
     showContent: () => this.diffInsightMode.set('content'),

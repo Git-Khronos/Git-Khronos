@@ -1,4 +1,6 @@
 /** Registered chords only. Focus, modal precedence and Git authority stay with their handlers. */
+import { signal } from '@angular/core';
+
 type CommandModifier = 'either' | 'ctrl' | 'both' | 'none';
 type Modifier = boolean | 'any';
 
@@ -97,20 +99,12 @@ export const shortcutBindings = {
 
 export type ShortcutId = keyof typeof shortcutBindings;
 
-function matchesCommand(command: CommandModifier, event: ShortcutEvent): boolean {
-  const { ctrlKey: ctrl, metaKey: meta } = event;
-  switch (command) {
-    case 'either': return ctrl !== meta;
-    case 'ctrl': return ctrl && !meta;
-    case 'both': return ctrl && meta;
-    case 'none': return !ctrl && !meta;
-  }
-}
+// One bit for each Control/Meta combination (neither, Control, Meta, both).
+const commandMasks = { none: 1, ctrl: 2, either: 6, both: 8 };
 
 interface ShortcutIndex {
   key: Map<string, ShortcutId[]>;
   code: Map<string, ShortcutId[]>;
-  conflicts: Map<ShortcutId, Set<ShortcutId>>;
 }
 
 const indexes = new Map<ShortcutPlatform, ShortcutIndex>();
@@ -127,32 +121,20 @@ function bindingsOn(id: ShortcutId, platform: ShortcutPlatform): readonly Chord[
 function shortcutIndex(platform: ShortcutPlatform): ShortcutIndex {
   const existing = indexes.get(platform);
   if (existing) return existing;
-  const index: ShortcutIndex = { key: new Map(), code: new Map(), conflicts: new Map() };
+  const index: ShortcutIndex = { key: new Map(), code: new Map() };
   for (const id of Object.keys(shortcutBindings) as ShortcutId[]) {
     for (const binding of bindingsOn(id, platform)) {
       const byChord = binding.useCode ? index.code : index.key;
       for (let mask = 0; mask < 16; mask += 1) {
-        const event = { key: '', ctrlKey: !!(mask & 1), metaKey: !!(mask & 2),
-          altKey: !!(mask & 4), shiftKey: !!(mask & 8) };
-        if (!matchesCommand(binding.command, event)
-          || (binding.shift !== 'any' && binding.shift !== event.shiftKey)
-          || (binding.alt !== 'any' && binding.alt !== event.altKey)) continue;
+        if (!(commandMasks[binding.command] & (1 << (mask & 3)))
+          || (binding.shift !== 'any' && binding.shift !== !!(mask & 8))
+          || (binding.alt !== 'any' && binding.alt !== !!(mask & 4))) continue;
         for (const key of binding.keys) {
           const chordKey = `${mask}:${binding.useCode ? 'Digit' + key : normalizedKey(key)}`;
           const ids = byChord.get(chordKey);
           if (!ids) byChord.set(chordKey, [id]);
           else if (!ids.includes(id)) ids.push(id);
         }
-      }
-    }
-  }
-  for (const byChord of [index.key, index.code]) {
-    for (const ids of byChord.values()) {
-      if (ids.length < 2) continue;
-      for (const id of ids) {
-        const conflicts = index.conflicts.get(id) ?? new Set();
-        for (const other of ids) if (other !== id) conflicts.add(other);
-        index.conflicts.set(id, conflicts);
       }
     }
   }
@@ -169,10 +151,25 @@ function shortcutOwners(event: ShortcutEvent, platform: ShortcutPlatform): reado
     || index.key.get(`${mask}:${normalizedKey(event.key)}`);
 }
 
-export function shortcutForEvent(event: ShortcutEvent, platform: ShortcutPlatform = 'other'): ShortcutId | undefined {
+export function defaultShortcutForEvent(event: ShortcutEvent, platform: ShortcutPlatform = 'other'): ShortcutId | undefined {
   const owners = shortcutOwners(event, platform);
   // A newly introduced collision is reported in help and never dispatches both commands.
   return owners?.length === 1 ? owners[0] : undefined;
+}
+
+export type ShortcutScope = 'workspace' | 'changes' | 'diff' | 'terminal' | 'editing';
+type RemappedShortcut = (event: ShortcutEvent, platform: ShortcutPlatform, scope: ShortcutScope,
+  original: ShortcutId | undefined) => ShortcutId | undefined;
+const remap = signal<{ resolve: RemappedShortcut; display: (id: ShortcutId, platform: ShortcutPlatform) => DisplayChord | undefined } | null>(null);
+export function installShortcutRemap(resolve: RemappedShortcut, display: NonNullable<ReturnType<typeof remap>>['display']): void {
+  remap.set({ resolve, display });
+}
+
+export function shortcutForEvent(event: ShortcutEvent, platform: ShortcutPlatform = 'other',
+  scope: ShortcutScope = 'workspace'): ShortcutId | undefined {
+  const original = defaultShortcutForEvent(event, platform);
+  const configured = remap();
+  return configured ? configured.resolve(event, platform, scope, original) : original;
 }
 
 export function matchesShortcut(id: ShortcutId, event: ShortcutEvent, platform: ShortcutPlatform = 'other'): boolean {
@@ -180,7 +177,9 @@ export function matchesShortcut(id: ShortcutId, event: ShortcutEvent, platform: 
 }
 
 export function shortcutConflicts(id: ShortcutId, platform: ShortcutPlatform): readonly ShortcutId[] {
-  return [...(shortcutIndex(platform).conflicts.get(id) ?? [])];
+  const { key, code } = shortcutIndex(platform);
+  return [...new Set([...key.values(), ...code.values()].filter(ids => ids.includes(id)).flat())]
+    .filter(other => other !== id);
 }
 
 export function shortcutPlatform(platform: string): ShortcutPlatform {
@@ -198,6 +197,8 @@ export interface DisplayChord {
 }
 
 export function shortcutChords(id: ShortcutId, platform: ShortcutPlatform): DisplayChord[] {
+  const replacement = remap()?.display(id, platform);
+  if (replacement) return [replacement];
   const apple = platform === 'apple';
   const bindings = bindingsOn(id, platform);
   const chords = id === 'fullscreen' && apple ? [bindings[1]] : bindings;

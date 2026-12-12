@@ -1759,6 +1759,23 @@ push/rename/delete and remote-branch rename/delete through the packaged UI using
 only an owned local bare remote. Independent Git checks preserve the annotated
 object, unrelated local heads, dirty files/index/config and the staged draft.
 
+### Application shortcut preferences
+
+The shortcut reference and dispatch use the effective app binding. A recorded
+chord is a draft until an explicit save. The settings editor validates the
+entire override map before publishing it; an unreadable or conflicting
+saved map leaves defaults active. Successful saves replace all aliases of the
+edited action and rebuild the context indexes once. Restoring defaults removes
+the overrides, not the registered bindings.
+
+Custom bindings are application-only. Workspace-wide bindings overlap with
+Changes and Diff; those two custom contexts are mutually exclusive. Custom
+terminal bindings require focus in the terminal. The dialog and focus-navigation
+bindings that make the reference reachable remain fixed. Existing modal precedence,
+IME/AltGr protection, text editing, and Git review gates still apply; saving a
+shortcut does not grant permission to dispatch its operation. The recorder does
+not attempt to intercept or discover shortcuts owned by the operating system.
+
 ### Optional Git LFS checkout diagnostics
 
 An automatic snapshot first detects local LFS configuration, then gives the

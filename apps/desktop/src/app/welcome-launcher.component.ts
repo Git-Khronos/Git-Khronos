@@ -43,7 +43,9 @@ export class WelcomeLauncherComponent {
   readonly workspaceControl = input.required<TemplateRef<unknown>>();
   readonly restoreNotice = input<TemplateRef<unknown> | null>(null);
   readonly appTheme = input.required<AppTheme>();
-  readonly primaryShortcutKey = input.required<string>();
+  readonly openShortcut = input.required<string>();
+  readonly openAriaShortcut = input.required<string>();
+  readonly reopenShortcut = input.required<string>();
   readonly favoriteShortcut = input.required<string>();
   readonly focusOpenAction = input(false);
   readonly repositoryChosen = output<void>();

@@ -58,6 +58,10 @@ export class StartupComponent implements OnInit {
     performance.mark('gk:startup:workspace-import-start');
     try {
       const { AppComponent } = await import('./app.component');
+      try {
+        const shortcuts = localStorage.getItem('gk.shortcut-overrides.v1');
+        if (shortcuts) (await import('./shortcut-customization')).loadShortcutOverrides(shortcuts);
+      } catch { /* Optional local preferences cannot prevent startup. */ }
       performance.mark('gk:startup:workspace-import-ready');
       this.outlet().createComponent(AppComponent, { environmentInjector: this.environmentInjector });
       this.phase.set('ready');

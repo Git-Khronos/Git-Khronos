@@ -226,7 +226,7 @@
         }
         <button class="diff-footer-wrap-toggle" type="button" [class.active]="view.diffWordWrap()" [attr.aria-pressed]="view.diffWordWrap()" (click)="view.setDiffPreference('word-wrap', !view.diffWordWrap())" title="Toggle word wrap">Wrap</button>
       }
-      <i></i><span><kbd>{{ view.primaryShortcutKey }}</kbd><kbd>D</kbd> Open</span><span><kbd>Esc</kbd> Close</span>
+      <i></i><span><kbd>{{ view.hint('diff') }}</kbd> Open</span><span><kbd>Esc</kbd> Close</span>
     </footer>
   </section>
 }

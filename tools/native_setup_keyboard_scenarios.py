@@ -283,3 +283,64 @@ def setup_keyboard_isolation(driver, fixtures, report):
 
     from native_workspace_edit_scenarios import workspace_edit_workflow
     workspace_edit_workflow(driver, fixtures, report)
+
+
+def customize_shortcuts(driver, fixtures, report):
+    """Drive remapping with native keys and leave the repository unchanged."""
+    from native_acceptance import open_ui
+
+    repository = fixtures.repository('owned-shortcut-customization', commits=2)
+    repo_id = open_ui(driver, repository)
+    before = checkout_footprint(fixtures, repository)
+    shortcuts = 'gk-keyboard-shortcuts-dialog'
+    capture = shortcuts + ' #shortcut-capture'
+    launcher = '.command-launcher'
+    palette = 'gk-command-palette'
+
+    def open_customization():
+        _chord(driver, '/')
+        driver.activate_visible_by_key(shortcuts + ' button', 'Customize shortcuts')
+
+    def edit(label):
+        driver.activate_visible_by_key(f'{shortcuts} [aria-label="Change shortcut for {label}"]')
+        driver.wait(f'return document.activeElement?.matches({capture!r})')
+        _chord(driver, '\ue038', shift=True)  # Ctrl+Shift+F8
+        driver.wait(f'return document.querySelector({capture!r})?.value.includes("F8")')
+        driver.activate_visible_by_key(shortcuts + ' button', 'Save shortcut')
+
+    open_customization()
+    edit('Command Palette')
+    driver.wait(f'''return document.querySelector({launcher!r})?.getAttribute("aria-keyshortcuts")
+      === "Control+Shift+F8" && document.activeElement?.getAttribute("aria-label") === "Change shortcut for Command Palette"''')
+    edit('Fetch all')
+    driver.wait(f'''return document.querySelector({shortcuts!r})?.querySelector("[role=alert]")
+      ?.textContent.includes("Conflicts with Command Palette")''')
+    driver.script(f'document.querySelector({capture!r}).focus()')
+    driver.key('\ue00c')  # Escape cancels the recording, not its dialog.
+    driver.wait(f'return !document.querySelector({capture!r}) && !!document.querySelector({shortcuts!r})')
+    driver.key('\ue00c')
+    driver.wait(f'return !document.querySelector({shortcuts!r})')
+
+    # Use DOM predicates only for the observations, not the command dispatch.
+    field = '#commit-summary'
+    driver.wait(f'return !!document.querySelector({field!r})')
+    driver.script(f'document.querySelector({field!r}).focus()')
+    _chord(driver, '\ue038', shift=True)
+    assert driver.script(f'return document.activeElement?.matches({field!r}) && !document.querySelector({palette!r})')
+    driver.script(f'document.querySelector({launcher!r}).focus()')
+    _chord(driver, '\ue038', shift=True)
+    driver.wait(f'return !!document.querySelector({palette!r})')
+    driver.key('\ue00c')
+    driver.wait(f'return !document.querySelector({palette!r})')
+
+    _chord(driver, '/')
+    driver.activate_visible_by_key(shortcuts + ' button', 'Restore all defaults')
+    driver.wait(f'''return document.querySelector({launcher!r})?.getAttribute("aria-keyshortcuts") === "Control+P"''')
+    driver.key('\ue00c')
+    _chord(driver, 'p')
+    driver.wait(f'return !!document.querySelector({palette!r})')
+    driver.key('\ue00c')
+    driver.wait(f'return !document.querySelector({palette!r})')
+    assert checkout_footprint(fixtures, repository) == before
+    report['scenarios'].append('native-shortcut-can-remap-reject-a-conflict-and-restore-without-editor-or-git-mutation')
+    return repository, repo_id

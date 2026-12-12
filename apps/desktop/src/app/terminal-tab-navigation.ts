@@ -1,4 +1,4 @@
-import { shortcutForEvent } from './shortcut-bindings';
+import { shortcutForEvent, type ShortcutPlatform } from './shortcut-bindings';
 
 export type TerminalTabNavigationKey = 'ArrowLeft' | 'ArrowRight' | 'Home' | 'End';
 export type TerminalShortcut = 'new' | 'close' | 'previous' | 'next';
@@ -78,8 +78,9 @@ export function terminalTabNavigationIndex(
     : (index + 1) % count;
 }
 
-export function terminalShortcutForEvent(event: TerminalShortcutEvent): TerminalShortcut | null {
-  switch (shortcutForEvent(event)) {
+export function terminalShortcutForEvent(event: TerminalShortcutEvent, platform?: ShortcutPlatform,
+  focused = false): TerminalShortcut | null {
+  switch (shortcutForEvent(event, platform, focused ? 'terminal' : 'editing')) {
     case 'terminalNew': return 'new';
     case 'terminalClose': return 'close';
     case 'terminalPrevious': return 'previous';

@@ -292,3 +292,50 @@ test('text field Home and End shortcuts edit the field without selecting graph c
   expect(await search.evaluate((element: HTMLInputElement) => element.selectionStart)).toBe(4);
   expect(await page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).selectedCommit())).toBe(before);
 });
+
+test('remaps from the keyboard, refuses a conflict, survives reload and restores defaults', async ({ page }) => {
+  const dialog = page.getByRole('dialog', { name: 'Keyboard Shortcuts', exact: true });
+  const palette = page.locator('gk-command-palette');
+  await page.keyboard.press('Control+/');
+  await dialog.getByRole('button', { name: 'Customize shortcuts' }).press('Enter');
+  const edit = dialog.getByRole('button', { name: 'Change shortcut for Command Palette', exact: true });
+  await edit.press('Enter');
+  const capture = dialog.getByRole('textbox', { name: 'New shortcut for Command Palette', exact: true });
+  await expect(capture).toBeFocused();
+  await capture.press('Control+Shift+F8');
+  await dialog.getByRole('button', { name: 'Save shortcut' }).press('Enter');
+  await expect(edit).toBeFocused();
+  await expect(dialog.locator('dl > div').filter({ hasText: 'Command Palette' }).locator('kbd')).toHaveText(['Ctrl', 'Shift', 'F8']);
+
+  await dialog.getByRole('button', { name: 'Change shortcut for Fetch all', exact: true }).press('Enter');
+  const fetchCapture = dialog.getByRole('textbox', { name: 'New shortcut for Fetch all', exact: true });
+  await fetchCapture.press('Control+Shift+i');
+  await expect(dialog.getByRole('alert')).toContainText('reserved');
+  await expect(dialog.getByRole('button', { name: 'Save shortcut' })).toBeDisabled();
+  await fetchCapture.press('Control+Shift+F8');
+  await dialog.getByRole('button', { name: 'Save shortcut' }).press('Enter');
+  await expect(dialog.getByRole('alert')).toContainText('Conflicts with Command Palette');
+  await fetchCapture.press('Escape');
+  await expect(dialog).toBeVisible();
+
+  await page.reload();
+  await expect(page.locator('gk-app .toolbar.workspace-focus-region')).toBeVisible();
+  const field = page.getByRole('searchbox', { name: 'Filter changed files' });
+  await field.fill('draft');
+  await field.press('Control+Shift+F8');
+  await expect(palette).toBeHidden();
+  await expect(field).toHaveValue('draft');
+
+  await page.getByRole('button', { name: 'Unstaged Files', exact: false }).first().focus();
+  await page.keyboard.press('Control+p');
+  await expect(palette).toBeHidden();
+  await page.keyboard.press('Control+Shift+F8');
+  await expect(palette).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+/');
+  await dialog.getByRole('button', { name: 'Restore all defaults' }).press('Enter');
+  await expect(dialog.locator('dl > div').filter({ hasText: 'Command Palette' }).locator('kbd')).toHaveText(['Ctrl', 'P']);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+p');
+  await expect(palette).toBeVisible();
+});

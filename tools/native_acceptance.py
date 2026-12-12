@@ -3051,6 +3051,9 @@ def main():
                 progress.enter_phase("setup-keyboard")
                 from native_setup_keyboard_scenarios import setup_keyboard_isolation
                 setup_keyboard_isolation(driver, fixtures, report)
+                if args.suite == "setup-keyboard":
+                    from native_setup_keyboard_scenarios import customize_shortcuts
+                    customize_shortcuts(driver, fixtures, report)
             if args.suite in ("full", "environment", "setup-keyboard") and ci_full_lane in (None, "reviews"):
                 progress.enter_phase("saved-workspace-recovery")
                 from native_workspace_edit_scenarios import saved_workspace_repository_workflow

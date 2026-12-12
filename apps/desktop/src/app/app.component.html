@@ -164,7 +164,8 @@
   @if (!git.repository()) {
     @defer (when !git.restoringStartupRepository() || startupLauncherRequested()) {
       <gk-welcome-launcher [workspaceControl]="workspaceControl" [restoreNotice]="savedRestoreNotice" [appTheme]="appTheme()" [focusOpenAction]="startupLauncherRequested()"
-        [primaryShortcutKey]="primaryShortcutKey" [favoriteShortcut]="favoriteShortcut"
+        [openShortcut]="hint('openRepo')" [openAriaShortcut]="ariaShortcut('openRepo')"
+        [reopenShortcut]="hint('reopenRepo')" [favoriteShortcut]="favoriteShortcut"
         (repositoryChosen)="chooseRepository()" (repositoryManagerOpened)="openRepositoryManager($event)"
         (closedRepositoryReopened)="reopenClosedRepository()" (favoriteOpened)="openFavoriteRepository($event)"
         (repositoryOpened)="openRepositoryPath($event)" (themeToggled)="toggleAppTheme()" (editorDraftRecoveryOpened)="openEditorDraftRecovery()" (applicationUpdatesOpened)="openApplicationUpdates()" />
@@ -238,7 +239,7 @@
                     <span class="tab-repo-icon"><gk-icon name="branch" [size]="14" /></span><strong><span class="repo-tab-full-label">{{ repositoryTabLabel(tab) }}</span><span class="repo-tab-compact-label">{{ repositoryTabCompactLabel(tab) }}</span></strong>
                     @if (tab.status.entryCount) { <i aria-hidden="true" title="{{ tab.status.entryCount }} uncommitted {{ tab.status.entryCount === 1 ? 'change' : 'changes' }}">{{ tab.status.entryCount }}</i> }
                   </button>
-                  <button class="tab-close" type="button" title="Close {{ repositoryTabLabel(tab) }} ({{ primaryShortcutKey }}+W)" aria-label="Close {{ repositoryTabLabel(tab) }}" aria-keyshortcuts="Control+W Meta+W" [attr.tabindex]="tab.id === repo.id ? 0 : -1" (click)="closeRepositoryFromTabButton($event, tab.id)"><gk-icon name="x" [size]="12" /></button>
+                  <button class="tab-close" type="button" title="Close {{ repositoryTabLabel(tab) }} ({{ hint('closeRepo') }})" aria-label="Close {{ repositoryTabLabel(tab) }}" [attr.aria-keyshortcuts]="ariaShortcut('closeRepo')" [attr.tabindex]="tab.id === repo.id ? 0 : -1" (click)="closeRepositoryFromTabButton($event, tab.id)"><gk-icon name="x" [size]="12" /></button>
                 </div>
               }
             </div>
@@ -248,7 +249,7 @@
           <button class="repository-tab-scroll" type="button" aria-label="Scroll repository tabs right" title="Later repository tabs" [disabled]="!repositoryTabOverflow().canScrollForward" (click)="scrollRepositoryTabs(1)"><gk-icon name="chevron-right" [size]="11" /></button>
         }
         <span class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-repository-tab-order-status>{{ tabOrderAnnouncement() }}</span>
-        <button #newRepositoryTab class="new-tab" type="button" title="New repository tab ({{ primaryShortcutKey }}+T)" aria-label="New repository tab" aria-keyshortcuts="Control+T Meta+T" (click)="openRepositoryManager()"><gk-icon name="plus" /></button>
+        <button #newRepositoryTab class="new-tab" type="button" title="New repository tab ({{ hint('newRepo') }})" aria-label="New repository tab" [attr.aria-keyshortcuts]="ariaShortcut('newRepo')" (click)="openRepositoryManager()"><gk-icon name="plus" /></button>
         <div class="tab-list-control" (click)="$event.stopPropagation()">
           <button #repositoryTabsToggle class="tab-list-toggle" type="button" title="Show all open repositories" aria-label="Show all open repositories" aria-haspopup="menu" (click)="toggleRepositoryTabs($event)" [attr.aria-expanded]="repositoryTabsOpen()"><gk-icon name="chevron-down" [size]="12" /></button>
           @if (repositoryTabsOpen()) {
@@ -266,7 +267,7 @@
           }
         </div>
         <span class="tab-spacer"></span>
-        <button class="chrome-icon command-launcher" type="button" title="Command palette ({{ primaryShortcutKey }}+P)" aria-label="Command palette" aria-keyshortcuts="Control+P Meta+P" [class.active]="commandPaletteOpen()" [attr.aria-expanded]="commandPaletteOpen()" (click)="openCommandPalette()"><gk-icon name="search" [size]="14" /><span>Commands</span><kbd>{{ primaryShortcutKey }} P</kbd></button>
+        <button class="chrome-icon command-launcher" type="button" title="Command palette ({{ hint('palette') }})" aria-label="Command palette" [attr.aria-keyshortcuts]="ariaShortcut('palette')" [class.active]="commandPaletteOpen()" [attr.aria-expanded]="commandPaletteOpen()" (click)="openCommandPalette()"><gk-icon name="search" [size]="14" /><span>Commands</span><kbd>{{ hint('palette') }}</kbd></button>
         <button class="chrome-icon notification-button" type="button" title="Activity notifications" aria-label="Activity notifications" [class.active]="activityLogOpen()" [attr.aria-expanded]="activityLogOpen()" (click)="toggleActivityNotifications($event)">
           <gk-icon name="bell" [size]="15" />
           @if (activityAttentionCount()) { <b>{{ activityAttentionCount() > 9 ? '9+' : activityAttentionCount() }}</b> }
@@ -319,7 +320,7 @@
 
 <div class="toolbar workspace-focus-region" role="region" aria-label="Repository toolbar" tabindex="-1" [class.labels-hidden]="!showToolbarLabels()">
         <div class="toolbar-navigation" aria-label="Remote and branch navigation" (click)="$event.stopPropagation()">
-          <button class="toolbar-panel-button" type="button" title="{{ sidebarVisible() ? 'Hide' : 'Show' }} Left Panel ({{ primaryShortcutKey }}+J)" aria-label="{{ sidebarVisible() ? 'Hide' : 'Show' }} Left Panel" aria-keyshortcuts="Control+J Meta+J" [class.active]="sidebarVisible()" [attr.aria-pressed]="sidebarVisible()" (click)="setPanelVisibility('left-panel', !sidebarVisible())"><gk-icon name="panel-left" [size]="14" /></button>
+          <button class="toolbar-panel-button" type="button" title="{{ sidebarVisible() ? 'Hide' : 'Show' }} Left Panel ({{ hint('toggleLeft') }})" aria-label="{{ sidebarVisible() ? 'Hide' : 'Show' }} Left Panel" [attr.aria-keyshortcuts]="ariaShortcut('toggleLeft')" [class.active]="sidebarVisible()" [attr.aria-pressed]="sidebarVisible()" (click)="setPanelVisibility('left-panel', !sidebarVisible())"><gk-icon name="panel-left" [size]="14" /></button>
           <div class="toolbar-nav-control">
             <button #toolbarRemoteToggle class="toolbar-nav-button remote-nav-button" type="button" title="Select pull and push remote · {{ currentRemote()?.name ?? 'none' }} · {{ currentRemoteRoleLabel() }}" aria-label="Select remote, current {{ currentRemote()?.name ?? 'none' }}, {{ currentRemoteRoleLabel() }}" [attr.aria-expanded]="toolbarRemoteMenuOpen()" (click)="toggleToolbarRemoteMenu($event)">
               <gk-icon class="toolbar-nav-leading-icon" [name]="currentRemote() ? remoteIcon(currentRemote()!.name) : 'remote'" [size]="12" />
@@ -410,7 +411,7 @@
                   @if (matches.total > matches.shown) { <div class="toolbar-nav-overflow">{{ matches.total - matches.shown }} more matches · refine your search</div> }
                 }
                 <footer class="branch-picker-footer">
-                  <button type="button" aria-keyshortcuts="Control+B Meta+B" [attr.aria-label]="toolbarBranchCreationName() ? 'Create branch ' + toolbarBranchCreationName() + ' from current HEAD' : 'Create branch from current HEAD'" (click)="createBranchFromPicker()"><gk-icon name="plus" [size]="13" /><span>@if (toolbarBranchCreationName(); as suggestedBranch) { <strong title="Create branch {{ suggestedBranch }}">Create “{{ suggestedBranch }}”</strong> } @else { <strong>Create branch</strong> }<small>From current HEAD</small></span><kbd>{{ primaryShortcutKey }} B</kbd></button>
+                  <button type="button" [attr.aria-keyshortcuts]="ariaShortcut('createBranch')" [attr.aria-label]="toolbarBranchCreationName() ? 'Create branch ' + toolbarBranchCreationName() + ' from current HEAD' : 'Create branch from current HEAD'" (click)="createBranchFromPicker()"><gk-icon name="plus" [size]="13" /><span>@if (toolbarBranchCreationName(); as suggestedBranch) { <strong title="Create branch {{ suggestedBranch }}">Create “{{ suggestedBranch }}”</strong> } @else { <strong>Create branch</strong> }<small>From current HEAD</small></span><kbd>{{ hint('createBranch') }}</kbd></button>
                 </footer>
               </div>
             }
@@ -440,7 +441,7 @@
         <button class="tool-button" type="button" data-workflow-runs aria-label="Workflow runs" title="Workflow runs for the current branch" (click)="openWorkspaceCenter('ci', null, true)" [disabled]="git.busy() || !hasGithubRemote() || git.browserPreview()"><span><gk-icon name="activity" /></span><small>Runs</small></button>
         <div class="toolbar-divider action-group-divider" aria-hidden="true"></div>
         <div class="toolbar-split" (click)="$event.stopPropagation()">
-          <button class="tool-button split-main" type="button" aria-label="Create branch" aria-keyshortcuts="Control+B Meta+B" title="Create branch ({{ primaryShortcutKey }}+B)" (click)="openBranchCreator()" [disabled]="git.busy()"><span><gk-icon name="branch" /></span><small>Branch</small></button>
+          <button class="tool-button split-main" type="button" aria-label="Create branch" [attr.aria-keyshortcuts]="ariaShortcut('createBranch')" title="Create branch ({{ hint('createBranch') }})" (click)="openBranchCreator()" [disabled]="git.busy()"><span><gk-icon name="branch" /></span><small>Branch</small></button>
           <button class="split-toggle" type="button" (click)="toggleToolbarOptions($event, 'branch')" [disabled]="git.busy()" title="Branch options" aria-label="Branch options" aria-haspopup="menu" [attr.aria-controls]="branchMenuOpen() ? 'branch-options-menu' : null" [attr.aria-expanded]="branchMenuOpen()"><gk-icon name="chevron-down" [size]="10" /></button>
           @if (branchMenuOpen()) { <ng-container [ngTemplateOutlet]="toolbarOptionsMenu" /> }
         </div>
@@ -508,9 +509,9 @@
         <button #terminalToggle class="tool-button toolbar-terminal-direct" type="button" title="{{ terminalOpen() && terminalRepositoryId() === repo.id ? 'Hide' : 'Open' }} repository terminal ({{ alternateShortcutKey }}+T or {{ primaryShortcutKey }}+`)" aria-keyshortcuts="Alt+T Control+` Meta+`" [class.active]="terminalOpen() && terminalRepositoryId() === repo.id" [attr.aria-pressed]="terminalOpen() && terminalRepositoryId() === repo.id" (click)="toggleTerminal()"><span><gk-icon name="terminal" /></span><small>Terminal</small></button>
         </div>
         <div class="toolbar-utilities">
-          <button #commitPanelToggle class="toolbar-panel-button" type="button" title="{{ detailsVisible() ? 'Hide' : 'Show' }} Commit Panel ({{ primaryShortcutKey }}+K)" aria-label="{{ detailsVisible() ? 'Hide' : 'Show' }} Commit Panel" aria-keyshortcuts="Control+K Meta+K" [class.active]="detailsVisible()" [attr.aria-pressed]="detailsVisible()" (click)="setPanelVisibility('commit-panel', !detailsVisible())"><gk-icon name="panel-right" [size]="14" /></button>
+          <button #commitPanelToggle class="toolbar-panel-button" type="button" title="{{ detailsVisible() ? 'Hide' : 'Show' }} Commit Panel ({{ hint('toggleCommit') }})" aria-label="{{ detailsVisible() ? 'Hide' : 'Show' }} Commit Panel" [attr.aria-keyshortcuts]="ariaShortcut('toggleCommit')" [class.active]="detailsVisible()" [attr.aria-pressed]="detailsVisible()" (click)="setPanelVisibility('commit-panel', !detailsVisible())"><gk-icon name="panel-right" [size]="14" /></button>
           <div class="graph-search" [class.expanded]="commitSearchExpanded()" [class.searching]="commitFilter().trim()" (focusout)="handleCommitSearchFocusOut($event)">
-          <button #commitSearchToggle class="graph-search-toggle" type="button" title="Search loaded commits ({{ primaryShortcutKey }}+F)" aria-label="Focus commit search" aria-controls="commit-search-input" [attr.aria-expanded]="commitSearchExpanded()" (click)="focusCommitSearch()"><gk-icon name="search" [size]="13" /></button>
+          <button #commitSearchToggle class="graph-search-toggle" type="button" title="Search loaded commits ({{ hint('filterCommits') }})" aria-label="Focus commit search" aria-controls="commit-search-input" [attr.aria-expanded]="commitSearchExpanded()" (click)="focusCommitSearch()"><gk-icon name="search" [size]="13" /></button>
           <input
             #commitSearch
             id="commit-search-input"
@@ -529,9 +530,9 @@
             <button type="button" title="Next match (Enter)" aria-label="Next commit search match" [disabled]="!commitSearchMatches().length" (click)="$event.stopPropagation(); navigateCommitSearch(1)"><gk-icon name="chevron-down" [size]="11" /></button>
             <button type="button" title="Clear commit search (Esc)" aria-label="Clear commit search" (click)="clearCommitSearch($event)"><gk-icon name="x" [size]="10" /></button>
           } @else {
-            <kbd>{{ primaryShortcutKey }} F</kbd>
+            <kbd>{{ hint('filterCommits') }}</kbd>
           }
-          <button #historySearchToggle class="graph-search-advanced" type="button" title="Search all repository history ({{ primaryShortcutKey }}+Shift+F)" aria-label="Search all repository history" aria-keyshortcuts="Control+Shift+F Meta+Shift+F" [attr.aria-controls]="repositoryHistorySearch()?.opened() ? 'repository-history-dialog' : null" aria-haspopup="dialog" [attr.aria-expanded]="repositoryHistorySearch()?.opened() || false" (click)="openHistorySearch()"><gk-icon name="filter" [size]="12" /></button>
+          <button #historySearchToggle class="graph-search-advanced" type="button" title="Search all repository history ({{ hint('searchHistory') }})" aria-label="Search all repository history" [attr.aria-keyshortcuts]="ariaShortcut('searchHistory')" [attr.aria-controls]="repositoryHistorySearch()?.opened() ? 'repository-history-dialog' : null" aria-haspopup="dialog" [attr.aria-expanded]="repositoryHistorySearch()?.opened() || false" (click)="openHistorySearch()"><gk-icon name="filter" [size]="12" /></button>
           </div>
         </div>
       </div>
@@ -569,7 +570,7 @@
         aria-label="Open left panel"
         aria-controls="repository-reference-panel"
         aria-expanded="false"
-        title="Show repository references ({{ primaryShortcutKey }}+J)"
+        title="Show repository references ({{ hint('toggleLeft') }})"
         (click)="setPanelVisibility('left-panel', true)"
       ><gk-icon name="panel-left" [size]="14" /><span aria-hidden="true">Refs</span></button>
     }
@@ -1189,7 +1190,7 @@
 
       <aside #commitPanel id="repository-commit-panel" class="detail-panel commit-panel workspace-focus-region" [attr.aria-label]="selectedLinkedWorktree() ? 'Worktree inspector' : changesOpen() ? 'Working directory inspector' : 'Commit inspector'" tabindex="-1" [class.panel-hidden]="!detailsVisible()" [class.working-tree-inspector]="changesOpen() && !repo.bare && !selectedLinkedWorktree()">
         <ng-template #commitPanelCloseControl>
-          <button #commitPanelClose class="panel-close-action" type="button" aria-label="Close commit panel" aria-keyshortcuts="Control+K Meta+K" title="Close commit panel ({{ primaryShortcutKey }}+K)" (click)="setPanelVisibility('commit-panel', false)"><gk-icon name="x" [size]="12" /></button>
+          <button #commitPanelClose class="panel-close-action" type="button" aria-label="Close commit panel" [attr.aria-keyshortcuts]="ariaShortcut('toggleCommit')" title="Close commit panel ({{ hint('toggleCommit') }})" (click)="setPanelVisibility('commit-panel', false)"><gk-icon name="x" [size]="12" /></button>
         </ng-template>
         @if (selectedLinkedWorktree(); as worktree) {
           <div class="panel-title"><strong>Worktree Changes</strong><div class="panel-title-actions"><button class="inspector-overflow-action" type="button" aria-label="Return to current working directory" title="Return to current working directory" (click)="selectWip()"><gk-icon name="chevron-left" [size]="13" /></button><ng-container [ngTemplateOutlet]="commitPanelCloseControl" /></div></div>

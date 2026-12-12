@@ -25,7 +25,7 @@ import type { AppTheme } from './app-theme';
 import { CONFIGURED_TOOLS } from './configured-tools.service';
 import { IconComponent } from './icon.component';
 import { ResizePointer } from './resize-pointer';
-import { shortcutAria, shortcutChords } from './shortcut-bindings';
+import { shortcutAria, shortcutChords, shortcutPlatform } from './shortcut-bindings';
 import {
   applyTerminalAppearance,
   terminalAppearance,
@@ -80,7 +80,7 @@ interface TerminalTab extends TerminalInfo {
                   <button class="terminal-tab-main" type="button" role="tab" [attr.id]="tabId(tab.id)" [attr.data-terminal-tab-id]="tab.id" [attr.tabindex]="activeId() === tab.id ? 0 : -1" [attr.aria-selected]="activeId() === tab.id" [attr.aria-controls]="tabPanelId(tab.id)" title="{{ tab.title }} · {{ tab.cwd }}" (click)="activate(tab.id)" (keydown)="handleTabKeydown($event, tab.id)">
                     <gk-icon name="terminal" [size]="12" /><span>{{ tab.title }}</span>@if (tab.ended) { <i>exited</i> }
                   </button>
-                  <button class="terminal-tab-close" type="button" [attr.tabindex]="activeId() === tab.id ? 0 : -1" [attr.aria-keyshortcuts]="activeId() === tab.id ? closeTabShortcut : null" aria-label="Close {{ tab.title }}" [title]="closeTabTitle" (click)="$event.stopPropagation(); closeTab(tab.id, true)"><gk-icon name="x" [size]="10" /></button>
+                  <button class="terminal-tab-close" type="button" [attr.tabindex]="activeId() === tab.id ? 0 : -1" [attr.aria-keyshortcuts]="activeId() === tab.id ? closeTabShortcut() : null" aria-label="Close {{ tab.title }}" [title]="closeTabTitle()" (click)="$event.stopPropagation(); closeTab(tab.id, true)"><gk-icon name="x" [size]="10" /></button>
                 </div>
               }
             </div>
@@ -88,7 +88,7 @@ interface TerminalTab extends TerminalInfo {
               <button class="terminal-tab-scroll" type="button" aria-label="Show next terminal tabs" title="Show next terminal tabs" [disabled]="!canScrollTabsForward()" (click)="scrollTabs(1)"><gk-icon name="chevron-right" [size]="11" /></button>
             }
           </div>
-          <button class="new-terminal" type="button" [title]="newTabTitle" aria-label="New terminal tab" [attr.aria-keyshortcuts]="newTabShortcut" [disabled]="opening() || !!failedStartup() || !nativeAvailable()" (click)="openTab()"><gk-icon name="plus" [size]="12" /></button>
+          <button class="new-terminal" type="button" [title]="newTabTitle()" aria-label="New terminal tab" [attr.aria-keyshortcuts]="newTabShortcut()" [disabled]="opening() || !!failedStartup() || !nativeAvailable()" (click)="openTab()"><gk-icon name="plus" [size]="12" /></button>
         </div>
         @if (terminalProfiles().length) {
           <button #profileLauncherButton class="terminal-profiles-button" type="button" aria-label="Choose terminal profile" title="Open a configured terminal profile" [attr.aria-expanded]="profileLauncherOpen() && !minimized()" [attr.aria-controls]="profileLauncherOpen() && !minimized() ? panelId() + '-profiles' : null" [disabled]="!nativeAvailable()" (click)="toggleProfileLauncher()">Profiles</button>
@@ -471,16 +471,17 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
     this.activateTab(tabs[index].id, false);
   }
 
-  protected readonly newTabShortcut = shortcutAria('terminalNew');
-  protected readonly closeTabShortcut = shortcutAria('terminalClose');
-  protected readonly newTabTitle = `New terminal tab (${shortcutChords('terminalNew', 'other')[0].keys.join('+')})`;
-  protected readonly closeTabTitle = `Close terminal tab (${shortcutChords('terminalClose', 'other')[0].keys.join('+')})`;
+  protected newTabShortcut(): string { return shortcutAria('terminalNew', shortcutPlatform(navigator.platform)); }
+  protected closeTabShortcut(): string { return shortcutAria('terminalClose', shortcutPlatform(navigator.platform)); }
+  protected newTabTitle(): string { return `New terminal tab (${shortcutChords('terminalNew', shortcutPlatform(navigator.platform))[0].keys.join('+')})`; }
+  protected closeTabTitle(): string { return `Close terminal tab (${shortcutChords('terminalClose', shortcutPlatform(navigator.platform))[0].keys.join('+')})`; }
 
   @HostListener('document:keydown', ['$event'])
   protected handleTerminalShortcut(event: KeyboardEvent): void {
     if (!this.visible() || event.defaultPrevented || event.isComposing || event.getModifierState('AltGraph')
       || (event.target instanceof Element && event.target.closest('[aria-modal="true"]'))) return;
-    const shortcut = terminalShortcutForEvent(event);
+    const shortcut = terminalShortcutForEvent(event, shortcutPlatform(navigator.platform),
+      event.target instanceof Element && !!event.target.closest('gk-terminal-panel'));
     if (!shortcut) return;
     if (shortcut === 'new') {
       if (!this.nativeAvailable()) return;
