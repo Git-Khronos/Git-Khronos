@@ -1441,7 +1441,10 @@ if (process.argv[2] === '--version') {
     'apps/desktop/src-tauri/tauri.conf.json'
   ];
   if (process.env.EXPECT_JAMMY) expected.push('--config', 'packaging/linux/ubuntu-jammy.conf.json');
-  if (appimage) expected.push('--config', 'packaging/linux/appimage-notices.conf.json');
+  if (appimage) expected.push('--config', 'packaging/linux/appimage-notices.conf.json',
+    '--config', JSON.stringify({ bundle: { linux: { appimage: { files: {
+      '/usr/share/doc/fixture/copyright': '/usr/share/doc/fixture/copyright'
+    } } } } }));
   if (process.env.EXPECT_LOCAL_RUNNER) expected.push('--runner', process.cwd() + '/tools/cargo-local-deb.sh');
   if (JSON.stringify(process.argv.slice(2)) !== JSON.stringify(expected)) {
     throw new Error('Unexpected build command: ' + process.argv.slice(2));
@@ -1724,21 +1727,62 @@ test('AppImage fails before compiling if the file command is missing', () => {
 
 test('AppImage builds only on the Jammy baseline, are checked as executable ELF artifacts, and rebuild each time', async (t) => {
   const f = await fixture(t);
+  for (const name of ['appimage-asset-notices.mjs', 'qualify-appimage-notices.mjs']) {
+    await copyFile(join(repositoryRoot, 'tools', name), join(f.root, 'tools', name));
+  }
+  await f.put('packaging/linux/appimage-notices.conf.json', JSON.stringify({
+    bundle: { linux: { appimage: { files: { '/usr/share/doc/git-khronos/LICENSE': '../../../LICENSE' } } } },
+  }));
+  await f.put('LICENSE', 'project');
+  await f.put('tools/plan-appimage-notices.mjs', `import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+export function planAppImageNotices() {
+  if (process.env.NO_OWNER) throw new Error('Unowned fixture');
+  const hash = value => createHash('sha256').update(value).digest('hex');
+  const path = '/usr/share/doc/fixture/copyright';
+  const config = { bundle: { linux: { appimage: { files: { [path]: path } } } } };
+  const version = process.env.CHANGE_OWNER && existsSync('calls') ? '2' : '1';
+  const assets = ['usr/lib/girepository-1.0/Test.typelib', 'usr/share/glib-2.0/schemas/test.xml'].map(dest =>
+    ({ dest, owner: 'fixture', version, sha256: hash('data'), copyrightSha256: hash('terms') }));
+  return { config, assets };
+}`);
+  await f.put('bin/unsquashfs', `#!/bin/bash
+set -eu
+while [[ "$1" != -o ]]; do shift; done
+[[ "$2" == 128 && "$3" == -d && -f "$5" ]]
+root=$4/usr
+mkdir -p "$root/lib/girepository-1.0" "$root/share/glib-2.0/schemas" "$root/share/doc/fixture" "$root/share/doc/git-khronos"
+printf project > "$root/share/doc/git-khronos/LICENSE"
+printf data > "$root/lib/girepository-1.0/Test.typelib"
+printf data > "$root/share/glib-2.0/schemas/test.xml"
+printf '%s' "\${FIXTURE_NOTICE:-terms}" > "$root/share/doc/fixture/copyright"
+`);
+  await chmod(join(f.root, 'bin/unsquashfs'), 0o755);
   const appimage = ['package:appimage'];
   const env = { EXPECT_APPIMAGE: '1', EXPECT_JAMMY: '1' };
   assert.notEqual(f.run(appimage, { ...env, FAIL_HOST_CHECK: '1' }).status, 0);
+  assert.notEqual(f.run(appimage, { ...env, NO_OWNER: '1' }).status, 0);
   await assert.rejects(readFile(join(f.root, 'calls')), { code: 'ENOENT' });
 
+  const changed = f.run(appimage, { ...env, CHANGE_OWNER: '1' });
+  assert.notEqual(changed.status, 0);
+  assert.match(changed.stderr, /notice inputs changed/);
+  const missing = f.run(appimage, { ...env, FIXTURE_NOTICE: 'different' });
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /changed AppImage notice/);
   f.ok(appimage, env);
   f.ok(appimage, env);
-  assert.deepEqual(await f.calls(), ['build', 'build']);
+  assert.deepEqual(await f.calls(), ['build', 'build', 'build', 'build']);
   const artifact = join(f.root, 'target/release/bundle/appimage/Git-Khronos_0.1.0_amd64.AppImage');
   assert.deepEqual((await readFile(artifact)).subarray(0, 4), Buffer.from([0x7f, 0x45, 0x4c, 0x46]));
   assert.equal((await stat(artifact)).mode & 0o111, 0o111);
+  const receipt = JSON.parse(await readFile(artifact + '.asset-notices.json', 'utf8'));
+  assert.equal(receipt.archiveSha256, createHash('sha256').update(await readFile(artifact)).digest('hex'));
+  assert.equal(receipt.configured['/usr/share/doc/git-khronos/LICENSE'], createHash('sha256').update('project').digest('hex'));
   const pathTask = f.run(['package:appimage:path'], env);
   assert.equal(pathTask.status, 0, `${pathTask.stdout}\n${pathTask.stderr}`);
   assert.match(pathTask.stdout, /Git-Khronos_0\.1\.0_amd64\.AppImage/);
-  assert.equal(await f.builds(), 3);
+  assert.equal(await f.builds(), 5);
   await assert.rejects(readFile(join(f.root, 'target/release/.git-khronos-package-build.v1.json')),
     { code: 'ENOENT' }, 'an AppImage must not be mistaken for the Debian package receipt');
 });

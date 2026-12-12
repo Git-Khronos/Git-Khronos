@@ -39,9 +39,10 @@ async function checkSquashfsPayload(file, header, fileSize) {
   if (used <= BigInt(superblock.length) || used > available) {
     throw new Error('The AppImage SquashFS payload is truncated or has an invalid size.');
   }
+  return Number(offset);
 }
 
-export async function checkAppImageFile(artifact) {
+export async function checkAppImageFile(artifact, inspectPayload) {
   // The directory entry can change before open; a substituted pipe must
   // not hang the packaging task and a symlink must not redirect the read.
   const file = await open(artifact, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -63,7 +64,9 @@ export async function checkAppImageFile(artifact) {
         || (executableType !== 2 && executableType !== 3)) {
       throw new Error('The Type 2 AppImage runtime is not an amd64 ELF executable.');
     }
-    await checkSquashfsPayload(file, header, Number(metadata.size));
+    const offset = await checkSquashfsPayload(file, header, Number(metadata.size));
+    // Keep the same descriptor open until the caller finishes checking the payload.
+    if (inspectPayload) await inspectPayload(file, offset);
     const current = await lstat(artifact, { bigint: true });
     if (!current.isFile() || ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs'].some(key => current[key] !== metadata[key])) {
       throw new Error('The AppImage changed while checking its structure.');
@@ -74,7 +77,7 @@ export async function checkAppImageFile(artifact) {
   return artifact;
 }
 
-export async function checkAppImage(bundleDirectory) {
+export async function checkAppImage(bundleDirectory, inspectPayload) {
   const bundlePath = resolve(bundleDirectory);
   const entries = await readdir(bundlePath, { withFileTypes: true });
   const candidates = entries
@@ -83,7 +86,7 @@ export async function checkAppImage(bundleDirectory) {
   if (candidates.length !== 1) {
     throw new Error(`Expected exactly one regular .AppImage artifact in ${bundlePath}; found ${candidates.length}.`);
   }
-  return checkAppImageFile(candidates[0]);
+  return checkAppImageFile(candidates[0], inspectPayload);
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

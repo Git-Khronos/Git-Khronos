@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const schemas = 'usr/share/glib-2.0/schemas';
-const groups = [
+export const groups = [
   { payload: 'usr/lib/girepository-1.0', source: 'usr/lib/x86_64-linux-gnu/girepository-1.0', suffix: /\.typelib$/ },
   { payload: schemas, source: schemas, suffix: /\.(?:xml|dtd|override)$/ },
 ];
@@ -16,7 +16,7 @@ const fileFlags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLO
 
 // Anchor each lookup at an open directory, not a string prefix. O_NOFOLLOW on
 // just the last filename would still traverse symlinked parent directories.
-function withDirectory(base, path, optional, visit) {
+export function withDirectory(base, path, optional, visit) {
   let fd;
   try {
     for (const step of path.split('/').filter(Boolean)) {
@@ -38,7 +38,7 @@ function withDirectory(base, path, optional, visit) {
   }
 }
 
-function reader() {
+export function reader() {
   let remainingBytes = 256 * 1024 * 1024;
   let remainingEntries = 8192;
   const buffer = Buffer.alloc(65536);

@@ -54,6 +54,18 @@ main() {
   trap 'status=$?; trap - EXIT; NODE_DISABLE_COMPILE_CACHE=1 node tools/finish-linux-package-cache.mjs || { ((status != 0)) || status=1; }; exit "$status"' EXIT
 
   node tools/check-linux-package-watcher.mjs apps/desktop/src-tauri/Cargo.toml
+  if [[ "$bundle" == appimage ]]; then
+    command -v unsquashfs >/dev/null || {
+      printf 'Git Khronos: AppImage notice verification requires unsquashfs (squashfs-tools).\n' >&2
+      exit 1
+    }
+    # Pass a single JSON argument to Tauri. Keep the plan digest for the
+    # post-build recheck without reading configuration back from the staging tree.
+    notice_plan="$(node tools/qualify-appimage-notices.mjs plan)"
+    notice_digest="${notice_plan%% *}"
+    [[ "$notice_digest" =~ ^[0-9a-f]{64}$ && "$notice_plan" == *" {"* ]] || exit 1
+    extra_config+=(--config "${notice_plan#* }")
+  fi
   unset GIT_KHRONOS_BACKEND_INPUT_ID
   if [[ "$flavor" == local ]]; then
     core_checksum="$(task --silent package:git-core:source-checksum)"
@@ -109,7 +121,7 @@ main() {
     fi
     node tools/package-build-receipt.mjs complete "$checksum"
   else
-    node tools/check-linux-appimage.mjs "${CARGO_TARGET_DIR:-target}/release/bundle/appimage"
+    node tools/qualify-appimage-notices.mjs verify "$notice_digest" "${CARGO_TARGET_DIR:-target}/release/bundle/appimage"
   fi
 }
 

@@ -1666,6 +1666,42 @@ distinct missing texts to a separate private `notice-copy/` tree gave
 76/76 covered in `check-after.json` (exit 0). That positive control did
 not modify the historical archive or qualify a rebuilt one.
 
+#### Build-time AppImage notice gate (#94)
+
+`task package:appimage` on Jammy amd64 needs `unsquashfs` from
+`squashfs-tools` and a mounted `/proc`, in addition to the packaging
+prerequisites. Under the workspace lock, the planner reads the builder's
+actual typelib and schema trees, not a list of historical package names.
+It requires one installed owner per input and that same owner for its
+copyright file. Tauri receives an extra mapping for each owner. Two
+packages with the same notice text each get their own copy.
+
+After bundling, the task checks that the plan is unchanged. It extracts
+only the asset and documentation directories from the open image at
+the checked Type 2 offset, without running it. It compares all asset
+paths and SHA-256 values, owner notices and the separate configured
+library and project notices. The schema cache is regenerated and is not
+an input. Retain the successful `*.AppImage.asset-notices.json` alongside
+the image, build log and source identity. Check its `archiveSha256`
+against the exact file; a previous sidecar can outlive a failed build.
+Local dpkg ownership does not authenticate source archives. Still run
+the independent check above with authenticated packages.
+
+Offline replay used a private dpkg database from 22 Jammy packages
+verified against retained APT indexes. Jammy dpkg-query 1.21.1 identified
+19 owners (17 different notice texts) for 40 typelibs and 36 schema
+inputs. Architecture-independent packages supplied 35 of those files.
+The new gate rejected the unchanged 0.1.6 archive above. A non-runnable
+Type 2 fixture containing the same asset trees, all 19 owner notices
+and the 14 unchanged historical mappings passed. Changing one owner
+notice failed. The historical mappings were compared with an independent
+extraction, **not** today's project files. No package was installed.
+This tests the planner and final-filesystem check, not a current Tauri
+build, signature, complete SBOM or desktop acceptance.
+
+Evidence and replay: `target/local-review/asset-notice-selection-94-ZIRkj5/`
+and `target/local-review/appimage-gate-94-zYiNA5/`.
+
 ### Installed commit co-authors
 
 Use `--suite commit-coauthors` to add a suggested and a manual co-author

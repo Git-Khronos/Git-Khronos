@@ -2598,6 +2598,15 @@ documents extra-file mapping. The AppImage build uses it to include original
 Ubuntu package notices from the build system and the project's license and
 generated dependency notices. The notice contents are not altered.
 
+The Tauri GTK deployment plugin's
+[selection logic](https://github.com/tauri-apps/tauri/blob/9319e539f34237035cb4693bed9246660bc0a926/crates/tauri-bundler/src/bundle/linux/appimage/linuxdeploy-plugin-gtk.sh#L250-L263)
+and [directory operations](https://github.com/tauri-apps/tauri/blob/9319e539f34237035cb4693bed9246660bc0a926/crates/tauri-bundler/src/bundle/linux/appimage/linuxdeploy-plugin-gtk.sh#L55-L79)
+informed which Jammy input directories and payload paths to reconcile.
+The plugin in the historical build matched Git blob
+`cbc460bcdc3931b00ef39d6612aa9de0099e6974` in Tauri CLI 2.12.1 and
+2.12.6. The owner planner and final archive check are independent
+implementations. No plugin code was copied.
+
 
 ## Base commit in mail-patch review
 
