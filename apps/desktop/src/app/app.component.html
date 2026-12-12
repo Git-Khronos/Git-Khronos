@@ -674,15 +674,15 @@
                   class="branch-list-row" role="listitem" [attr.data-reference-index]="virtualBranches().start + index" [attr.aria-posinset]="virtualBranches().start + index + 1" [attr.aria-setsize]="visibleBranches().length"
                   [class.has-aligned-locations]="remoteLocations.length"
                   [style.--aligned-location-count]="remoteLocations.length"
-                  [class.reference-hidden]="isBranchHidden(branch.name)"
-                  [class.reference-soloed]="isBranchSoloed(branch.name)"
+                  [class.reference-hidden]="isBranchHidden(branch.fullName)"
+                  [class.reference-soloed]="isBranchSoloed(branch.fullName)"
                 >
                   <button
                     class="branch-item"
                     [attr.data-review-focus-key]="'local:branch:' + branch.fullName"
                     [class.current]="branch.current"
-                    [class.reference-hidden]="isBranchHidden(branch.name)"
-                    [class.reference-soloed]="isBranchSoloed(branch.name)"
+                    [class.reference-hidden]="isBranchHidden(branch.fullName)"
+                    [class.reference-soloed]="isBranchSoloed(branch.fullName)"
                     [class.reference-pinned]="isBranchPinned(branch.name)"
                     [class.branch-dragging]="draggedBranch() === branch.name"
                     [class.branch-drop-target]="branchDropTarget() === branch.name"
@@ -717,8 +717,8 @@
                       @for (remoteBranch of remoteLocations; track remoteBranch.fullName) {
                         <button
                           class="aligned-remote-location"
-                          [class.reference-hidden]="isBranchHidden(remoteBranch.name)"
-                          [class.reference-soloed]="isBranchSoloed(remoteBranch.name)"
+                          [class.reference-hidden]="isBranchHidden(remoteBranch.fullName)"
+                          [class.reference-soloed]="isBranchSoloed(remoteBranch.fullName)"
                           [class.highlighting]="hoveredReferenceOid() === remoteBranch.oid"
                           [class.tip-selected]="!changesOpen() && selectedCommit() === remoteBranch.oid"
                           [class.tip-diverged]="remoteBranch.oid !== branch.oid"
@@ -752,11 +752,11 @@
                     class="visibility-toggle"
                     type="button"
                     [disabled]="git.busy()"
-                    [attr.aria-label]="soloBranches().length ? (isBranchSoloed(branch.name) ? 'Remove ' + branch.name + ' from Solo Mode' : 'Add ' + branch.name + ' to Solo Mode') : (isBranchHidden(branch.name) ? 'Show ' + branch.name + ' in graph' : 'Hide ' + branch.name + ' from graph')"
-                    title="{{ soloBranches().length ? (isBranchSoloed(branch.name) ? 'Remove from Solo Mode' : 'Add to Solo Mode') : (isBranchHidden(branch.name) ? 'Show in graph' : 'Hide from graph') }}"
-                    (click)="toggleBranchVisibility($event, branch.name)"
+                    [attr.aria-label]="soloBranches().length ? (isBranchSoloed(branch.fullName) ? 'Remove ' + branch.name + ' from Solo Mode' : 'Add ' + branch.name + ' to Solo Mode') : (isBranchHidden(branch.fullName) ? 'Show ' + branch.name + ' in graph' : 'Hide ' + branch.name + ' from graph')"
+                    title="{{ soloBranches().length ? (isBranchSoloed(branch.fullName) ? 'Remove from Solo Mode' : 'Add to Solo Mode') : (isBranchHidden(branch.fullName) ? 'Show in graph' : 'Hide from graph') }}"
+                    (click)="toggleBranchVisibility($event, branch.fullName)"
                   >
-                    <gk-icon [name]="isBranchHidden(branch.name) ? 'eye-off' : 'eye'" [size]="12" />
+                    <gk-icon [name]="isBranchHidden(branch.fullName) ? 'eye-off' : 'eye'" [size]="12" />
                   </button>
                 </div>
               }
@@ -837,7 +837,7 @@
                         @if (remoteLocations.length) {
                           <span class="aligned-remote-only-locations" aria-label="Remote branch locations">
                             @for (location of remoteLocations; track location.fullName) {
-                              <button class="remote-branch-location" [class.reference-hidden]="isBranchHidden(location.name)" [class.reference-soloed]="isBranchSoloed(location.name)" [class.highlighting]="hoveredReferenceOid() === location.oid" [class.tip-selected]="!changesOpen() && selectedCommit() === location.oid" [class.tip-diverged]="location.oid !== branch.oid" type="button" [attr.aria-label]="'Remote location ' + remoteLocationName(location.name) + ' for branch ' + remoteBranchLabel(location.name)" [title]="'Remote ' + remoteLocationName(location.name) + ' location' + (location.oid === branch.oid ? ' · Same tip as ' : ' · Different tip from ') + remoteLocationName(branch.name) + ' · Click to view its branch tip · Right-click for actions'" (mouseenter)="previewReference(location.oid)" (mouseleave)="previewReference(null)" (click)="jumpToReference($event, location.oid)" (keydown)="handleReferenceActionKeydown($event, 'remote', location.name, location.oid)" (contextmenu)="openRemoteMenu($event, location.name, location.oid)"><gk-icon [name]="remoteIconForDecoration(location.name)" [size]="11" /></button>
+                              <button class="remote-branch-location" [class.reference-hidden]="isBranchHidden(location.fullName)" [class.reference-soloed]="isBranchSoloed(location.fullName)" [class.highlighting]="hoveredReferenceOid() === location.oid" [class.tip-selected]="!changesOpen() && selectedCommit() === location.oid" [class.tip-diverged]="location.oid !== branch.oid" type="button" [attr.aria-label]="'Remote location ' + remoteLocationName(location.name) + ' for branch ' + remoteBranchLabel(location.name)" [title]="'Remote ' + remoteLocationName(location.name) + ' location' + (location.oid === branch.oid ? ' · Same tip as ' : ' · Different tip from ') + remoteLocationName(branch.name) + ' · Click to view its branch tip · Right-click for actions'" (mouseenter)="previewReference(location.oid)" (mouseleave)="previewReference(null)" (click)="jumpToReference($event, location.oid)" (keydown)="handleReferenceActionKeydown($event, 'remote', location.name, location.oid)" (contextmenu)="openRemoteMenu($event, location.name, location.oid)"><gk-icon [name]="remoteIconForDecoration(location.name)" [size]="11" /></button>
                             }
                           </span>
                         }
@@ -1053,7 +1053,7 @@
         @if (smartBranchVisibility() || soloBranches().length || hiddenBranches().length) {
           <div class="reference-filter-bar" [class.solo-mode]="soloBranches().length" [class.smart-mode]="smartBranchVisibility()">
             <span><gk-icon [name]="smartBranchVisibility() ? 'branch' : soloBranches().length ? 'eye' : 'eye-off'" [size]="12" />{{ smartBranchVisibility() ? 'SMART BRANCHES' : soloBranches().length ? 'SOLO MODE' : hiddenBranches().length + ' HIDDEN' }}</span>
-            <small>{{ smartBranchVisibility() ? smartVisibleBranchNames().join(', ') : soloBranches().length ? soloBranches().join(', ') : hiddenBranches().join(', ') }}</small>
+            <small>{{ graphFilterLabels() }}</small>
             <button type="button" (click)="clearReferenceFilters()">Show all</button>
           </div>
         }
@@ -2029,8 +2029,8 @@
   @if (remoteGroupMenu(); as menu) {
     <div #sidebarContextMenuElement class="context-menu remote-group-menu" role="menu" [attr.aria-label]="'Remote ' + menu.remote + ' graph actions'" [style.left.px]="menu.x" [style.top.px]="menu.y" (click)="$event.stopPropagation()" (keydown)="handleSidebarContextMenuKeydown($event)">
       <div class="context-heading"><span>Remote</span><strong>{{ menu.remote }}</strong></div>
-      <button type="button" role="menuitem" (click)="toggleRemoteSolo(menu.remote)"><span><gk-icon name="eye" [size]="13" /></span>{{ isRemoteSoloed(menu.remote) ? 'Remove remote from Solo Mode' : 'Solo remote' }}</button>
-      <button type="button" role="menuitem" (click)="toggleRemoteHidden(menu.remote)"><span><gk-icon [name]="isRemoteHidden(menu.remote) ? 'eye' : 'eye-off'" [size]="13" /></span>{{ isRemoteHidden(menu.remote) ? 'Show remote in graph' : 'Hide remote from graph' }}</button>
+      <button type="button" role="menuitem" (click)="toggleRemoteGroupFilter(menu, true)"><span><gk-icon name="eye" [size]="13" /></span>{{ isRemoteSoloed(menu.remote) ? 'Remove remote from Solo Mode' : 'Solo remote' }}</button>
+      <button type="button" role="menuitem" (click)="toggleRemoteGroupFilter(menu, false)"><span><gk-icon [name]="isRemoteHidden(menu.remote) ? 'eye' : 'eye-off'" [size]="13" /></span>{{ isRemoteHidden(menu.remote) ? 'Show remote in graph' : 'Hide remote from graph' }}</button>
     </div>
   }
   @if (repositoryTabMenu(); as menu) {

@@ -64,8 +64,8 @@ for (const change of ['repository', 'path', 'revisit']) {
       const s = (window as any).__renameScope;
       s.change(change);
       s.app.pinnedBranch.set(s.branch);
-      s.app.hiddenBranches.set([s.branch]);
-      s.app.soloBranches.set([s.branch]);
+      s.app.hiddenBranches.set(['refs/heads/' + s.branch]);
+      s.app.soloBranches.set(['refs/heads/' + s.branch]);
       s.before = JSON.stringify({ ...localStorage });
       s.finish();
     }, change);
@@ -74,7 +74,7 @@ for (const change of ['repository', 'path', 'revisit']) {
       const s = (window as any).__renameScope;
       return { pinned: s.app.pinnedBranch(), hidden: s.app.hiddenBranches(), solo: s.app.soloBranches(),
         unchanged: s.before === JSON.stringify({ ...localStorage }), branch: s.branch };
-    })).toMatchObject({ pinned: 'feature/partial-staging', hidden: ['feature/partial-staging'], solo: ['feature/partial-staging'], unchanged: true });
+    })).toMatchObject({ pinned: 'feature/partial-staging', hidden: ['refs/heads/feature/partial-staging'], solo: ['refs/heads/feature/partial-staging'], unchanged: true });
   });
 }
 
@@ -96,7 +96,7 @@ for (const action of ['confirm', 'cancel']) {
 test('successful branch rename follows source preferences and records undo', async ({ page }) => {
   await page.evaluate(() => {
     const s = (window as any).__renameScope;
-    s.app.pinnedBranch.set(s.branch); s.app.hiddenBranches.set([s.branch]); s.app.soloBranches.set([s.branch]); s.open();
+    s.app.pinnedBranch.set(s.branch); s.app.hiddenBranches.set(['refs/heads/' + s.branch]); s.app.soloBranches.set(['refs/heads/' + s.branch]); s.open();
   });
   await page.getByRole('button', { name: 'Rename Branch', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__renameScope.git.busy())).toBe(false);
@@ -104,7 +104,7 @@ test('successful branch rename follows source preferences and records undo', asy
     const s = (window as any).__renameScope;
     return { pinned: s.app.pinnedBranch(), hidden: s.app.hiddenBranches(), solo: s.app.soloBranches(),
       calls: s.calls.filter((call: any) => call.command === 'rename_branch'), history: s.git.operationHistory()[s.repository.id] };
-  })).toMatchObject({ pinned: 'renamed-topic', hidden: ['renamed-topic'], solo: ['renamed-topic'],
+  })).toMatchObject({ pinned: 'renamed-topic', hidden: ['refs/heads/renamed-topic'], solo: ['refs/heads/renamed-topic'],
     calls: [{ args: { oldName: 'feature/partial-staging', newName: 'renamed-topic' } }], history: { kind: 'rename-branch' } });
 });
 
@@ -150,14 +150,14 @@ test('busy programmatic confirmation cannot dispatch or retire its rename reques
 test('failed rename does not follow preferences or create undo history', async ({ page }) => {
   await page.evaluate(() => {
     const s = (window as any).__renameScope; s.fail = true;
-    s.app.pinnedBranch.set(s.branch); s.app.hiddenBranches.set([s.branch]); s.open();
+    s.app.pinnedBranch.set(s.branch); s.app.hiddenBranches.set(['refs/heads/' + s.branch]); s.open();
   });
   await page.getByRole('button', { name: 'Rename Branch', exact: true }).click();
   await expect(page.locator('.error-toast')).toContainText('Owned rename refusal');
   expect(await page.evaluate(() => {
     const s = (window as any).__renameScope;
     return { pinned: s.app.pinnedBranch(), hidden: s.app.hiddenBranches(), history: s.git.operationHistory()[s.repository.id] ?? null };
-  })).toEqual({ pinned: 'feature/partial-staging', hidden: ['feature/partial-staging'], history: null });
+  })).toEqual({ pinned: 'feature/partial-staging', hidden: ['refs/heads/feature/partial-staging'], history: null });
 });
 
 test('an outgoing palette rename field cannot overwrite a replacement draft', async ({ page }) => {

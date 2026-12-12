@@ -111,11 +111,11 @@ for (const change of ['repository', 'path']) {
     await expect.poll(() => page.evaluate(() => typeof (window as any).__refScope.finish)).toBe('function');
     await page.evaluate(change => {
       const s = (window as any).__refScope; s.change(change);
-      s.app.hiddenBranches.set(['origin/feature/search']); s.app.soloBranches.set(['origin/feature/search']); s.finish();
+      s.app.hiddenBranches.set(['refs/remotes/origin/feature/search']); s.app.soloBranches.set(['refs/remotes/origin/feature/search']); s.finish();
     }, change);
     await expect.poll(() => page.evaluate(() => (window as any).__refScope.git.busy())).toBe(false);
     expect(await page.evaluate(() => { const a = (window as any).__refScope.app; return { hidden: a.hiddenBranches(), solo: a.soloBranches() }; }))
-      .toEqual({ hidden: ['origin/feature/search'], solo: ['origin/feature/search'] });
+      .toEqual({ hidden: ['refs/remotes/origin/feature/search'], solo: ['refs/remotes/origin/feature/search'] });
   });
 }
 

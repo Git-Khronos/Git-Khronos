@@ -92,6 +92,10 @@ async function installCheckpointFixture(page: Page): Promise<void> {
           return Promise.resolve(snapshot());
         }
         if (command === 'open_repository') {
+          const pending = args['deferForHistoryRepoIds'];
+          if (args['path'] === base.path && Array.isArray(pending) && pending.includes(base.id)) {
+            return Promise.reject({ kind: 'repositoryOpenHistoryPending' });
+          }
           if (args['path'] === fixture.delayOpenPath) {
             return new Promise((resolve) => { fixture.resolveOpen = resolve; });
           }
@@ -343,7 +347,7 @@ test('keeps checkpoint history visible when a similarly named branch is hidden',
           tracking: null,
         }],
       } : repository));
-    app.hiddenBranches.set([privateRef]);
+    app.hiddenBranches.set([`refs/heads/${privateRef}`]);
   }, { privateRef, privateOid });
 
   await expect(page.getByText('Checkpoint-only commit')).toBeVisible();
@@ -533,8 +537,11 @@ test('waits for an in-flight page before restoring the active workspace reposito
     void state.git.switchWorkspace('restore-current');
   });
   await expect.poll(() => page.evaluate(() => !!(window as any).__checkpointTest.resolvePage)).toBe(true);
-  expect(await page.evaluate(() => (window as any).__checkpointTest.calls
-    .filter((call: { command: string }) => call.command === 'open_repository'))).toHaveLength(0);
+  await expect.poll(() => page.evaluate(() => {
+    const state = (window as any).__checkpointTest;
+    return { openCalls: state.calls.filter((call: { command: string }) => call.command === 'open_repository')
+      .map((call: { args: unknown }) => call.args), active: state.git.repository()?.id ?? null };
+  })).toEqual({ openCalls: [expect.objectContaining({ deferForHistoryRepoIds: ['browser-preview'] })], active: null });
   await page.evaluate(() => {
     const state = (window as any).__checkpointTest;
     state.resolvePage({ commits: [], historyTruncated: false });
@@ -543,6 +550,10 @@ test('waits for an in-flight page before restoring the active workspace reposito
     const state = (window as any).__checkpointTest;
     return state.git.activeWorkspaceId() === 'restore-current' && state.git.repository()?.path === state.base.path;
   })).toBe(true);
+  expect(await page.evaluate(() => (window as any).__checkpointTest.calls
+    .filter((call: { command: string }) => call.command === 'open_repository')
+    .map((call: { args: Record<string, unknown> }) => call.args['deferForHistoryRepoIds'] ?? null)))
+    .toEqual([['browser-preview'], null]);
 });
 
 test('resumes history paging after a workspace tab is restored', async ({ page }) => {

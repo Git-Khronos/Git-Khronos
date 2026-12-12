@@ -505,7 +505,7 @@ test('renaming a remote saves URL changes in one operation and keeps its prefere
 
   await page.evaluate(() => {
     const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
-    app.hiddenBranches.set(['origin/docs', 'upstream/main']);
+    app.hiddenBranches.set(['refs/remotes/origin/docs', 'refs/remotes/upstream/main']);
   });
   await page.getByRole('region', { name: 'Remote origin' })
     .getByRole('button', { name: 'Collapse remote origin' }).click();
@@ -551,7 +551,7 @@ test('renaming a remote saves URL changes in one operation and keeps its prefere
     const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
     return { icons: app.remoteLocationIcons(), collapsed: app.collapsedRemoteLocations(), hidden: app.hiddenBranches() };
   });
-  expect(preferences.hidden).toEqual(['team/primary/docs', 'upstream/main']);
+  expect(preferences.hidden).toEqual(['refs/remotes/team/primary/docs', 'refs/remotes/upstream/main']);
   expect(preferences.icons).toMatchObject({ 'team/primary': 'globe' });
   expect(preferences.icons).not.toHaveProperty('origin');
   expect(preferences.collapsed).not.toContain('origin');
@@ -620,7 +620,7 @@ test('local-only tag rename sends no remote and keeps the dialog open on failure
 test('remote branch rename pins the remote and commit and carries graph filters to the new name', async ({ page }) => {
   await page.evaluate(() => {
     const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
-    app.hiddenBranches.set(['origin/docs', 'upstream/docs']);
+    app.hiddenBranches.set(['refs/remotes/origin/docs', 'refs/remotes/upstream/docs']);
     app.soloBranches.set([]);
   });
   const remote = page.getByRole('button', { name: 'Remote branch origin/docs', exact: true });
@@ -646,12 +646,12 @@ test('remote branch rename pins the remote and commit and carries graph filters 
   expect(result.call.args.request).toMatchObject({
     kind: 'remote-branch', remote: 'origin', name: 'docs', newName: 'team/docs', expectedOid: result.oid, remoteObject: null,
   });
-  expect(result.hidden).toEqual(['origin/team/docs', 'upstream/docs']);
+  expect(result.hidden).toEqual(['refs/remotes/origin/team/docs', 'refs/remotes/upstream/docs']);
 });
 test('local branch rename carries hidden and pinned preferences to the new name', async ({ page }) => {
   await page.evaluate(() => {
     const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
-    app.hiddenBranches.set(['feature/partial-staging', 'origin/docs']);
+    app.hiddenBranches.set(['refs/heads/feature/partial-staging', 'refs/remotes/origin/docs']);
     app.soloBranches.set([]);
     app.pinnedBranch.set('feature/partial-staging');
     const invoke = (window as any).__TAURI_INTERNALS__.invoke;
@@ -675,7 +675,7 @@ test('local branch rename carries hidden and pinned preferences to the new name'
     };
   });
   expect(result.call.args).toMatchObject({ oldName: 'feature/partial-staging', newName: 'feature/renamed' });
-  expect(result.hidden).toEqual(['feature/renamed', 'origin/docs']);
+  expect(result.hidden).toEqual(['refs/heads/feature/renamed', 'refs/remotes/origin/docs']);
   expect(result.pinned).toBe('feature/renamed');
 });
 

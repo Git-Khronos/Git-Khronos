@@ -759,6 +759,22 @@ Directory does not mount a late reference strip. The loader and menu
 behavior are covered by `commit-reference-loading.spec.ts` and the
 reference-stack interaction tests.
 
+### Checkout-scoped graph visibility
+
+Hide and Solo are mutually exclusive display choices stored under the active
+checkout path. Their entries are full Git refs, not abbreviated labels:
+`refs/heads/origin/topic` and `refs/remotes/origin/topic` can have different
+visibility even when their labels match. Changes to a remote group affect
+only refs belonging to that remote. Navigating between linked worktrees
+reloads each path's choices; a branch or remote overlay must still belong to
+the active checkout visit before it can change them. Git refs, the checkout
+and index are not modified by graph filters.
+
+An old short-name list keeps its previous effect on every matching ref. The
+first graph-filter edit saves exact refs; it does not guess which side of a
+collision the previous setting was meant to select. Native tracking-ref
+identity also keeps Smart Branches from showing another similarly named ref.
+
 ### Changed files for a revision or comparison
 
 The commit/stash and comparison inspectors share one changed-file list

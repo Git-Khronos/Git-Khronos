@@ -26,6 +26,8 @@
         <button class="danger-item" type="button" role="menuitem" [disabled]="view.git.busy()" (click)="view.requestHistoryAction('reset', menu)"><span><gk-icon name="reset" [size]="13" /></span>Reset {{ integration.review.target }} to {{ integration.review.source }}…</button>
       }
       @if (menu.kind === 'remote') {
+        <button type="button" role="menuitem" (click)="view.toggleContextBranchFilter(menu, false)"><span><gk-icon [name]="view.isBranchHidden(view.contextBranchFilterRef(menu)) ? 'eye' : 'eye-off'" [size]="13" /></span>{{ view.isBranchHidden(view.contextBranchFilterRef(menu)) ? 'Show' : 'Hide' }} in graph</button>
+        <button type="button" role="menuitem" (click)="view.toggleContextBranchFilter(menu, true)"><span><gk-icon name="eye" [size]="13" /></span>{{ view.isBranchSoloed(view.contextBranchFilterRef(menu)) ? 'Unsolo' : 'Solo' }} branch</button>
         <button type="button" role="menuitem" [disabled]="!view.fixedFetchTarget(menu)" (click)="view.openContextFetchBranch(menu)">
           <span><gk-icon name="refresh" [size]="13" /></span>Fetch this branch only…
         </button>
@@ -167,8 +169,8 @@
         <button type="button" role="menuitem" [disabled]="!view.canCreateContextWorktree()" (click)="view.openContextWorktreeDialog()"><span><gk-icon name="folder-git" [size]="13" /></span>Create worktree</button>
         <div class="context-divider"></div>
         <div class="context-section-label" aria-hidden="true">Graph visibility</div>
-        <button type="button" role="menuitem" (click)="view.hideContextBranch()"><span><gk-icon [name]="view.isBranchHidden(menu.label) ? 'eye' : 'eye-off'" [size]="13" /></span>{{ view.isBranchHidden(menu.label) ? 'Show' : 'Hide' }} in graph</button>
-        <button type="button" role="menuitem" (click)="view.soloContextBranch()"><span><gk-icon name="eye" [size]="13" /></span>{{ view.isBranchSoloed(menu.label) ? 'Unsolo' : 'Solo' }} branch</button>
+        <button type="button" role="menuitem" (click)="view.toggleContextBranchFilter(menu, false)"><span><gk-icon [name]="view.isBranchHidden(view.contextBranchFilterRef(menu)) ? 'eye' : 'eye-off'" [size]="13" /></span>{{ view.isBranchHidden(view.contextBranchFilterRef(menu)) ? 'Show' : 'Hide' }} in graph</button>
+        <button type="button" role="menuitem" (click)="view.toggleContextBranchFilter(menu, true)"><span><gk-icon name="eye" [size]="13" /></span>{{ view.isBranchSoloed(view.contextBranchFilterRef(menu)) ? 'Unsolo' : 'Solo' }} branch</button>
         <button type="button" role="menuitem" (click)="view.toggleContextBranchPin()"><span><gk-icon name="pin" [size]="13" /></span>{{ view.isBranchPinned(menu.label) ? 'Unpin from left' : 'Pin to left' }}</button>
         <div class="context-divider"></div>
         <div class="context-section-label" aria-hidden="true">History and integration</div>

@@ -473,6 +473,7 @@ interface RepositoryTabMenuState {
 
 interface RemoteGroupMenuState {
   remote: string;
+  scope: string;
   x: number;
   y: number;
 }
@@ -1027,8 +1028,9 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly branchByDecoration = computed(() => {
     const index = new Map<string, Branch>();
     for (const branch of this.graphBranches()) {
+      index.set(branch.fullName, branch);
       const namespace = branch.remote ? 'remotes' : 'heads';
-      for (const key of [branch.fullName, branch.name, `${namespace}/${branch.name}`, `refs/${namespace}/${branch.name}`]) {
+      for (const key of [branch.name, `${namespace}/${branch.name}`]) {
         if (!index.has(key)) index.set(key, branch);
       }
     }
@@ -2134,14 +2136,14 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly soloBranches = signal<string[]>([]);
   private readonly hiddenBranchSet = computed(() => new Set(this.hiddenBranches()));
   private readonly soloBranchSet = computed(() => new Set(this.soloBranches()));
-  private readonly remoteBranchNamesByLocation = computed(() => {
+  private readonly remoteBranchRefsByLocation = computed(() => {
     const groups = new Map<string, string[]>();
     for (const branch of this.git.repository()?.branches ?? []) {
       if (!branch.remote) continue;
       const location = this.remoteLocationName(branch.name);
       const names = groups.get(location);
-      if (names) names.push(branch.name);
-      else groups.set(location, [branch.name]);
+      if (names) names.push(branch.fullName);
+      else groups.set(location, [branch.fullName]);
     }
     return groups;
   });
@@ -3419,7 +3421,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if (!hidden.size && !solo.size && !this.smartBranchVisibility()) return candidates;
 
     const visibleTips = this.graphBranches()
-      .filter((branch) => this.isBranchGraphVisible(branch.name))
+      .filter((branch) => this.isBranchGraphVisible(branch.fullName))
       .map((branch) => branch.oid)
       .concat(this.graphStashes().filter((stash) => !hiddenStashes.has(stash.oid)).map((stash) => stash.oid))
       .concat(this.git.repository()?.showCheckpoints
@@ -3438,26 +3440,26 @@ export class AppComponent implements OnInit, OnDestroy {
     return candidates.filter((commit) => reachable.has(commit.oid));
   });
 
-  protected readonly smartVisibleBranchNames = computed(() => {
+  private readonly smartVisibleBranchRefs = computed(() => {
     const repository = this.git.repository();
     const current = repository?.branches.find((branch) => branch.current && !branch.remote);
     if (!repository || !current) return [];
-    const names = new Set<string>([current.name]);
-    if (current.upstream) names.add(current.upstream);
     const local = repository.branches.filter((branch) => !branch.remote && !branch.current);
     const pinned = local.find((branch) => branch.name === this.pinnedBranch());
     const conventional = local.find((branch) => ['main', 'master', 'trunk', 'develop'].includes(branch.name));
-    const target = pinned ?? conventional;
-    if (target) {
-      names.add(target.name);
-      if (target.upstream) names.add(target.upstream);
+    const refs: string[] = [];
+    for (const branch of [current, pinned ?? conventional]) {
+      if (!branch) continue;
+      refs.push(branch.fullName);
+      // A repository-local upstream has no remote tracking target.
+      if (branch.upstream) refs.push(branch.upstreamTarget?.trackingRef ?? graphFilterRef(branch.upstream));
     }
-    return repository.branches.filter((branch) => names.has(branch.name)).map((branch) => branch.name);
+    return repository.branches.filter(branch => refs.includes(branch.fullName)).map(branch => branch.fullName);
   });
 
   protected readonly pinnedGraphBranch = computed(() => {
     const name = this.pinnedBranch();
-    if (!name || !this.isBranchGraphVisible(name)) return null;
+    if (!name || !this.isBranchGraphVisible(graphFilterRef(name))) return null;
     return this.git.repository()?.branches.find((branch) => !branch.remote && branch.name === name) ?? null;
   });
 
@@ -3466,7 +3468,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if (!repository || repository.bare) return [];
     return repository.worktrees
       .filter((worktree) => (worktree.current || worktree.changes > 0)
-        && (!worktree.branch || this.isBranchGraphVisible(worktree.branch)))
+        && (!worktree.branch || this.isBranchGraphVisible(graphFilterRef(worktree.branch))))
       .sort((left, right) => Number(right.current) - Number(left.current) || left.path.localeCompare(right.path));
   });
 
@@ -3602,7 +3604,7 @@ export class AppComponent implements OnInit, OnDestroy {
     const laneOffset = (index: number) => boundedGraphLaneOffset(index, graphWidth, compact);
     const authorColors = this.authorColors();
     const pinned = this.graphBranches().find(
-      (branch) => !branch.remote && branch.name === this.pinnedBranch() && this.isBranchGraphVisible(branch.name),
+      (branch) => !branch.remote && branch.name === this.pinnedBranch() && this.isBranchGraphVisible(branch.fullName),
     );
     const pinnedHistory = new Set<string>();
     if (pinned) {
@@ -3801,7 +3803,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly visibleLocalBranchesByOid = computed(() => {
     const branches = new Map<string, Branch[]>();
     const localBranches = this.graphBranches().filter(
-      (branch) => !branch.remote && this.isBranchGraphVisible(branch.name),
+      (branch) => !branch.remote && this.isBranchGraphVisible(branch.fullName),
     ).sort((left, right) => Number(right.current) - Number(left.current) || left.name.localeCompare(right.name));
     for (const branch of localBranches) {
       const existing = branches.get(branch.oid);
@@ -3964,7 +3966,8 @@ export class AppComponent implements OnInit, OnDestroy {
     createContextBranch: this.createContextBranch.bind(this),
     editContextCommitMessage: this.editContextCommitMessage.bind(this),
     handleContextBranchCreatorKeydown: this.handleContextBranchCreatorKeydown.bind(this),
-    hideContextBranch: this.hideContextBranch.bind(this),
+    toggleContextBranchFilter: this.toggleContextBranchFilter.bind(this),
+    contextBranchFilterRef: this.contextBranchFilterRef.bind(this),
     integrateContextBranch: this.integrateContextBranch.bind(this),
     isBranchHidden: this.isBranchHidden.bind(this),
     isBranchPinned: this.isBranchPinned.bind(this),
@@ -3997,7 +4000,6 @@ export class AppComponent implements OnInit, OnDestroy {
     saveContextCommitSourceZip: this.saveContextCommitSourceZip.bind(this),
     shareRepositoryContext: this.shareRepositoryContext.bind(this),
     shortOid: this.shortOid.bind(this),
-    soloContextBranch: this.soloContextBranch.bind(this),
     toggleContextBranchPin: this.toggleContextBranchPin.bind(this),
     unsetContextBranchUpstream: this.unsetContextBranchUpstream.bind(this),
     verifyContextTag: this.verifyContextTag.bind(this),
@@ -4599,7 +4601,7 @@ export class AppComponent implements OnInit, OnDestroy {
       const repository = this.git.repository();
       const commit = repository?.commits.find((candidate) => candidate.subject === 'Persist graph column preferences');
       if (commit) {
-        this.hiddenBranches.set(['release']);
+        this.hiddenBranches.set(['refs/heads/release']);
         this.selectedCommit.set(commit.oid);
         this.changesOpen.set(false);
       }
@@ -4608,7 +4610,7 @@ export class AppComponent implements OnInit, OnDestroy {
       const branch = this.git.repository()?.branches.find((candidate) => !candidate.remote && !candidate.current);
       if (branch) {
         this.hiddenBranches.set([]);
-        this.soloBranches.set([branch.name]);
+        this.soloBranches.set([branch.fullName]);
       }
     }
     if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('smart-branches')) {
@@ -7584,8 +7586,8 @@ export class AppComponent implements OnInit, OnDestroy {
     const icon = this.remoteDialogIcon();
     const previousRemoteBranches = renaming
       ? this.git.repository()?.branches
-        .filter((branch) => branch.remote && branch.name.startsWith(`${previousName}/`))
-        .map((branch) => branch.name) ?? []
+        .filter((branch) => branch.remote && this.remoteLocationName(branch.name) === previousName)
+        .map((branch) => branch.fullName) ?? []
       : [];
     if (!renaming) this.setRemoteIcon(name, icon);
     const repositoryId = this.git.activeRepositoryId();
@@ -7640,14 +7642,9 @@ export class AppComponent implements OnInit, OnDestroy {
     }
     if (this.selectedRemoteName() === previousName) this.selectToolbarRemote(name);
     const branches = new Set(previousRemoteBranches);
-    const rename = (names: string[]) => [...new Set(names.map((branch) => branches.has(branch)
-      ? `${name}/${branch.slice(previousName.length + 1)}`
-      : branch))];
-    if ([...this.hiddenBranches(), ...this.soloBranches()].some((branch) => branches.has(branch))) {
-      this.hiddenBranches.update(rename);
-      this.soloBranches.update(rename);
-      this.storeReferenceFilters();
-    }
+    const prefix = graphFilterRef(previousName + '/', true);
+    this.remapReferenceFilters(ref => branches.has(ref)
+      ? graphFilterRef(name + '/' + ref.slice(prefix.length), true) : ref);
   }
 
   protected requestRemoteRemoval(expectedOwner = this.remoteEditorOwner()): void {
@@ -8879,12 +8876,12 @@ export class AppComponent implements OnInit, OnDestroy {
     ) || compareNaturalNames(left.name, right.name);
   }
 
-  private remoteGroupBranchNames(remote: string): string[] {
-    return this.remoteBranchNamesByLocation().get(remote) ?? [];
+  private remoteGroupBranchRefs(remote: string): string[] {
+    return this.remoteBranchRefsByLocation().get(remote) ?? [];
   }
 
   protected isRemoteHidden(remote: string): boolean {
-    const names = this.remoteGroupBranchNames(remote);
+    const names = this.remoteGroupBranchRefs(remote);
     const hidden = this.hiddenBranchSet();
     return !!names.length && names.every((name) => hidden.has(name));
   }
@@ -8903,7 +8900,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   protected isRemoteSoloed(remote: string): boolean {
-    const names = this.remoteGroupBranchNames(remote);
+    const names = this.remoteGroupBranchRefs(remote);
     const solo = this.soloBranchSet();
     return !!names.length && names.every((name) => solo.has(name));
   }
@@ -8911,8 +8908,10 @@ export class AppComponent implements OnInit, OnDestroy {
   protected toggleRemoteVisibility(event: Event, remote: string): void {
     event.preventDefault();
     event.stopPropagation();
-    if (this.soloBranches().length) this.toggleRemoteSolo(remote);
-    else this.toggleRemoteHidden(remote);
+    const refs = this.remoteGroupBranchRefs(remote);
+    if (!refs.length) return;
+    this.toggleReferenceFilters(refs, !!this.soloBranches().length);
+    this.dismissSidebarContextMenu(true);
   }
 
   protected openRemoteGroupMenu(event: MouseEvent, remote: string): void {
@@ -8929,39 +8928,17 @@ export class AppComponent implements OnInit, OnDestroy {
     this.sidebarContextMenuReturnFocus = this.sidebarMenuReturnTarget(event, '.remote-collapse');
     const preferredPosition = { x: event.clientX, y: event.clientY };
     this.actionOverlays.open({ kind: 'remoteGroup', value: {
-      remote,
+      remote, scope: this.git.activeRepositoryReadScope(),
       x: Math.max(VIEWPORT_MENU_GUTTER, Math.min(preferredPosition.x, window.innerWidth - 242)),
       y: Math.max(VIEWPORT_MENU_GUTTER, Math.min(preferredPosition.y, window.innerHeight - 190)),
     } }, this.sidebarContextMenuReturnFocus);
     this.settleSidebarContextMenuPosition('remote', remote, preferredPosition);
   }
 
-  protected toggleRemoteHidden(remote: string): void {
-    const names = this.remoteGroupBranchNames(remote);
-    if (!names.length) return;
-    this.setSmartBranchVisibility(false);
-    this.soloBranches.set([]);
-    const group = new Set(names);
-    const allHidden = names.every((name) => this.hiddenBranches().includes(name));
-    this.hiddenBranches.update((hidden) => allHidden
-      ? hidden.filter((name) => !group.has(name))
-      : [...new Set([...hidden, ...names])]);
+  protected toggleRemoteGroupFilter(menu: RemoteGroupMenuState, solo: boolean): void {
+    if (this.remoteGroupMenu() !== menu || menu.scope !== this.git.activeRepositoryReadScope()) return;
+    this.toggleReferenceFilters(this.remoteGroupBranchRefs(menu.remote), solo);
     this.dismissSidebarContextMenu(true);
-    this.storeReferenceFilters();
-  }
-
-  protected toggleRemoteSolo(remote: string): void {
-    const names = this.remoteGroupBranchNames(remote);
-    if (!names.length) return;
-    this.setSmartBranchVisibility(false);
-    this.hiddenBranches.set([]);
-    const group = new Set(names);
-    const allSoloed = names.every((name) => this.soloBranches().includes(name));
-    this.soloBranches.update((solo) => allSoloed
-      ? solo.filter((name) => !group.has(name))
-      : [...new Set([...solo, ...names])]);
-    this.dismissSidebarContextMenu(true);
-    this.storeReferenceFilters();
   }
 
   protected branchTrackingLabel(tracking: string): string {
@@ -9004,7 +8981,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if (!this.git.repository()) return commit.decorations;
     return commit.decorations.filter((decoration) => {
       const branch = this.branchForRawDecoration(decoration.replace(/^HEAD ->\s*/, ''));
-      return !branch || this.isBranchGraphVisible(branch.name);
+      return !branch || this.isBranchGraphVisible(branch.fullName);
     });
   }
 
@@ -9116,40 +9093,45 @@ export class AppComponent implements OnInit, OnDestroy {
     return branch && !branch.remote ? branch : null;
   }
 
-  protected isBranchHidden(name: string): boolean {
-    return this.hiddenBranchSet().has(name);
+  protected isBranchHidden(ref: string): boolean {
+    return this.hiddenBranchSet().has(ref);
   }
 
-  protected isBranchSoloed(name: string): boolean {
-    return this.soloBranchSet().has(name);
+  protected isBranchSoloed(ref: string): boolean {
+    return this.soloBranchSet().has(ref);
   }
 
-  protected isBranchGraphVisible(name: string): boolean {
-    const smart = this.smartVisibleBranchNames();
-    if (this.smartBranchVisibility() && smart.length && !smart.includes(name)) return false;
-    const solo = this.soloBranches();
-    return solo.length ? solo.includes(name) : !this.hiddenBranches().includes(name);
+  protected readonly graphFilterLabels = computed(() => {
+    const refs = this.smartBranchVisibility() ? this.smartVisibleBranchRefs()
+      : this.soloBranches().length ? this.soloBranches() : this.hiddenBranches();
+    return refs.map(ref => ref.replace(/^refs\/(?:heads|remotes)\//, '')).join(', ');
+  });
+
+  private isBranchGraphVisible(ref: string): boolean {
+    if (this.smartBranchVisibility()) {
+      const smart = this.smartVisibleBranchRefs();
+      if (smart.length && !smart.includes(ref)) return false;
+    }
+    const solo = this.soloBranchSet();
+    return solo.size ? solo.has(ref) : !this.hiddenBranchSet().has(ref);
   }
 
-  protected toggleBranchVisibility(event: MouseEvent, name: string): void {
+  protected toggleBranchVisibility(event: MouseEvent, ref: string): void {
     event.preventDefault();
     event.stopPropagation();
-    if (this.smartBranchVisibility()) this.setSmartBranchVisibility(false);
-    if (this.soloBranches().length) this.toggleSoloBranch(name);
-    else this.toggleHiddenBranch(name);
+    this.toggleReferenceFilters([ref], !!this.soloBranches().length);
   }
 
-  protected hideContextBranch(): void {
-    const menu = this.contextMenu();
-    if (!menu || menu.kind !== 'branch') return;
-    this.toggleHiddenBranch(menu.label);
-    this.actionOverlays.close('context');
+  protected contextBranchFilterRef(menu: ContextMenuState): string {
+    return graphFilterRef(menu.label, menu.kind === 'remote');
   }
 
-  protected soloContextBranch(): void {
-    const menu = this.contextMenu();
-    if (!menu || menu.kind !== 'branch') return;
-    this.toggleSoloBranch(menu.label);
+  protected toggleContextBranchFilter(menu: ContextMenuState, solo: boolean): void {
+    if (this.contextMenu() !== menu || menu.repositoryVisit !== this.git.activeRepositoryReadScope()
+      || (menu.kind !== 'branch' && menu.kind !== 'remote')) return;
+    const ref = this.contextBranchFilterRef(menu);
+    if (this.branchByDecoration().get(ref)?.oid !== menu.oid) return;
+    this.toggleReferenceFilters([ref], solo);
     this.actionOverlays.close('context');
   }
 
@@ -15570,16 +15552,15 @@ export class AppComponent implements OnInit, OnDestroy {
       this.pinnedBranch.set(name);
       this.storePinnedBranch();
     }
-    if (![...this.hiddenBranches(), ...this.soloBranches()].includes(previous)) return;
-    const rename = (names: string[]) => [...new Set(names.map((branch) => branch === previous ? name : branch))];
-    this.hiddenBranches.update(rename);
-    this.soloBranches.update(rename);
-    this.storeReferenceFilters();
+    const oldRef = graphFilterRef(previous);
+    this.remapReferenceFilters(ref => ref === oldRef ? graphFilterRef(name) : ref);
   }
 
   protected handleReferenceRenamed(renamed: ReferenceRenamed): void {
     if (this.ownsReferenceAction(renamed.request) && renamed.kind === 'remote-branch' && renamed.remote) {
-      this.followRenamedBranch(`${renamed.remote}/${renamed.name}`, `${renamed.remote}/${renamed.newName}`, false);
+      const previous = graphFilterRef(`${renamed.remote}/${renamed.name}`, true);
+      this.remapReferenceFilters(ref => ref === previous
+        ? graphFilterRef(`${renamed.remote}/${renamed.newName}`, true) : ref);
     }
   }
 
@@ -17388,40 +17369,54 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
-  private toggleHiddenBranch(name: string): void {
+  private toggleReferenceFilters(refs: string[], solo: boolean): void {
+    if (!refs.length) return;
     this.setSmartBranchVisibility(false);
-    this.soloBranches.set([]);
-    this.hiddenBranches.update((names) => names.includes(name)
-      ? names.filter((candidate) => candidate !== name)
-      : [...names, name]);
+    const target = solo ? this.soloBranches : this.hiddenBranches;
+    (solo ? this.hiddenBranches : this.soloBranches).set([]);
+    const current = new Set(target());
+    if (refs.every(ref => current.has(ref))) for (const ref of refs) current.delete(ref);
+    else for (const ref of refs) current.add(ref);
+    target.set([...current]);
     this.storeReferenceFilters();
   }
 
-  private toggleSoloBranch(name: string): void {
-    this.setSmartBranchVisibility(false);
-    this.hiddenBranches.set([]);
-    this.soloBranches.update((names) => names.includes(name)
-      ? names.filter((candidate) => candidate !== name)
-      : [...names, name]);
-    this.storeReferenceFilters();
+  private remapReferenceFilters(remap: (ref: string) => string): void {
+    let changed = false;
+    for (const target of [this.hiddenBranches, this.soloBranches]) {
+      const next = target().map(remap);
+      if (next.some((ref, index) => ref !== target()[index])) {
+        target.set([...new Set(next)]);
+        changed = true;
+      }
+    }
+    if (changed) this.storeReferenceFilters();
   }
 
   private loadReferenceFilters(): void {
-    try {
-      const hidden = JSON.parse(localStorage.getItem(this.graphPreferenceKey('references.hidden')) ?? '[]');
-      const solo = JSON.parse(localStorage.getItem(this.graphPreferenceKey('references.solo')) ?? '[]');
-      this.hiddenBranches.set(Array.isArray(hidden) ? hidden.filter((name): name is string => typeof name === 'string') : []);
-      this.soloBranches.set(Array.isArray(solo) ? solo.filter((name): name is string => typeof name === 'string') : []);
-    } catch {
-      this.hiddenBranches.set([]);
-      this.soloBranches.set([]);
-    }
+    const read = (key: string) => {
+      try {
+        const value = JSON.parse(localStorage.getItem(this.graphPreferenceKey(key)) ?? 'null');
+        if (Array.isArray(value?.refs)) return value.refs.filter((ref: unknown) => typeof ref === 'string');
+        if (Array.isArray(value) && value.length) {
+          // A legacy short name affected every matching branch. Preserve
+          // those choices without assigning the name to just one namespace.
+          const names = new Set(value);
+          return this.graphBranches().filter(branch => names.has(branch.name)).map(branch => branch.fullName);
+        }
+      } catch {
+        // Invalid stored choices do not affect the other filter.
+      }
+      return [];
+    };
+    this.hiddenBranches.set(read('references.hidden'));
+    this.soloBranches.set(read('references.solo'));
   }
 
   private storeReferenceFilters(): void {
     try {
-      localStorage.setItem(this.graphPreferenceKey('references.hidden'), JSON.stringify(this.hiddenBranches()));
-      localStorage.setItem(this.graphPreferenceKey('references.solo'), JSON.stringify(this.soloBranches()));
+      localStorage.setItem(this.graphPreferenceKey('references.hidden'), JSON.stringify({ refs: this.hiddenBranches() }));
+      localStorage.setItem(this.graphPreferenceKey('references.solo'), JSON.stringify({ refs: this.soloBranches() }));
     } catch {
       // Reference filters remain active for this session.
     }
@@ -17547,6 +17542,10 @@ function formatCommitDate(value: string, format: GraphDateFormat, now = Date.now
               ? [Math.round(seconds / 2_592_000), 'month']
               : [Math.round(seconds / 31_536_000), 'year'];
   return display(formatters.relative.format(amount, unit), compactDate);
+}
+
+function graphFilterRef(name: string, remote = false): string {
+  return `refs/${remote ? 'remotes' : 'heads'}/${name}`;
 }
 
 function shortLabel(oid: string): string {
