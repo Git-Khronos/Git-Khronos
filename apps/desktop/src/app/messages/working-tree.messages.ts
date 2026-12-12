@@ -39,4 +39,24 @@ export const WORKING_TREE_MESSAGES = {
   discardAllUnstaged: 'Discard all unstaged changes',
   showMore: (loaded: number, total: number): string => `Show 1,000 more files · ${loaded} of ${total}`,
   loadingMore: 'Loading more changed files…',
+  noFiles: (section: string, filtered: boolean): string => {
+    if (section === 'staged') return filtered ? 'No matching staged files' : 'No staged files';
+    return filtered ? 'No matching unstaged files' : 'No unstaged files';
+  },
+  loadedMatches: (count: number): string => count === 1 ? '1 loaded match' : `${count} loaded matches`,
+  discardSelectionLabel: 'Select unstaged files for discard',
+  discardSelection: (count: number, hidden: number, expanded: boolean, noMatches: boolean): string => {
+    if (count) return hidden ? `${count} selected · ${hidden} hidden by the filter` : `${count} selected`;
+    if (!expanded) return 'Expand Unstaged Files to select files';
+    return noMatches ? 'Clear the filter to select unstaged files' : 'Select files below';
+  },
+  discardSelected: 'Discard selected…',
+  cancelSelection: 'Cancel selection',
+  fileNavigationHelp: 'Focus a file list and use Home or End to reach the first or last files. Use Tab to move through visible file actions.',
+  filterLoaded: 'The filter only searches loaded files. Show more files to search further.',
+  conflictsOutside: 'Conflicted files are outside the loaded list. Show more files to find them.',
+  moreConflictsOutside: 'More conflicted files are outside the loaded list. Show more files to find them.',
+  unstagedOutside: 'Unstaged changes are outside the loaded list. Show more files to find them.',
+  stagedOutside: 'Staged changes are outside the loaded list. Show more files to find them.',
+  noFilteredConflicts: 'No loaded conflicts match the file filter.',
 } as const;

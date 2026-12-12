@@ -1,0 +1,41 @@
+import type { ReviewTextPart } from '../inline-review-text.component';
+
+const remoteDeletion = "Delete only this reference from the selected remote's push destination. Local branches, local tags and working files are unchanged. Git refuses deletion if the remote reference has moved from the expected object.";
+
+export const REMOTE_REFERENCE_MESSAGES = {
+  description: {
+    'delete-tag': 'Delete only the local tag. Remote tags and working files are unchanged. Its object is preserved under a Git Khronos recovery reference.',
+    'rename-tag': 'Rename the tag without changing the commit or annotation it points to. The remote copy is renamed only when you choose to below.',
+    'rename-remote-branch': 'Create the new branch name on the remote and delete the old one in a single push. Local branches that track it are updated to track the new name. Git refuses the rename if the remote branch moved or the new name is taken.',
+    'push-tag': 'Push only this tag. Other tags and branches are unchanged. An existing different remote tag is not overwritten.',
+    'delete-remote-tag': remoteDeletion,
+    'delete-remote-branch': remoteDeletion,
+  },
+  newName: 'New name',
+  alsoRemote: 'Also rename the tag on a remote',
+  learn: 'Learn about local and remote references…',
+  remote: 'Remote',
+  noRemote: 'No remote configured',
+  checkTag: 'Check remote tag',
+  checkBeforeRename: 'Check the remote tag before renaming it there.',
+  checkBeforeDelete: 'Check the remote tag before confirming deletion.',
+  cancelOperation: 'Cancel operation',
+  cancel: 'Cancel',
+  enterName: 'Enter a name.',
+  tagExists: 'A tag with this name already exists.',
+  remoteBranchExists: 'This remote already has a branch with this name.',
+  badName: 'Git does not allow this name.',
+  pushTag: 'Push tag',
+  deleteLocalTag: 'Delete local tag',
+  renameBoth: 'Rename tag here and on remote',
+  renameTag: 'Rename tag',
+  renameRemoteBranch: 'Rename remote branch',
+  deleteRemoteRef: 'Delete remote reference',
+  pushSelectedTag: 'Push selected tag',
+  deleteTagOnRemote: 'Delete tag on remote',
+  renameBranchOnRemote: 'Rename branch on remote',
+  deleteBranchOnRemote: 'Delete branch on remote',
+  checkout: (path: string): readonly ReviewTextPart[] => ['Checkout: ', { code: path }],
+  expectedObject: (oid: string): string => `Expected remote object: ${oid}`,
+  expectedCommit: (oid: string): readonly ReviewTextPart[] => ['Expected remote commit: ', { code: oid }],
+} as const;

@@ -1,4 +1,6 @@
 import { ChangeDetectionStrategy, Component, ElementRef, HostListener, OnDestroy, afterNextRender, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
+import { INTEGRATION_REVIEW_MESSAGES } from './messages/integration-review.messages';
+import { InlineReviewTextComponent } from './inline-review-text.component';
 import { ipc, type AppError, type BranchComparison, type MergePreview } from '@git-khronos/contracts';
 import { GitKhronosService } from './git-khronos.service';
 import { IconComponent } from './icon.component';
@@ -35,31 +37,31 @@ interface StrategyOption {
 @Component({
   selector: 'gk-integrate-branch-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent],
+  imports: [IconComponent, InlineReviewTextComponent],
   template: `
     <div class="backdrop" (click)="close()">
       <section #dialog role="dialog" aria-modal="true" aria-labelledby="integrate-title" aria-describedby="integrate-summary"
         (click)="$event.stopPropagation()" (keydown)="handleKey($event)">
         <header>
-          <span class="eyebrow">Merge, rebase or fast-forward</span>
-          <h2 id="integrate-title">{{ request().workflowRebase ? 'Review feature rebase' : 'Bring changes into ' + target() }}</h2>
+          <span class="eyebrow">{{ messages.heading }}</span>
+          <h2 id="integrate-title">{{ request().workflowRebase ? messages.reviewRebase : messages.bringInto(target()) }}</h2>
         </header>
         @if (request().workflowRebase) {
-          <p class="summary"><strong>{{ target() }}</strong> onto <strong>{{ source() }}</strong>. Only the feature branch can change. Reopen Branch workflows to review Finish afterward.</p>
+          <p class="summary"><gk-inline-review-text [parts]="messages.workflowScope(target(), source())" /></p>
         } @else {
         <div class="pair">
-          <label for="integrate-source">Bring changes from</label>
+          <label for="integrate-source">{{ messages.bringFrom }}</label>
           <select id="integrate-source" (change)="chooseSource($any($event.target).value)">
-            @if (!source()) { <option value="" selected>Choose a branch</option> }
+            @if (!source()) { <option value="" selected>{{ messages.chooseBranch }}</option> }
             @for (branch of sourceChoices(); track branch) {
               <option [value]="branch" [selected]="branch === source()">{{ branch }}</option>
             }
           </select>
           <span class="arrow" aria-hidden="true">→</span>
-          <strong class="target-name" title="Branch that changes">{{ target() }}</strong>
+          <strong class="target-name" [title]="messages.changingBranch">{{ target() }}</strong>
           <button type="button" class="swap" [disabled]="!source()" (click)="swap()"
-            title="Bring {{ target() }} into {{ source() || 'the other branch' }} instead">
-            <gk-icon name="refresh" [size]="12" />Swap direction
+            [title]="messages.swapHint(target(), source() || messages.otherBranch)">
+            <gk-icon name="refresh" [size]="12" />{{ messages.swapDirection }}
           </button>
         </div>
         }
@@ -69,19 +71,19 @@ interface StrategyOption {
         @if (comparison(); as c) {
           @if (c.incomingCount) {
             <details class="commits" [open]="c.incomingCount <= 5">
-              <summary>{{ c.incomingCount }} {{ c.incomingCount === 1 ? 'commit' : 'commits' }} coming from {{ c.source }}</summary>
-              <ul aria-label="Commits coming in">
+              <summary>{{ messages.incoming(c.incomingCount, c.source) }}</summary>
+              <ul [attr.aria-label]="messages.incomingLabel">
                 @for (commit of c.incoming; track commit.oid) { <li><code>{{ commit.oid.slice(0, 7) }}</code> {{ commit.subject }} <small>{{ commit.author }}</small></li> }
-                @if (c.incomingCount > c.incoming.length) { <li class="more">and {{ c.incomingCount - c.incoming.length }} more</li> }
+                @if (c.incomingCount > c.incoming.length) { <li class="more">{{ messages.more(c.incomingCount - c.incoming.length) }}</li> }
               </ul>
             </details>
           }
           @if (c.outgoingCount && c.incomingCount) {
             <details class="commits">
-              <summary>{{ c.outgoingCount }} {{ c.outgoingCount === 1 ? 'commit' : 'commits' }} only on {{ c.target }}</summary>
-              <ul aria-label="Commits only on the receiving branch">
+              <summary>{{ messages.outgoing(c.outgoingCount, c.target) }}</summary>
+              <ul [attr.aria-label]="messages.outgoingLabel">
                 @for (commit of c.outgoing; track commit.oid) { <li><code>{{ commit.oid.slice(0, 7) }}</code> {{ commit.subject }} <small>{{ commit.author }}</small></li> }
-                @if (c.outgoingCount > c.outgoing.length) { <li class="more">and {{ c.outgoingCount - c.outgoing.length }} more</li> }
+                @if (c.outgoingCount > c.outgoing.length) { <li class="more">{{ messages.more(c.outgoingCount - c.outgoing.length) }}</li> }
               </ul>
             </details>
           }
@@ -91,17 +93,17 @@ interface StrategyOption {
           @if (workflowRebaseProblem(); as problem) { <p class="note warning" role="alert">{{ problem }}</p> }
           @else if (workflowOption(); as option) {
             <p class="note">{{ option.detail }}</p>
-            @if (option.strategy === 'rebase') { <p class="note">Use the separate merge-preserving rebase if you need to retain topic merges.</p> }
+            @if (option.strategy === 'rebase') { <p class="note">{{ messages.preserveMerges }}</p> }
           }
         } @else if (relationship() !== 'up-to-date') {
           <fieldset [disabled]="!source() || loading()">
-            <legend>How should {{ target() }} get these changes?</legend>
+            <legend>{{ messages.chooseStrategy(target()) }}</legend>
             @for (option of options(); track option.strategy) {
               <label class="option" [class.selected]="strategy() === option.strategy" [class.unavailable]="!!option.unavailable">
                 <input type="radio" name="integration-strategy" [value]="option.strategy" [checked]="strategy() === option.strategy"
                   [disabled]="!!option.unavailable" (change)="strategy.set(option.strategy)" />
                 <span>
-                  <strong>{{ option.title }} @if (option.strategy === recommended()) { <em class="badge">Recommended</em> }</strong>
+                  <strong>{{ option.title }} @if (option.strategy === recommended()) { <em class="badge">{{ messages.recommended }}</em> }</strong>
                   <small>{{ option.unavailable ?? option.detail }}</small>
                 </span>
               </label>
@@ -109,25 +111,25 @@ interface StrategyOption {
           </fieldset>
         }
 
-        @if (!request().workflowRebase && comparisonError(); as message) { <p class="note warning">Could not compare the branches: {{ message }} You can still choose an option; Git checks again when it runs.</p> }
+        @if (!request().workflowRebase && comparisonError(); as message) { <p class="note warning">{{ messages.compareFailure(message) }}</p> }
         @if (rebaseWarning(); as warning) { <p class="note warning" role="note"><gk-icon name="warning" [size]="13" />{{ warning }}</p> }
         @if (workingTreeNote(); as note) { <p class="note">{{ note }}</p> }
         @if (canCheckConflicts()) {
           <div class="conflicts">
             @if (conflictResult(); as result) {
               <p role="status" [class.warning]="!result.clean">
-                @if (result.clean) { No conflicts expected for the committed changes. }
-                @else if (result.conflictedPaths.length) { Conflicts expected in {{ result.conflictedPaths.length }} {{ result.conflictedPaths.length === 1 ? 'file' : 'files' }}. }
-                @else { Git predicts a conflict but did not identify specific files. }
+                @if (result.clean) { {{ messages.noConflict }} }
+                @else if (result.conflictedPaths.length) { {{ messages.conflicts(result.conflictedPaths.length) }} }
+                @else { {{ messages.unknownConflict }} }
               </p>
               @if (result.conflictedPaths.length) {
-                <ul aria-label="Files expected to conflict">@for (path of result.conflictedPaths; track path) { <li><code>{{ path }}</code></li> }</ul>
+                <ul [attr.aria-label]="messages.conflictedPaths">@for (path of result.conflictedPaths; track path) { <li><code>{{ path }}</code></li> }</ul>
               }
             } @else if (conflictError(); as message) {
-              <p class="note" role="status">Conflict check unavailable: {{ message }}</p>
-              <button type="button" [disabled]="checkingConflicts() || git.busy()" (click)="checkConflicts()">Retry conflict check</button>
+              <p class="note" role="status">{{ messages.conflictUnavailable(message) }}</p>
+              <button type="button" [disabled]="checkingConflicts() || git.busy()" (click)="checkConflicts()">{{ messages.retry }}</button>
             } @else {
-              <button type="button" [disabled]="checkingConflicts() || git.busy()" (click)="checkConflicts()">{{ checkingConflicts() ? 'Checking…' : 'Check for conflicts' }}</button>
+              <button type="button" [disabled]="checkingConflicts() || git.busy()" (click)="checkConflicts()">{{ checkingConflicts() ? messages.checking : messages.check }}</button>
             }
           </div>
         }
@@ -135,10 +137,10 @@ interface StrategyOption {
 
         <footer>
           @if (!request().workflowRebase && relationship() === 'diverged' && strategy() === 'rebase') {
-            <button type="button" class="link" (click)="choose('interactive')">Pick, reorder or squash commits first…</button>
+            <button type="button" class="link" (click)="choose('interactive')">{{ messages.interactive }}</button>
           } @else { <span></span> }
           <div>
-            <button type="button" data-integrate-cancel (click)="close()">{{ relationship() === 'up-to-date' ? 'Close' : 'Cancel' }}</button>
+            <button type="button" data-integrate-cancel (click)="close()">{{ relationship() === 'up-to-date' ? messages.close : messages.cancel }}</button>
             @if (relationship() !== 'up-to-date') {
               <button type="button" class="primary" [disabled]="!canConfirm()" (click)="confirm()">{{ confirmLabel() }}</button>
             }
@@ -176,6 +178,7 @@ interface StrategyOption {
   `],
 })
 export class IntegrateBranchDialogComponent implements OnDestroy {
+  protected readonly messages = INTEGRATION_REVIEW_MESSAGES;
   readonly git = inject(GitKhronosService);
   readonly request = input.required<IntegrateBranchDialogRequest>();
   readonly closed = output<void>();
@@ -215,40 +218,33 @@ export class IntegrateBranchDialogComponent implements OnDestroy {
   });
   readonly options = computed<StrategyOption[]>(() => {
     const target = this.target();
-    const source = this.source() || 'the other branch';
+    const source = this.source() || this.messages.otherBranch;
     const relationship = this.relationship();
     const incoming = this.comparison()?.incomingCount ?? 0;
     const outgoing = this.comparison()?.outgoingCount ?? 0;
-    const commits = (count: number) => `${count} ${count === 1 ? 'commit' : 'commits'}`;
     return [
       {
         strategy: 'ff-only',
-        title: `Fast-forward ${target}`,
-        detail: relationship === 'behind'
-          ? `Move ${target} ahead to ${source}. No new commit is created and nothing is rewritten.`
-          : `Move ${target} ahead to ${source}. Works only when ${target} has no commits of its own.`,
-        unavailable: relationship === 'diverged' ? `Not possible: ${target} has ${commits(outgoing)} that ${source} does not have.` : null,
+        title: this.messages.fastForward(target),
+        detail: this.messages.fastForwardHint(target, source, relationship === 'behind'),
+        unavailable: relationship === 'diverged' ? this.messages.notFastForward(target, source, outgoing) : null,
       },
       {
         strategy: 'merge',
-        title: `Merge ${source} into ${target}`,
-        detail: relationship === 'behind'
-          ? `Git fast-forwards here because ${target} has no commits of its own.`
-          : `Adds a merge commit that joins both histories. Existing commits stay unchanged.`,
+        title: this.messages.merge(source, target),
+        detail: this.messages.mergeHint(target, relationship === 'behind'),
         unavailable: null,
       },
       {
         strategy: 'rebase',
-        title: `Rebase ${target} onto ${source}`,
-        detail: relationship === 'diverged'
-          ? `Replays the ${commits(outgoing)} only on ${target} on top of ${source} for a straight history. Those commits get new IDs.`
-          : `Replays commits only on ${target} on top of ${source} for a straight history. Those commits get new IDs.`,
-        unavailable: relationship === 'behind' ? `Not needed: ${target} has no commits of its own to replay.` : null,
+        title: this.messages.rebase(target, source),
+        detail: this.messages.rebaseHint(target, source, relationship === 'diverged' ? outgoing : null),
+        unavailable: relationship === 'behind' ? this.messages.rebaseNotNeeded(target) : null,
       },
       {
         strategy: 'squash',
-        title: `Squash ${source} into ${target}`,
-        detail: `Stages ${incoming ? `the ${commits(incoming)}` : 'the changes'} as one set of changes for you to commit. ${source} itself is not marked as merged.`,
+        title: this.messages.squash(source, target),
+        detail: this.messages.squashHint(source, incoming),
         unavailable: null,
       },
     ];
@@ -257,41 +253,40 @@ export class IntegrateBranchDialogComponent implements OnDestroy {
     const comparison = this.comparison();
     const target = this.target();
     const source = this.source();
-    if (!source) return `Choose the branch whose changes ${target} should get.`;
-    if (this.loading() && !comparison) return `Comparing ${source} with ${target}…`;
-    if (!comparison) return `${target} will get the changes from ${source}.`;
-    const commits = (count: number) => `${count} ${count === 1 ? 'commit' : 'commits'}`;
+    if (!source) return this.messages.chooseSource(target);
+    if (this.loading() && !comparison) return this.messages.comparing(source, target);
+    if (!comparison) return this.messages.noComparison(target, source);
     if (!comparison.incomingCount) {
       return comparison.outgoingCount
-        ? `${target} already has every commit from ${source}. Nothing to bring in.${this.request().workflowRebase ? '' : ` Use Swap direction to update ${source} instead.`}`
-        : `${target} and ${source} point to the same commit. Nothing to do.`;
+        ? this.messages.nothingIncoming(target, source, !!this.request().workflowRebase)
+        : this.messages.sameCommit(target, source);
     }
-    if (!comparison.mergeBase) return `${target} and ${source} share no history. Git refuses to combine unrelated histories by default.`;
-    if (!comparison.outgoingCount) return `${target} is ${commits(comparison.incomingCount)} behind ${source} and has nothing of its own, so it can simply move forward.`;
-    return `Both branches changed: ${source} has ${commits(comparison.incomingCount)} that ${target} lacks, and ${target} has ${commits(comparison.outgoingCount)} of its own.`;
+    if (!comparison.mergeBase) return this.messages.unrelated(target, source);
+    if (!comparison.outgoingCount) return this.messages.behind(target, source, comparison.incomingCount);
+    return this.messages.diverged(target, source, comparison.incomingCount, comparison.outgoingCount);
   });
   readonly rebaseWarning = computed(() => {
     const published = this.comparison()?.outgoingPublished ?? 0;
     if (this.strategy() !== 'rebase' || !published) return null;
-    return `${published} of the commits being replayed ${published === 1 ? 'is' : 'are'} already pushed. Rebasing changes ${published === 1 ? 'its ID' : 'their IDs'}, so you would need to force-push and collaborators would need to update.${this.request().workflowRebase ? ' This action does not push.' : ' Merge avoids this.'}`;
+    return this.messages.publishedWarning(published, !!this.request().workflowRebase);
   });
   readonly workingTreeNote = computed(() => {
     const repo = this.git.repository();
     if (!repo || !this.source() || this.relationship() === 'up-to-date') return null;
-    if (repo.status.branch !== this.target()) return `Git Khronos switches to ${this.target()} first.`;
+    if (repo.status.branch !== this.target()) return this.messages.switchFirst(this.target());
     const changes = repo.status.entryCount;
     return changes
-      ? `You have ${changes} uncommitted ${changes === 1 ? 'change' : 'changes'}. Git stops without touching files it would overwrite; stash first to be safe.`
+      ? this.messages.localChanges(changes)
       : null;
   });
   readonly recoveryNote = computed(() => {
     switch (this.strategy()) {
       case 'merge':
-        return 'If the merge stops, open Conflicted Files and use Merge Tool for each file. Review the staged result, then choose Continue to create the merge commit.';
+        return this.messages.mergeRecovery;
       case 'rebase':
-        return 'Rebase replays commits one at a time. If Git stops, resolve the files for that commit and continue. A merge preview cannot predict every replay conflict.';
+        return this.messages.rebaseRecovery;
       case 'squash':
-        return 'Nothing is committed automatically: review the staged result, then commit it or discard it.';
+        return this.messages.squashRecovery;
       default: return null;
     }
   });
@@ -308,10 +303,10 @@ export class IntegrateBranchDialogComponent implements OnDestroy {
       || this.tips() !== `${expected.targetOid}:${expected.sourceOid}`
       || (comparison && (comparison.source !== request.source || comparison.target !== request.target
         || comparison.sourceOid !== expected.sourceOid || comparison.targetOid !== expected.targetOid))) {
-      return 'The checkout or workflow branch tips changed. Reload Branch workflows and review again.';
+      return this.messages.staleWorkflow;
     }
-    if (this.comparisonError()) return `Could not compare the reviewed branches: ${this.comparisonError()} No rebase can start.`;
-    if (comparison && !comparison.mergeBase) return 'The feature and development branch do not share a common history. No rebase can start.';
+    if (this.comparisonError()) return this.messages.workflowComparisonError(this.comparisonError());
+    if (comparison && !comparison.mergeBase) return this.messages.unrelatedWorkflow;
     return '';
   });
   readonly canConfirm = computed(() => {
@@ -322,7 +317,7 @@ export class IntegrateBranchDialogComponent implements OnDestroy {
   });
   readonly confirmLabel = computed(() => {
     const strategy = this.strategy();
-    return this.options().find(option => option.strategy === strategy)?.title ?? 'Choose an option';
+    return this.options().find(option => option.strategy === strategy)?.title ?? this.messages.chooseOption;
   });
 
   constructor() {
@@ -370,7 +365,7 @@ export class IntegrateBranchDialogComponent implements OnDestroy {
       this.comparison.set(comparison);
     } catch (error: unknown) {
       if (this.destroyed || token !== this.comparisonToken) return;
-      this.comparisonError.set((error as Partial<AppError>)?.message ?? 'Git did not answer.');
+      this.comparisonError.set((error as Partial<AppError>)?.message ?? this.messages.noGitResponse);
     } finally {
       if (!this.destroyed && token === this.comparisonToken) {
         this.loading.set(false);
@@ -402,7 +397,7 @@ export class IntegrateBranchDialogComponent implements OnDestroy {
       });
       if (!this.destroyed && token === this.comparisonToken) this.conflictResult.set(result);
     } catch (error: unknown) {
-      if (!this.destroyed && token === this.comparisonToken) this.conflictError.set((error as Partial<AppError>)?.message ?? 'Git did not answer.');
+      if (!this.destroyed && token === this.comparisonToken) this.conflictError.set((error as Partial<AppError>)?.message ?? this.messages.noGitResponse);
     } finally {
       if (!this.destroyed) this.checkingConflicts.set(false);
     }

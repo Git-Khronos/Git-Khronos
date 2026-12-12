@@ -1,4 +1,6 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, output, signal, viewChild } from '@angular/core';
+import { STASH_REVIEW_MESSAGES } from './messages/stash-review.messages';
+import { InlineReviewTextComponent } from './inline-review-text.component';
 import { FormsModule } from '@angular/forms';
 import { ipc, type CommitFile, type StashEntry, type StashOptions, type StashOverlapReview, type RepositoryStatus } from '@git-khronos/contracts';
 import { GitKhronosService } from './git-khronos.service';
@@ -31,7 +33,7 @@ type OverlapState = { check: OverlapCheck } & (
 
 @Component({
   selector: 'gk-stash-options-dialog',
-  imports: [FormsModule, GitHelpComponent, IconComponent],
+  imports: [FormsModule, GitHelpComponent, IconComponent, InlineReviewTextComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @for (target of reviews(); track target) {
@@ -46,65 +48,64 @@ type OverlapState = { check: OverlapCheck } & (
               <p id="stash-options-description">{{ description() }}</p>
             </span>
           </header>
-          <p class="hint">Checkout: <code>{{ target.repositoryPath }}</code></p>
+          <p class="hint"><gk-inline-review-text [parts]="messages.checkout(target.repositoryPath)" /></p>
           @if (target.action === 'save') {
-            <div class="repository-context" role="group" aria-label="Stash source">
+            <div class="repository-context" role="group" [attr.aria-label]="messages.stashSource">
               <gk-icon name="branch" [size]="14" aria-hidden="true" />
-              <span><strong>{{ git.repository()?.status?.branch || 'Detached HEAD' }}</strong><small>{{ git.repository()?.status?.entryCount || 0 }} changed {{ git.repository()?.status?.entryCount === 1 ? 'file' : 'files' }}</small></span>
+              <span><strong>{{ git.repository()?.status?.branch || messages.detached }}</strong><small>{{ messages.changedFiles(git.repository()?.status?.entryCount || 0) }}</small></span>
               <code>HEAD</code>
             </div>
             <div class="form-section">
-              <label>Message <small>Optional</small><input name="stashMessage" maxlength="500" [disabled]="git.busy()" [ngModel]="message()" (ngModelChange)="changeMessage($event, target)" /></label>
-              <label>Changes to save<select name="stashMode" [disabled]="git.busy()" [ngModel]="mode()" (ngModelChange)="changeMode($event, target)">
-                <option value="all">Staged and unstaged changes</option>
-                <option value="keep-index">Save changes, keep staged contents in place</option>
-                <option value="staged-only">Only staged changes (Git 2.35+)</option>
+              <label>{{ messages.message }} <small>{{ messages.optional }}</small><input name="stashMessage" maxlength="500" [disabled]="git.busy()" [ngModel]="message()" (ngModelChange)="changeMessage($event, target)" /></label>
+              <label>{{ messages.changesToSave }}<select name="stashMode" [disabled]="git.busy()" [ngModel]="mode()" (ngModelChange)="changeMode($event, target)">
+                <option value="all">{{ messages.stagedAndUnstaged }}</option>
+                <option value="keep-index">{{ messages.keepIndex }}</option>
+                <option value="staged-only">{{ messages.stagedOnly }}</option>
               </select></label>
               <p class="hint">{{ modeDescription() }}</p>
               <label class="check"><input type="checkbox" name="stashUntracked" [disabled]="git.busy() || mode() === 'staged-only'"
-                [ngModel]="includeUntracked()" (ngModelChange)="changeIncludeUntracked($event, target)" />Include untracked files <small>Ignored files stay untouched</small></label>
+                [ngModel]="includeUntracked()" (ngModelChange)="changeIncludeUntracked($event, target)" />{{ messages.includeUntracked }} <small>{{ messages.ignoredUnchanged }}</small></label>
             </div>
             <details>
-              <summary>Choose specific files</summary>
-              <label class="check"><input type="checkbox" name="stashSelectedOnly" [disabled]="git.busy()" [ngModel]="selectedOnly()" (ngModelChange)="changeSelectedOnly($event, target)" />Save only selected files</label>
+              <summary>{{ messages.chooseFiles }}</summary>
+              <label class="check"><input type="checkbox" name="stashSelectedOnly" [disabled]="git.busy()" [ngModel]="selectedOnly()" (ngModelChange)="changeSelectedOnly($event, target)" />{{ messages.selectedOnly }}</label>
               @if (selectedOnly()) {
-                <p class="hint">Unselected files remain untouched.
-                  @if (git.repository()?.status?.entriesTruncated) { Load more files to extend this list, or turn off selection to let Git use the full scope of this stash mode. }
+                <p class="hint">{{ messages.unselectedUnchanged }}
+                  @if (git.repository()?.status?.entriesTruncated) { {{ messages.loadMoreForFullScope }} }
                 </p>
                 @if (eligibleFiles().length) {
-                  <label>Filter files to stash
-                    <input type="search" name="stashFileFilter" placeholder="Filter by path" [ngModel]="fileFilter()"
+                  <label>{{ messages.filterFiles }}
+                    <input type="search" name="stashFileFilter" [placeholder]="messages.filterPlaceholder" [ngModel]="fileFilter()"
                       (ngModelChange)="fileFilter.set($event)" (keydown.escape)="clearFileFilter($event)" />
                   </label>
                   @if (fileFilter().trim()) {
-                    <p class="hint">Showing {{ visibleEligibleFiles().length }} of {{ eligibleFiles().length }} paths.
-                      Filtering does not change selections or the scope of Select all.</p>
+                    <p class="hint">{{ messages.showing(visibleEligibleFiles().length, eligibleFiles().length) }}</p>
                   }
-                  <div class="file-selection" role="group" aria-label="Stash file selection">
+                  <div class="file-selection" role="group" [attr.aria-label]="messages.stashFileSelection">
                     <button type="button" [disabled]="git.busy()" [attr.aria-disabled]="selectedEligiblePaths().length === eligibleFiles().length"
-                      (click)="chooseAllPaths(true, target)">{{ git.repository()?.status?.entriesTruncated ? 'Select all loaded eligible files' : 'Select all eligible files' }}</button>
+                      (click)="chooseAllPaths(true, target)">{{ git.repository()?.status?.entriesTruncated ? messages.selectAllLoaded : messages.selectAll }}</button>
                     @if (fileFilter().trim() && visibleEligibleFiles().length) {
                       <button type="button" [disabled]="git.busy()" [attr.aria-disabled]="allVisibleFilesSelected()"
-                        (click)="selectMatchingPaths(target)">Select matching files</button>
+                        (click)="selectMatchingPaths(target)">{{ messages.selectMatching }}</button>
                     }
                     <button type="button" [disabled]="git.busy()" [attr.aria-disabled]="!selectedEligiblePaths().length"
-                      (click)="chooseAllPaths(false, target)">Clear selection</button>
-                    <small aria-live="polite">{{ selectedEligiblePaths().length }} of {{ eligibleFiles().length }} {{ git.repository()?.status?.entriesTruncated ? 'loaded eligible files' : 'eligible files' }} selected</small>
+                      (click)="chooseAllPaths(false, target)">{{ messages.clearSelection }}</button>
+                    <small aria-live="polite">{{ messages.selected(selectedEligiblePaths().length, eligibleFiles().length, !!git.repository()?.status?.entriesTruncated) }}</small>
                   </div>
                 }
                 <div class="files">
                   @for (file of visibleEligibleFiles(); track file.path) {
-                    <label class="check"><input type="checkbox" [attr.aria-label]="'Stash ' + file.path"
+                    <label class="check"><input type="checkbox" [attr.aria-label]="messages.stashPath(file.path)"
                       [disabled]="git.busy()" [checked]="selectedPathSet().has(file.path)" (change)="togglePath(file.path, target)" /><code>{{ file.path }}</code></label>
                   } @empty {
-                    <p class="hint">{{ fileFilter().trim() ? 'No loaded eligible paths match the filter.' : 'No listed files match these stash options.' }}</p>
+                    <p class="hint">{{ fileFilter().trim() ? messages.noFilteredFiles : messages.noListedFiles }}</p>
                   }
                 </div>
                 @if (git.repository()?.status?.entriesTruncated) {
                   <button #moreStashFiles type="button"
                     [attr.aria-disabled]="git.changesLoading() || git.busy() ? 'true' : null"
                     (click)="loadMoreStashFiles(target, moreStashFiles)">
-                    {{ git.changesLoading() ? 'Loading more files…' : 'Load more files to select' }}
+                    {{ git.changesLoading() ? messages.loadingMore : messages.loadMore }}
                   </button>
                 }
               }
@@ -112,44 +113,44 @@ type OverlapState = { check: OverlapCheck } & (
             @if (saveUnavailableReason(); as reason) {
               <p class="hint" role="status">{{ reason }}</p>
             } @else if (!selectedOnly() && !hasWholeScopeChanges()) {
-              <p class="hint">No changes match these stash options.</p>
+              <p class="hint">{{ messages.noChanges }}</p>
             }
           } @else if (target.action === 'apply') {
             <code>{{ target.stash?.reference }} — {{ target.stash?.message }}</code>
-            <label class="check"><input type="checkbox" name="restoreStashIndex" [disabled]="git.busy()" [ngModel]="restoreIndex()" (ngModelChange)="changeRestoreIndex($event, target)" />Restore which changes were staged</label>
-            <p class="hint">The stash is kept. If applying conflicts, resolve the files before trying again.</p>
-            <div class="overlap" role="region" aria-label="Stash overlap review">
-              <strong>Local changes on stash paths</strong>
-              <p class="hint">Check for the same path or a file in the way of a directory. This read-only check excludes ignored files and cannot predict merge conflicts.</p>
+            <label class="check"><input type="checkbox" name="restoreStashIndex" [disabled]="git.busy()" [ngModel]="restoreIndex()" (ngModelChange)="changeRestoreIndex($event, target)" />{{ messages.restoreIndex }}</label>
+            <p class="hint">{{ messages.keptHint }}</p>
+            <div class="overlap" role="region" [attr.aria-label]="messages.overlapReview">
+              <strong>{{ messages.overlapHeading }}</strong>
+              <p class="hint">{{ messages.overlapHint }}</p>
               @let result = overlapState();
               <button type="button" [disabled]="git.busy() || git.browserPreview() || !stashMatches(target)"
                 [attr.aria-disabled]="result?.phase === 'reading' ? 'true' : null"
-                (click)="checkOverlap(target)">Check for overlapping files</button>
-              @if (git.browserPreview()) { <small class="hint">Available in the desktop app.</small> }
+                (click)="checkOverlap(target)">{{ messages.checkOverlap }}</button>
+              @if (git.browserPreview()) { <small class="hint">{{ messages.desktopOnly }}</small> }
               <div role="status" aria-atomic="true">
                 @if (!stashMatches(target)) {
-                  <p>The stash list changed. Reopen this review for the stash you want.</p>
+                  <p>{{ messages.stashListChanged }}</p>
                 } @else if (result?.phase === 'reading') {
-                  <p>Checking local paths…</p>
+                  <p>{{ messages.checkingPaths }}</p>
                 } @else if (result?.phase === 'failed') {
                   <p class="error">{{ result!.message }}</p>
                 } @else if (result?.phase === 'ready') {
                   @let review = result!.review;
                   @if (review.incomplete) {
-                    <p>Partial review. Other paths may overlap.</p>
+                    <p>{{ messages.partialOverlap }}</p>
                   } @else if (!review.stagedPaths.length && !review.unstagedPaths.length && !review.untrackedPaths.length) {
-                    <p>No matching paths found.</p>
+                    <p>{{ messages.noOverlap }}</p>
                   } @else {
-                    <p>Matching paths at the time of this check:</p>
+                    <p>{{ messages.matchingPaths }}</p>
                   }
                 } @else if (overlapChanged(target)) {
-                  <p>Checkout information changed. Run the check again for current results.</p>
+                  <p>{{ messages.staleOverlap }}</p>
                 }
               </div>
               @if (result?.phase === 'ready') {
                 @for (group of overlapGroups(); track group.name) {
                   <div class="overlap-group">
-                    <strong>{{ group.name }} · {{ group.paths.length }} shown</strong>
+                    <strong>{{ messages.group(group.name, group.paths.length) }}</strong>
                     <ul [attr.aria-label]="group.name">@for (path of group.paths; track path) { <li><code>{{ path }}</code></li> }</ul>
                   </div>
                 }
@@ -157,22 +158,20 @@ type OverlapState = { check: OverlapCheck } & (
             </div>
           } @else if (target.action === 'apply-file') {
             <code>{{ target.stash?.reference }} — {{ target.stash?.message }}</code>
-            <p><strong>File:</strong> <code>@if (target.file; as file) { @if (file.previousPath) { {{ file.previousPath }} → }{{ file.path }} }</code></p>
-            <p class="hint">Apply this file's combined saved changes to the working directory. The index and stash stay unchanged.
-              Overlapping changes are refused; review current work before retrying.</p>
+            <p><strong>{{ messages.file }}</strong> <code>@if (target.file; as file) { @if (file.previousPath) { {{ file.previousPath }} → }{{ file.path }} }</code></p>
+            <p class="hint">{{ messages.fileApplyHint }}</p>
           } @else if (target.action === 'branch') {
             <code>{{ target.stash?.reference }} — {{ target.stash?.message }}</code>
-            <label>New branch name<input name="stashBranchName" autocomplete="off" [disabled]="git.busy()" [ngModel]="branchName()" (ngModelChange)="changeBranchName($event, target)" /></label>
-            <p class="hint">Requires a clean working directory. The original stash remains available after restoration.</p>
+            <label>{{ messages.newBranch }}<input name="stashBranchName" autocomplete="off" [disabled]="git.busy()" [ngModel]="branchName()" (ngModelChange)="changeBranchName($event, target)" /></label>
+            <p class="hint">{{ messages.cleanBranch }}</p>
           } @else {
             <code>{{ target.branch?.name }}</code>
-            <p class="hint">Staged, unstaged and untracked changes are saved together. Ignored files are not saved.
-              This does not automatically apply the stash on the destination branch.</p>
+            <p class="hint">{{ messages.switchHint }}</p>
           }
           @if (git.error()) { <p class="error" role="alert">{{ git.error() }}</p> }
-          <gk-git-help topic="stash" label="Learn about stash modes and recovery…" />
+          <gk-git-help topic="stash" [label]="messages.learnMore" />
           <footer>
-            <button type="button" data-stash-cancel [disabled]="git.busy()" (click)="close(target)">Cancel</button>
+            <button type="button" data-stash-cancel [disabled]="git.busy()" (click)="close(target)">{{ messages.cancel }}</button>
             <button class="primary" type="button" [disabled]="!canConfirm() || git.busy()" (click)="confirm(target)">{{ actionLabel() }}</button>
           </footer>
           @if (git.busy()) { <p role="status">Git is updating the repository. Wait before closing.</p> }
@@ -225,6 +224,7 @@ type OverlapState = { check: OverlapCheck } & (
   `],
 })
 export class StashOptionsDialogComponent {
+  protected readonly messages = STASH_REVIEW_MESSAGES;
   readonly git = inject(GitKhronosService);
   readonly request = input<StashDialogRequest | null>(null);
   // Form-control instances belong to a review, not merely to this loaded chunk.
@@ -264,8 +264,8 @@ export class StashOptionsDialogComponent {
   protected readonly overlapGroups = computed(() => {
     const result = this.overlapState();
     if (result?.phase !== 'ready') return [];
-    return [{ name: 'Staged', paths: result.review.stagedPaths }, { name: 'Unstaged', paths: result.review.unstagedPaths },
-      { name: 'Untracked', paths: result.review.untrackedPaths }].filter(group => group.paths.length);
+    return [{ name: this.messages.staged, paths: result.review.stagedPaths }, { name: this.messages.unstaged, paths: result.review.unstagedPaths },
+      { name: this.messages.untracked, paths: result.review.untrackedPaths }].filter(group => group.paths.length);
   });
   protected overlapChanged(target: StashDialogRequest): boolean {
     return this.overlap()?.check.target === target && !this.overlapState();
@@ -290,40 +290,24 @@ export class StashOptionsDialogComponent {
       const review = await ipc.review_stash_overlap({ repoId: target.repositoryId, reference: target.stash.reference, expectedOid: target.stash.oid });
       if (!current()) return;
       this.overlap.set(review.stashOid === target.stash.oid ? { phase: 'ready', check, review }
-        : { phase: 'failed', check, message: 'The stash changed. Reopen this review before checking again.' });
+        : { phase: 'failed', check, message: this.messages.changedStash });
     } catch (error) {
       if (current()) this.overlap.set({ phase: 'failed', check, message: this.git.formatError(error) });
     }
   }
   readonly branchName = signal('');
   private readonly dialog = viewChild<ElementRef<HTMLElement>>('dialog');
-  readonly title = computed(() => ({
-    save: 'Stash with options', apply: 'Apply stash', 'apply-file': 'Apply stashed file', branch: 'Create branch from stash', switch: 'Stash and switch branch',
-  })[this.request()?.action ?? 'save']);
-  readonly eyebrow = computed(() => ({
-    save: 'Working directory', apply: 'Saved work', 'apply-file': 'Saved work', branch: 'Saved work', switch: 'Working directory',
-  })[this.request()?.action ?? 'save']);
-  readonly description = computed(() => ({
-    save: 'Save work locally without creating a commit. Review what will remain in the working directory.',
-    apply: 'Restore saved changes without removing the stash.',
-    'apply-file': 'Apply only the selected file without removing the stash.',
-    branch: "Create and check out a new branch at the stash's original base, then restore its staged and unstaged changes.",
-    switch: 'Explicitly save your current work in a stash before checking out the selected branch.',
-  })[this.request()?.action ?? 'save']);
-  readonly modeDescription = computed(() => ({
-    all: 'Saved tracked changes are removed from the working directory and index.',
-    'keep-index': 'The stash contains staged and unstaged changes; staged contents remain in the working directory and index.',
-    'staged-only': 'Only the staged changes are saved and removed. Unstaged edits remain; overlapping changes may be refused by Git.',
-  })[this.mode()]);
-  readonly actionLabel = computed(() => ({
-    save: 'Create stash', apply: 'Apply and keep stash', 'apply-file': 'Apply file and keep stash', branch: 'Create branch and restore', switch: 'Stash and checkout',
-  })[this.request()?.action ?? 'save']);
+  readonly title = computed(() => this.messages.title[this.request()?.action ?? 'save']);
+  readonly eyebrow = computed(() => this.messages.eyebrow[this.request()?.action ?? 'save']);
+  readonly description = computed(() => this.messages.description[this.request()?.action ?? 'save']);
+  readonly modeDescription = computed(() => this.messages.modeDescription[this.mode()]);
+  readonly actionLabel = computed(() => this.messages.actionLabel[this.request()?.action ?? 'save']);
   readonly saveUnavailableReason = computed(() => {
     const target = this.request();
     const reason = this.git.stashSaveUnavailableReason();
     if (reason) return reason;
     return this.git.repository()?.headOid !== target?.headOid
-      ? 'The current commit changed. Close this review and reopen it before stashing changes.'
+      ? this.messages.changedHead
       : null;
   });
   readonly canConfirm = computed(() => {

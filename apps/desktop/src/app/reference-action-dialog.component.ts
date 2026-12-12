@@ -2,6 +2,8 @@ import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, injec
 import { FormsModule } from '@angular/forms';
 import { GitKhronosService } from './git-khronos.service';
 import { GitHelpComponent } from './git-help.component';
+import { InlineReviewTextComponent } from './inline-review-text.component';
+import { REMOTE_REFERENCE_MESSAGES } from './messages/remote-reference.messages';
 
 export interface ReferenceActionRequest {
   action: 'push-tag' | 'delete-tag' | 'delete-remote-tag' | 'delete-remote-branch' | 'rename-tag' | 'rename-remote-branch';
@@ -27,7 +29,7 @@ const INVALID_REFERENCE_NAME = /\s|\.\.|[~^:?*[\\\x00-\x1f\x7f]|^[-/.]|[/.]$|\/\
 
 @Component({
   selector: 'gk-reference-action-dialog',
-  imports: [FormsModule, GitHelpComponent],
+  imports: [FormsModule, GitHelpComponent, InlineReviewTextComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @for (target of reviews(); track target) {
@@ -35,29 +37,11 @@ const INVALID_REFERENCE_NAME = /\s|\.\.|[~^:?*[\\\x00-\x1f\x7f]|^[-/.]|[/.]$|\/\
         <section #dialog role="alertdialog" aria-modal="true" aria-labelledby="reference-action-title"
           aria-describedby="reference-action-description" (click)="$event.stopPropagation()" (keydown)="handleKey($event, target)">
           <h2 id="reference-action-title">{{ title() }}</h2>
-          <p id="reference-action-description">
-            @if (target.action === 'delete-tag') {
-              Delete only the local tag. Remote tags and working files are unchanged.
-              Its object is preserved under a Git Khronos recovery reference.
-            } @else if (target.action === 'rename-tag') {
-              Rename the tag without changing the commit or annotation it points to.
-              The remote copy is renamed only when you choose to below.
-            } @else if (target.action === 'rename-remote-branch') {
-              Create the new branch name on the remote and delete the old one in a single push.
-              Local branches that track it are updated to track the new name.
-              Git refuses the rename if the remote branch moved or the new name is taken.
-            } @else if (target.action === 'push-tag') {
-              Push only this tag. Other tags and branches are unchanged. An existing different remote tag is not overwritten.
-            } @else {
-              Delete only this reference from the selected remote's push destination.
-              Local branches, local tags and working files are unchanged.
-              Git refuses deletion if the remote reference has moved from the expected object.
-            }
-          </p>
-          <p class="source">Checkout: <code>{{ target.repositoryPath }}</code></p>
+          <p id="reference-action-description">{{ messages.description[target.action] }}</p>
+          <p class="source"><gk-inline-review-text [parts]="messages.checkout(target.repositoryPath)" /></p>
           <code>{{ target.action === 'rename-remote-branch' ? target.remote + '/' + target.name : target.name }}</code>
           @if (renaming()) {
-            <label for="reference-new-name">New name</label>
+            <label for="reference-new-name">{{ messages.newName }}</label>
             <input id="reference-new-name" name="referenceNewName" autocomplete="off" spellcheck="false"
               [ngModel]="newName()" (ngModelChange)="changeName($event, target)" [disabled]="git.busy()"
               [attr.aria-invalid]="nameProblem() ? 'true' : null"
@@ -67,30 +51,31 @@ const INVALID_REFERENCE_NAME = /\s|\.\.|[~^:?*[\\\x00-\x1f\x7f]|^[-/.]|[/.]$|\/\
           }
           @if (target.action === 'rename-tag' && (git.repository()?.remotes?.length ?? 0) > 0) {
             <label class="check"><input type="checkbox" name="referenceRenameRemote" [ngModel]="renameOnRemote()"
-              (ngModelChange)="toggleRemoteRename($event, target)" [disabled]="git.busy()" />Also rename the tag on a remote</label>
+              (ngModelChange)="toggleRemoteRename($event, target)" [disabled]="git.busy()" />{{ messages.alsoRemote }}</label>
           }
-          <gk-git-help [topic]="target.action === 'delete-remote-branch' || target.action === 'rename-remote-branch' ? 'push' : 'tag'" label="Learn about local and remote references…" />
+          <gk-git-help [topic]="target.action === 'delete-remote-branch' || target.action === 'rename-remote-branch' ? 'push' : 'tag'" [label]="messages.learn" />
           @if (target.action !== 'delete-tag' && (target.action !== 'rename-tag' || renameOnRemote())) {
-            <label for="reference-remote">Remote</label>
+            <label for="reference-remote">{{ messages.remote }}</label>
               <select id="reference-remote" name="referenceRemote" [ngModel]="remote()" (ngModelChange)="changeRemote($event, target)"
                 [disabled]="git.busy() || target.action === 'delete-remote-branch' || target.action === 'rename-remote-branch'">
                 @for (candidate of git.repository()?.remotes ?? []; track candidate.name) {
                   <option [value]="candidate.name">{{ candidate.name }}</option>
                 }
               </select>
-            <p class="destination">{{ destination() || 'No remote configured' }}</p>
+            <p class="destination">{{ destination() || messages.noRemote }}</p>
           }
           @if (target.action === 'delete-remote-tag' || (target.action === 'rename-tag' && renameOnRemote())) {
-            <button type="button" [disabled]="!remote() || git.busy()" (click)="checkRemoteTag(target)">Check remote tag</button>
-            <p>{{ remoteExpected() ? 'Expected remote object: ' + remoteExpected()
-              : target.action === 'rename-tag' ? 'Check the remote tag before renaming it there.' : 'Check the remote tag before confirming deletion.' }}</p>
+            <button type="button" [disabled]="!remote() || git.busy()" (click)="checkRemoteTag(target)">{{ messages.checkTag }}</button>
+            @let expected = remoteExpected();
+            <p>{{ expected ? messages.expectedObject(expected)
+              : target.action === 'rename-tag' ? messages.checkBeforeRename : messages.checkBeforeDelete }}</p>
           } @else if (target.action === 'delete-remote-branch' || target.action === 'rename-remote-branch') {
-            <p>Expected remote commit: <code>{{ target.oid }}</code></p>
+            <p><gk-inline-review-text [parts]="messages.expectedCommit(target.oid)" /></p>
           }
           @if (git.error()) { <p class="error" role="alert">{{ git.error() }}</p> }
           <footer>
-            @if (git.busy()) { <button type="button" (click)="cancelOperation(target)">Cancel operation</button> }
-            <button type="button" data-reference-cancel [disabled]="git.busy()" (click)="close(target)">Cancel</button>
+            @if (git.busy()) { <button type="button" (click)="cancelOperation(target)">{{ messages.cancelOperation }}</button> }
+            <button type="button" data-reference-cancel [disabled]="git.busy()" (click)="close(target)">{{ messages.cancel }}</button>
             <button type="button" [class.danger]="target.action !== 'push-tag' && !renaming()"
               [disabled]="!canConfirm() || git.busy()" (click)="confirm(target)">
               {{ confirmLabel() }}
@@ -117,6 +102,7 @@ const INVALID_REFERENCE_NAME = /\s|\.\.|[~^:?*[\\\x00-\x1f\x7f]|^[-/.]|[/.]$|\/\
   `],
 })
 export class ReferenceActionDialogComponent {
+  protected readonly messages = REMOTE_REFERENCE_MESSAGES;
   readonly git = inject(GitKhronosService);
   readonly request = input<ReferenceActionRequest | null>(null);
   // Form-control instances belong to a review, not merely to this loaded chunk.
@@ -138,33 +124,33 @@ export class ReferenceActionDialogComponent {
     const target = this.request();
     if (!target || !this.renaming()) return null;
     const name = this.newName().trim();
-    if (!name) return 'Enter a name.';
+    if (!name) return this.messages.enterName;
     if (name === target.name) return null;
     const repository = this.git.repository();
     if (target.action === 'rename-tag'
       ? repository?.tags.some((tag) => tag.name === name)
       : repository?.branches.some((branch) => branch.remote && branch.name === `${target.remote}/${name}`)) {
-      return target.action === 'rename-tag' ? 'A tag with this name already exists.' : 'This remote already has a branch with this name.';
+      return target.action === 'rename-tag' ? this.messages.tagExists : this.messages.remoteBranchExists;
     }
-    return INVALID_REFERENCE_NAME.test(name) ? 'Git does not allow this name.' : null;
+    return INVALID_REFERENCE_NAME.test(name) ? this.messages.badName : null;
   });
   readonly confirmLabel = computed(() => {
     switch (this.request()?.action) {
-      case 'push-tag': return 'Push tag';
-      case 'delete-tag': return 'Delete local tag';
-      case 'rename-tag': return this.renameOnRemote() ? 'Rename tag here and on remote' : 'Rename tag';
-      case 'rename-remote-branch': return 'Rename remote branch';
-      default: return 'Delete remote reference';
+      case 'push-tag': return this.messages.pushTag;
+      case 'delete-tag': return this.messages.deleteLocalTag;
+      case 'rename-tag': return this.renameOnRemote() ? this.messages.renameBoth : this.messages.renameTag;
+      case 'rename-remote-branch': return this.messages.renameRemoteBranch;
+      default: return this.messages.deleteRemoteRef;
     }
   });
   readonly title = computed(() => {
     switch (this.request()?.action) {
-      case 'push-tag': return 'Push selected tag';
-      case 'delete-tag': return 'Delete local tag';
-      case 'delete-remote-tag': return 'Delete tag on remote';
-      case 'rename-tag': return 'Rename tag';
-      case 'rename-remote-branch': return 'Rename branch on remote';
-      default: return 'Delete branch on remote';
+      case 'push-tag': return this.messages.pushSelectedTag;
+      case 'delete-tag': return this.messages.deleteLocalTag;
+      case 'delete-remote-tag': return this.messages.deleteTagOnRemote;
+      case 'rename-tag': return this.messages.renameTag;
+      case 'rename-remote-branch': return this.messages.renameBranchOnRemote;
+      default: return this.messages.deleteBranchOnRemote;
     }
   });
   readonly destination = computed(() => this.git.repository()?.remotes.find(candidate =>

@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { COMMIT_POLICY_MESSAGES } from './messages/commit-policy.messages';
 import { FormsModule } from '@angular/forms';
 import type { CommitIdentity, CommitPolicy } from '@git-khronos/contracts';
 import { GitHelpComponent } from './git-help.component';
@@ -9,38 +10,32 @@ import { GitHelpComponent } from './git-help.component';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <label class="toggle"><input type="checkbox" name="signOffCommit" aria-describedby="commit-signoff-help"
-      [disabled]="disabled()" [ngModel]="policy().signOff" [ngModelOptions]="{ standalone: true }" (ngModelChange)="update({ signOff: $event })" /> Add Signed-off-by trailer</label>
-    <p id="commit-signoff-help">Uses Git's committer identity. A sign-off is a project-specific contributor statement, not a cryptographic signature. Check your project's policy before selecting it.</p>
+      [disabled]="disabled()" [ngModel]="policy().signOff" [ngModelOptions]="{ standalone: true }" (ngModelChange)="update({ signOff: $event })" /> {{ messages.signOff }}</label>
+    <p id="commit-signoff-help">{{ messages.signOffHint }}</p>
     <label class="toggle"><input type="checkbox" name="allowEmptyCommit" aria-describedby="commit-empty-help"
-      [disabled]="disabled()" [ngModel]="policy().allowEmpty" [ngModelOptions]="{ standalone: true }" (ngModelChange)="update({ allowEmpty: $event })" /> Allow commit without staged changes</label>
-    <p id="commit-empty-help">Allows an unchanged tree. Staged contents are still included when present; unstaged edits are not staged automatically. A nonempty message and successful hooks are still required.</p>
-    <p>Skip checks bypasses only pre-commit and commit-msg verification hooks.
-      Prepare-commit-msg and other applicable hooks still run. Hooks can edit files or messages;
-      a failed commit does not undo their changes. Inspect staged contents before retrying.</p>
-    <p>Optional identities for this commit only. No Git configuration is saved.
-      Author describes who wrote the change; committer describes who records it.
-      Amend keeps its existing author unless explicitly overridden. Signing still follows Git's policy;
-      a different committer can change default signing-key selection.</p>
+      [disabled]="disabled()" [ngModel]="policy().allowEmpty" [ngModelOptions]="{ standalone: true }" (ngModelChange)="update({ allowEmpty: $event })" /> {{ messages.allowEmpty }}</label>
+    <p id="commit-empty-help">{{ messages.allowEmptyHint }}</p>
+    <p>{{ messages.hooksHint }}</p>
+    <p>{{ messages.identityHint }}</p>
     <label class="toggle"><input type="checkbox" [disabled]="disabled()" [checked]="author() !== null"
-      (change)="update({ author: author() ? null : initialIdentity() })" /> Override commit author</label>
+      (change)="update({ author: author() ? null : initialIdentity() })" /> {{ messages.overrideAuthor }}</label>
     @if (author(); as identity) {
-      <label>Author name<input name="commitAuthorName" maxlength="256" [disabled]="disabled()"
+      <label>{{ messages.authorName }}<input name="commitAuthorName" maxlength="256" [disabled]="disabled()"
         autocomplete="off" [ngModel]="identity.name" [ngModelOptions]="{ standalone: true }" (ngModelChange)="update({ author: { name: $event, email: identity.email } })" /></label>
-      <label>Author email<input name="commitAuthorEmail" maxlength="320" [disabled]="disabled()"
+      <label>{{ messages.authorEmail }}<input name="commitAuthorEmail" maxlength="320" [disabled]="disabled()"
         autocomplete="off" spellcheck="false" [ngModel]="identity.email" [ngModelOptions]="{ standalone: true }" (ngModelChange)="update({ author: { name: identity.name, email: $event } })" /></label>
     }
     <label class="toggle"><input type="checkbox" [disabled]="disabled()" [checked]="committer() !== null"
-      (change)="update({ committer: committer() ? null : initialIdentity() })" /> Override commit committer</label>
+      (change)="update({ committer: committer() ? null : initialIdentity() })" /> {{ messages.overrideCommitter }}</label>
     @if (committer(); as identity) {
-      <label>Committer name<input name="commitCommitterName" maxlength="256" [disabled]="disabled()"
+      <label>{{ messages.committerName }}<input name="commitCommitterName" maxlength="256" [disabled]="disabled()"
         autocomplete="off" [ngModel]="identity.name" [ngModelOptions]="{ standalone: true }" (ngModelChange)="update({ committer: { name: $event, email: identity.email } })" /></label>
-      <label>Committer email<input name="commitCommitterEmail" maxlength="320" [disabled]="disabled()"
+      <label>{{ messages.committerEmail }}<input name="commitCommitterEmail" maxlength="320" [disabled]="disabled()"
         autocomplete="off" spellcheck="false" [ngModel]="identity.email" [ngModelOptions]="{ standalone: true }" (ngModelChange)="update({ committer: { name: identity.name, email: $event } })" /></label>
     }
-    <gk-git-help topic="commit" label="Learn about commit policy…" />
+    <gk-git-help topic="commit" [label]="messages.help" />
     @if (author() || committer()) {
-      <p>Enter complete names and explicit emails. These are checked before committing.
-        Signed-off-by uses the effective committer, not the author. Disabling an override discards its entered values.</p>
+      <p>{{ messages.validationHint }}</p>
     }
   `,
   styles: [`
@@ -54,6 +49,7 @@ import { GitHelpComponent } from './git-help.component';
   `],
 })
 export class CommitPolicyFieldsComponent {
+  protected readonly messages = COMMIT_POLICY_MESSAGES;
   readonly policy = input.required<CommitPolicy>();
   readonly author = computed(() => this.policy().author ?? null);
   readonly committer = computed(() => this.policy().committer ?? null);

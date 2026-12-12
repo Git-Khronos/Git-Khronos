@@ -52,4 +52,16 @@ binding and the fixed semantic element; it does not interpret catalog
 entries or repository data as HTML. File-operation labels and warnings
 and commit readiness, submit text, and primary field labels are also in
 the catalog. The production guard measured 1,399,669 startup bytes for
-this checkpoint (331 bytes of headroom). No new locale is enabled.
+this checkpoint (331 bytes of headroom). The `9baa94b3` archive
+(SHA-256 `2c440fd385caf540b61414de290ba4c969286092559a01c15185bd4af799feaf`)
+passed 65 packaged scenarios: reviewed discard, remote actions, signed
+commit, and merge-parent replay. Its receipt and reports are under
+`target/local-review/catalog-followup-53-IAJdQH/review-candidate-suuhhQ/`.
+
+The additional core catalogs cover integration strategy review, tag creation
+and remote reference review, upstream tracking, stash modes and overlap
+review, and commit policy fields. The Changes catalog also contains file
+navigation and filtered selection guidance. Route, payload and accessibility
+relationships are still owned by the UI and native state machines. Raw Git
+output, ref names, path data, Git flags and project branding are not
+translation keys. No new locale is enabled.

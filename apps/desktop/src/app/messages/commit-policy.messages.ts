@@ -1,0 +1,16 @@
+export const COMMIT_POLICY_MESSAGES = {
+  signOff: 'Add Signed-off-by trailer',
+  allowEmpty: 'Allow commit without staged changes',
+  overrideAuthor: 'Override commit author',
+  authorName: 'Author name',
+  authorEmail: 'Author email',
+  overrideCommitter: 'Override commit committer',
+  committerName: 'Committer name',
+  committerEmail: 'Committer email',
+  signOffHint: "Uses Git's committer identity. A sign-off is a project-specific contributor statement, not a cryptographic signature. Check your project's policy before selecting it.",
+  allowEmptyHint: 'Allows an unchanged tree. Staged contents are still included when present; unstaged edits are not staged automatically. A nonempty message and successful hooks are still required.',
+  hooksHint: 'Skip checks bypasses only pre-commit and commit-msg verification hooks. Prepare-commit-msg and other applicable hooks still run. Hooks can edit files or messages; a failed commit does not undo their changes. Inspect staged contents before retrying.',
+  identityHint: "Optional identities for this commit only. No Git configuration is saved. Author describes who wrote the change; committer describes who records it. Amend keeps its existing author unless explicitly overridden. Signing still follows Git's policy; a different committer can change default signing-key selection.",
+  validationHint: 'Enter complete names and explicit emails. These are checked before committing. Signed-off-by uses the effective committer, not the author. Disabling an override discards its entered values.',
+  help: 'Learn about commit policy…',
+} as const;
