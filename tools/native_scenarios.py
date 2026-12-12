@@ -411,7 +411,7 @@ def selected_stash_actions(driver, fixtures, report):
         driver.invoke("pop_stash_entry", repoId=repo_id, reference="stash@{0}", expectedOid=newer)
     except RuntimeError as error:
         payload = json.loads(str(error))
-        assert payload["kind"] == "gitFailure" and "stash was kept" in payload["hint"], payload
+        assert payload["kind"] == "stashRestoreConflicts" and "stash was kept" in payload["hint"], payload
     else:
         raise AssertionError("Conflicting pop did not preserve a failure")
     assert fixtures.git(repository, "rev-parse", "refs/stash") == newer
