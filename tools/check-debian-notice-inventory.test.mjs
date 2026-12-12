@@ -206,6 +206,11 @@ test('reads exact archive members and rejects a substituted archive or stale not
       'Package: git-khronos', 'Version: 0.2.0', 'Architecture: amd64',
       'Maintainer: Test <test@example.invalid>', 'Description: Notice fixture', '',
     ].join('\n'));
+    const binary = join(payload, 'usr/bin/git-khronos');
+    mkdirSync(join(payload, 'usr/bin'));
+    const unbundled = 'app__TAURI_BUNDLE_TYPE_VAR_UNKend';
+    const bundled = unbundled.replace('_UNK', '_DEB');
+    writeFileSync(binary, bundled);
     const cargo = gzipSync(JSON.stringify(rust)), npm = gzipSync(frontend);
     writeFileSync(join(docs, 'rust-dependency-notices.json.gz'), cargo);
     writeFileSync(join(docs, 'frontend-dependency-notices.txt.gz'), npm);
@@ -224,6 +229,33 @@ test('reads exact archive members and rejects a substituted archive or stale not
       await assert.rejects(verify(), /build receipt/);
       record.sha256 = expected;
     }
+    const linkPath = join(root, 'report.json');
+    outputs.executable = digest(unbundled);
+    writeFileSync(receipt, JSON.stringify({ version: 1, outputs }));
+    const linked = (id = 'sample@1.0.0+build', hash = outputs.executable.sha256) => {
+      writeFileSync(linkPath, JSON.stringify({
+        executableSha256: hash, mapSha256: 'a'.repeat(64), messagesSha256: 'b'.repeat(64),
+        ranges: [{ packageId: 'path+file:///private/project#app@1.0.0' }, { packageId: null },
+          ...Array(2).fill({ packageId: 'registry+https://github.com/rust-lang/crates.io-index#' + id })],
+      }));
+      return checkDebianNoticeInventory(deb, receipt, inventory, pins, linkPath);
+    };
+    const coverage = await linked();
+    assert.equal(coverage.link.installedSha256, sha256(bundled));
+    assert.deepEqual(coverage.link.positiveRegistryOrigins, ['sample@1.0.0+build']);
+    assert.equal(coverage.link.unattributedRanges, 1);
+    assert.ok(!JSON.stringify(coverage).includes('/private'));
+    await assert.rejects(linked('sample@1.0.0'), /missing from the Debian notice/);
+    await assert.rejects(linked(undefined, sha256(bundled)), /Link evidence/);
+    for (const [invalid, error] of [[bundled + 'extra', /build receipt/],
+      [bundled + bundled, /bundle marker/], [unbundled, /bundle marker/]]) {
+      writeFileSync(binary, invalid);
+      execFileSync('dpkg-deb', ['--build', payload, deb]);
+      outputs.package = digest(readFileSync(deb));
+      writeFileSync(receipt, JSON.stringify({ version: 1, outputs }));
+      await assert.rejects(linked(), error);
+    }
+    writeFileSync(binary, bundled);
     // An internally consistent rebuild and fresh receipt cannot establish
     // that the catalog contains all notices from the compiler distribution.
     rust.toolchain.notices.pop();

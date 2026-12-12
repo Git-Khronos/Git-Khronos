@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { linkRanges, reportThinLink } from './report-thin-link.mjs';
 
 const archives = ['one', 'two'].map(packageId => ({ packageId, members: ['same-' + packageId + '.rcgu.o'] }));
@@ -55,12 +56,17 @@ strip = true
   writeFileSync(join(root, 'src/main.rs'), 'fn main() { println!("{}", link_probe::probe(std::hint::black_box(42))); }');
   const target = join(root, 'target');
   const bin = join(target, 'release/link-probe');
-  const messages = join(root, 'messages.jsonl');
-  const link = join(root, 'probe.map');
-  const cargo = execFileSync('cargo', ['rustc', '--offline', '--release', '--bins',
-    '--message-format=json-render-diagnostics', '--', '-Clink-arg=-Xlinker', '-Clink-arg=-Map=' + link],
-  { cwd: root, env: { ...process.env, CARGO_TARGET_DIR: target }, encoding: 'utf8' });
-  writeFileSync(messages, cargo);
+  const evidence = join(root, 'private evidence');
+  const messages = join(evidence, 'artifacts.jsonl');
+  const link = join(evidence, 'final.map');
+  const runner = fileURLToPath(new URL('./cargo-jammy-evidence.sh', import.meta.url));
+  const options = { cwd: root, env: { ...process.env, CARGO_TARGET_DIR: target,
+    GIT_KHRONOS_LINK_EVIDENCE: evidence }, encoding: 'utf8' };
+  const args = ['build', '--offline', '--release', '--bins'];
+  execFileSync('cargo', ['generate-lockfile', '--offline'], options);
+  execFileSync(runner, args, options);
+  assert.notEqual(spawnSync(runner, args, options).status, 0, 'must not reuse an old map');
+  const cargo = readFileSync(messages, 'utf8');
   const collect = () => reportThinLink(root, bin, messages, link);
   const report = collect();
   assert.ok(report.ranges.some(row => row.packageId === report.archives[0].packageId));

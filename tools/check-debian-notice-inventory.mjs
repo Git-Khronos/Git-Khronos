@@ -174,29 +174,76 @@ async function checkArchive(path, record) {
   return digest;
 }
 
-export async function checkDebianNoticeInventory(archive, receiptPath, sourcePath, pins = releasePins) {
+// The private report is generated inside the trusted build, not accepted
+// from a downloaded candidate. Emit only hashes, counts and registry names.
+function reconcileLink(report, executable, bundled, rust) {
+  const installedSha256 = sha256(bundled);
+  const marker = Buffer.from('__TAURI_BUNDLE_TYPE_VAR_DEB');
+  const offset = bundled.indexOf(marker);
+  if (offset < 0 || bundled.indexOf(marker, offset + 1) !== -1) {
+    throw new Error('Expected one Debian bundle marker');
+  }
+  // Reverse only the one bundle-kind change made by Tauri. Compare the
+  // entire result with both the fresh link and the package build receipt.
+  Buffer.from('__TAURI_BUNDLE_TYPE_VAR_UNK').copy(bundled, offset);
+  const executableSha256 = sha256(bundled);
+  checkOutput(executable, bundled.length, executableSha256);
+  if (report.executableSha256 !== executableSha256
+      || ![report.mapSha256, report.messagesSha256].every(hash => /^[a-f0-9]{64}$/.test(hash))) {
+    throw new Error('Link evidence does not match the packaged executable');
+  }
+  const catalog = new Set(rust.packages.map(row => row.name + '@' + row.version));
+  const prefix = 'registry+https://github.com/rust-lang/crates.io-index#';
+  const registry = new Set();
+  let unattributedRanges = 0;
+  for (const { packageId } of report.ranges) {
+    if (packageId === null) { unattributedRanges++; continue; }
+    if (packageId.startsWith('path+file:')) continue;
+    const id = packageId.slice(prefix.length);
+    if (!packageId.startsWith(prefix) || !catalog.has(id)) {
+      throw new Error('Linked registry crate missing from the Debian notice catalog');
+    }
+    registry.add(id);
+  }
+  if (!registry.size) throw new Error('No positive registry text attribution');
+  return { installedSha256, executableSha256, mapSha256: report.mapSha256,
+    messagesSha256: report.messagesSha256, textRanges: report.ranges.length,
+    unattributedRanges, positiveRegistryOrigins: [...registry].sort() };
+}
+
+export async function checkDebianNoticeInventory(archive, receiptPath, sourcePath, pins = releasePins, linkPath) {
   const receipt = JSON.parse(utf8.decode(boundedFile(receiptPath, MiB)));
   const sourceBytes = boundedFile(sourcePath, 64 * MiB);
   const source = JSON.parse(utf8.decode(sourceBytes));
   const version = /^Git-Khronos_(\d+\.\d+\.\d+)_amd64\.deb$/.exec(basename(archive))?.[1];
   if (!version || receipt?.version !== 1) throw new Error('Invalid release filename or build receipt');
   const archiveSha256 = await checkArchive(archive, receipt.outputs?.package);
-  function payload(filename, output, maxOutputLength) {
-    // Read only the two fixed members. Never install, run, or unpack a package tree.
-    const bytes = execFileSync('bash', ['-o', 'pipefail', '-c',
+  function member(path, maxBuffer) {
+    // Read only fixed members. Never install, run, or unpack a package tree.
+    return execFileSync('bash', ['-o', 'pipefail', '-c',
       'dpkg-deb --fsys-tarfile "$1" | tar -xOf - -- "$2"', 'notice-check', resolve(archive),
-      './usr/share/doc/git-khronos/' + filename], { maxBuffer: 16 * MiB, timeout: 60000 });
+      path], { maxBuffer, timeout: 60000 });
+  }
+  function payload(filename, output, maxOutputLength) {
+    const bytes = member('./usr/share/doc/git-khronos/' + filename, 16 * MiB);
     checkOutput(output, bytes.length, sha256(bytes));
     return utf8.decode(gunzipSync(bytes, { maxOutputLength }));
   }
   const rust = JSON.parse(payload('rust-dependency-notices.json.gz', receipt.outputs.rustNotices, 64 * MiB));
   const frontend = payload('frontend-dependency-notices.txt.gz', receipt.outputs.frontendNotices, 2 * MiB);
   const coverage = reconcileNotices(source, version, rust, frontend, pins);
+  if (linkPath !== undefined) {
+    const report = JSON.parse(utf8.decode(boundedFile(linkPath, 64 * MiB)));
+    coverage.link = reconcileLink(report, receipt.outputs.executable,
+      member('./usr/bin/git-khronos', 128 * MiB), rust);
+  }
   await checkArchive(archive, receipt.outputs.package);
   return { archiveSha256, sourceInventorySha256: sha256(sourceBytes), ...coverage };
 }
 
 if (isCliEntry(import.meta)) {
-  if (process.argv.length !== 5) throw new Error('Expected ARCHIVE.deb BUILD-RECEIPT.json SOURCE.cdx.json');
-  console.log(JSON.stringify(await checkDebianNoticeInventory(...process.argv.slice(2))));
+  if (![5, 6].includes(process.argv.length)) {
+    throw new Error('Expected ARCHIVE.deb BUILD-RECEIPT.json SOURCE.cdx.json [PRIVATE-LINK.json]');
+  }
+  console.log(JSON.stringify(await checkDebianNoticeInventory(...process.argv.slice(2, 5), releasePins, process.argv[5])));
 }

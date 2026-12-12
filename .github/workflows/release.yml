@@ -111,6 +111,7 @@ jobs:
           # Match the offline verifier's shell newline normalization.
           GIT_KHRONOS_UPDATER_PUBLIC_KEY="$(printf '%s' "$GIT_KHRONOS_UPDATER_PUBLIC_KEY")"
           export GIT_KHRONOS_UPDATER_PUBLIC_KEY
+          export GIT_KHRONOS_LINK_EVIDENCE="$RUNNER_TEMP/desktop-link"
           pnpm nx run desktop:package-ubuntu --output-style=static
           package="$(task --silent package:deb:path)"
           mkdir -p test-results
@@ -174,13 +175,21 @@ jobs:
             "release-assets/${asset%.deb}.cdx.json" >/dev/null
           node tools/check-debian-notice-inventory.mjs \
             "release-assets/$asset" release-assets/build-receipt.json \
-            "release-assets/Git-Khronos_${version}_source.cdx.json"
+            "release-assets/Git-Khronos_${version}_source.cdx.json" \
+            "$RUNNER_TEMP/desktop-link/report.json" > test-results/debian-notice-coverage.json
+          jq -e '.link.positiveRegistryOrigins | length > 0' test-results/debian-notice-coverage.json
           (
             cd release-assets
             sha256sum -- "$asset" "${asset%.deb}.cdx.json" \
               "Git-Khronos_${version}_source.cdx.json" > SHA256SUMS
             sha256sum --check SHA256SUMS
           )
+      - name: Retain path-free Debian link and notice coverage
+        uses: actions/upload-artifact@v6
+        with:
+          name: debian-notice-coverage-${{ github.run_attempt }}
+          path: test-results/debian-notice-coverage.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@v6
         with:
           name: debian-candidate-${{ github.run_attempt }}

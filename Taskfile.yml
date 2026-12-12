@@ -220,6 +220,8 @@ tasks:
       - tools/manage-linux-package.sh
       - tools/build-linux-package.sh
       - tools/cargo-local-deb.sh
+      - tools/cargo-jammy-evidence.sh
+      - tools/report-thin-link.mjs
       - tools/finish-linux-package-cache.mjs
       - tools/check-linux-package-watcher.mjs
       - tools/cli-entry.mjs

@@ -5330,6 +5330,29 @@ complete linked inventory or clearance for release.
 Inputs, digests, controls, map, reports and offline replay:
 `target/local-review/desktop-link-8-xre2C4/`.
 
+#### Debian candidate link and notice reconciliation (#8)
+
+The candidate workflow requests a fresh Jammy launcher map via the Tauri
+runner and generates the private report before pruning Cargo outputs.
+The release notice check now also requires the packaged executable to
+match that report and the receipt after reversing only the unique Tauri
+Debian marker. Each positively identified registry name and version must
+occur in the checked notice catalog and therefore in the same source
+inventory. Retain the path-free coverage JSON separately from release
+assets. Do not upload the raw map, Cargo messages or private report.
+Ordinary local builds, AppImages and cached desktop CI do not request it.
+
+An isolated **local** Tauri run on `278d1a6d` reused the production
+renderer and icons, requested the map from a runner prototype, and
+generated fresh Syft 1.57.1 inventories. The Debian archive SHA-256 was
+`c43359853f75c1f656182ee3ca09e28fa342c37c6716ae92d3e31c87bb568ffe`.
+The verifier used independently measured output digests, not a publisher
+receipt. Of 26,832 positive text ranges, 1,025 were not assigned to a
+Cargo archive. All 167 identified registry origins were covered by the
+463-package catalog. This does not resolve inlining, vendored code or
+outstanding attribution questions, nor qualify any publisher build.
+Evidence: `target/local-review/tauri-link8-WUbiuk/`.
+
 #### Supplemental notices in an exact hosted Desktop CI archive
 
 The [Jammy producer](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49013591261/job/150758504879)
