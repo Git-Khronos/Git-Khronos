@@ -437,7 +437,7 @@ Save and Stage Saved are separate; an external writer can retire the reviewed co
 
 **Evidence:** [performance-benchmarks.md](performance-benchmarks.md#pairing-warm-file-returns-with-native-git) · **Dependencies:** None.
 
-**Diagnostic checkpoint:** [Warm Changes recaps with committed source text](performance-benchmarks.md#warm-changes-recaps-with-committed-source-text). Both content updates passed the unchanged-status check. [Phase tracing](performance-benchmarks.md#splitting-the-post-git-interval) put the wait after WebKitGTK response submission. Four repeated recaps also coincided with a status read already in flight; test that overlap before optimizing it.
+**Investigation complete:** On 406- and 1,006-path source fixtures, edits changed the correct totals even when status codes and paths stayed identical. [Starting untracked counts on the first free worker](performance-benchmarks.md#counting-untracked-files-on-the-first-free-worker-31) removed a real wait, but did not consistently advance the frame. Keep the [mixed-edit regression](https://github.com/Git-Khronos/Git-Khronos/commit/e960d348f1e7f46f9e66aee1b02e24855c082707), not the scheduler or a status-only cache. The [post-Git interval](performance-benchmarks.md#splitting-the-post-git-interval) remains unexplained; this finding is not a startup improvement.
 
 **Rejected candidate:** [Bounded wait for a pending status reply](performance-benchmarks.md#bounded-wait-for-a-pending-status-reply-not-retained). It eliminated repeat requests in a forced short overlap but delayed dispatch and completion in the forced long overlap, with no demonstrated gain on ordinary returns.
 
