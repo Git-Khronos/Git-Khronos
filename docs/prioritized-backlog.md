@@ -459,6 +459,8 @@ The app does not offer mixed staged and unstaged hunk selection; overlapping hun
 
 **Evidence:** [git-feature-parity.md · G18](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L269) · **Dependencies:** [GK-B020](#gk-b020).
 
+**Git oracle only:** `target/local-review/mixed-stash-33-S6nWec/` demonstrates the standard two-parent stash shape for independent staged and unstaged hunks in the same file. Each parent-to-tree patch could be restored into its own scope without touching unrelated edits, and a clean peer accepted `git stash apply --index`. The overlapping working hunk failed without its staged preimage. This does not qualify app selection or cleanup; those still need native overlap and stale-review protection.
+
 ### GK-B032
 
 **Qualify focus return after canceled destructive reviews** · Qualification · P2 · score 23 (impact 4, frequency 4, evidence 2, unblock 1; effort 1/3)
