@@ -166,6 +166,8 @@ def history_control_responsiveness(driver, fixtures, report):
     for command, mode in [('continue_rebase', '--continue'), ('abort_rebase', '--abort')]:
         pause_at_tip()
         result = held(command, mode)
+        if command == 'continue_rebase':
+            result = result['snapshot']
         assert not result['status']['rebaseInProgress'] and result['status']['branch'] == 'main'
         assert fixtures.git(repository, 'rev-parse', 'HEAD') == tip
         assert fixtures.git(repository, 'status', '--porcelain=v1') == ''
