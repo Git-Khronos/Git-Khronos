@@ -683,6 +683,58 @@ pub async fn load_gitlab_merge_requests(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
+pub async fn workspace_gitlab_reviews(
+    repo_id: String,
+    remote: core::WorkspaceReviewRemote,
+    connection_id: String,
+    expected_account: core::GitLabAccount,
+    operation_id: String,
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<core::WorkspaceReviewSummary, AppError> {
+    main_label(window.label())?;
+    let permit = super::workspace_review_commands::admit()?;
+    let (cancellation, operation) = register_active_operation(&app, operation_id.clone())?;
+    let transport_app = app.clone();
+    super::with_repository_background_read(repo_id, app, move |path| {
+        let (_permit, _operation) = (permit, operation);
+        let session = transport_app
+            .state::<GitLabAccounts>()
+            .get(&connection_id)?;
+        if session.view.account.origin != expected_account.origin
+            || session.view.account.id != expected_account.id
+        {
+            return Err(error(
+                "gitlabAccountChanged",
+                "Select the GitLab account bound to this connection.",
+            ));
+        }
+        let lease = session.begin(&operation_id, &cancellation)?;
+        let mut transport = session.transport.try_lock().map_err(|error| match error {
+            std::sync::TryLockError::WouldBlock => busy(),
+            std::sync::TryLockError::Poisoned(error) => state_error(error),
+        })?;
+        lease.check()?;
+        let mut scoped = LeasedTransport {
+            lease: &lease,
+            inner: transport.as_mut(),
+        };
+        let result = core::workspace_gitlab_reviews_with(
+            path,
+            &remote,
+            &session.instance,
+            &expected_account,
+            &mut scoped,
+            &cancellation,
+        )?;
+        lease.check()?;
+        Ok(result)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
 pub async fn load_gitlab_merge_request_details(
     scope: GitLabMergeRequestScope,
     iid: String,

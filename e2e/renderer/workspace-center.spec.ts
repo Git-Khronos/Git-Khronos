@@ -2948,3 +2948,90 @@ test('reviews exact global identity settings and retires a late scoped preview a
   })]);
   await expect(dialog.getByText('Updated the reviewed Git identity configuration.', { exact: true })).toBeVisible();
 });
+
+test('hosted overview is opt-in, bounds provider reads and preserves local rows after a provider failure', async ({ page }) => {
+  await page.evaluate(() => {
+    const data = (window as any).__center;
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    const alpha = { ...data.first, remotes: [{ name: 'origin', fetchUrl: 'https://github.com/team/alpha.git' }] };
+    const beta = { ...data.second, remotes: [{ name: 'origin', fetchUrl: 'https://gitlab.example.test/team/beta.git' }] };
+    const gamma = { ...beta, id: 'gamma', name: 'Gamma', path: '/owned/gamma',
+      remotes: [{ name: 'origin', fetchUrl: 'https://gitlab.example.test/team/gamma.git' }] };
+    const delta = { ...alpha, id: 'delta', name: 'Delta', path: '/owned/delta' };
+    git.repositories.set([alpha, beta, gamma, delta]);
+    git.systemInfo.update((value: any) => ({ ...value, appVersion: 'renderer test' }));
+    data.hostedCalls = []; data.hostedPending = {};
+    (window as any).__TAURI_INTERNALS__ = { invoke: (command: string, args: any) => {
+      data.hostedCalls.push({ command, args });
+      if (command === 'workspace_github_review_account') return Promise.resolve({ host: 'github.com', id: '101', login: 'gh-owned' });
+      if (command === 'gitlab_connections') return Promise.resolve([{ connectionId: 'gl-session',
+        account: { origin: 'https://gitlab.example.test', id: '102', login: 'gl-owned' }, expiresAtMillis: '9999999999999' }]);
+      if (command === 'cancel_git_operation') return Promise.resolve(true);
+      if (command === 'workspace_github_reviews' || command === 'workspace_gitlab_reviews') {
+        return new Promise((resolve, reject) => {
+          const provider = command === 'workspace_github_reviews' ? 'gitHub' : 'gitLab';
+          const origin = provider === 'gitHub' ? 'https://github.com' : 'https://gitlab.example.test';
+          data.hostedPending[args.repoId] = (fail: boolean) => fail
+            ? reject({ kind: 'providerRefused', message: 'Owned provider unavailable' })
+            : resolve({ provider, origin, repository: 'team/owned', repositoryId: '202', account: args.expectedAccount.login, accountId: args.expectedAccount.id,
+                entries: [{ number: '1', title: 'Owned open request', sourceBranch: 'feature', targetBranch: 'main', draft: true,
+                  url: origin + '/team/owned/pull/1' }], more: false });
+        });
+      }
+      return Promise.resolve(null);
+    } };
+    data.hostedIds = [alpha.id, beta.id, gamma.id];
+  });
+  const calls = () => page.evaluate(() => (window as any).__center.hostedCalls.filter((call: any) =>
+    ['workspace_github_review_account', 'gitlab_connections', 'workspace_github_reviews', 'workspace_gitlab_reviews'].includes(call.command)));
+  const dialog = await open(page);
+  for (const name of ['Alpha', 'Beta', 'Gamma']) {
+    await dialog.getByRole('article', { name, exact: true }).getByRole('checkbox').check();
+  }
+  expect(await calls()).toEqual([]);
+  await dialog.getByText('Hosted review summary', { exact: true }).click();
+  const panel = dialog.getByRole('region', { name: 'Hosted reviews for selected repositories' });
+  await expect(panel).toBeVisible();
+  expect(await calls()).toEqual([]);
+  await panel.getByRole('button', { name: 'Identify current GitHub CLI account' }).click();
+  await panel.getByRole('button', { name: 'List connected GitLab accounts' }).click();
+  for (const name of ['Alpha', 'Beta', 'Gamma']) {
+    await panel.getByRole('combobox', { name: `Fetch remote for ${name}` }).selectOption('origin');
+    await panel.getByRole('combobox', { name: `Hosted account for ${name}` })
+      .selectOption(name === 'Alpha' ? 'gh:101' : 'gl:gl-session');
+  }
+  const ids = await page.evaluate(() => (window as any).__center.hostedIds);
+  const reviewCalls = async () => (await calls()).filter((call: any) => call.command.endsWith('_reviews'));
+  await panel.getByRole('button', { name: 'Load selected hosted reviews (3)' }).click();
+  await expect.poll(async () => (await reviewCalls()).map((call: any) => call.args.repoId)).toEqual(ids.slice(0, 2));
+  await page.evaluate(id => (window as any).__center.hostedPending[id](false), ids[0]);
+  await expect(panel.getByText('Owned open request')).toHaveCount(1);
+  // A second read on the same GitLab connection must wait even with a free global slot.
+  expect((await reviewCalls()).map((call: any) => call.args.repoId)).toEqual(ids.slice(0, 2));
+  await page.evaluate(id => (window as any).__center.hostedPending[id](true), ids[1]);
+  await expect(panel.getByRole('alert')).toContainText('Owned provider unavailable');
+  await expect.poll(async () => (await reviewCalls()).map((call: any) => call.args.repoId)).toEqual(ids);
+  await page.evaluate(id => (window as any).__center.hostedPending[id](false), ids[2]);
+  await expect(panel.getByText('Owned open request')).toHaveCount(2);
+  await expect(dialog.getByRole('article', { name: 'Delta', exact: true })).toContainText('Cached state');
+  const reads = await reviewCalls();
+  expect(reads[0].args.expectedAccount.id).toBe('101');
+  expect(reads[1].args.connectionId).toBe('gl-session');
+  expect(reads[1].args.remote.expectedFetchUrl).toBe('https://gitlab.example.test/team/beta.git');
+
+  // Retire both active reads and the queued connection when selection changes.
+  await panel.getByRole('button', { name: 'Load selected hosted reviews (3)' }).click();
+  await expect.poll(async () => (await reviewCalls()).length).toBe(5);
+  await dialog.getByRole('article', { name: 'Beta', exact: true }).getByRole('checkbox').uncheck();
+  const active = (await reviewCalls()).slice(-2).map((call: any) => call.args.operationId);
+  await expect.poll(() => page.evaluate(() => (window as any).__center.hostedCalls
+    .filter((call: any) => call.command === 'cancel_git_operation').map((call: any) => call.args.operationId))).toEqual(active);
+  await page.evaluate(ids => {
+    const pending = (window as any).__center.hostedPending;
+    pending[ids[0]](false);
+    pending[ids[1]](false);
+  }, ids);
+  await expect(panel.getByRole('button', { name: 'Load selected hosted reviews (2)' })).toBeEnabled();
+  await expect(panel.getByText('Owned open request')).toHaveCount(0);
+  expect(await reviewCalls()).toHaveLength(5);
+});

@@ -7494,3 +7494,11 @@ transport must never be contacted during either operation.
 All ten scenarios passed on the same 0.2.0 archive as the cross-version
 bundle checks with Git 2.39.5 and 2.56.1. This cancellation point does
 not imply rollback after Git has already written changes.
+
+### Workspace hosted summaries
+
+Run `workspace-hosted-reviews` and `gitlab-merge-requests` against the
+same pinned archive. The owned GitHub CLI records read-only requests,
+the five visible items plus overflow, and local refresh after a provider
+failure. The owned TLS GitLab fixture exercises the dedicated open-review
+query through the production route checks. Neither contacts a live account.

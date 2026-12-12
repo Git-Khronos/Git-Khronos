@@ -842,7 +842,7 @@ fn unsupported() -> AppError {
         Some("Other hosts remain available through their browser review links."),
     )
 }
-fn github_repository(url: &str) -> Option<String> {
+pub(super) fn github_repository(url: &str) -> Option<String> {
     let url = url.trim();
     let path = url
         .strip_prefix("https://github.com/")

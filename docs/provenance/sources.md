@@ -2750,3 +2750,11 @@ The [REST list limit](https://docs.github.com/en/rest/pulls/pulls#list-commits-o
 informed the choice of a paged [pull request connection](https://docs.github.com/en/graphql/reference/pulls)
 with [commit fields](https://docs.github.com/en/graphql/reference/commits).
 Used for provider semantics only. No external code copied.
+
+## Selected workspace review summaries
+
+The [GitHub pull list](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests),
+[GitLab project lookup](https://docs.gitlab.com/api/projects/) and
+[GitLab project merge requests](https://docs.gitlab.com/api/merge_requests/#list-project-merge-requests)
+define public query parameters and response fields for the read-only
+summary and local fixtures. No implementation code was copied.

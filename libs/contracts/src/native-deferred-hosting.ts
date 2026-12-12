@@ -10,6 +10,9 @@ function __bindOptionalCommand__<Args extends Record<string, unknown>, R>(comman
   return (args: Args | Record<string, never> = {}) => TAURI_INVOKE<R>(command, args);
 }
 
+export const workspace_gitlab_reviews: DeferredHostingCommandMap["workspace_gitlab_reviews"] = /* @__PURE__ */ __bindCommand__("workspace_gitlab_reviews");
+export const workspace_github_review_account: DeferredHostingCommandMap["workspace_github_review_account"] = /* @__PURE__ */ __bindCommand__("workspace_github_review_account");
+export const workspace_github_reviews: DeferredHostingCommandMap["workspace_github_reviews"] = /* @__PURE__ */ __bindCommand__("workspace_github_reviews");
 export const load_hosted_reviewer_page: DeferredHostingCommandMap["load_hosted_reviewer_page"] = /* @__PURE__ */ __bindCommand__("load_hosted_reviewer_page");
 export const load_hosted_pull_commits: DeferredHostingCommandMap["load_hosted_pull_commits"] = /* @__PURE__ */ __bindCommand__("load_hosted_pull_commits");
 export const load_ci_job_log: DeferredHostingCommandMap["load_ci_job_log"] = /* @__PURE__ */ __bindCommand__("load_ci_job_log");

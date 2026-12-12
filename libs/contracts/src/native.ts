@@ -721,6 +721,14 @@ export type WorkingTreeChangeSummary = { additions: number; deletions: number; u
 export type WorkingTreeEntry = { path: string; previousPath?: string | null; indexStatus: string; worktreeStatus: string; conflicted: boolean }
 export type WorkingTreeFileDiff = { path: string; previousPath?: string | null; staged: boolean; patch: string; truncated: boolean }
 export type WorkingTreeSummaries = { staged: WorkingTreeChangeSummary | null; unstaged: WorkingTreeChangeSummary | null }
+export type WorkspaceReviewCard = { number: string; title: string; sourceBranch: string; targetBranch: string; draft: boolean | null; url: string }
+export type WorkspaceReviewProvider = "gitHub" | "gitLab"
+export type WorkspaceReviewRemote = { name: string;
+/**
+ * Rechecked locally; never used as a transport destination or echoed.
+ */
+expectedFetchUrl: string }
+export type WorkspaceReviewSummary = { provider: WorkspaceReviewProvider; origin: string; repository: string; repositoryId: string; account: string; accountId: string; entries: WorkspaceReviewCard[]; more: boolean }
 export type Worktree = { path: string; oid: string; branch: string | null; current: boolean; locked: boolean; lockReason: string | null; prunable: boolean; statusLoaded: boolean; changes: number; ahead: number; behind: number }
 export type WorktreeMove = { path: string; parentPath: string; folder: string; expectedOid: string; expectedBranch: string | null }
 export type WorktreeRegistration = { path: string; oid: string | null; branch: string | null; bare: boolean; locked: boolean; lockReason: string | null; prunable: boolean; pruneReason: string | null }
@@ -1131,6 +1139,9 @@ export const write_terminal: (args: { sessionId: string; data: number[] }) => Pr
 export const resize_terminal: (args: { sessionId: string; rows: number; cols: number }) => Promise<null> = /* @__PURE__ */ __bindCommand__("resize_terminal");
 export const close_terminal: (args: { sessionId: string }) => Promise<null> = /* @__PURE__ */ __bindCommand__("close_terminal");
 export type DeferredHostingCommandMap = {
+  workspace_gitlab_reviews: (args: { repoId: string; remote: WorkspaceReviewRemote; connectionId: string; expectedAccount: GitLabAccount; operationId: string }) => Promise<WorkspaceReviewSummary>;
+  workspace_github_review_account: (args: { operationId: string }) => Promise<HostedAccount>;
+  workspace_github_reviews: (args: { repoId: string; remote: WorkspaceReviewRemote; expectedAccount: HostedAccount; operationId: string }) => Promise<WorkspaceReviewSummary>;
   load_hosted_reviewer_page: (args: { repoId: string; remote: string; query: HostedReviewerQuery; operationId: string }) => Promise<HostedReviewerPage>;
   load_hosted_pull_commits: (args: { repoId: string; remote: string; query: HostedPullCommitQuery; operationId: string }) => Promise<HostedPullCommitPage>;
   load_ci_job_log: (args: { repoId: string; remote: string; provider: CiProviderId; selection: CiRunSelection; page: number; job: string; operationId: string }) => Promise<CiJobLogPreview>;

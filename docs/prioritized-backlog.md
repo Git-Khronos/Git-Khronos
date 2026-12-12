@@ -993,7 +993,7 @@ Qualification depends on exact archives, source and raw reports, not transient b
 
 **Show opt-in hosted review status in Workspace Center** · Enhancement · P2 · score 19 (impact 3, frequency 3, evidence 3, unblock 1; effort 3/3)
 
-The overview has local repository state; multi-repo hosted summary is missing.
+[Hosted summaries](linux-acceptance.md#workspace-hosted-summaries) are opt-in and separate from local overview refresh.
 
 **Acceptance:** Resolve reviews only for selected repositories and accounts, cap concurrent requests, and preserve a usable local overview when providers are unavailable.
 

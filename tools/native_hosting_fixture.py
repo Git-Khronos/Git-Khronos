@@ -73,6 +73,11 @@ def response(endpoint, config, state=None):
             if not (state or {}).get("forks") or config.get("forkObjectsPending"):
                 raise PermissionError("Owned fork objects are pending")
             return {"sha": config["oid"], "tree": {"sha": config.get("treeOid", "b" * 40)}}
+    if config.get("workspaceReviews") and endpoint == prefix + "/pulls?state=open&sort=updated&direction=desc&per_page=6&page=1":
+        if config.get("unavailable"):
+            raise ValueError("Owned provider unavailable")
+        return [{"number": 17, "draft": True, "state": "open", "title": "Owned overview review",
+                 "base": {"repo": discovery_repository(config), "ref": "main"}, "head": {"ref": "topic"}}]
     if config.get("allowDiscovery"):
         batch = config.get("batchRepositories", [])
         if batch and not parsed.query and parsed.path in {"repos/" + row["repository"] for row in batch}:

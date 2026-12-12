@@ -1268,3 +1268,24 @@ fn allows_exact_project_merge_request_reads_without_widening_other_routes() {
         assert!(endpoint_url(&instance, invalid).is_err(), "{invalid}");
     }
 }
+
+#[test]
+fn workspace_hosted_summary_is_a_separate_fixed_project_read() {
+    let instance = GitLabInstance::parse("https://gitlab.example.test").unwrap();
+    let route = "projects/42/merge_requests?state=opened&scope=all&order_by=updated_at&sort=desc&per_page=6&page=1";
+    assert_eq!(
+        endpoint_url(&instance, route).unwrap().as_str(),
+        format!("https://gitlab.example.test/api/v4/{route}")
+    );
+    for invalid in [
+        route.replace("42", "042"),
+        route.replace("projects/42/merge_requests", "projects"),
+        route.replace("page=1", "page=2"),
+        route.replace("per_page=6", "per_page=20"),
+        route.replace("opened", "closed"),
+        route.replace("updated_at", "created_at"),
+        format!("{route}&page=1"),
+    ] {
+        assert!(endpoint_url(&instance, &invalid).is_err(), "{invalid}");
+    }
+}

@@ -114,6 +114,11 @@ mod git_cancellation;
 mod hosted_pull_filters;
 mod hosted_pull_templates;
 mod hosting;
+mod workspace_hosted_reviews;
+pub use workspace_hosted_reviews::{
+    WorkspaceReviewCard, WorkspaceReviewProvider, WorkspaceReviewRemote, WorkspaceReviewSummary,
+    selected_workspace_github_account, workspace_github_reviews, workspace_gitlab_reviews_with,
+};
 mod issue_branch;
 pub use branch_workflow::{
     BranchWorkflowBinding, BranchWorkflowFinishOptions, BranchWorkflowFinishPhase,

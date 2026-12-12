@@ -289,7 +289,7 @@ pub(crate) fn repository(value: &Value) -> Result<HostedRepository, AppError> {
         forking_allowed: optional_bool(value, "allow_forking")?,
     })
 }
-fn account(transport: &mut impl Transport) -> Result<HostedAccount, AppError> {
+pub(super) fn account(transport: &mut impl Transport) -> Result<HostedAccount, AppError> {
     let value = transport.get("user")?;
     let login = required_text(&value, "login", 100)?;
     if !component(login) {

@@ -80,6 +80,32 @@ def qualify_merge_requests(driver, fixtures, repository, report):
     driver.wait("""return document.querySelector('[aria-label="GitLab merge requests"]')?.textContent.includes('No merge requests');""")
     exact_read(page2, start)
 
+    # The same leased connection can supply a read-only Workspace Center card.
+    workspace = fixtures.repository('owned-gitlab-overview', commits=2)
+    url = f'{origin}/{project}.git'
+    fixtures.git(workspace, 'remote', 'add', 'origin', url)
+    snapshot = checkout_footprint(fixtures, workspace)
+    repo_id = driver.invoke('open_repository', path=str(workspace))['id']
+    lookup = '/api/v4/projects/team%2Fsubgroup%2Fowned-project'
+    summary = mrs + '?state=opened&scope=all&order_by=updated_at&sort=desc&per_page=6&page=1'
+    (gate / 'fork-resources.json').write_text(json.dumps({
+        lookup: {'id': 101, 'name': 'Owned', 'path_with_namespace': project, 'visibility': 'private',
+                 'archived': False, 'web_url': origin + '/' + project}, summary: [row(7)],
+    }))
+
+    def workspace_read():
+        return driver.invoke('workspace_gitlab_reviews', repoId=repo_id,
+                             remote={'name': 'origin', 'expectedFetchUrl': url},
+                             connectionId=connection['connectionId'], expectedAccount=connection['account'],
+                             operationId=str(uuid4()))
+
+    start = len(requests())
+    card = workspace_read()
+    assert card['repository'] == project and card['accountId'] == '41'
+    assert card['entries'] == [{'number': '7', 'title': 'Owned request 7', 'draft': True,
+                                'sourceBranch': 'topic', 'targetBranch': 'main',
+                                'url': origin + '/' + project + '/-/merge_requests/7'}]
+    assert [item['path'] for item in requests()[start:]] == ['/api/v4/user', lookup, summary, lookup]
     button('Disconnect owned-reader')
     driver.wait("return document.querySelector('#gitlab-account')?.value === ''")
     start = len(requests())
@@ -92,6 +118,14 @@ def qualify_merge_requests(driver, fixtures, repository, report):
         assert json.loads(str(err))['kind'] == 'gitlabConnectionExpired'
     else:
         raise AssertionError('The disconnected GitLab account authorized a second read')
+    try:
+        workspace_read()
+    except RuntimeError as err:
+        assert json.loads(str(err))['kind'] == 'gitlabConnectionExpired'
+    else:
+        raise AssertionError('The disconnected GitLab account authorized a workspace read')
+    assert checkout_footprint(fixtures, workspace) == snapshot
+    report['scenarios'].append('native-gitlab-workspace-summary-honors-selected-remote-and-disconnect')
     assert len(requests()) == start
     assert all(item['method'] == 'GET' and not item['destination'] and item['credentialMatched']
                for item in requests())

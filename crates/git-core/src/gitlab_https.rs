@@ -151,17 +151,21 @@ fn endpoint_url(instance: &GitLabInstance, endpoint: &str) -> Result<url::Url, A
             .is_some_and(|(project, iid)| {
                 canonical_resource(project, "projects/") && canonical_resource(iid, "")
             });
+    let merge_requests = route
+        .strip_suffix("/merge_requests")
+        .is_some_and(|route| canonical_resource(route, "projects/"));
+    // The overview reads only the first six open items. Keep its exact query
+    // separate from the paged catalogue rather than mixing their parameters.
+    let workspace_summary =
+        merge_requests && query == Some(crate::workspace_hosted_reviews::GITLAB_SUMMARY_QUERY);
     if single {
         if query.is_some() {
             return Err(invalid_request());
         }
-    } else {
+    } else if !workspace_summary {
         let namespaces = route == "namespaces";
         let forks = route
             .strip_suffix("/forks")
-            .is_some_and(|route| canonical_resource(route, "projects/"));
-        let merge_requests = route
-            .strip_suffix("/merge_requests")
             .is_some_and(|route| canonical_resource(route, "projects/"));
         if route != "projects" && !namespaces && !forks && !merge_requests {
             return Err(invalid_request());

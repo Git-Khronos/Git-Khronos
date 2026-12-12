@@ -3318,3 +3318,15 @@ transport, real signed inert package metadata and receipt/worker fault tests;
 and packaged `native_application_updates_scenarios.py`. Production signing-key
 provisioning and release publication are separate operations. Platform and exact
 artifact acceptance are not implied by fixture-only test results.
+
+### Workspace Center hosted review reads
+
+Hosted checks are separate from local refresh. Opening the overview or
+selecting repositories starts no provider read. Account discovery is
+explicit. A new batch captures only configured selections and their
+workspace, remote and account scope. At most two reads run at once;
+one GitLab connection cannot serve overlapping reads. Stop retires the
+queue and requests cancellation of active operations. A changed scope
+hides old results immediately, and late responses cannot repopulate them.
+Native commands validate the selected remote and provider identity;
+a provider error belongs to its row, not the local overview.

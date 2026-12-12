@@ -13,6 +13,7 @@ import { BackgroundOperationWarningsComponent } from './background-operation-war
 import { CancellableOperation } from './cancellable-operation';
 import { WorkspaceCloneComponent } from './workspace-clone.component';
 import { WorkspaceLayoutComponent } from './workspace-layout.component';
+import { WorkspaceHostedReviewsComponent } from './workspace-hosted-reviews.component';
 
 const SAVED_STATUS_LIMIT = 32;
 type SavedStatusResult = { status: SavedCheckoutStatus; at: number } | { error: string };
@@ -29,7 +30,7 @@ interface WorkspaceActionResult { id: string; path: string; action: 'fetch' | 'p
 
 @Component({
   selector: 'gk-workspace-center',
-  imports: [BackgroundOperationWarningsComponent, DatePipe, CiPanelComponent, HostingPanelComponent, WorkspaceCloneComponent, WorkspaceLayoutComponent],
+  imports: [BackgroundOperationWarningsComponent, DatePipe, CiPanelComponent, HostingPanelComponent, WorkspaceCloneComponent, WorkspaceLayoutComponent, WorkspaceHostedReviewsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="backdrop" [inert]="suspended()" (click)="close()"><section #dialog role="dialog" aria-modal="true" aria-label="Workspace center" (click)="$event.stopPropagation()" (keydown)="handleKey($event)">
@@ -51,6 +52,14 @@ interface WorkspaceActionResult { id: string; path: string; action: 'fetch' | 'p
           <button type="button" [disabled]="git.busy() || openingRepositories() || bulkRunning() || git.browserPreview() || !selectedRepositoryIds().length" (click)="runBulk('fetch')">Fetch selected ({{ selectedRepositoryIds().length }})</button>
           <button type="button" aria-describedby="workspace-pull-strategy" [disabled]="git.busy() || openingRepositories() || bulkRunning() || git.browserPreview() || !selectedRepositoryIds().length" (click)="runBulk('pull')">Pull selected ({{ selectedRepositoryIds().length }})</button>
           <button type="button" [disabled]="overviewBusy() || !selectedOpenTabs().length" (click)="reviewTabClose($event)">Close selected ({{ selectedOpenTabs().length }})…</button></div>
+        <details #hostedOverview (toggle)="hostedOverviewExpanded.set(hostedOverview.open)">
+          <summary>Hosted review summary</summary>
+          @if (hostedOverviewExpanded() && !suspended()) {
+            @defer (on immediate) {
+              <gk-workspace-hosted-reviews [selected]="selectedOpenTabs()" [workspaceId]="request().workspaceId" [disabled]="overviewBusy()" />
+            } @placeholder { <p role="status">Opening hosted review controls…</p> }
+          }
+        </details>
         <details><summary>Scalar registrations on this device</summary>
           <p>List paths in your user Git configuration. This does not open, register, or scan repositories.</p>
           <button type="button" [disabled]="git.browserPreview() || scalarReport().state === 'loading'" (click)="listScalar()">{{ scalarReport().state === 'loading' ? 'Reading registrations…' : 'List Scalar registrations' }}</button>
@@ -417,6 +426,7 @@ export class WorkspaceCenterComponent implements OnDestroy {
   readonly attentionOnly = signal(false);
   readonly refreshing = signal(false);
   readonly refreshes = signal<Record<string, { at: number | null; error: string | null }>>({});
+  readonly hostedOverviewExpanded = signal(false);
   readonly selectedRepositoryIds = signal<string[]>([]);
   readonly selectedOpenTabs = computed(() => {
     const selected = new Set(this.selectedRepositoryIds());
@@ -653,6 +663,7 @@ export class WorkspaceCenterComponent implements OnDestroy {
     effect(() => {
       const request = this.request();
       this.panel.set(request.panel);
+      this.hostedOverviewExpanded.set(false);
       untracked(() => {
         if (this.savedStatusRun && this.savedStatusRun.request !== request) this.stopSavedStatus();
       });

@@ -146,6 +146,7 @@ mod startup_window;
 mod terminal_profile_commands;
 mod windows_launcher;
 mod working_file_commands;
+mod workspace_review_commands;
 #[cfg(target_os = "linux")]
 mod wsl_accessibility;
 
@@ -5896,6 +5897,9 @@ macro_rules! desktop_commands {
             gitlab_commands::gitlab_connections,
             gitlab_commands::load_gitlab_projects,
             gitlab_commands::load_gitlab_merge_requests,
+            gitlab_commands::workspace_gitlab_reviews,
+            workspace_review_commands::workspace_github_review_account,
+            workspace_review_commands::workspace_github_reviews,
             gitlab_commands::load_gitlab_merge_request_details,
             gitlab_commands::disconnect_gitlab_account,
             terminal_profile_commands::validate_tool_profile,
