@@ -66,6 +66,18 @@ pub enum HostedWriteRequest {
         body: String,
         draft: bool,
     },
+    RequestReviewers {
+        number: u32,
+        #[serde(rename = "expectedHeadOid")]
+        expected_head_oid: String,
+        #[serde(rename = "expectedAccountId")]
+        expected_account_id: String,
+        #[serde(rename = "expectedRepository")]
+        expected_repository: String,
+        #[serde(rename = "expectedRepositoryId")]
+        expected_repository_id: String,
+        selection: Vec<HostedReviewerSelection>,
+    },
     Review {
         number: u32,
         #[serde(rename = "expectedHeadOid")]
@@ -152,6 +164,8 @@ pub struct HostedWriteReceipt {
     pub actor: String,
     pub commit_oid: String,
     pub notice: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reviewer_outcome: Option<HostedReviewerOutcome>,
 }
 
 fn refused(message: &str) -> AppError {
@@ -245,6 +259,24 @@ fn validate(path: &Path, request: &HostedWriteRequest) -> Result<(), AppError> {
                 let output = run_git(path, &["check-ref-format", &format!("refs/heads/{branch}")])?;
                 ensure_success("validate the pull-request branch", &output)?;
             }
+        }
+        HostedWriteRequest::RequestReviewers {
+            number,
+            expected_head_oid,
+            expected_account_id,
+            expected_repository_id,
+            selection,
+            ..
+        } => {
+            if !positive_id(expected_repository_id) {
+                return Err(stale());
+            }
+            hosting_reviewers::validate_scope(
+                *number,
+                expected_head_oid,
+                Some(expected_account_id),
+            )?;
+            hosting_reviewers::validate_selection(selection)?;
         }
         HostedWriteRequest::Review {
             number,
@@ -612,6 +644,14 @@ fn prepare_with(
 ) -> Result<HostedWritePlan, AppError> {
     validate(path, &request)?;
     let repository = hosting::repository_for_remote(path, remote)?;
+    if let HostedWriteRequest::RequestReviewers {
+        expected_repository,
+        ..
+    } = &request
+        && !repository.eq_ignore_ascii_case(expected_repository)
+    {
+        return Err(stale());
+    }
     let account = transport.get("user")?;
     let actor = text(&account, "login");
     let actor_id = account["id"]
@@ -708,6 +748,11 @@ fn prepare_with(
             ..
         }
         | HostedWriteRequest::FileComment {
+            number,
+            expected_head_oid,
+            ..
+        }
+        | HostedWriteRequest::RequestReviewers {
             number,
             expected_head_oid,
             ..
@@ -820,6 +865,27 @@ fn prepare_with(
                     updated_at,
                 });
             }
+            if let HostedWriteRequest::RequestReviewers {
+                expected_repository_id,
+                expected_account_id,
+                selection,
+                ..
+            } = &request
+            {
+                if expected_account_id != &actor_id {
+                    return Err(stale());
+                }
+                hosting_reviewers::check_selected(
+                    transport,
+                    &repository,
+                    &actor_id,
+                    *number,
+                    &head,
+                    &pull,
+                    expected_repository_id,
+                    selection,
+                )?;
+            }
             if matches!(request, HostedWriteRequest::Merge { .. })
                 && (pull["draft"].as_bool() != Some(false)
                     || pull["mergeable"].as_bool() != Some(true))
@@ -920,8 +986,34 @@ fn execute_with(
     if current != *plan {
         return Err(stale());
     }
+    if let HostedWriteRequest::RequestReviewers {
+        number,
+        expected_repository_id,
+        selection,
+        ..
+    } = &plan.request
+    {
+        let outcome = hosting_reviewers::request_once(
+            transport,
+            &plan.repository,
+            *number,
+            &plan.head_oid,
+            expected_repository_id,
+            selection,
+        )?;
+        return Ok(HostedWriteReceipt {
+            repository: plan.repository.clone(),
+            number: *number,
+            url: format!("https://github.com/{}/pull/{number}", plan.repository),
+            actor: plan.actor.clone(),
+            commit_oid: plan.head_oid.clone(),
+            notice: None,
+            reviewer_outcome: Some(outcome),
+        });
+    }
     let prefix = format!("repos/{}/pulls", plan.repository);
     let (method, endpoint, payload, number) = match &plan.request {
+        HostedWriteRequest::RequestReviewers { .. } => unreachable!("reconciled above"),
         HostedWriteRequest::CreatePull {
             head_branch,
             base_branch,
@@ -1035,6 +1127,7 @@ fn execute_with(
     let mut notice = None;
     let mut anchor = String::new();
     let (actor, actor_id, commit_oid) = match &plan.request {
+        HostedWriteRequest::RequestReviewers { .. } => unreachable!("reconciled above"),
         HostedWriteRequest::CreatePull {
             head_branch,
             base_branch,
@@ -1202,6 +1295,7 @@ fn execute_with(
         actor,
         commit_oid,
         notice,
+        reviewer_outcome: None,
     })
 }
 pub fn execute_hosted_write(

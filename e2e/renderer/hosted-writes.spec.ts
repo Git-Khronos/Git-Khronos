@@ -78,6 +78,13 @@ test.beforeEach(async ({ page }) => {
       }
       if (command === 'load_hosted_threads') return { account: fixture.actor, accountId: 'U_owned',
         nextCursor: args.query.cursor ? null : 'owned-next', threads: [{ ...conversation }] };
+      if (command === 'load_hosted_reviewer_page') {
+        const { kind, page } = args.query;
+        return { repository: 'team/repo', repositoryId: '44', account: fixture.actor, accountId: '501', number: 12,
+          headOid: fixture.head, nextPage: null, truncated: false, candidates: [
+            kind === 'team' ? { kind, id: '601', name: 'desktop-team', page } : { kind, id: '502', name: 'alice', page },
+          ] };
+      }
       if (command === 'load_hosted_pull_templates') {
         const source = { repository: 'team/repo', repositoryId: '44', accountId: '501', branch: 'release/default', revision: 'd'.repeat(40) };
         if (args.query.kind === 'list') return { kind: 'list', source, paths: ['.github/pull_request_template.md', 'docs/PULL_REQUEST_TEMPLATE/bug.md'] };
@@ -107,7 +114,11 @@ test.beforeEach(async ({ page }) => {
         fixture.applied++;
         fixture.submittedBody = preview.plan.request.body ?? null;
         const result = { repository: 'team/repo', number: 12, url: 'https://github.com/team/repo/pull/12', actor: fixture.actor,
-          commitOid: preview.plan.request.kind === 'merge' ? 'c'.repeat(40) : fixture.head, notice: null };
+          commitOid: preview.plan.request.kind === 'merge' ? 'c'.repeat(40) : fixture.head, notice: null,
+          ...(preview.plan.request.kind === 'requestReviewers' ? { reviewerOutcome: {
+            requested: preview.plan.request.selection.slice(0, 1),
+            notConfirmed: preview.plan.request.selection.slice(1), acknowledged: false,
+          } } : {}) };
         const error = { kind: 'hostingWriteUncertain', message: 'The write could not be confirmed. It may already have been applied.', hint: 'Inspect the provider before preparing another submission.' };
         if (fixture.holdSubmit) return new Promise((resolve, reject) => fixture.finishSubmit = () => fixture.uncertain ? reject(error) : resolve(result));
         if (fixture.uncertain) throw error;
@@ -586,4 +597,39 @@ test('obsolete or retired template reads cannot replace the draft or enter its r
   await form.getByRole('button', { name: 'Edit request' }).click();
   await expect(description).toHaveValue('My draft survives');
   await expect(picker.locator('[data-template-preview]')).toHaveCount(0);
+});
+
+test('reviews exact GitHub user and team requests and reconciles a partial outcome without resubmitting', async ({ page }) => {
+  const dialog = await inspect(page);
+  await dialog.getByRole('button', { name: 'Request reviewers', exact: true }).click();
+  const form = dialog.getByRole('region', { name: 'Hosted submission', exact: true });
+  const calls = (command: string) => page.evaluate((name) =>
+    (window as any).__writes.calls.filter((call: any) => call.command === name).map((call: any) => call.args), command);
+  expect(await calls('load_hosted_reviewer_page')).toEqual([]);
+  await form.getByRole('button', { name: 'List eligible collaborators' }).click();
+  await form.getByRole('button', { name: '@alice', exact: true }).click();
+  await form.getByRole('button', { name: 'List eligible teams' }).click();
+  await form.getByRole('button', { name: 'Team desktop-team', exact: true }).click();
+  await form.getByRole('button', { name: 'Prepare submission preview' }).click();
+  const preview = form.locator('[data-write-preview]');
+  await expect(preview).toContainText('owned-author');
+  await expect(preview).toContainText('team/repo');
+  await expect(preview.getByRole('list', { name: 'Reviewers to request' }).getByRole('listitem')).toHaveText(['@alice', 'Team desktop-team']);
+  expect(await calls('execute_hosted_write')).toHaveLength(0);
+  expect((await calls('load_hosted_reviewer_page')).map(({ query }: any) => query)).toEqual([
+    expect.objectContaining({ number: 12, kind: 'user', expectedRepository: 'team/repo', expectedRepositoryId: null, expectedAccountId: null }),
+    expect.objectContaining({ number: 12, kind: 'team', expectedRepository: 'team/repo', expectedRepositoryId: '44', expectedAccountId: '501' }),
+  ]);
+  expect((await calls('prepare_hosted_write'))[0].request).toEqual({ kind: 'requestReviewers', number: 12,
+    expectedHeadOid: 'a'.repeat(40), expectedRepository: 'team/repo', expectedRepositoryId: '44', expectedAccountId: '501',
+    selection: [{ id: '502', kind: 'user', name: 'alice', page: 1 }, { id: '601', kind: 'team', name: 'desktop-team', page: 1 }],
+  });
+  const submit = preview.getByRole('button', { name: 'Request reviewed recipients on #12' });
+  await submit.click();
+  const receipt = form.locator('[data-write-receipt]');
+  await expect(receipt).toContainText('Now requested: @alice');
+  await expect(receipt).toContainText('Not confirmed: Team desktop-team');
+  await expect(receipt).toContainText('GitHub did not acknowledge the submission');
+  await expect(submit).toHaveCount(0);
+  expect(await calls('execute_hosted_write')).toHaveLength(1);
 });

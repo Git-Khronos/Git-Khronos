@@ -2517,6 +2517,22 @@ async fn load_hosted_inline_comments(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
+async fn load_hosted_reviewer_page(
+    repo_id: String,
+    remote: String,
+    query: git_khronos_git_core::HostedReviewerQuery,
+    operation_id: String,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::HostedReviewerPage, AppError> {
+    let (cancellation, _operation) = register_active_operation(&app, operation_id)?;
+    with_repository_background_read(repo_id, app, move |path| {
+        git_khronos_git_core::load_hosted_reviewer_page(path, &remote, query, &cancellation)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
 async fn load_hosted_threads(
     repo_id: String,
     remote: String,
@@ -5995,6 +6011,7 @@ macro_rules! desktop_commands {
             load_hosted_review,
             load_hosted_inline_comments,
             load_hosted_threads,
+            load_hosted_reviewer_page,
             list_ci_providers,
             load_ci_runs,
             load_ci_run_details,

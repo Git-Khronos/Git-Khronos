@@ -82,7 +82,7 @@ type PullPageScope = { scope: HostedPullFilterScope; account: string };
     @if (visibleReview(); as review) {
       <section aria-label="Pull request inspection" data-hosted-review-status tabindex="-1"><h3>Pull request #{{ reviewNumber() }}</h3><p>{{ review.headBranch }} → {{ review.baseBranch }}</p><code>Head commit: {{ review.headOid }}</code>
         <p>This inspection describes the captured head commit. Prepare a separate submission to review or merge it.</p>
-        <div class="tools"><button type="button" [disabled]="busy() || git.busy()" (click)="openWrite('review', review.headOid)">Review pull request</button><button type="button" [disabled]="busy() || git.busy()" (click)="openWrite('merge', review.headOid)">Merge pull request</button></div>
+        <div class="tools"><button type="button" [disabled]="busy() || git.busy()" (click)="openWrite('review', review.headOid)">Review pull request</button><button type="button" [disabled]="busy() || git.busy()" (click)="openReviewerRequest(review)">Request reviewers</button><button type="button" [disabled]="busy() || git.busy()" (click)="openWrite('merge', review.headOid)">Merge pull request</button></div>
         @for (warning of review.warnings; track $index) { <p role="alert">{{ warning }}</p> }
         @if (review.sections.reviews) {
           <h4>Latest submitted decisions</h4><p>Latest approval, change request or dismissal per reviewer, after reading every review page. Comment-only reviews do not replace decisions. Provider branch rules still determine merge eligibility.</p>
@@ -294,10 +294,16 @@ export class HostingPanelComponent implements OnDestroy {
     const review = this.visibleReview(), entry = this.selectedReview;
     if (review && entry && !this.busy() && !this.git.busy()) void this.inspect(entry, { ...review.query, [field]: page });
   }
-  openWrite(kind: Exclude<HostedWriteIntent['kind'], 'reply' | 'fileComment' | 'threadState'>, headOid = ''): void {
+  openWrite(kind: Exclude<HostedWriteIntent['kind'], 'reply' | 'fileComment' | 'threadState' | 'requestReviewers'>, headOid = ''): void {
     if (this.busy() || this.git.busy() || !this.remote()) return;
     this.writeOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     this.writeIntent.set({ kind, number: kind === 'createPull' ? 0 : Number(this.reviewNumber()), headOid });
+  }
+  openReviewerRequest(review: HostedReview): void {
+    if (this.busy() || this.git.busy() || this.git.browserPreview() || !this.remote() || this.visibleReview() !== review) return;
+    const repository = this.visiblePage()?.repository;
+    if (!repository) return;
+    this.openTargetedWrite({ kind: 'requestReviewers', number: Number(this.reviewNumber()), headOid: review.headOid, repository });
   }
   openReply(target: { commentId: string; accountId: string }, review: HostedReview): void {
     if (this.busy() || this.git.busy() || !this.remote() || this.visibleReview() !== review) return;
@@ -322,7 +328,7 @@ export class HostingPanelComponent implements OnDestroy {
     this.writeIntent.set(intent);
     setTimeout(() => {
       if (!this.destroyed && this.writeIntent() === intent) {
-        const field = intent.kind === 'threadState' ? '#hosted-write-heading' :
+        const field = intent.kind === 'threadState' || intent.kind === 'requestReviewers' ? '#hosted-write-heading' :
           intent.kind === 'fileComment' && intent.lineOptions ? '#hosted-write-line' : '#hosted-write-body';
         this.host.nativeElement.querySelector<HTMLElement>(field)?.focus();
       }
@@ -336,7 +342,7 @@ export class HostingPanelComponent implements OnDestroy {
   }
   private retireTargetedWrite(): void {
     const kind = this.writeIntent()?.kind;
-    if (kind === 'fileComment' || kind === 'reply' || kind === 'threadState') this.writeIntent.set(null);
+    if (kind === 'fileComment' || kind === 'reply' || kind === 'threadState' || kind === 'requestReviewers') this.writeIntent.set(null);
   }
   closeWrite(): void {
     this.writeIntent.set(null);

@@ -13,6 +13,7 @@ const deferredHosting = new Set([
   'preview_identity_scope',
   'apply_identity_scope',
   'load_hosted_filtered_pull_page',
+  'load_hosted_reviewer_page',
   'load_hosted_pull_templates',
   'prepare_gitlab_fork_remote',
 ]);

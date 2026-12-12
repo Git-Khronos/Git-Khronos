@@ -378,6 +378,15 @@ export type HostedReviewFile = { path: string; state: string; additions: number;
 export type HostedReviewQuery = { filesPage: number; reviewsPage: number; checksPage: number; statusesPage: number }
 export type HostedReviewSections = { files: boolean; reviews: boolean; checks: boolean; statuses: boolean }
 export type HostedReviewStatus = { name: string; state: string; body: string }
+export type HostedReviewerKind = "user" | "team"
+export type HostedReviewerOutcome = { requested: HostedReviewerSelection[]; notConfirmed: HostedReviewerSelection[]; acknowledged: boolean }
+export type HostedReviewerPage = { repository: string; repositoryId: string; account: string; accountId: string; number: number; headOid: string; candidates: HostedReviewerSelection[]; nextPage: number | null; truncated: boolean }
+export type HostedReviewerQuery = { number: number; expectedHeadOid: string; expectedAccountId: string | null; expectedRepository: string; expectedRepositoryId: string | null; kind: HostedReviewerKind; page: number }
+export type HostedReviewerSelection = { kind: HostedReviewerKind; id: string;
+/**
+ * Provider login for users and slug for teams. Never used as an API path.
+ */
+name: string; page: number }
 export type HostedSuggestionReceipt = { path: string; status: WorkingFileWriteStatus; warning: string | null }
 export type HostedSuggestionReview = { path: string; headOid: string; reference: string; startLine: number; endLine: number; original: string; replacement: string }
 export type HostedSuggestionSelection = { number: number; headOid: string; accountId: string; commentId: string }
@@ -385,8 +394,8 @@ export type HostedThreadPage = { account: string; accountId: string; threads: Ho
 export type HostedThreadQuery = { pullNumber: number; headOid: string; cursor: string | null; expectedAccountId: string | null }
 export type HostedThreadSummary = { id: string; path: string; line: number | null; resolved: boolean; outdated: boolean; canChangeState: boolean; author: string | null; url: string | null }
 export type HostedWritePlan = { repository: string; actor: string; actorId: string; sourceRepository: string | null; headOid: string; baseOid: string; baseBranch: string; replyTarget: HostedReplyTarget | null; threadTarget: HostedThreadSummary | null; lineExcerpt: string | null; request: HostedWriteRequest }
-export type HostedWriteReceipt = { repository: string; number: number; url: string; actor: string; commitOid: string; notice: string | null }
-export type HostedWriteRequest = { kind: "createPull"; headRemote: string; headBranch: string; baseBranch: string; title: string; body: string; draft: boolean } | { kind: "review"; number: number; expectedHeadOid: string; event: HostedReviewEvent; body: string } | { kind: "reply"; number: number; expectedHeadOid: string; expectedAccountId: string; commentId: string; body: string } | { kind: "threadState"; number: number; expectedHeadOid: string; viewerId: string; threadId: string; resolve: boolean } | { kind: "fileComment"; number: number; expectedHeadOid: string; filesPage: number; path: string; expectedBlobOid: string; line: HostedCommentAnchor | null; suggestion?: boolean; body: string } | { kind: "merge"; number: number; expectedHeadOid: string; method: HostedMergeMethod; title: string; body: string }
+export type HostedWriteReceipt = { repository: string; number: number; url: string; actor: string; commitOid: string; notice: string | null; reviewerOutcome?: HostedReviewerOutcome | null }
+export type HostedWriteRequest = { kind: "createPull"; headRemote: string; headBranch: string; baseBranch: string; title: string; body: string; draft: boolean } | { kind: "requestReviewers"; number: number; expectedHeadOid: string; expectedAccountId: string; expectedRepository: string; expectedRepositoryId: string; selection: HostedReviewerSelection[] } | { kind: "review"; number: number; expectedHeadOid: string; event: HostedReviewEvent; body: string } | { kind: "reply"; number: number; expectedHeadOid: string; expectedAccountId: string; commentId: string; body: string } | { kind: "threadState"; number: number; expectedHeadOid: string; viewerId: string; threadId: string; resolve: boolean } | { kind: "fileComment"; number: number; expectedHeadOid: string; filesPage: number; path: string; expectedBlobOid: string; line: HostedCommentAnchor | null; suggestion?: boolean; body: string } | { kind: "merge"; number: number; expectedHeadOid: string; method: HostedMergeMethod; title: string; body: string }
 export type HostingPage = { repository: string; entries: HostedEntry[];
 /**
  * This API page was full; additional records may exist.
@@ -1118,6 +1127,7 @@ export const write_terminal: (args: { sessionId: string; data: number[] }) => Pr
 export const resize_terminal: (args: { sessionId: string; rows: number; cols: number }) => Promise<null> = /* @__PURE__ */ __bindCommand__("resize_terminal");
 export const close_terminal: (args: { sessionId: string }) => Promise<null> = /* @__PURE__ */ __bindCommand__("close_terminal");
 export type DeferredHostingCommandMap = {
+  load_hosted_reviewer_page: (args: { repoId: string; remote: string; query: HostedReviewerQuery; operationId: string }) => Promise<HostedReviewerPage>;
   load_ci_job_log: (args: { repoId: string; remote: string; provider: CiProviderId; selection: CiRunSelection; page: number; job: string; operationId: string }) => Promise<CiJobLogPreview>;
   load_hosted_filtered_pull_page: (args: { repoId: string; remote: string; query: HostedPullFilterQuery; operationId: string }) => Promise<HostedFilteredPullPage>;
   load_hosted_pull_templates: (args: { repoId: string; remote: string; query: HostedPullTemplateQuery; operationId: string }) => Promise<HostedPullTemplateResult>;

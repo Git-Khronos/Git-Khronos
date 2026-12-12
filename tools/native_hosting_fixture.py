@@ -100,6 +100,15 @@ def response(endpoint, config, state=None):
     oid = config["oid"]
     if page < 1:
         raise ValueError("Invalid page")
+    if config.get("allowReviewerRequests") and route in ("/collaborators", "/teams"):
+        if query != {"per_page": ["30"], "page": ["1"]} or acting_account(config) != config.get("actor", "owned-author"):
+            raise ValueError("Unowned reviewer list")
+        if route == "/collaborators":
+            return [{"id": 606, "login": "owned-reviewer", "permissions": {"push": True}},
+                    {"id": 607, "login": "owned-reader", "permissions": {"pull": True}}]
+        return [{"id": 810, "slug": "owned-team", "permission": "push"}]
+    if config.get("allowReviewerRequests") and route == "/pulls/1/requested_reviewers" and not query:
+        return (state or {}).get("requestedReviewers", {"users": [], "teams": []})
     if route in ("/pulls", "/issues"):
         state = query.get("state", ["open"])[0]
         return [{"number": page, "title": f"Owned hosted page {page}", "state": state,
@@ -195,7 +204,7 @@ def pull_record(config, number):
             "head": {"sha": config["oid"], "ref": config.get("headBranch", "feature"),
                      "repo": {"full_name": config.get("sourceRepository", config["repository"])}},
             "base": {"sha": config.get("baseOid", config["oid"]), "ref": config.get("baseBranch", "main"),
-                     "repo": {"full_name": config["repository"]}}, "changed_files": 51}
+                     "repo": {"full_name": config["repository"], "id": config.get("repositoryId", 9007199254740993)}}, "changed_files": 51}
 
 
 def write_response(method, endpoint, payload, config, state):
@@ -213,6 +222,13 @@ def write_response(method, endpoint, payload, config, state):
     if config.get("denyBeforeWrite"):
         raise PermissionError("Owned private provider refusal before write")
     prefix = "repos/" + config["repository"] + "/pulls"
+    if method == "POST" and endpoint == prefix + "/1/requested_reviewers" and config.get("allowReviewerRequests"):
+        if payload != {"reviewers": ["owned-reviewer"], "team_reviewers": ["owned-team"]}:
+            raise ValueError("Only the reviewed fixture user and team are authorized")
+        if state.get("requestedReviewers", {}).get("users"):
+            raise ValueError("The reviewer request must not be sent twice")
+        state["requestedReviewers"] = {"users": [{"id": 606, "login": "owned-reviewer"}], "teams": []}
+        return pull_record(config, 1)
     if method == "POST" and endpoint == prefix + "/1/comments" and config.get("allowInline"):
         line_scope = payload.get("subject_type") == "line"
         removed = payload.get("body") == "Owned removed line comment"

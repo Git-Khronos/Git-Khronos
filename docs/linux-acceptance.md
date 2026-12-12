@@ -7397,3 +7397,16 @@ This checks the configured verification path on Linux with Git LFS 3.7.1.
 It does not enable verification by default, change retention rules, or
 qualify a private hosted LFS transfer. See the upstream
 [Git LFS prune behavior](https://github.com/git-lfs/git-lfs/blob/main/docs/man/git-lfs-prune.adoc).
+
+### GitHub reviewer requests
+
+Run `tools/native_acceptance.py --suite hosted-reviewers --headless` against
+the reviewed archive and SHA-256. The packaged app uses an owned offline
+GitHub CLI fixture: reviewers must be eligible and belong to the selected
+repository, and the reviewed request must disclose its account, repository,
+PR and exact recipients. The fixture accepts one recipient but loses the
+acknowledgment, then exposes the actual requested set. The test checks a
+single POST, the distinction between requested and unconfirmed recipients,
+and unchanged local repository state. A separate denial control using
+the same package refuses the POST before any change, and the read-back
+confirms no requested recipient. No live PR was changed in these checks.

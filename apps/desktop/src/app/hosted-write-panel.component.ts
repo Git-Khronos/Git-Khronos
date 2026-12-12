@@ -1,10 +1,13 @@
 import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { ipc, type HostedCommentLine, type HostedMergeMethod, type HostedReviewEvent, type HostedWriteRequest, type PreparedHostedWrite, type HostedWriteReceipt } from '@git-khronos/contracts';
+import { ipc, type HostedCommentLine, type HostedMergeMethod, type HostedReviewEvent, type HostedReviewerKind, type HostedReviewerPage, type HostedReviewerSelection, type HostedWriteRequest, type PreparedHostedWrite, type HostedWriteReceipt } from '@git-khronos/contracts';
+import { load_hosted_reviewer_page } from '@git-khronos/contracts/deferred-hosting';
+import { CancellableOperation } from './cancellable-operation';
 import { GitKhronosService } from './git-khronos.service';
 import { HostedPullTemplatePickerComponent } from './hosted-pull-template-picker.component';
 
 export type HostedWriteIntent = { number: number; headOid: string } & (
   { kind: 'createPull' | 'review' | 'merge' }
+  | { kind: 'requestReviewers'; repository: string }
   | { kind: 'reply'; commentId: string; accountId: string }
   | { kind: 'threadState'; threadId: string; viewerId: string; resolve: boolean }
   | { kind: 'fileComment'; filesPage: number; path: string; blobOid: string; lineOptions: readonly HostedCommentLine[] | null; suggestion: boolean }
@@ -23,10 +26,21 @@ export type HostedWriteIntent = { number: number; headOid: string } & (
         <button type="button" [disabled]="git.busy()" (click)="inspectProvider()">Inspect result on GitHub</button>
       }
       @if (receipt(); as result) {
-        <div role="status" data-write-receipt tabindex="-1"><h4>Provider confirmed the submission</h4><p>{{ result.actor }} · {{ result.repository }} · #{{ result.number }}</p><code>{{ result.commitOid }}</code>
+        <div role="status" data-write-receipt tabindex="-1"><h4>{{ result.reviewerOutcome ? 'Review requests checked on GitHub' : 'Provider confirmed the submission' }}</h4><p>{{ result.actor }} · {{ result.repository }} · #{{ result.number }}</p><code>{{ result.commitOid }}</code>
+          @if (result.reviewerOutcome; as outcome) {
+            @if (outcome.requested.length) {
+              <p>Now requested: @for (person of outcome.requested; track reviewerKey(person)) { <code>{{ reviewerLabel(person) }}</code> }</p>
+            }
+            @if (outcome.notConfirmed.length) {
+              <p role="alert">Not confirmed: @for (person of outcome.notConfirmed; track reviewerKey(person)) { <code>{{ reviewerLabel(person) }}</code> } Check the current reviewers on GitHub before preparing another request.</p>
+            }
+            @if (!outcome.acknowledged) {
+              <p>GitHub did not acknowledge the submission. These results describe the requested reviewers observed afterward.</p>
+            }
+          }
           @if (result.notice) { <p role="alert">{{ result.notice }}</p> }
           <p>Reload hosted records to inspect their current state.</p>
-          <button type="button" [disabled]="git.busy()" (click)="git.openExternalUrl(result.url)">Open confirmed result on GitHub</button>
+          <button type="button" [disabled]="git.busy()" (click)="git.openExternalUrl(result.url)">{{ result.reviewerOutcome ? 'Inspect reviewers on GitHub' : 'Open confirmed result on GitHub' }}</button>
         </div>
       } @else if (prepared(); as preview) {
         <div data-write-preview tabindex="-1"><h4>Review before submitting</h4>
@@ -66,6 +80,10 @@ export type HostedWriteIntent = { number: number; headOid: string } & (
               <h4>Your comment</h4>
             }
           }
+          @if (preview.plan.request.kind === 'requestReviewers') {
+            <p>Pull request #{{ preview.plan.request.number }}. GitHub may notify these recipients. GitHub does not atomically check the inspected head when requesting reviewers.</p>
+            <ul aria-label="Reviewers to request">@for (person of preview.plan.request.selection; track reviewerKey(person)) { <li>{{ reviewerLabel(person) }}</li> }</ul>
+          }
           @if (preview.plan.request.kind === 'createPull') { <p>Source branch: {{ preview.plan.request.headBranch }}</p> }
           @if (previewTitle()) { <h4>{{ previewTitle() }}</h4> }
           @if (previewBody()) { <pre>{{ previewBody() }}</pre> }
@@ -76,7 +94,34 @@ export type HostedWriteIntent = { number: number; headOid: string } & (
       } @else {
         <form method="post" aria-labelledby="hosted-write-heading" (submit)="$event.preventDefault(); prepare()">
           <fieldset [disabled]="busy() || git.busy() || uncertain()">
-            @if (intent().kind === 'reply') {
+            @if (intent().kind === 'requestReviewers') {
+              <p>Choose eligible repository collaborators or teams. Already-requested reviewers aren't offered.</p>
+              <div class="actions">
+                <button type="button" [disabled]="!!reviewerRead()" (click)="findReviewers('user', 1)">List eligible collaborators</button>
+                <button type="button" [disabled]="!!reviewerRead()" (click)="findReviewers('team', 1)">List eligible teams</button>
+              </div>
+              @if (reviewerRead()) { <p role="status">Reading eligible reviewers…</p> }
+              @if (reviewerError()) { <p role="alert">{{ reviewerError() }}</p> }
+              @if (reviewerPage(); as list) {
+                <p>{{ list.repository }} · Account: {{ list.account }}</p>
+                <ul aria-label="Eligible reviewers">
+                  @for (person of list.candidates; track reviewerKey(person)) {
+                    <li><button type="button" [attr.aria-pressed]="reviewerSelected(person)" (click)="toggleReviewer(person)">{{ reviewerLabel(person) }}</button></li>
+                  } @empty { <li>No eligible reviewers on this page.</li> }
+                </ul>
+                @if (list.nextPage; as next) {
+                  <button type="button" [disabled]="!!reviewerRead()" (click)="findReviewers(reviewerKind(), next)">More eligible reviewers</button>
+                }
+                @if (list.truncated) { <p>More reviewers may be available on GitHub.</p> }
+              }
+              @if (reviewerSelection().length) {
+                <ul aria-label="Selected reviewers">
+                  @for (person of reviewerSelection(); track reviewerKey(person)) {
+                    <li><button type="button" (click)="toggleReviewer(person)">Remove {{ reviewerLabel(person) }}</button></li>
+                  }
+                </ul>
+              }
+            } @else if (intent().kind === 'reply') {
               <p>Reply to the selected review comment. Review the current comment and submitting account before sending.</p>
             } @else if (intent().kind === 'threadState') {
               <p>Preview the current conversation and submitting account. This changes only the conversation state on GitHub.</p>
@@ -117,7 +162,7 @@ export type HostedWriteIntent = { number: number; headOid: string } & (
             @if (intent().kind === 'merge') { <label for="hosted-merge-method">Merge method<select id="hosted-merge-method" [value]="method()" (change)="method.set($any($event.target).value)"><option value="merge">Merge commit</option><option value="squash">Squash</option><option value="rebase">Rebase</option></select></label>
               @if (method() !== 'rebase') { <label for="hosted-write-title">Optional commit title<input id="hosted-write-title" [value]="title()" (input)="title.set($any($event.target).value)" /></label> }
             }
-            @if (intent().kind !== 'threadState' && (intent().kind !== 'merge' || method() !== 'rebase')) {
+            @if (intent().kind !== 'threadState' && intent().kind !== 'requestReviewers' && (intent().kind !== 'merge' || method() !== 'rebase')) {
               @if (suggestion()) {
                 <p id="hosted-suggestion-help">Enter replacement code as plain text without surrounding Markdown fences. Indentation is preserved.</p>
               }
@@ -166,6 +211,11 @@ export class HostedWritePanelComponent implements OnDestroy {
   readonly headRemote = signal(''); readonly headBranch = signal(''); readonly baseBranch = signal('');
   readonly title = signal(''); readonly body = signal(''); readonly draft = signal(true);
   readonly event = signal<HostedReviewEvent>('comment'); readonly method = signal<HostedMergeMethod>('merge');
+  readonly reviewerRead = signal<CancellableOperation | null>(null);
+  readonly reviewerPage = signal<HostedReviewerPage | null>(null);
+  readonly reviewerKind = signal<HostedReviewerKind>('user');
+  readonly reviewerError = signal('');
+  readonly reviewerSelection = signal<HostedReviewerSelection[]>([]);
   readonly selectedLine = signal<number | null>(null);
   readonly selectedEndLine = signal<number | null>(null);
   readonly lineOptions = computed(() => {
@@ -189,11 +239,12 @@ export class HostedWritePanelComponent implements OnDestroy {
   private destroyed = false;
   readonly remotes = computed(() => (this.git.repository()?.remotes ?? []).filter(remote => /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)/.test(remote.fetchUrl)));
   protected readonly context = computed(() => JSON.stringify([
-    this.intent().kind === 'reply' || this.intent().kind === 'fileComment' || this.intent().kind === 'threadState' ? this.git.activeCheckoutScope() : this.git.activeRepositoryReadScope(),
+    this.intent().kind === 'reply' || this.intent().kind === 'fileComment' || this.intent().kind === 'threadState' || this.intent().kind === 'requestReviewers' ? this.git.activeCheckoutScope() : this.git.activeRepositoryReadScope(),
     this.remote(), this.remotes().map(remote => [remote.name, remote.fetchUrl]), this.intent(),
   ]));
   readonly heading = computed(() => {
     const intent = this.intent();
+    if (intent.kind === 'requestReviewers') return `Request reviewers for pull request #${intent.number}`;
     if (intent.kind === 'reply') return `Reply to comment #${intent.commentId}`;
     if (intent.kind === 'threadState') return `${intent.resolve ? 'Resolve' : 'Reopen'} a conversation on #${intent.number}`;
     if (intent.kind === 'fileComment' && intent.suggestion) return `Suggest a change in ${intent.path}`;
@@ -212,6 +263,7 @@ export class HostedWritePanelComponent implements OnDestroy {
   });
   readonly valid = computed(() => {
     const request = this.request();
+    if (request.kind === 'requestReviewers') return !!request.expectedAccountId && !!request.selection.length && !this.reviewerRead();
     if (request.kind === 'threadState') return request.number > 0 && !!request.threadId && !!request.viewerId;
     if (Array.from(request.body).length > 65536 || ('title' in request && Array.from(request.title).length > 256)) return false;
     if (request.kind === 'createPull') return !!request.headRemote && !!request.headBranch.trim() && !!request.baseBranch.trim() && !!request.title.trim();
@@ -226,6 +278,7 @@ export class HostedWritePanelComponent implements OnDestroy {
     if (request.kind === 'createPull') return request.draft ? 'Create draft pull request' : 'Create pull request';
     if (request.kind === 'merge') return `${request.method === 'squash' ? 'Squash and merge' : request.method === 'rebase' ? 'Rebase and merge' : 'Merge pull request'} #${request.number}`;
     if (request.kind === 'reply') return `Send reply to comment #${request.commentId}`;
+    if (request.kind === 'requestReviewers') return `Request reviewed recipients on #${request.number}`;
     if (request.kind === 'threadState') return `${request.resolve ? 'Resolve' : 'Reopen'} conversation on #${request.number}`;
     if (request.kind === 'fileComment') return request.suggestion
       ? `Publish suggestion on #${request.number}` : request.line === null
@@ -234,7 +287,9 @@ export class HostedWritePanelComponent implements OnDestroy {
   });
   constructor() {
     effect(() => { this.context(); untracked(() => {
-      this.releasePreview(); this.receipt.set(null); this.error.set(''); this.uncertain.set(false);
+      this.releasePreview(); this.retireReviewerRead(); this.reviewerPage.set(null);
+      this.reviewerSelection.set([]); this.reviewerError.set('');
+      this.receipt.set(null); this.error.set(''); this.uncertain.set(false);
       if (this.operation) { this.operation.cancelled = true; void ipc.cancel_git_operation({ operationId: this.operation.id }).catch(() => undefined); }
       this.headRemote.set(this.remote()); this.headBranch.set(this.git.repository()?.status.branch ?? ''); this.baseBranch.set('');
       this.title.set(''); this.body.set(''); this.draft.set(true); this.event.set('comment'); this.method.set('merge');
@@ -245,6 +300,11 @@ export class HostedWritePanelComponent implements OnDestroy {
   private request(): HostedWriteRequest {
     const intent = this.intent();
     if (intent.kind === 'createPull') return { kind: 'createPull', headRemote: this.headRemote(), headBranch: this.headBranch(), baseBranch: this.baseBranch(), title: this.title(), body: this.body(), draft: this.draft() };
+    if (intent.kind === 'requestReviewers') return {
+      kind: 'requestReviewers', number: intent.number, expectedHeadOid: intent.headOid,
+      expectedAccountId: this.reviewerPage()?.accountId ?? '', expectedRepository: intent.repository,
+      expectedRepositoryId: this.reviewerPage()?.repositoryId ?? '', selection: this.reviewerSelection(),
+    };
     if (intent.kind === 'review') return { kind: 'review', number: intent.number, expectedHeadOid: intent.headOid, event: this.event(), body: this.body() };
     if (intent.kind === 'reply') return { kind: 'reply', number: intent.number, expectedHeadOid: intent.headOid,
       expectedAccountId: intent.accountId, commentId: intent.commentId, body: this.body() };
@@ -260,6 +320,62 @@ export class HostedWritePanelComponent implements OnDestroy {
     }
     return { kind: 'merge', number: intent.number, expectedHeadOid: intent.headOid, method: this.method(), title: this.method() === 'rebase' ? '' : this.title(), body: this.method() === 'rebase' ? '' : this.body() };
   }
+  reviewerKey(person: HostedReviewerSelection): string { return person.kind + ':' + person.id; }
+  reviewerLabel(person: HostedReviewerSelection): string { return (person.kind === 'team' ? 'Team ' : '@') + person.name; }
+  reviewerSelected(person: HostedReviewerSelection): boolean {
+    return this.reviewerSelection().some(selected => this.reviewerKey(selected) === this.reviewerKey(person));
+  }
+
+  toggleReviewer(person: HostedReviewerSelection): void {
+    if (this.busy() || this.git.busy() || this.prepared() || this.receipt() || this.uncertain()) return;
+    if (this.reviewerSelected(person)) {
+      this.reviewerSelection.update(items => items.filter(selected => this.reviewerKey(selected) !== this.reviewerKey(person)));
+    } else if (this.reviewerSelection().length >= 15) {
+      this.reviewerError.set('Select at most 15 reviewers per request.');
+      return;
+    } else if (this.reviewerPage()?.candidates.includes(person)) {
+      this.reviewerSelection.update(items => [...items, person]);
+    }
+    this.reviewerError.set('');
+  }
+
+  private retireReviewerRead(): void {
+    const operation = this.reviewerRead();
+    this.reviewerRead.set(null);
+    if (operation) void operation.cancel();
+  }
+
+  async findReviewers(kind: HostedReviewerKind, page: number): Promise<void> {
+    const intent = this.intent(), repoId = this.git.activeRepositoryId(), context = this.context();
+    if (this.destroyed || intent.kind !== 'requestReviewers' || !repoId || this.busy() || this.git.busy()
+      || this.reviewerRead() || this.prepared() || this.receipt() || this.uncertain() || this.git.browserPreview()) return;
+    const previous = this.reviewerPage();
+    if (page !== 1 && (kind !== this.reviewerKind() || page !== previous?.nextPage)) return;
+    const operation = new CancellableOperation(crypto.randomUUID());
+    this.reviewerRead.set(operation); this.reviewerError.set('');
+    const owns = () => !this.destroyed && this.context() === context && this.reviewerRead() === operation;
+    try {
+      const result = await load_hosted_reviewer_page({ repoId, remote: this.remote(), operationId: operation.id, query: {
+        number: intent.number, expectedHeadOid: intent.headOid, expectedAccountId: previous?.accountId ?? null,
+        expectedRepository: intent.repository, expectedRepositoryId: previous?.repositoryId ?? null, kind, page,
+      } });
+      if (!owns()) return;
+      if (result.number !== intent.number || result.headOid !== intent.headOid || result.repository.toLowerCase() !== intent.repository.toLowerCase()
+        || result.candidates.some(person => person.kind !== kind || person.page !== page)
+        || (previous && (previous.accountId !== result.accountId || previous.repositoryId !== result.repositoryId || previous.repository !== result.repository))) {
+        this.reviewerError.set('The reviewer page does not match the selected account or pull request. Close and reload the submission.');
+        return;
+      }
+      this.reviewerPage.set(result);
+      this.reviewerKind.set(kind);
+    } catch (error) {
+      if (owns()) this.reviewerError.set(this.git.formatError(error));
+    } finally {
+      operation.finish();
+      if (this.reviewerRead() === operation) this.reviewerRead.set(null);
+    }
+  }
+
   private releasePreview(): void {
     const preview = this.prepared(); this.prepared.set(null);
     const repoId = this.previewRepository; this.previewRepository = null;
@@ -295,6 +411,20 @@ export class HostedWritePanelComponent implements OnDestroy {
         void ipc.discard_hosted_write_plan({ repoId, token: preview.token }).catch(() => undefined);
         throw { kind: 'operationCancelled', message: 'Submission preparation cancelled.', hint: null };
       }
+      if (request.kind === 'requestReviewers') {
+        const confirmed = preview.plan.request, listing = this.reviewerPage();
+        if (!listing || preview.plan.repository !== listing.repository || preview.plan.actorId !== listing.accountId
+          || confirmed.kind !== request.kind || confirmed.number !== request.number
+          || confirmed.expectedHeadOid !== request.expectedHeadOid || confirmed.expectedAccountId !== request.expectedAccountId
+          || confirmed.expectedRepositoryId !== request.expectedRepositoryId || confirmed.expectedRepository !== request.expectedRepository
+          || confirmed.selection.length !== request.selection.length || !confirmed.selection.every((person, i) => {
+            const selected = request.selection[i];
+            return this.reviewerKey(person) === this.reviewerKey(selected) && person.name === selected.name && person.page === selected.page;
+          })) {
+          void ipc.discard_hosted_write_plan({ repoId, token: preview.token }).catch(() => undefined);
+          throw { kind: 'hostingWriteRefused', message: 'The prepared reviewer request does not match this selection.' };
+        }
+      }
       this.previewRepository = repoId; this.previewContext = key;
       this.prepared.set(preview); report('GitHub submission preview ready. Review before submitting.'); this.focus('[data-write-preview]', key);
     });
@@ -309,7 +439,10 @@ export class HostedWritePanelComponent implements OnDestroy {
         throw { kind: 'operationCancelled', message: 'Submission review retired.', hint: null };
       }
       const result = await ipc.execute_hosted_write({ repoId, token: preview.token, operationId: id });
-      report(`GitHub submission confirmed: ${result.url}`);
+      if (preview.plan.request.kind === 'requestReviewers' && !result.reviewerOutcome) {
+        throw { kind: 'hostingWriteUncertain', message: 'GitHub reviewer results could not be reconciled.' };
+      }
+      report(result.reviewerOutcome ? `Checked requested reviewers on GitHub: ${result.url}` : `GitHub submission confirmed: ${result.url}`);
       if (!this.destroyed && this.context() === key) { this.receipt.set(result); this.prepared.set(null); this.previewRepository = null; this.previewContext = null; this.submitted.emit(); this.focus('[data-write-receipt]', key); }
     });
   }
@@ -345,5 +478,5 @@ export class HostedWritePanelComponent implements OnDestroy {
     if (preview) void this.git.openExternalUrl(`https://github.com/${preview.plan.repository}/pull${this.intent().number ? '/' + this.intent().number : 's'}`);
   }
   private focus(selector: string, key: string): void { setTimeout(() => { if (!this.destroyed && this.context() === key) this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus(); }); }
-  ngOnDestroy(): void { this.destroyed = true; this.releasePreview(); if (this.operation) { this.operation.cancelled = true; void ipc.cancel_git_operation({ operationId: this.operation.id }).catch(() => undefined); } }
+  ngOnDestroy(): void { this.destroyed = true; this.retireReviewerRead(); this.releasePreview(); if (this.operation) { this.operation.cancelled = true; void ipc.cancel_git_operation({ operationId: this.operation.id }).catch(() => undefined); } }
 }

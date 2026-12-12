@@ -2732,3 +2732,14 @@ Used for configuration behavior only; no external implementation reused.
   checked that the observed standalone verification refusal occurs before
   deletion. The compatibility diagnostic is recognized, but the app
   provides its own explanation and does not reuse implementation code.
+
+## GitHub reviewer requests
+
+- [Review request endpoints](https://docs.github.com/en/rest/pulls/review-requests?apiVersion=2022-11-28):
+  adding, reading back, and validating the reviewed recipient set.
+- [Repository collaborators](https://docs.github.com/en/rest/collaborators/collaborators?apiVersion=2022-11-28)
+  and [repository teams](https://docs.github.com/en/rest/repos/repos?apiVersion=2022-11-28#list-repository-teams):
+  discoverable recipients, permissions, and pagination.
+
+Used for wire behavior and account/permission boundaries. No implementation
+code reused.

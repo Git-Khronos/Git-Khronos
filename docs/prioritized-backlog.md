@@ -963,6 +963,8 @@ Reviewer metadata is a distinct gap from creating a description or drafting a PR
 
 **Evidence:** [git-feature-parity.md · H04](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L423) · **Dependencies:** None.
 
+**Verified:** The reviewed GitHub submission uses eligible users and teams scoped to the current account and repository, then reconciles the exact requested set without retrying. Packaged tests against an owned provider cover partial and denied requests, both without changing local Git state. See [Linux acceptance](linux-acceptance.md#github-reviewer-requests).
+
 ### GK-B077
 
 **Show the exact commit list for a GitHub pull-request revision** · Enhancement · P2 · score 19 (impact 3, frequency 3, evidence 3, unblock 1; effort 2/3)
