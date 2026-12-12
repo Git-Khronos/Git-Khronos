@@ -1,12 +1,13 @@
+import { connect_gitlab_note_account, prepare_gitlab_note, discard_gitlab_note, submit_gitlab_note, load_gitlab_merge_requests, load_gitlab_merge_request_details } from '@git-khronos/contracts/deferred-hosting';
 import { afterNextRender, afterRenderEffect, ChangeDetectionStrategy, Component, computed, ElementRef, inject, input, output, signal, viewChild, type OnDestroy } from '@angular/core';
-import { ipc, type AppError, type GitLabAccount, type GitLabConnection, type GitLabMergeRequestDetails, type GitLabMergeRequestPage, type GitLabProject, type GitLabProjectPage, type GitLabProjectQuery, type GitLabProjectScope } from '@git-khronos/contracts';
+import { ipc, type AppError, type GitLabAccount, type GitLabNotePreview, type GitLabConnection, type GitLabMergeRequestDetails, type GitLabMergeRequestPage, type GitLabProject, type GitLabProjectPage, type GitLabProjectQuery, type GitLabProjectScope } from '@git-khronos/contracts';
 import { GitKhronosService } from './git-khronos.service';
 import { GitLabForkRecordsComponent } from './gitlab-fork-records.component';
 import { GitLabForksComponent } from './gitlab-forks.component';
 import { GitLabCloneComponent } from './gitlab-clone.component';
 import { HostedCatalogueCloneBatchComponent } from './hosted-catalogue-clone-batch.component';
 
-type Operation = { id: string; generation: number; kind: 'connecting' | 'reading' | 'merge-reading'; cancelled: boolean };
+type Operation = { id: string; generation: number; kind: 'connecting' | 'reading' | 'merge-reading' | 'note-review' | 'note-submit'; cancelled: boolean };
 type Busy = Operation['kind'] | 'listing' | 'disconnecting' | null;
 type Filters = Pick<GitLabProjectQuery, 'scope' | 'search' | 'includeArchived'>;
 
@@ -48,6 +49,10 @@ export class GitLabProjectsComponent implements OnDestroy {
   readonly origin = signal('https://gitlab.com');
   readonly token = signal('');
   readonly showToken = signal(false);
+  readonly commentsEnabled = signal(false);
+  readonly comment = signal('');
+  readonly commentPreview = signal<GitLabNotePreview | null>(null);
+  readonly commentFinished = signal(false);
   readonly forkCreationEnabled = signal(false);
   readonly connections = signal<GitLabConnection[]>([]);
   readonly connectionsStale = signal(false);
@@ -153,12 +158,13 @@ export class GitLabProjectsComponent implements OnDestroy {
   }
   async connect(): Promise<void> {
     if (!this.canConnect() || this.closing || this.destroyed) return;
-    const origin = this.origin(), token = this.token(), forkCreation = this.forkCreationEnabled(), existing = new Set(this.connections().map(item => item.connectionId));
+    const origin = this.origin(), token = this.token(), forkCreation = this.forkCreationEnabled(), comments = this.commentsEnabled(), existing = new Set(this.connections().map(item => item.connectionId));
+    if (forkCreation && comments) return;
     const operation = this.begin('connecting');
     this.token.set(''); this.showToken.set(false);
     try {
       const request = { origin, token, operationId: operation.id };
-      const connection = forkCreation ? await ipc.connect_gitlab_fork_account({ request }) : await ipc.connect_gitlab_account({ request });
+      const connection = comments ? await connect_gitlab_note_account({ request }) : forkCreation ? await ipc.connect_gitlab_fork_account({ request }) : await ipc.connect_gitlab_account({ request });
       if (!/^[a-f0-9]{32}$/.test(connection.connectionId) || existing.has(connection.connectionId)) {
         if (this.accepted(operation)) this.error.set('A new GitLab connection was not confirmed. Refresh active connections before retrying.');
         return;
@@ -169,7 +175,7 @@ export class GitLabProjectsComponent implements OnDestroy {
         if (this.accepted(operation)) this.error.set('The returned connection did not match the selected instance. Connect again.');
         return;
       }
-      if (connection.canCreateFork !== forkCreation) {
+      if (connection.canCreateFork !== forkCreation || !!connection.canComment !== comments) {
         await this.retireLate(connection.connectionId);
         if (this.accepted(operation)) this.error.set('The connection capability did not match this request. Connect again.');
         return;
@@ -226,6 +232,7 @@ export class GitLabProjectsComponent implements OnDestroy {
     const target = this.mergeTarget();
     if (!target || this.busy() || this.selectedId() !== target.connection.connectionId) return;
     if (iid !== undefined && !this.mergePage()?.entries.some(entry => entry.iid === iid)) return;
+    this.resetNote();
     const operation = this.begin('merge-reading');
     this.mergeDetails.set(null);
     const scope = {
@@ -238,12 +245,12 @@ export class GitLabProjectsComponent implements OnDestroy {
       && result.project.id === scope.project.id && result.project.fullPath === scope.project.fullPath;
     try {
       if (iid !== undefined) {
-        const details = await ipc.load_gitlab_merge_request_details({ scope, iid });
+        const details = await load_gitlab_merge_request_details({ scope, iid });
         if (!accepted()) return;
         if (matches(details) && details.entry.iid === iid) this.mergeDetails.set(details);
         else this.error.set('The returned GitLab merge request does not match the selected project and request.');
       } else {
-        const result = await ipc.load_gitlab_merge_requests({ scope, page });
+        const result = await load_gitlab_merge_requests({ scope, page });
         if (!accepted()) return;
         if (matches(result) && result.page === page) this.mergePage.set(result);
         else this.error.set('The returned GitLab page does not match the selected account and project.');
@@ -252,7 +259,60 @@ export class GitLabProjectsComponent implements OnDestroy {
       if (accepted()) this.error.set(this.message(reason, 'GitLab merge requests could not be read.'));
     } finally { this.finish(operation); }
   }
+  private discardNote(connectionId: string, token: string): void {
+    void discard_gitlab_note({ connectionId, token }).catch(() => undefined);
+  }
+  editNote(): void {
+    const preview = this.commentPreview(), target = this.mergeTarget();
+    if (preview && target) this.discardNote(target.connection.connectionId, preview.token);
+    this.commentPreview.set(null);
+  }
+  private resetNote(): void {
+    this.editNote(); this.comment.set(''); this.commentFinished.set(false);
+  }
+  async prepareNote(): Promise<void> {
+    const target = this.mergeTarget(), details = this.mergeDetails(), body = this.comment();
+    if (!target?.connection.canComment || !details?.globalId || this.busy() || this.closing || this.commentFinished()
+      || this.commentPreview() || !body.trim() || this.selectedId() !== target.connection.connectionId) return;
+    const operation = this.begin('note-review');
+    const scope = { connectionId: target.connection.connectionId, expectedAccount: target.connection.account,
+      project: { id: target.project.id, fullPath: target.project.fullPath }, operationId: operation.id };
+    try {
+      const preview = await prepare_gitlab_note({ scope, iid: details.entry.iid, globalId: details.globalId, body });
+      if (!this.accepted(operation) || this.mergeDetails() !== details || this.mergeTarget() !== target
+        || !sameAccount(preview.details.account, scope.expectedAccount) || preview.details.project.id !== scope.project.id
+        || preview.details.project.fullPath !== scope.project.fullPath || preview.details.entry.iid !== details.entry.iid
+        || preview.details.globalId !== details.globalId || preview.body !== body || this.comment() !== body) {
+        this.discardNote(scope.connectionId, preview.token);
+        if (this.accepted(operation)) this.error.set('Comment target changed. Inspect the merge request again.');
+        return;
+      }
+      this.commentPreview.set(preview);
+    } catch (reason) {
+      if (this.accepted(operation)) this.error.set(this.message(reason, 'The comment could not be reviewed.'));
+    } finally { this.finish(operation); }
+  }
+  async submitNote(): Promise<void> {
+    const target = this.mergeTarget(), preview = this.commentPreview();
+    if (!preview || !target?.connection.canComment || this.busy() || this.closing || this.commentFinished()
+      || this.selectedId() !== target.connection.connectionId || preview.details.globalId !== this.mergeDetails()?.globalId) return;
+    const operation = this.begin('note-submit');
+    this.commentPreview.set(null);
+    this.commentFinished.set(true);
+    try {
+      const id = await submit_gitlab_note({ connectionId: target.connection.connectionId, token: preview.token, operationId: operation.id });
+      if (!/^[1-9][0-9]*$/.test(id)) throw new Error();
+      const message = 'GitLab confirmed comment #' + id + ' on ' + target.project.fullPath + ' !' + preview.details.entry.iid + '.';
+      if (this.accepted(operation)) this.notice.set(message);
+    } catch (reason) {
+      const message = 'Submission not confirmed. Check ' + target.project.fullPath + ' !' + preview.details.entry.iid + ' on GitLab before preparing another comment. Nothing was retried.';
+      if (this.accepted(operation)) this.error.set(message);
+      else this.git.error.update(previous => previous || message);
+    } finally { this.finish(operation); }
+  }
   closeMergeRequests(): void {
+    if (this.busy() === 'note-submit' || this.busy() === 'note-review') return;
+    this.resetNote();
     if (this.operation?.kind === 'merge-reading') void this.cancel();
     this.mergeTarget.set(null); this.mergeDetails.set(null); this.mergePage.set(null);
     this.error.set(''); this.notice.set('');
@@ -317,6 +377,7 @@ export class GitLabProjectsComponent implements OnDestroy {
   dismiss(): void {
     if (this.closing) return;
     this.cloneBrowser()?.dismiss(); this.forkBrowser()?.dismiss(); this.recordsBrowser()?.dismiss(); this.batch()?.clear();
+    this.resetNote();
     this.closing = true; this.generation++; this.token.set(''); this.showToken.set(false);
     const operation = this.operation;
     if (operation) { operation.cancelled = true; void ipc.cancel_git_operation({ operationId: operation.id }).catch(() => undefined); }

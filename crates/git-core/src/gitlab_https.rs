@@ -402,6 +402,9 @@ impl GitLabReadTransport for GitLabHttpsTransport {
 #[path = "gitlab_https_tests.rs"]
 mod tests;
 
+#[path = "gitlab_note.rs"]
+pub mod note;
+
 #[path = "gitlab_fork_https.rs"]
 mod fork;
 pub use fork::GitLabForkHttpsTransport;

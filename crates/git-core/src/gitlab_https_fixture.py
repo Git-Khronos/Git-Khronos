@@ -30,6 +30,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_POST(self):
+        if self.path == '/api/v4/projects/101/merge_requests/7/notes' and (root / 'note-mode').is_file():
+            length = int(self.headers.get('Content-Length', '0'))
+            if not 0 < length < 8192 or self.server is other:
+                self.send_error(400)
+                return
+            body = json.loads(self.rfile.read(length))
+            matched = self.headers.get('PRIVATE-TOKEN') == 'owned-api-fixture-token'
+            with (root / 'requests.jsonl').open('a') as stream:
+                stream.write(json.dumps(dict(path=self.path, method='POST', destination=False,
+                                             credentialMatched=matched, payload=body)) + '\n')
+            if not matched or set(body) != {'body'}:
+                self.send_error(400)
+                return
+            mode = (root / 'note-mode').read_text()
+            note = dict(body=body['body'], id=123 if mode == 'ack' else 124, author=dict(id=41),
+                        noteable_type='MergeRequest', noteable_id=77, noteable_iid=7,
+                        project_id=101, system=False)
+            with (root / 'notes.jsonl').open('a') as stream:
+                stream.write(json.dumps(note) + '\n')
+            if mode == 'lost':
+                self.close_connection = True
+                return
+            reply = json.dumps(note).encode()
+            self.send_response(201)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(reply)))
+            self.end_headers()
+            self.wfile.write(reply)
+            return
         if self.path == '/api/v4/projects/101/fork':
             self.fork_create()
             return

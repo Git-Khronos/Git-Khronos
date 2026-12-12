@@ -66,6 +66,17 @@ def qualify_merge_requests(driver, fixtures, repository, report):
       return details?.textContent.includes({json.dumps(desc)}) && !details.querySelector('strong');""")
     exact_read(detail, start)
 
+    assert not driver.script("return !!document.querySelector('#gitlab-comment')")
+    try:
+        driver.invoke('prepare_gitlab_note', scope={
+            'connectionId': connection['connectionId'], 'expectedAccount': connection['account'],
+            'project': {'id': '101', 'fullPath': project}, 'operationId': str(uuid4()),
+        }, iid='7', globalId='77', body='Not authorized')
+    except RuntimeError as err:
+        assert json.loads(str(err))['kind'] == 'gitlabNoteRefused'
+    else:
+        raise AssertionError('The read-only connection granted write permission')
+    exact_read(detail, start)
     (gate / 'read-status.json').write_text(json.dumps({detail: 403}))
     start = len(requests())
     button('Inspect merge request !7')
@@ -149,3 +160,65 @@ def qualify_merge_requests(driver, fixtures, repository, report):
     assert checkout_footprint(fixtures, repository) == before
     report['gitlabMergeRequestReads'] = requests()
     report['scenarios'].append('native-gitlab-merge-request-reads-stay-bound-to-project-and-verified-account')
+
+    # The earlier read-only session was retired; enable comments separately.
+    (gate / 'fork-resources.json').write_text(json.dumps({
+        page1: [row(7)], detail: {**row(7), 'id': 77, 'description': desc},
+    }))
+    driver.script("document.querySelector('#gitlab-comments').click()")
+    fill('#gitlab-token', token)
+    button('Connect to GitLab')
+    driver.wait("return !!document.querySelector('#gitlab-account')?.value")
+    writer = driver.invoke('gitlab_connections')[0]
+    assert writer['canComment'] and not writer['canCreateFork']
+    # A different MR at the same project-local IID must retire the native
+    # preview without posting, even if the original MR is then restored.
+    scope = {'connectionId': writer['connectionId'], 'expectedAccount': writer['account'],
+             'project': {'id': '101', 'fullPath': project}, 'operationId': str(uuid4())}
+    preview = driver.invoke('prepare_gitlab_note', scope=scope, iid='7', globalId='77', body='Not sent')
+    resources = gate / 'fork-resources.json'
+    original = resources.read_bytes()
+    changed = json.loads(original)
+    changed[detail]['id'] = 78
+    resources.write_text(json.dumps(changed))
+    for attempt in range(2):
+        start = len(requests())
+        try:
+            driver.invoke('submit_gitlab_note', connectionId=writer['connectionId'],
+                          token=preview['token'], operationId=str(uuid4()))
+        except RuntimeError as err:
+            assert json.loads(str(err))['kind'] == 'gitlabNoteRefused', err
+        else:
+            raise AssertionError('Changed or consumed comment target accepted')
+        if not attempt:
+            exact_read(detail, start)
+            resources.write_bytes(original)
+        else:
+            assert len(requests()) == start
+    report['scenarios'].append('gitlab-note-changed-target-consumes-review-without-write')
+    button('Load GitLab projects')
+    button('Browse merge requests for ' + project)
+    for index, mode in enumerate(('ack', 'lost')):
+        (gate / 'note-mode').write_text(mode)
+        button('Inspect merge request !7')
+        driver.wait("return !!document.querySelector('#gitlab-comment')")
+        body = 'Owned note <em>literal</em> ' + mode
+        fill('#gitlab-comment', body)
+        start = len(requests())
+        button('Review comment')
+        driver.wait("""const review = document.querySelector('[aria-label="Review GitLab comment"]');
+          return review?.textContent.includes('owned-reader') && review.textContent.includes('team/subgroup/owned-project !7')
+            && review.textContent.includes('Owned note <em>literal</em>') && !review.querySelector('em')""")
+        exact_read(detail, start)
+        button('Post reviewed comment')
+        expected = 'confirmed comment #123' if mode == 'ack' else 'Submission not confirmed'
+        driver.wait(f"""return document.querySelector('gk-gitlab-projects')?.textContent.includes('{expected}')""")
+        assert not driver.script("""return !!document.querySelector('[aria-label="Review GitLab comment"],#gitlab-comment')""")
+        posts = [r for r in requests() if r['method'] == 'POST']
+        assert len(posts) == index + 1 and posts[-1]['path'] == detail + '/notes'
+        assert posts[-1]['credentialMatched'] and posts[-1]['payload'] == {'body': body}
+        assert len((gate / 'notes.jsonl').read_text().splitlines()) == index + 1
+        report['scenarios'].append('reviewed-gitlab-note-one-post-' + mode)
+    button('Disconnect owned-reader')
+    driver.wait("return document.querySelector('#gitlab-account')?.value === ''")
+    assert checkout_footprint(fixtures, repository) == before

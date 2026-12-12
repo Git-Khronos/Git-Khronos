@@ -20,7 +20,7 @@ pub struct GitLabMergeRequestProject {
     pub full_path: String,
 }
 
-#[derive(Clone, Debug, Serialize, specta::Type)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct GitLabMergeRequestSummary {
     pub iid: String,
@@ -31,7 +31,7 @@ pub struct GitLabMergeRequestSummary {
     pub target_branch: String,
 }
 
-#[derive(Clone, Debug, Serialize, specta::Type)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct GitLabMergeRequestPage {
     pub account: GitLabAccount,
@@ -43,9 +43,11 @@ pub struct GitLabMergeRequestPage {
     pub page_limit_reached: bool,
 }
 
-#[derive(Clone, Debug, Serialize, specta::Type)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct GitLabMergeRequestDetails {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub global_id: Option<String>,
     pub account: GitLabAccount,
     pub project: GitLabProject,
     pub entry: GitLabMergeRequestSummary,
@@ -252,6 +254,7 @@ pub fn load_gitlab_merge_request_details_with(
     };
     let account = account(transport, instance, expected, cancellation)?;
     Ok(GitLabMergeRequestDetails {
+        global_id: hosted_repositories::id(&data["id"]).ok(),
         account,
         project,
         entry,

@@ -200,3 +200,52 @@ fn detail_returns_only_bounded_plain_text_and_preserves_a_provider_refusal() {
         "gitlabForbidden"
     );
 }
+
+#[test]
+fn notes_bind_exact_comment_author_and_merge_request_and_reject_quick_actions() {
+    use crate::gitlab_note::{confirmation, validate_note};
+    let mut mr = row(7);
+    mr["id"] = json!(99);
+    let mut fixture = Fixture::new(vec![
+        ("user", user()),
+        ("projects/9007199254740993", project_data()),
+        ("projects/9007199254740993/merge_requests/7", mr),
+        ("user", user()),
+    ]);
+    let details = inspect(&mut fixture, "7").unwrap();
+    let body = "Owned note\n第二行";
+    validate_note(&details, body).unwrap();
+    for invalid in [
+        "",
+        "  ",
+        "text\n  /close",
+        "/merge",
+        "one\r/two",
+        "a\0b",
+        &"x".repeat(65537),
+    ] {
+        assert!(validate_note(&details, invalid).is_err());
+    }
+    let note = json!({"id":9007199254740995_u64,"noteable_type":"MergeRequest","noteable_id":99,"noteable_iid":7,"project_id":9007199254740993_u64,"system":false,"author":{"id":77},"body":body});
+    assert_eq!(
+        confirmation(&note, &details, body).unwrap(),
+        "9007199254740995"
+    );
+    for pointer in [
+        "/noteable_type",
+        "/noteable_id",
+        "/noteable_iid",
+        "/project_id",
+        "/body",
+        "/author/id",
+        "/system",
+        "/id",
+    ] {
+        let mut changed = note.clone();
+        *changed.pointer_mut(pointer).unwrap() = Value::Null;
+        assert_eq!(
+            confirmation(&changed, &details, body).unwrap_err().kind,
+            "gitlabNoteUncertain"
+        );
+    }
+}

@@ -6750,6 +6750,16 @@ diagnostics, and a disconnected account could no longer read.
 The fixture recorded 19 GETs, all on the verified origin, and the owned
 checkout did not change. No live GitLab instance was used.
 
+### Reviewed GitLab comments
+
+The `gitlab-merge-requests` suite also checks the separate write connection
+against an owned loopback HTTPS fixture. Ordinary read access must not permit
+review or submission. Replacing the MR behind a project-local IID must consume
+the old preview without a POST. Verify literal text, actor and target before
+confirming. After both a successful response and a lost acknowledgment the
+fixture must record exactly one POST per explicit submission. An uncertain
+submission must not expose a reusable preview. No live provider is involved.
+
 ## Installed Orca daily-driver journey
 
 For [#12](https://github.com/Git-Khronos/Git-Khronos/issues/12), the exact

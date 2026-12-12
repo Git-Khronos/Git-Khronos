@@ -10,9 +10,15 @@ function __bindOptionalCommand__<Args extends Record<string, unknown>, R>(comman
   return (args: Args | Record<string, never> = {}) => TAURI_INVOKE<R>(command, args);
 }
 
+export const connect_gitlab_note_account: DeferredHostingCommandMap["connect_gitlab_note_account"] = /* @__PURE__ */ __bindCommand__("connect_gitlab_note_account");
+export const prepare_gitlab_note: DeferredHostingCommandMap["prepare_gitlab_note"] = /* @__PURE__ */ __bindCommand__("prepare_gitlab_note");
+export const discard_gitlab_note: DeferredHostingCommandMap["discard_gitlab_note"] = /* @__PURE__ */ __bindCommand__("discard_gitlab_note");
+export const submit_gitlab_note: DeferredHostingCommandMap["submit_gitlab_note"] = /* @__PURE__ */ __bindCommand__("submit_gitlab_note");
+export const load_gitlab_merge_requests: DeferredHostingCommandMap["load_gitlab_merge_requests"] = /* @__PURE__ */ __bindCommand__("load_gitlab_merge_requests");
 export const workspace_gitlab_reviews: DeferredHostingCommandMap["workspace_gitlab_reviews"] = /* @__PURE__ */ __bindCommand__("workspace_gitlab_reviews");
 export const workspace_github_review_account: DeferredHostingCommandMap["workspace_github_review_account"] = /* @__PURE__ */ __bindCommand__("workspace_github_review_account");
 export const workspace_github_reviews: DeferredHostingCommandMap["workspace_github_reviews"] = /* @__PURE__ */ __bindCommand__("workspace_github_reviews");
+export const load_gitlab_merge_request_details: DeferredHostingCommandMap["load_gitlab_merge_request_details"] = /* @__PURE__ */ __bindCommand__("load_gitlab_merge_request_details");
 export const load_hosted_reviewer_page: DeferredHostingCommandMap["load_hosted_reviewer_page"] = /* @__PURE__ */ __bindCommand__("load_hosted_reviewer_page");
 export const load_hosted_pull_commits: DeferredHostingCommandMap["load_hosted_pull_commits"] = /* @__PURE__ */ __bindCommand__("load_hosted_pull_commits");
 export const load_ci_job_log: DeferredHostingCommandMap["load_ci_job_log"] = /* @__PURE__ */ __bindCommand__("load_ci_job_log");

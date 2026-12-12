@@ -7,6 +7,12 @@ import ts from 'typescript';
 // Hosting workflows opened by the user need not put command wrappers in
 // the common startup module. The Rust registry still defines every wire type.
 const deferredHosting = new Set([
+  'connect_gitlab_note_account',
+  'prepare_gitlab_note',
+  'discard_gitlab_note',
+  'submit_gitlab_note',
+  'load_gitlab_merge_requests',
+  'load_gitlab_merge_request_details',
   'discard_gitlab_fork_remote',
   'execute_gitlab_fork_remote',
   'load_ci_job_log',

@@ -56,10 +56,10 @@ test.beforeEach(async ({ page }) => {
         if (!repository) throw Error('Unexpected repository in owned recap read');
         result = { staged: null, unstaged: { additions: 0, deletions: 0, uncountedFiles: repository.status.unstaged + repository.status.untracked, partial: true } };
       } else if (command === 'gitlab_connections') result = fixture.connections;
-      else if (command === 'connect_gitlab_account' || command === 'connect_gitlab_fork_account') {
+      else if (command === 'connect_gitlab_account' || command === 'connect_gitlab_fork_account' || command === 'connect_gitlab_note_account') {
         result = { connectionId: (++fixture.next).toString(16).padStart(32, '0'),
           account: { origin: new URL(args.request.origin).origin, id: '9007199254740993', login: 'owned-reader' },
-          canCreateFork: command === 'connect_gitlab_fork_account' && !fixture.wrongCapability, expiresAtMillis: String(Date.now() + 30 * 60 * 1000) };
+          canComment: command === 'connect_gitlab_note_account', canCreateFork: command === 'connect_gitlab_fork_account' && !fixture.wrongCapability, expiresAtMillis: String(Date.now() + 30 * 60 * 1000) };
         fixture.connections.push(structuredClone(result));
       } else if (command === 'load_gitlab_projects') {
         const selected = fixture.connections.find(connection => connection.connectionId === args.request.connectionId);
@@ -70,7 +70,7 @@ test.beforeEach(async ({ page }) => {
             url: selected.account.origin + '/team/subgroup/owned', description: 'Owned <img src="https://unrequested.invalid/image.png"> metadata',
             defaultBranch: 'main', visibility: 'private', archived: false }] : [],
           mayHaveMore: query.page === 1, nextPage: query.page === 1 ? 2 : null, warnings: [] };
-      } else if (command === 'load_gitlab_merge_requests' || command === 'load_gitlab_merge_request_details') {
+      } else if (command === 'load_gitlab_merge_requests' || command === 'load_gitlab_merge_request_details' || command === 'prepare_gitlab_note') {
         const scope = args.scope;
         const connection = fixture.connections.find(candidate => candidate.connectionId === scope.connectionId);
         if (!connection) throw { kind: 'gitlabConnectionExpired', message: 'Owned connection is unavailable.' };
@@ -79,7 +79,12 @@ test.beforeEach(async ({ page }) => {
         const entry = { iid: '7', title: 'Owned readable merge request', state: 'opened', draft: true, sourceBranch: 'topic', targetBranch: 'main' };
         result = command === 'load_gitlab_merge_requests'
           ? { account: connection.account, project, page: args.page, entries: args.page === 1 ? [entry] : [], nextPage: args.page === 1 ? 2 : null, pageLimitReached: false }
-          : { account: connection.account, project, entry, description: 'Literal <img alt="owned inert marker">', descriptionTruncated: false };
+          : { globalId: '77', account: connection.account, project, entry, description: 'Literal <img alt="owned inert marker">', descriptionTruncated: false };
+        if (command === 'prepare_gitlab_note') result = { token: 'owned-preview', details: result, body: args.body };
+      } else if (command === 'submit_gitlab_note') {
+        result = '123';
+      } else if (command === 'discard_gitlab_note') {
+        result = null;
       } else if (command === 'disconnect_gitlab_account') {
         const found = fixture.connections.some(connection => connection.connectionId === args.connectionId);
         fixture.connections = fixture.connections.filter(connection => connection.connectionId !== args.connectionId);
@@ -412,6 +417,7 @@ test('merge requests page and inspect only the selected account and project', as
   await expect(details).toContainText('Literal <img alt="owned inert marker">');
   await expect(details.locator('img')).toHaveCount(0);
   await expect(details).toContainText('opened · Draft');
+  await expect(details.locator('#gitlab-comment')).toHaveCount(0);
   const scope = { connectionId: FIRST, expectedAccount: { origin: 'https://gitlab.example.test', id: '9007199254740993' },
     project: { id: '9007199254740995', fullPath: 'team/subgroup/owned' } };
   expect((await calls(page, 'load_gitlab_merge_request_details'))[0].args).toMatchObject({ scope, iid: '7' });
@@ -436,4 +442,40 @@ test('merge request access errors remain visible and disconnect retires a late d
   await page.evaluate(() => (window as any).__gitlab.release());
   await expect(panel.getByRole('region', { name: 'Merge request details' })).toHaveCount(0);
   await expect(panel.getByRole('list', { name: 'GitLab merge requests' })).toHaveCount(0);
+});
+
+test('merge request comment requires separate consent and retires an uncertain preview', async ({ page }) => {
+  const panel = await open(page);
+  const allow = panel.locator('#gitlab-comments');
+  await expect(allow).not.toBeChecked();
+  await allow.check();
+  await expect(panel.locator('#gitlab-fork-requests')).toBeDisabled();
+  await panel.getByLabel('HTTPS instance', { exact: true }).fill('https://gitlab.example.test');
+  await panel.getByLabel('Personal access token', { exact: true }).fill(TOKEN);
+  await panel.getByRole('button', { name: 'Connect to GitLab', exact: true }).click();
+  await panel.getByRole('button', { name: 'Load GitLab projects', exact: true }).click();
+  await panel.getByRole('button', { name: 'Browse merge requests for team/subgroup/owned' }).click();
+  await panel.getByRole('button', { name: 'Inspect merge request !7' }).click();
+  const body = 'Literal <b>comment</b>\nSecond line';
+  await panel.locator('#gitlab-comment').fill(body);
+  const prepare = panel.getByRole('button', { name: 'Review comment', exact: true });
+  await prepare.click();
+  const preview = panel.getByRole('region', { name: 'Review GitLab comment' });
+  await expect(preview).toContainText('owned-reader');
+  await expect(preview).toContainText('team/subgroup/owned !7');
+  await expect(preview.locator('pre')).toHaveText(body);
+  await expect(preview.locator('b')).toHaveCount(0);
+  expect(await calls(page, 'submit_gitlab_note')).toHaveLength(0);
+  await preview.getByRole('button', { name: 'Edit comment' }).click();
+  await expect(panel.locator('#gitlab-comment')).toHaveValue(body);
+  expect(await calls(page, 'discard_gitlab_note')).toHaveLength(1);
+  await prepare.click();
+  await page.evaluate(() => { (window as any).__gitlab.fail = 'submit_gitlab_note'; });
+  await preview.getByRole('button', { name: 'Post reviewed comment' }).click();
+  await expect(panel).toContainText('Nothing was retried');
+  await expect(preview).toHaveCount(0);
+  await expect(prepare).toHaveCount(0);
+  const submissions = await calls(page, 'submit_gitlab_note');
+  expect(submissions).toHaveLength(1);
+  expect(submissions[0].args).toEqual({ connectionId: FIRST, token: 'owned-preview', operationId: expect.any(String) });
 });

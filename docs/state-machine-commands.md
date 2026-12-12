@@ -15,7 +15,7 @@ tests, run `node tools/state-machine-index.mjs --command open_repository`.
 | `F38`, `N09` | `open_working_file_editor`, `save_working_file_editor`, `stage_saved_working_file_editor`, `close_working_file_editor` |
 | `F39`, `N09` | `snapshot_editor_draft` |
 | `F40`, `N09` | `inspect_editor_drafts`, `load_editor_draft_entry`, `review_editor_draft`, `discard_editor_draft`, `discard_editor_draft_entry` |
-| `F33` | `inspect_gitlab_project`, `connect_gitlab_account`, `gitlab_connections`, `load_gitlab_projects`, `disconnect_gitlab_account` |
+| `F33` | `inspect_gitlab_project`, `connect_gitlab_account`, `connect_gitlab_note_account`, `load_gitlab_merge_requests`, `load_gitlab_merge_request_details`, `prepare_gitlab_note`, `submit_gitlab_note`, `discard_gitlab_note`, `gitlab_connections`, `load_gitlab_projects`, `disconnect_gitlab_account` |
 | `F34` | `prepare_gitlab_clone`, `execute_gitlab_clone`, `discard_gitlab_clone_plan` |
 | `F35`, `N08` | `load_gitlab_namespaces`, `inspect_gitlab_namespace`, `load_gitlab_forks`, `inspect_gitlab_fork`, `connect_gitlab_fork_account`, `prepare_gitlab_fork`, `discard_gitlab_fork`, `execute_gitlab_fork`, `list_gitlab_fork_records`, `reconcile_gitlab_fork_record`, `retire_gitlab_fork_record` |
 | `F43` | `validate_tool_profile` |

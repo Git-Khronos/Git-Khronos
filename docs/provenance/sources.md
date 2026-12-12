@@ -2785,3 +2785,11 @@ inform the difference between confirmed membership and a suggested chain.
 [GitLab merge request dependencies](https://docs.gitlab.com/api/merge_requests/#retrieve-merge-request-dependencies)
 define blocker direction and visibility gaps. The offline prototype uses
 original fixtures and matching logic; no provider code or sample data copied.
+
+## GitLab merge request notes
+
+The [GitLab Notes API](https://docs.gitlab.com/api/notes/#create-a-merge-request-note)
+defines the top-level comment endpoint, note identity and body parameter.
+The write flow rejects slash commands and treats non-note results as
+unconfirmed. Independent implementation and owned HTTPS fixtures; no
+upstream code copied.

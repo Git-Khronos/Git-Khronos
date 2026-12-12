@@ -1169,7 +1169,7 @@ Closing or merging never deletes a branch. [Separate source cleanup](linux-accep
 
 **Send a reviewed GitLab merge-request comment** · Enhancement · P3 · score 17 (impact 3, frequency 2, evidence 3, unblock 1; effort 2/3)
 
-GitHub inline/review writes do not establish equivalent GitLab provider behavior.
+GitLab comments require a separate opt-in connection and an explicit, one-use review. See [owned HTTPS coverage](linux-acceptance.md#reviewed-gitlab-comments).
 
 **Acceptance:** Review body, MR target and account before dispatch; verify successful and uncertain outcomes in an owned provider fixture without duplicate comments.
 

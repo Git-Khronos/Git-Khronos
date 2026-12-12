@@ -160,6 +160,7 @@ pub use gitlab_forks::{
 mod gitlab_fork_reconcile;
 mod gitlab_fork_remote;
 mod gitlab_https;
+pub use gitlab_https::note as gitlab_note;
 mod gitlab_project_locator;
 pub use gitlab_fork_reconcile::reconcile_gitlab_fork_with;
 pub use gitlab_fork_remote::{

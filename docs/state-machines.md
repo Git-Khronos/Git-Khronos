@@ -2476,6 +2476,23 @@ publish. A provider refusal is not an empty page. Merge-request titles and
 descriptions are displayed as text and do not authorize any Git or provider
 mutation.
 
+### GitLab merge-request comments (F33)
+
+A connection explicitly opened for comments has a separate note writer,
+not a fork writer. Neither the default read connection nor a fork connection
+can issue note previews. The native session owns at most one pending comment,
+valid for ten minutes or until the session expires. Editing, navigating away
+or closing retires the renderer preview; a late discard cannot clear a newer
+token. The preview shows the verified account, project, MR and literal body.
+Slash commands are refused because comments must not perform other actions.
+
+Confirmation consumes the matching token before reading the account, project
+and MR again under the connection lease. A changed global MR ID, local IID,
+account or reviewed detail prevents sending. GitLab does not condition this
+general comment on a head SHA. Send only the reviewed body once. Require
+a 201 and a matching author, target, body and note ID; an ambiguous response
+requires inspection, not a retry. Comments do not authorize Git transport.
+
 ### GitLab fork destination, review and submission (F35/N08)
 
 `gitlab-fork-create.component.ts` distinguishes the namespace query in the
@@ -2914,7 +2931,7 @@ under review to disambiguate. Test-only modules are evidence, not owners.
 | `F30` | `hosted_repository_commands` | `hosted_repositories`, `hosted_clone` |
 | `F31`, `N07` | `fork_commands` | `hosted_forks`, `hosted_fork_request` |
 | `F32` | `fork_remote_commands` | `hosted_fork_remote` |
-| `F33`, `N12` | `gitlab_commands` | `gitlab_projects`, `gitlab_project_locator`, `gitlab_https` |
+| `F33`, `N12` | `gitlab_commands`, `gitlab_note_commands` | `gitlab_projects`, `gitlab_project_locator`, `gitlab_https`, `gitlab_merge_requests`, `gitlab_note` |
 | `F34` | `gitlab_clone_commands` | `gitlab_clone` |
 | `F35`, `N08` | `gitlab_fork_commands`, `gitlab_fork_recovery`, `gitlab_fork_reviews`, `gitlab_fork_submission` | `gitlab_forks`, `gitlab_fork_dispatch`, `gitlab_fork_https`, `gitlab_fork_journal`, `gitlab_fork_journal_io`, `gitlab_fork_plan`, `gitlab_fork_reconcile`, `gitlab_fork_record` |
 

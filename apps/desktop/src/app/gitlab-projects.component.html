@@ -1,10 +1,13 @@
 <section aria-label="GitLab project catalogue" [attr.aria-busy]="busy() ? true : null" (keydown)="handleEnter($event)">
   @if (mergeTarget(); as target) {
     <h3 #mergeHeading tabindex="-1">Merge requests for {{ target.project.fullPath }}</h3>
-    <p>{{ target.connection.account.login }} · {{ target.connection.account.origin }} · Read only</p>
+    <p>{{ target.connection.account.login }} · {{ target.connection.account.origin }} · {{ target.connection.canComment ? 'Reviewed comments enabled' : 'Read only' }}</p>
     <div class="actions">
-      <button type="button" (click)="closeMergeRequests()">Back to GitLab projects</button>
+      <button type="button" [disabled]="busy() === 'note-submit' || busy() === 'note-review'" (click)="closeMergeRequests()">Back to GitLab projects</button>
       <button type="button" [disabled]="!canDisconnect()" (click)="disconnect()">Disconnect {{ target.connection.account.login }}</button>
+      @if (busy() === 'note-submit' || busy() === 'note-review') {
+        <span role="status">{{ busy() === 'note-review' ? 'Checking the comment target…' : 'Submitting the reviewed comment…' }}</span>
+      }
       @if (busy() === 'merge-reading') {
         <button type="button" [disabled]="cancelling()" (click)="cancel()">Cancel GitLab request</button>
         <span role="status">Reading merge requests…</span>
@@ -33,6 +36,24 @@
         <h4>!{{ details.entry.iid }} {{ details.entry.title }}</h4>
         <p>{{ details.entry.state }}{{ details.entry.draft ? ' · Draft' : '' }}</p>
         <p class="merge-request-description">{{ details.description || 'No description was returned.' }}</p>
+        @if (target.connection.canComment && details.globalId && !details.project.archived && !commentFinished()) {
+          @if (commentPreview(); as review) {
+            <section aria-label="Review GitLab comment">
+              <h4>Comment as {{ review.details.account.login }} on {{ review.details.account.origin }}</h4>
+              <p>{{ review.details.project.fullPath }} !{{ review.details.entry.iid }} · {{ review.details.entry.title }}</p>
+              <p>{{ review.details.entry.sourceBranch }} → {{ review.details.entry.targetBranch }} · {{ review.details.entry.state }}</p>
+              <pre class="merge-request-description">{{ review.body }}</pre>
+              <p>Visible to readers of this merge request. GitLab may notify participants.</p>
+              <button type="button" (click)="editNote()">Edit comment</button>
+              <button type="button" (click)="submitNote()">Post reviewed comment</button>
+            </section>
+          } @else {
+            <label for="gitlab-comment">Merge request comment</label>
+            <textarea id="gitlab-comment" rows="4" [disabled]="!!busy()" [value]="comment()" (input)="comment.set($any($event.target).value)"></textarea>
+            <p>Use plain comments without slash commands. Maximum 64 KiB.</p>
+            <button type="button" [disabled]="!!busy() || !comment().trim()" (click)="prepareNote()">Review comment</button>
+          }
+        }
         @if (details.descriptionTruncated) { <p>The description was shortened for this preview.</p> }
       </section>
     }
@@ -60,8 +81,9 @@
         spellcheck="false" autocapitalize="none" [value]="token()" (input)="token.set($any($event.target).value)" aria-describedby="gitlab-token-help" />
     </label>
     <button type="button" [attr.aria-pressed]="showToken()" (click)="showToken.set(!showToken())">{{ showToken() ? 'Hide token' : 'Show token' }}</button>
-    <p id="gitlab-token-help">{{ forkCreationEnabled() ? 'Use a token permitted to create forks. GitLab checks project and namespace permissions when a request is submitted.' : 'Use a token with read_api access.' }} It is cleared from this form when you connect. Connections last thirty minutes and are not restored after restarting the app.</p>
-    <label class="check" for="gitlab-fork-requests"><input id="gitlab-fork-requests" type="checkbox" [checked]="forkCreationEnabled()" (change)="forkCreationEnabled.set($any($event.target).checked)" />Enable reviewed fork requests for this new connection</label>
+    <p id="gitlab-token-help">{{ commentsEnabled() ? 'Use a token permitted to post merge request comments.' : forkCreationEnabled() ? 'Use a token permitted to create forks. GitLab checks project and namespace permissions when a request is submitted.' : 'Use a token with read_api access.' }} It is cleared from this form when you connect. Connections last thirty minutes and are not restored after restarting the app.</p>
+    <label class="check" for="gitlab-fork-requests"><input id="gitlab-fork-requests" type="checkbox" [disabled]="commentsEnabled()" [checked]="forkCreationEnabled()" (change)="forkCreationEnabled.set($any($event.target).checked)" />Enable reviewed fork requests for this new connection</label>
+    <label class="check" for="gitlab-comments"><input id="gitlab-comments" type="checkbox" [disabled]="forkCreationEnabled()" [checked]="commentsEnabled()" (change)="commentsEnabled.set($any($event.target).checked)" />Enable reviewed merge request comments for this new connection</label>
     <button type="button" [disabled]="!canConnect()" (click)="connect()">Connect to GitLab</button>
   </fieldset>
   <div class="actions">
@@ -77,13 +99,13 @@
     <select id="gitlab-account" [disabled]="unavailable() || connectionsStale()" (change)="selectConnection($any($event.target).value)">
       <option value="" [selected]="!selectedId()">Choose a connected account</option>
       @for (connection of connections(); track connection.connectionId) {
-        <option [value]="connection.connectionId" [selected]="selectedId() === connection.connectionId">{{ connection.account.login }} · {{ connection.account.origin }} · {{ connection.canCreateFork ? 'Fork requests enabled' : 'Read-only API' }} · expires {{ expiry(connection.expiresAtMillis) }}</option>
+        <option [value]="connection.connectionId" [selected]="selectedId() === connection.connectionId">{{ connection.account.login }} · {{ connection.account.origin }} · {{ connection.canComment ? 'Reviewed comments enabled' : connection.canCreateFork ? 'Fork requests enabled' : 'Read-only API' }} · expires {{ expiry(connection.expiresAtMillis) }}</option>
       }
     </select>
   </label>
   @if (!connections().length && !busy() && !connectionsStale() && !git.browserPreview()) { <p>No active GitLab connections are listed. Connect an account to browse projects.</p> }
   @if (selected(); as connection) {
-    <div class="account"><strong>{{ connection.account.login }}</strong><span>{{ connection.account.origin }}</span><span>{{ connection.canCreateFork ? 'Fork requests enabled' : 'Read-only API' }}</span><span>Expires {{ expiry(connection.expiresAtMillis) }}</span></div>
+    <div class="account"><strong>{{ connection.account.login }}</strong><span>{{ connection.account.origin }}</span><span>{{ connection.canComment ? 'Reviewed comments enabled' : connection.canCreateFork ? 'Fork requests enabled' : 'Read-only API' }}</span><span>Expires {{ expiry(connection.expiresAtMillis) }}</span></div>
     <button type="button" [disabled]="!canDisconnect()" (click)="disconnect()">Disconnect {{ connection.account.login }}</button>
     <fieldset [disabled]="unavailable() || connectionsStale()">
       <legend>Project query</legend>

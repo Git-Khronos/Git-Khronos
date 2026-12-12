@@ -246,7 +246,7 @@ export type GitLabAccount = { origin: string; id: string; login: string }
 export type GitLabClonePlan = { account: GitLabAccount; project: GitLabProject; transport: HostedCloneTransport; url: string; parentPath: string; folder: string; destination: string; branch: string | null; depth: number | null; recurseSubmodules: boolean; sparseDirectories: string[] | null; deferBlobs: boolean }
 export type GitLabCloneRequest = { projectId: string; fullPath: string; transport: HostedCloneTransport; parentPath: string; folder: string; branch: string | null; depth: number | null; recurseSubmodules: boolean; sparseDirectories: string[] | null; deferBlobs?: boolean }
 export type GitLabConnectRequest = { origin: string; token: string; operationId: string }
-export type GitLabConnection = { connectionId: string; account: GitLabAccount; expiresAtMillis: string; canCreateFork: boolean }
+export type GitLabConnection = { connectionId: string; account: GitLabAccount; expiresAtMillis: string; canCreateFork: boolean; canComment: boolean }
 export type GitLabExecuteCloneRequest = { contextId: string; token: string; operationId: string }
 export type GitLabForkFailure = "interrupted" | "connection" | "invalidReply" | "storageUnconfirmed" | "identityMismatch"
 export type GitLabForkImportState = "none" | "scheduled" | "started" | "finished" | "failed" | "unknown"
@@ -272,7 +272,7 @@ export type GitLabForksRequest = { connectionId: string; query: GitLabForkQuery;
 export type GitLabInspectForkRequest = { connectionId: string; selection: GitLabForkSelection; operationId: string }
 export type GitLabInspectNamespaceRequest = { connectionId: string; selection: GitLabNamespaceSelection; operationId: string }
 export type GitLabInspectRequest = { connectionId: string; projectId: string; operationId: string }
-export type GitLabMergeRequestDetails = { account: GitLabAccount; project: GitLabProject; entry: GitLabMergeRequestSummary; description: string | null; descriptionTruncated: boolean }
+export type GitLabMergeRequestDetails = { globalId?: string | null; account: GitLabAccount; project: GitLabProject; entry: GitLabMergeRequestSummary; description: string | null; descriptionTruncated: boolean }
 export type GitLabMergeRequestPage = { account: GitLabAccount; project: GitLabProject; page: number; entries: GitLabMergeRequestSummary[]; nextPage: number | null; pageLimitReached: boolean }
 export type GitLabMergeRequestProject = { id: string; fullPath: string }
 export type GitLabMergeRequestScope = { connectionId: string; expectedAccount: GitLabAccount; project: GitLabMergeRequestProject; operationId: string }
@@ -288,6 +288,7 @@ export type GitLabNamespacePage = { account: GitLabAccount; entries: GitLabNames
 export type GitLabNamespaceQuery = { page: number; search: string; ownedOnly: boolean }
 export type GitLabNamespaceSelection = { id: string; fullPath: string; kind: GitLabNamespaceKind }
 export type GitLabNamespacesRequest = { connectionId: string; query: GitLabNamespaceQuery; operationId: string }
+export type GitLabNotePreview = { token: string; details: GitLabMergeRequestDetails; body: string }
 export type GitLabPrepareCloneRequest = { connectionId: string; contextId: string; request: GitLabCloneRequest; operationId: string }
 export type GitLabProject = { id: string; name: string; fullPath: string; url: string; description: string | null; defaultBranch: string | null; visibility: string; archived: boolean }
 export type GitLabProjectInspection = { account: GitLabAccount; project: GitLabProject; cloneHttps: string | null; cloneSsh: string | null }
@@ -841,8 +842,6 @@ export const reconcile_gitlab_fork_record: (args: { request: ReconcileForkReques
 export const retire_gitlab_fork_record: (args: { request: RetireForkRequest }) => Promise<boolean> = /* @__PURE__ */ __bindCommand__("retire_gitlab_fork_record");
 export const gitlab_connections: (args?: {}) => Promise<GitLabConnection[]> = /* @__PURE__ */ __bindOptionalCommand__("gitlab_connections");
 export const load_gitlab_projects: (args: { request: GitLabProjectsRequest }) => Promise<GitLabProjectPage> = /* @__PURE__ */ __bindCommand__("load_gitlab_projects");
-export const load_gitlab_merge_requests: (args: { scope: GitLabMergeRequestScope; page: number }) => Promise<GitLabMergeRequestPage> = /* @__PURE__ */ __bindCommand__("load_gitlab_merge_requests");
-export const load_gitlab_merge_request_details: (args: { scope: GitLabMergeRequestScope; iid: string }) => Promise<GitLabMergeRequestDetails> = /* @__PURE__ */ __bindCommand__("load_gitlab_merge_request_details");
 export const disconnect_gitlab_account: (args: { connectionId: string }) => Promise<boolean> = /* @__PURE__ */ __bindCommand__("disconnect_gitlab_account");
 export const validate_tool_profile: (args: { profile: ToolProfile }) => Promise<null> = /* @__PURE__ */ __bindCommand__("validate_tool_profile");
 export const open_configured_terminal: (args: { repoId: string; profile: ToolProfile; rows: number; cols: number; requestId?: string | null }) => Promise<TerminalInfo> = /* @__PURE__ */ __bindCommand__("open_configured_terminal");
@@ -1147,9 +1146,15 @@ export const write_terminal: (args: { sessionId: string; data: number[] }) => Pr
 export const resize_terminal: (args: { sessionId: string; rows: number; cols: number }) => Promise<null> = /* @__PURE__ */ __bindCommand__("resize_terminal");
 export const close_terminal: (args: { sessionId: string }) => Promise<null> = /* @__PURE__ */ __bindCommand__("close_terminal");
 export type DeferredHostingCommandMap = {
+  connect_gitlab_note_account: (args: { request: GitLabConnectRequest }) => Promise<GitLabConnection>;
+  prepare_gitlab_note: (args: { scope: GitLabMergeRequestScope; iid: string; globalId: string; body: string }) => Promise<GitLabNotePreview>;
+  discard_gitlab_note: (args: { connectionId: string; token: string }) => Promise<null>;
+  submit_gitlab_note: (args: { connectionId: string; token: string; operationId: string }) => Promise<string>;
+  load_gitlab_merge_requests: (args: { scope: GitLabMergeRequestScope; page: number }) => Promise<GitLabMergeRequestPage>;
   workspace_gitlab_reviews: (args: { repoId: string; remote: WorkspaceReviewRemote; connectionId: string; expectedAccount: GitLabAccount; operationId: string }) => Promise<WorkspaceReviewSummary>;
   workspace_github_review_account: (args: { operationId: string }) => Promise<HostedAccount>;
   workspace_github_reviews: (args: { repoId: string; remote: WorkspaceReviewRemote; expectedAccount: HostedAccount; operationId: string }) => Promise<WorkspaceReviewSummary>;
+  load_gitlab_merge_request_details: (args: { scope: GitLabMergeRequestScope; iid: string }) => Promise<GitLabMergeRequestDetails>;
   load_hosted_reviewer_page: (args: { repoId: string; remote: string; query: HostedReviewerQuery; operationId: string }) => Promise<HostedReviewerPage>;
   load_hosted_pull_commits: (args: { repoId: string; remote: string; query: HostedPullCommitQuery; operationId: string }) => Promise<HostedPullCommitPage>;
   load_ci_job_log: (args: { repoId: string; remote: string; provider: CiProviderId; selection: CiRunSelection; page: number; job: string; operationId: string }) => Promise<CiJobLogPreview>;
@@ -1192,8 +1197,6 @@ export type CommandMap = DeferredHostingCommandMap & {
   retire_gitlab_fork_record: typeof retire_gitlab_fork_record;
   gitlab_connections: typeof gitlab_connections;
   load_gitlab_projects: typeof load_gitlab_projects;
-  load_gitlab_merge_requests: typeof load_gitlab_merge_requests;
-  load_gitlab_merge_request_details: typeof load_gitlab_merge_request_details;
   disconnect_gitlab_account: typeof disconnect_gitlab_account;
   validate_tool_profile: typeof validate_tool_profile;
   open_configured_terminal: typeof open_configured_terminal;

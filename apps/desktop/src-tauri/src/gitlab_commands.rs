@@ -1,5 +1,5 @@
-//! Explicit in-memory GitLab connections. Fork writes need a separate connection;
-//! neither connection kind grants Git transport authority.
+//! In-memory GitLab connections. Forks and MR comments use separate opt-in
+//! connections. Neither grants Git transport authority.
 use super::{
     AppError, AppHandle, CancellationToken, Manager, background_task_error,
     register_active_operation, state_error,
@@ -14,6 +14,9 @@ use std::{
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+
+#[path = "gitlab_note_commands.rs"]
+pub mod notes;
 
 const LIFETIME: Duration = Duration::from_secs(30 * 60);
 const CAPACITY: usize = 8;
@@ -32,6 +35,7 @@ struct Session {
     closed: AtomicBool,
     active: Mutex<Option<(String, CancellationToken)>>,
     transport: Mutex<Box<dyn core::GitLabReadTransport + Send>>,
+    notes: Option<Mutex<notes::NoteSession>>,
     fork_writer: Option<Mutex<Box<dyn core::GitLabForkWriteTransport + Send>>>,
 }
 
@@ -42,6 +46,7 @@ pub struct GitLabConnection {
     pub account: core::GitLabAccount,
     pub expires_at_millis: String,
     pub can_create_fork: bool,
+    pub can_comment: bool,
 }
 
 // Input only: do not derive Debug/Serialize or retain this request in settings.
@@ -224,7 +229,7 @@ impl Reservation<'_> {
         transport: Box<dyn core::GitLabReadTransport + Send>,
         cancellation: &CancellationToken,
     ) -> Result<GitLabConnection, AppError> {
-        self.finish_with_writer(instance, account, transport, None, cancellation)
+        self.finish_with_writer(instance, account, transport, None, None, cancellation)
     }
     fn finish_with_writer(
         self,
@@ -232,6 +237,7 @@ impl Reservation<'_> {
         account: core::GitLabAccount,
         transport: Box<dyn core::GitLabReadTransport + Send>,
         fork_writer: Option<Box<dyn core::GitLabForkWriteTransport + Send>>,
+        notes: Option<notes::NoteSession>,
         cancellation: &CancellationToken,
     ) -> Result<GitLabConnection, AppError> {
         check(cancellation)?;
@@ -257,6 +263,7 @@ impl Reservation<'_> {
             account,
             expires_at_millis,
             can_create_fork: fork_writer.is_some(),
+            can_comment: notes.is_some(),
         };
         let session = Arc::new(Session {
             view: view.clone(),
@@ -266,6 +273,7 @@ impl Reservation<'_> {
             active: Mutex::new(None),
             transport: Mutex::new(transport),
             fork_writer: fork_writer.map(Mutex::new),
+            notes: notes.map(Mutex::new),
         });
         {
             let mut registry = self.state.0.lock().map_err(state_error)?;
@@ -446,6 +454,7 @@ impl GitLabAccounts {
                 account,
                 reader,
                 writer,
+                None,
                 &CancellationToken::default(),
             )
             .unwrap()
@@ -564,6 +573,7 @@ pub async fn connect_gitlab_fork_account(
             account,
             Box::new(reader),
             Some(Box::new(writer)),
+            None,
             &cancellation,
         )
     })
