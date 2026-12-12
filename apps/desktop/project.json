@@ -372,6 +372,11 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite stash-review --headless" }
     },
+    "native-stash-restore": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite stash-restore --headless" }
+    },
     "native-stash-selection": {
       "executor": "nx:run-commands",
       "cache": false,

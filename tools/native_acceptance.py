@@ -1912,7 +1912,7 @@ def main():
         "workspace-batch", "workspace-overview-parallel", "workspace-clone", "workspace-clone-options", "workspace-clone-recipe", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
         "workspace-locate-nearby", "workspace-reopen", "workspace-draft-restart", "feature-rebase", "rebase-resume-comparison", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-hunk", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "nested-submodule-update", "sparse-checkout",
-        "stash-review", "stash-selection", "stash-hunk-batch", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "mail-patch-restart", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "windowed-diff-keyboard", "large-diff-performance",
+        "stash-review", "stash-restore", "stash-selection", "stash-hunk-batch", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "mail-patch-restart", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "windowed-diff-keyboard", "large-diff-performance",
         "commit-preview-performance", "commit-diff-first-input", "graph-filter-wheel", "wrapped-diff-performance", "cold-start-performance", "virtual-frame-calibration", "signing-cancel",
         "watcher-checkout", "watcher-reftable", "watcher-worktree-reopen", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "destructive-review-focus", "first-status", "first-status-visits", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
@@ -2139,11 +2139,11 @@ def main():
         and not args.inherited_git_environment
     ):
         parser.error("mainline-replay requires a checksum-pinned extracted package on private Xvfb")
-    if args.suite == "nested-submodule-update" and not (
+    if args.suite in ("nested-submodule-update", "stash-restore") and not (
         args.headless and not args.installed and expected_package_sha256 is not None
         and not args.inherited_git_environment
     ):
-        parser.error("nested-submodule-update requires a checksum-pinned extracted package on private Xvfb")
+        parser.error(f"{args.suite} requires a checksum-pinned extracted package on private Xvfb")
     if args.suite == "application-update-consent" and not (
         args.headless and args.installed and {name for _, name in socket.if_nameindex()} == {"lo"}
     ):
@@ -2649,6 +2649,9 @@ def main():
             elif args.suite == "nested-submodule-update":
                 from native_submodule_update_scenarios import nested_update_refusals
                 repository, repo_id = nested_update_refusals(driver, fixtures, report)
+            elif args.suite == "stash-restore":
+                from native_stash_restore_scenarios import stash_restore_outcomes
+                repository, repo_id = stash_restore_outcomes(driver, fixtures, report)
             elif args.suite == "stash-review":
                 from native_stash_review_scenarios import (
                     stash_refuses_external_head_change, stash_requires_initial_commit, stash_review_workflows,

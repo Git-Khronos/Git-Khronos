@@ -306,6 +306,36 @@ covers exact path scope, filtering, pagination, and apply collisions. Neither
 replaces the required release check. They extract the reviewed package into
 isolated fixtures without installing it.
 
+### Stash restore conflicts and untracked obstructions
+
+```sh
+pnpm exec nx run desktop:native-stash-restore --skipNxCache -- \
+  --package "$PACKAGE" --expect-package-sha256 "$SHA256" --output "$EVIDENCE"
+```
+
+The `55aad8d7` Debian archive (SHA-256
+`f021e91c951c4f7c7a4bb641ad617da1d84e8e784bc9e0221623a1957c4199aa`)
+passed six scenarios on private Xvfb with packaged WebKitGTK. Each stash
+contained staged, unstaged, and untracked changes:
+
+- Pop and Apply with staged-state restoration both leave a conflicted stash
+  intact. The UI directs the user to the exact conflicted file. Their partial
+  results match separate stock Git fixtures, including index entries,
+  conflict markers, and the untracked file already restored by Git. Neither
+  action starts a merge operation.
+- An occupied untracked destination instead shows that nothing was applied.
+  The index, working bytes, and refs stay unchanged. After the test explicitly
+  moves the local file, the user-initiated retry restores the expected scopes.
+  Apply restores the saved staging and keeps the stash; normal Pop restores
+  working changes without restoring staging, removes the applied stash from
+  the stash list, and preserves its object in Recovery History.
+
+The package and original build receipt are under
+`target/local-review/nested-submodule-48-9EZ5y3/candidate-rID18M/`.
+Independent Git observations and the local run reports are under
+`target/local-review/stash-apply-pop-49-sOIA3l/`. No production behavior was
+changed for this qualification.
+
 ## Latest 0.1.6 local qualification
 
 The newest worktree-focus test-key archive has SHA-256

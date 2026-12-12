@@ -635,7 +635,7 @@ Clear-all and selected-save coverage does not settle mixed index and untracked c
 
 **Acceptance:** Verify failed pop retains the stash, honest status is shown for partial application, and reviewed success restores the expected index and worktree scopes.
 
-**Evidence:** [git-feature-parity.md · G18](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L269) · **Dependencies:** None.
+**Evidence:** [Packaged stash restore conflicts and untracked obstructions](linux-acceptance.md#stash-restore-conflicts-and-untracked-obstructions) · **Dependencies:** None.
 
 ### GK-B048
 
