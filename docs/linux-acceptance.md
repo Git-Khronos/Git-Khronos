@@ -6463,6 +6463,26 @@ the exact archive and receipt are the same ones retained for the focus
 qualification above.
 
 
+### Commit drafts and preferences across a workspace restart
+
+The extracted Debian archive from `bfabc41efa4d47fbb9fe4629a283e2833354ee18`
+(SHA-256 `38a92411645de1a4a8be74989e9b14670f3b81b33bc973b230df18cd49e21444`)
+passed the `workspace-draft-restart` scenario in WebKitGTK on private Xvfb.
+The prior package restored the active checkout and Tree view but lost both
+drafts. The new package restored three independent summaries and bodies,
+including two different drafts for workspaces pointing to the same checkout.
+It recovered the last edit made in the active workspace without a handoff,
+and restored the exact active path, branch, revision and Tree preference.
+The Push after commit checkbox was not restored. Both owned checkouts kept
+their refs, index checksum, configuration, and working bytes.
+
+The same archive passed all five `workspace-reopen` scenarios. All 84
+focused Chromium checks passed, including retaining added co-authors and
+leaving one-shot commit options out of a reloaded draft. The archive, receipt,
+source fingerprints and reports are retained under
+`target/local-review/workspace-draft-restart-36-d1391n/`.
+
+
 ### Per-repository clone scope in a workspace queue
 
 The extracted Debian archive from `4f8e4c18`

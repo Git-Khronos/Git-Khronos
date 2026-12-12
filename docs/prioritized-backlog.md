@@ -497,6 +497,8 @@ Draft recovery in one checkout does not prove restoring multiple workspace visit
 
 **Evidence:** [git-feature-parity.md · U04](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L452) · **Dependencies:** None.
 
+**Local verification:** [Packaged workspace draft restart](linux-acceptance.md#commit-drafts-and-preferences-across-a-workspace-restart). The active checkout, Tree preference and all three drafts returned, including independent drafts for the same checkout in two workspaces. Restoration did not mutate Git or restore one-shot push consent.
+
 ### GK-B035
 
 **Verify whitespace and wrap settings preserve exact staged line selection** · Qualification · P2 · score 22 (impact 3, frequency 5, evidence 2, unblock 1; effort 1/3)
