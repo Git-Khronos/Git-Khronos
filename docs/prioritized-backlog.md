@@ -435,6 +435,8 @@ Warm file rows are already quick in private Xvfb; controlled loose/mixed fixture
 
 **Evidence:** [performance-benchmarks.md](performance-benchmarks.md#pairing-warm-file-returns-with-native-git) · **Dependencies:** None.
 
+**Baseline measured:** [Warm Changes recaps with committed source text](performance-benchmarks.md#warm-changes-recaps-with-committed-source-text). Both content updates passed the unchanged-status check; the post-Git interval still needs attribution before choosing an optimization.
+
 ### GK-B030
 
 **Verify merge preview matches Git for rename and conflict cases** · Qualification · P2 · score 24 (impact 4, frequency 4, evidence 2, unblock 2; effort 2/3)

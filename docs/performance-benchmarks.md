@@ -2426,6 +2426,45 @@ path and status, or revisiting the staged-only delivery experiment.
 Pinned archive, trusted-input receipts, paired Trace2 analysis and
 fixture digests: `target/local-review/recap-paired-current-zB3uRY/`.
 
+#### Warm Changes recaps with committed source text
+
+The [#31](https://github.com/Git-Khronos/Git-Khronos/issues/31) follow-up
+used one 406-path fixture assembled from committed Rust, TypeScript, CSS
+and Markdown text (`9c1bc1c5`), with profiles editing 8 or 128 tracked
+files, plus one deletion, one staged rename, and one untracked text
+file. Some paths had both staged and unstaged changes. Only the owned
+fixture's baseline was packed before edits. Four private-Xvfb launches
+(8/128/128/8) used the same extracted package (`f044231c…`, source
+`c8a51f60`), early status off. Each launch excluded its first return
+and measured ten trusted History → Changes clicks.
+
+| Median over 20 warm returns per profile | 8 edits | 128 edits |
+| --- | ---: | ---: |
+| First staged and unstaged file rows, callback | 42.0 ms (36–52) | 48.0 ms (44–71) |
+| Both exact recaps, callback | 69.5 ms (61–81) | 76.0 ms (71–102) |
+| Native recap Git status | 2.3 ms | 3.7 ms |
+| Native staged Git numstat | 2.0 ms | 11.2 ms |
+| Native unstaged Git numstat | 2.8 ms | 18.6 ms |
+| Last matched Git exit → both recap callbacks | 48.5 ms | 39.1 ms |
+
+All 40 measured returns matched one successful serialized status and
+one pair of overlapping numstats. Both labels were first observed in
+the same callback in every return; the phase medians are not additive.
+Independent Git totals matched throughout, and separate staged-only
+and disk-only mutations changed the respective counts without changing
+the porcelain statuses. All four launches showed the new totals.
+
+Unlike the 1,000-path loose-object stress fixture, these profiles left
+more observed time after the last Git exit than inside either numstat.
+That interval includes native postprocessing, reply delivery, DOM work
+and the frame callback; it does not identify a bottleneck on its own.
+Split those boundaries before changing the recap algorithm. These are
+diagnostic medians, not compositor paint, an optimization result, or
+WSLg rollout qualification.
+
+Archive, receipt, source corpus, probe, replay and traces:
+`target/local-review/recap-realistic-31-mcvdiD/`.
+
 #### Trusted warm interactions on private Xvfb
 
 The element-click path on the zoomed WebView previously failed to
