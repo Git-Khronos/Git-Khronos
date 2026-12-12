@@ -1742,8 +1742,10 @@ review during that interval. Deferred loading/failure escapes retain the same
 reference request identity.
 
 Remote-tag read results require the same request, source, destination and read
-generation. Successful mutation outcomes, not the later global error signal,
-control dismissal. Remote-rename presentation events retain their request and
+generation. Dispatch consumes the checked remote tag object; the captured value
+goes to Git's lease, but a failed or cancelled attempt cannot be submitted
+again without checking the remote tag. Successful mutation outcomes, not the
+later global error signal, control dismissal. Remote-rename presentation events retain their request and
 are emitted/applied only while it still owns that source; native mutation and
 activity receipts are not discarded by retiring a dialog. Focus restoration is
 source-checked and cannot steal focus from a replacement reference review.

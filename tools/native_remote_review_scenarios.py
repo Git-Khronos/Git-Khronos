@@ -173,8 +173,9 @@ def remote_review_workflows(driver, fixtures, report):
         'beforeLfs': before_lfs, 'afterLfs': after_lfs, 'removedLfsOid': oid, 'commitAttempted': marker.exists(),
     }
 
-    from native_reference_review_scenarios import reference_review_workflows
+    from native_reference_review_scenarios import reference_review_workflows, stale_remote_tag_reviews
     reference_review_workflows(driver, fixtures, report)
+    stale_remote_tag_reviews(driver, fixtures, report)
 
 
 def fetch_all_without_pruning(driver, fixtures, report):

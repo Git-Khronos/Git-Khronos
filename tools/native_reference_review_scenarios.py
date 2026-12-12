@@ -113,3 +113,120 @@ def reference_review_workflows(driver, fixtures, report):
     preserved('delete-remote-branch')
     report['referenceReviewWorkflows'] = {'source': str(repository), 'localBareRemote': str(remote),
         'networkRemoteUsed': False, 'originalTagObject': tag_object, 'before': before, 'actions': evidence}
+
+
+def stale_remote_tag_reviews(driver, fixtures, report):
+    """Retarget the annotated tag in an owned bare remote after the UI read."""
+    from native_acceptance import open_ui
+
+    repository = fixtures.repository('stale-remote-tag-review', commits=2)
+    remote = fixtures.root / 'owned-stale-tag-remote.git'
+    remote.mkdir()
+    fixtures.git(remote, 'init', '--bare')
+    fixtures.git(repository, 'remote', 'add', 'origin', str(remote))
+    name, replacement, sentinel = 'owned-reviewed-tag', 'owned-renamed-tag', 'owned-alternate-tag'
+    ref = lambda tag: 'refs/tags/' + tag
+    fixtures.git(repository, 'tag', '-a', name, '-m', 'Original reviewed annotation')
+    fixtures.git(repository, 'tag', '-a', sentinel, '-m', 'Different annotation on the same commit')
+    original = fixtures.git(repository, 'rev-parse', ref(name))
+    alternate = fixtures.git(repository, 'rev-parse', ref(sentinel))
+    assert original != alternate
+    assert (fixtures.git(repository, 'rev-parse', ref(name) + '^{commit}')
+            == fixtures.git(repository, 'rev-parse', ref(sentinel) + '^{commit}'))
+    fixtures.git(repository, 'push', 'origin', 'HEAD:refs/heads/owned-unrelated-branch', ref(name), ref(sentinel))
+    (repository / 'fixture.txt').write_text('Preserve staged ref review fixture contents.\n')
+    fixtures.git(repository, 'add', '--', 'fixture.txt')
+    (repository / 'untracked.txt').write_text('Keep this untracked file.\n')
+    open_ui(driver, repository)
+    driver.click_visible('#reference-section-tags .sidebar-heading')
+    modal = 'gk-reference-action-dialog [role=alertdialog]'
+    check = modal + ' button'
+    footer = modal + ' footer button'
+    evidence = {'originalTagObject': original, 'alternateTagObject': alternate, 'actions': []}
+    report['staleRemoteTagReviews'] = evidence
+
+    def snapshot():
+        def refs(repo):
+            rows = fixtures.git(repo, 'for-each-ref', '--format=%(refname) %(objectname)').splitlines()
+            return dict(row.split(' ', 1) for row in rows)
+        checkout = checkout_footprint(fixtures, repository, ('fixture.txt', 'untracked.txt'))
+        del checkout['references']  # Compared by exact ref name and object below.
+        return {'checkout': checkout, 'localRefs': refs(repository), 'remoteRefs': refs(remote)}
+
+    def review(tag, action):
+        driver.context_click(f'[aria-label="Tag {tag}"]')
+        driver.click_scrolled_text('.graph-action-menu button', action, wait_for_ready=True)
+        driver.wait('return !!document.querySelector(' + json.dumps(modal) + ')')
+
+    def check_remote(oid):
+        driver.activate_visible_by_key(check, 'Check remote tag')
+        driver.wait(f"""return document.querySelector({modal!r})?.textContent
+            .includes({('Expected remote object: ' + oid)!r});""")
+
+    def refuse(label, tag, reviewed, moved):
+        fixtures.git(remote, 'update-ref', ref(tag), moved, reviewed)
+        before = snapshot()
+        driver.activate_visible_by_key(footer, label)
+        refusal = driver.wait(f"""const review = document.querySelector({modal!r});
+            const check = [...(review?.querySelectorAll('button') ?? [])]
+              .find(button => button.textContent.trim() === 'Check remote tag');
+            return check && !check.disabled && review.querySelector('[role=alert]')?.textContent;
+        """)
+        after = snapshot()
+        assert after == before, f'Stale {label} changed state: {after!r}'
+        assert 'stale info' in refusal.lower() or 'lease' in refusal.lower(), refusal
+        confirmation_disabled = driver.script(
+            "return [...document.querySelectorAll(arguments[0])].find(button => "
+            "button.textContent.trim() === arguments[1])?.disabled === true;", footer, label,
+        )
+        evidence['actions'].append({
+            'action': label, 'reviewed': reviewed, 'moved': moved, 'refusal': refusal,
+            'confirmationDisabled': confirmation_disabled, 'unchanged': after,
+        })
+        assert confirmation_disabled, f'{label} remained enabled after stale remote refusal'
+        assert not driver.script(
+            "return document.querySelector(arguments[0])?.textContent.includes('Expected remote object: ');", modal,
+        )
+
+    def succeed(label):
+        driver.activate_visible_by_key(footer, label)
+        driver.wait(f'return !document.querySelector({modal!r})')
+
+    initial = snapshot()
+    review(name, 'Rename tag…')
+    driver.script("""const field = document.querySelector('#reference-new-name');
+      field.value = arguments[0]; field.dispatchEvent(new Event('input', { bubbles: true }));""", replacement)
+    driver.click_visible(modal + ' input[name=referenceRenameRemote]')
+    check_remote(original)
+    refuse('Rename tag here and on remote', name, original, alternate)
+    report['scenarios'].append('native-remote-tag-rename-refuses-a-new-annotation-without-changing-refs')
+
+    # A two-sided rename still needs the old name to identify the same object
+    # locally and remotely. Restore agreement externally, then request review.
+    fixtures.git(remote, 'update-ref', ref(name), original, alternate)
+    check_remote(original)
+    succeed('Rename tag here and on remote')
+    renamed_expected = snapshot()
+    assert renamed_expected['checkout'] == initial['checkout']
+    for side in ('localRefs', 'remoteRefs'):
+        expected = dict(initial[side])
+        del expected[ref(name)]
+        expected[ref(replacement)] = original
+        assert renamed_expected[side] == expected
+    report['scenarios'].append('native-remote-tag-rename-retry-requires-a-fresh-review')
+
+    review(replacement, 'Delete tag on remote…')
+    check_remote(original)
+    refuse('Delete remote reference', replacement, original, alternate)
+    report['scenarios'].append('native-remote-tag-deletion-refuses-a-new-annotation-without-changing-refs')
+
+    check_remote(alternate)
+    succeed('Delete remote reference')
+    final = snapshot()
+    remote_expected = dict(renamed_expected['remoteRefs'])
+    del remote_expected[ref(replacement)]
+    assert final['remoteRefs'] == remote_expected
+    assert final['localRefs'] == renamed_expected['localRefs']
+    assert final['checkout'] == initial['checkout']
+    evidence['final'] = final
+    report['scenarios'].append('native-remote-tag-deletion-retry-deletes-only-the-newly-reviewed-ref')

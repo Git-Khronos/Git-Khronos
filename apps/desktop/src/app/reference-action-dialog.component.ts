@@ -241,6 +241,13 @@ export class ReferenceActionDialogComponent {
 
   async confirm(target = this.request()): Promise<void> {
     if (!this.owns(target) || !this.canConfirm() || this.git.busy()) return;
+    const remoteObject = this.remoteExpected();
+    if (remoteObject !== null) {
+      // The exact reviewed object is used once. A failed or cancelled write
+      // never re-enables confirmation against the old review.
+      this.remoteReadGeneration++;
+      this.remoteExpected.set(null);
+    }
     let succeeded: boolean;
     if (this.renaming()) {
       const newName = this.newName().trim();
@@ -249,7 +256,7 @@ export class ReferenceActionDialogComponent {
       succeeded = await this.git.renameReference({
         kind, name: target.name, newName, expectedOid: target.oid,
         remote: remote ?? null,
-        remoteObject: kind === 'tag' && remote ? this.remoteExpected() : null,
+        remoteObject: kind === 'tag' && remote ? remoteObject : null,
       });
       if (succeeded && this.owns(target)) this.renamed.emit({ request: target, kind, remote, name: target.name, newName });
     } else if (target.action === 'delete-tag') {
@@ -257,7 +264,7 @@ export class ReferenceActionDialogComponent {
     } else {
       succeeded = await this.git.transportReference(this.remote(), target.name,
         target.action === 'delete-remote-branch' ? 'branch' : 'tag', target.action !== 'push-tag',
-        target.action === 'delete-remote-branch' || target.action === 'push-tag' ? target.oid : this.remoteExpected() ?? undefined);
+        target.action === 'delete-remote-branch' || target.action === 'push-tag' ? target.oid : remoteObject ?? undefined);
     }
     if (succeeded && this.owns(target)) this.close(target);
   }

@@ -192,3 +192,65 @@ test('an outgoing reference name field cannot leave text in a replacement review
   });
   await expect(dialog.getByRole('textbox', { name: 'New name' })).toHaveValue('v0.1.0');
 });
+
+for (const action of ['rename-tag', 'delete-remote-tag'] as const) {
+  test(`${action} consumes the remote object once and requires a fresh check after refusal`, async ({ page }) => {
+    const command = action === 'rename-tag' ? 'rename_reference' : 'transport_reference';
+    const old = 'b'.repeat(40);
+    // A two-sided rename requires local and remote tags to agree. Deletion
+    // can explicitly review a different remote object without changing local.
+    const rechecked = action === 'rename-tag' ? old : 'c'.repeat(40);
+    await page.evaluate(({ action, command, old, rechecked }) => {
+      const w = window as any;
+      const state = w.__refScope;
+      const invoke = w.__TAURI_INTERNALS__.invoke;
+      let attempts = 0;
+      w.__TAURI_INTERNALS__.invoke = (name: string, args: unknown) => {
+        if (name === 'preview_remote_tag') {
+          state.calls.push({ command: name, args });
+          const reads = state.calls.filter((call: any) => call.command === name);
+          return Promise.resolve(reads.length === 1 ? old : rechecked);
+        }
+        if (name === command && ++attempts === 1) {
+          state.calls.push({ command: name, args });
+          return Promise.reject({ kind: 'pushRejected', message: 'Remote tag moved: stale info' });
+        }
+        return invoke(name, args);
+      };
+      state.open(action);
+    }, { action, command, old, rechecked });
+    const dialog = page.locator('gk-reference-action-dialog [role=alertdialog]');
+    if (action === 'rename-tag') {
+      await dialog.getByRole('textbox', { name: 'New name' }).fill('owned-renamed-reference');
+      await dialog.getByRole('checkbox', { name: 'Also rename the tag on a remote' }).check();
+    }
+    const check = dialog.getByRole('button', { name: 'Check remote tag', exact: true });
+    const confirm = dialog.getByRole('button', {
+      name: action === 'rename-tag' ? 'Rename tag here and on remote' : 'Delete remote reference',
+      exact: true,
+    });
+    await expect(confirm).toBeDisabled();
+    await check.click();
+    await expect(dialog).toContainText('Expected remote object: ' + old);
+    await confirm.click();
+    await expect(dialog.getByRole('alert')).toContainText('stale info');
+    await expect(check).toBeEnabled();
+    await expect(confirm).toBeDisabled();
+    await expect(dialog).not.toContainText('Expected remote object:');
+    if (action === 'rename-tag') await dialog.getByRole('textbox', { name: 'New name' }).press('Enter');
+    else await confirm.evaluate(button => (button as HTMLButtonElement).click());
+    const calls = () => page.evaluate(command => (window as any).__refScope.calls
+      .filter((call: any) => [command, 'preview_remote_tag'].includes(call.command)), command);
+    expect((await calls()).map((call: any) => call.command)).toEqual(['preview_remote_tag', command]);
+
+    await check.click();
+    await expect(dialog).toContainText('Expected remote object: ' + rechecked);
+    await confirm.click();
+    await expect(dialog).toHaveCount(0);
+    const dispatched = await calls();
+    expect(dispatched.map((call: any) => call.command)).toEqual(['preview_remote_tag', command, 'preview_remote_tag', command]);
+    expect(dispatched.filter((call: any) => call.command === command)
+      .map((call: any) => action === 'rename-tag' ? call.args.request.remoteObject : call.args.request.expectedOid))
+      .toEqual([old, rechecked]);
+  });
+}
