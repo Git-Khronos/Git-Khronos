@@ -1946,10 +1946,14 @@ fn create_branch_reference(
     repo_id: String,
     name: String,
     oid: String,
+    review: Option<git_khronos_git_core::IssueBranchReview>,
     state: tauri::State<'_, AppState>,
 ) -> Result<RepositorySnapshot, AppError> {
-    mutate_and_refresh(&repo_id, &state, |path| {
-        git_create_branch_reference(path, &name, &oid)
+    mutate_and_refresh(&repo_id, &state, |path| match review {
+        Some(review) => {
+            git_khronos_git_core::create_reviewed_issue_branch(path, &name, &oid, &review)
+        }
+        None => git_create_branch_reference(path, &name, &oid),
     })
 }
 

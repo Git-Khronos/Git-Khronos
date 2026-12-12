@@ -25,7 +25,7 @@ test.beforeEach(async ({ page }) => {
       if (command === 'load_hosting_page') {
         if (fixture.fail) throw { kind: 'hostingUnavailable', message: 'GitHub data could not be loaded.', hint: 'Check gh authentication.' };
         const index = args.query?.page ?? 1;
-        const page = { repository: 'team/repo', page: index, nextPage: index < 3 ? index + 1 : null, mayHaveMore: index < 3, entries: fixture.emptyIssuesFirst && args.section === 'issues' && index === 1 ? [] : [{ number: String(11 + index), title: '<script>literal title</script>', state: `${args.query?.state ?? 'open'} · draft`, author: 'reviewer', url: `https://github.com/team/repo/pull/${11 + index}`, branch: 'feature', commitOid: 'a'.repeat(40), body: 'Original pull description', runAttempt: 2 }] };
+        const page = { repository: 'team/repo', page: index, nextPage: index < 3 ? index + 1 : null, mayHaveMore: index < 3, entries: fixture.emptyIssuesFirst && args.section === 'issues' && index === 1 ? [] : [{ number: String(11 + index), title: '<script>literal title</script>', state: `${args.query?.state ?? 'open'} · draft`, author: 'reviewer', url: `https://github.com/team/repo/${args.section === "issues" ? "issues" : "pull"}/${11 + index}`, branch: 'feature', commitOid: 'a'.repeat(40), body: 'Original pull description', runAttempt: 2 }] };
         if (fixture.hold) return new Promise(resolve => fixture.finish = () => resolve(page));
         return page;
       }
@@ -98,6 +98,12 @@ test.beforeEach(async ({ page }) => {
             { id: '5', name: 'docs', status: 'in_progress', conclusion: null, hasStepData: false, stepsTruncated: false, url: null, steps: [] }] };
         if (fixture.jobsHold) return new Promise(resolve => fixture.finish = () => resolve(value));
         return value;
+      }
+      if (command === 'create_branch_reference') {
+        const repository = git.repository();
+        return { ...repository, branches: [...repository.branches, {
+          name: args.name, fullName: 'refs/heads/' + args.name, oid: args.oid, current: false, remote: false,
+        }] };
       }
       if (command === 'cancel_git_operation') return true;
       if (command === 'refresh_repository' || command === 'refresh_repository_metadata') return git.repository();
@@ -638,4 +644,54 @@ test('editing pull-request filters cancels the in-flight query even when the dra
   await expect(dialog.getByText('1 records loaded for team/repo.', { exact: false })).toBeVisible();
   expect(await page.evaluate(() => (window as any).__hosting.calls.filter(
     (call: any) => call.command === 'load_hosting_page').at(-1)?.args.section)).toBe('issues');
+});
+
+async function openIssueBranch(page: Page) {
+  const dialog = await open(page);
+  await dialog.getByLabel('Hosted section').selectOption('issues');
+  await dialog.getByRole('button', { name: 'Load from GitHub' }).click();
+  await dialog.getByRole('button', { name: 'Review local branch for issue #12' }).click();
+  return { dialog, panel: dialog.getByRole('region', { name: 'Local branch from GitHub issue' }) };
+}
+
+test('GitHub issue branch creation reviews the exact issue and an editable local base before dispatch', async ({ page }) => {
+  const { panel } = await openIssueBranch(page);
+  await expect(panel).toContainText('https://github.com/team/repo/issues/12');
+  await expect(panel).toContainText('<script>literal title</script>');
+  await expect(panel.locator('script')).toHaveCount(0);
+  await expect(panel.getByLabel('New branch name')).toHaveValue(/^issue\/12-/);
+  await panel.getByLabel('New branch name').fill('fix/owned-12');
+  await panel.getByLabel('Local base branch').selectOption('release');
+  await panel.getByRole('button', { name: 'Review local branch', exact: true }).click();
+  await expect(panel.locator('[data-issue-branch-review]')).toBeFocused();
+  await expect(panel.locator('[data-issue-branch-review]')).toContainText('Local base: release');
+  const getCalls = () => page.evaluate(() => (window as any).__hosting.calls);
+  expect((await getCalls()).filter((call: any) => call.command === 'create_branch_reference')).toHaveLength(0);
+  await panel.getByRole('button', { name: 'Create reviewed local branch' }).click();
+  await expect(panel.getByRole('status')).toContainText('Created local branch fix/owned-12');
+  const calls = await getCalls();
+  const created = calls.filter((call: any) => call.command === 'create_branch_reference');
+  expect(created).toHaveLength(1);
+  expect(created[0].args).toMatchObject({ name: 'fix/owned-12', oid: expect.stringMatching(/^[a-f0-9]{40}$/),
+    review: { remote: 'origin', repository: 'team/repo', issueNumber: 12, checkoutBranch: 'main', baseBranch: 'release' } });
+  expect(calls.some((call: any) => /execute_hosted_write|^push_|^checkout_branch/.test(call.command))).toBe(false);
+});
+
+test('GitHub issue branch review cannot be applied after its base or checkout moves', async ({ page }) => {
+  const { dialog, panel } = await openIssueBranch(page);
+  await panel.getByLabel('Local base branch').selectOption('release');
+  await panel.getByRole('button', { name: 'Review local branch', exact: true }).click();
+  await page.evaluate(() => {
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    git.repositories.update((items: any[]) => items.map(repo => ({ ...repo, branches: repo.branches.map((branch: any) => branch.name === 'release'
+      ? { ...branch, oid: 'd'.repeat(40) } : branch) })));
+  });
+  await expect(panel.getByRole('button', { name: 'Create reviewed local branch' })).toBeDisabled();
+  await page.evaluate(() => {
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    git.repositories.update((items: any[]) => items.map(repo => ({ ...repo, status: { ...repo.status, branch: 'another-branch' } })));
+  });
+  await expect(dialog.getByRole('region', { name: 'Local branch from GitHub issue' })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__hosting.calls.filter(
+    (call: any) => call.command === 'create_branch_reference'))).toHaveLength(0);
 });

@@ -398,6 +398,7 @@ export type InteractiveRebaseCommit = { oid: string; authorName: string; authorE
 export type InteractiveRebasePlan = { source: string; target: string; base: string; tips: InteractiveRebaseTips; commits: InteractiveRebaseCommit[]; remoteReachableOids: string[] }
 export type InteractiveRebaseStep = { oid: string; action: string; message: string | null }
 export type InteractiveRebaseTips = { sourceOid: string; targetOid: string }
+export type IssueBranchReview = { remote: string; repository: string; issueNumber: number; checkoutBranch: string | null; checkoutOid: string; baseBranch: string }
 export type KernelMailRecipientSuggestions = { report: string; addresses: string[] }
 export type LfsAttribute = { name: string; working: string; index: string }
 export type LfsCheckoutPreview = { file: string; oid: string; size: number; state: string }
@@ -885,7 +886,7 @@ export const checkout_remote_branch: (args: { repoId: string; name: string }) =>
 export const sync_checkout_remote_branch: (args: { repoId: string; name: string; operationId: string }) => Promise<RemoteCheckoutResult> = /* @__PURE__ */ __bindCommand__("sync_checkout_remote_branch");
 export const create_branch: (args: { repoId: string; name: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("create_branch");
 export const create_branch_at: (args: { repoId: string; name: string; oid: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("create_branch_at");
-export const create_branch_reference: (args: { repoId: string; name: string; oid: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("create_branch_reference");
+export const create_branch_reference: (args: { repoId: string; name: string; oid: string; review?: IssueBranchReview | null }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("create_branch_reference");
 export const create_worktree: (args: { repoId: string; parentPath: string; folder: string; branch: string; base: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("create_worktree");
 export const create_worktree_for_branch: (args: { repoId: string; parentPath: string; folder: string; branch: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("create_worktree_for_branch");
 export const set_worktree_locked: (args: { repoId: string; path: string; locked: boolean; reason?: string | null }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("set_worktree_locked");

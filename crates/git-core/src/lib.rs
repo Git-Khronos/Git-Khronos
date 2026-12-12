@@ -107,6 +107,7 @@ mod git_cancellation;
 mod hosted_pull_filters;
 mod hosted_pull_templates;
 mod hosting;
+mod issue_branch;
 pub use branch_workflow::{
     BranchWorkflowBinding, BranchWorkflowFinishOptions, BranchWorkflowFinishPhase,
     BranchWorkflowFinishPlan, BranchWorkflowFinishStatus, BranchWorkflowFinishTag,
@@ -122,6 +123,7 @@ pub use branch_workflow::{
     prepare_branch_workflow_start_cancellable, resume_branch_workflow_finish,
     start_branch_workflow,
 };
+pub use issue_branch::{IssueBranchReview, create_reviewed_issue_branch};
 mod hosted_clone;
 pub use hosted_clone::{
     HostedClonePlan, HostedCloneRequest, HostedCloneTransport, execute_hosted_clone,

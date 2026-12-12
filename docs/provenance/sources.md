@@ -2692,3 +2692,10 @@ defines the upstream project, project and namespace identities, advertised Git
 URLs, and the connected user's project/group access. The independent
 attachment reuses verified API reads and the application's local Git config
 lock; it does not submit a provider write or pass provider tokens to Git.
+
+## Local branch from a GitHub issue
+
+Git's [update-ref documentation](https://git-scm.com/docs/git-update-ref)
+defines the create-only reference transaction and old-object verification.
+The application independently scopes the local action to the reviewed issue,
+remote, checkout and local base. No external implementation was copied.

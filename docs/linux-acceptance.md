@@ -2241,6 +2241,26 @@ selection, review and clone without contacting GitHub. The suite checks that
 the selected directories are present, an excluded blob remains missing, and
 a remote refusing the partial clone leaves the new repository without checkout.
 
+## Reviewed local branch from a GitHub issue
+
+The extracted Debian package from `0e3005a6` plus the retained tested overlay
+(SHA-256 `2638f5a958726acda0a7a7be7dbccde6ee1f012eb83511560b4e26787902e801`) passed `issue-branch`
+in packaged WebKitGTK on private Xvfb. The owned GitHub CLI fixture supplied
+the issue. The app displayed its exact URL and reviewed an edited branch name
+and a non-current local base. No ref changed before confirmation. Real Git
+then created exactly one ref at that base without changing HEAD, the index,
+configuration or dirty working file. The provider received only the issue-list
+read. Core tests cover duplicate names, detached checkouts, stale tips,
+changed remote and a different checkout with the same HEAD commit. The
+create-only transaction and stale-base refusal were separately checked with
+Git 2.39.5 in a disposable Debian container.
+
+Both Chromium and browser WebKit passed 27 hosting cases. The
+workspace startup asset budget passed at 1,399,782 bytes (limit 1,400,000);
+this was not a startup timing measurement.
+The source overlay, archive, receipt and read-only provider evidence are
+retained under `target/local-review/issue-branch-69-bYnMNi/`.
+
 ## Clone batch from a hosted catalogue
 
 The extracted Debian package from `1a9be060` plus the retained tested overlay

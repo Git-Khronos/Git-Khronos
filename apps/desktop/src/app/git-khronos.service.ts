@@ -1,4 +1,4 @@
-import type { PushDestinationReview, StashHunkBatchEntry } from '@git-khronos/contracts';
+import type { IssueBranchReview, PushDestinationReview, StashHunkBatchEntry } from '@git-khronos/contracts';
 import { bisectPreviewHistory, sameBisectCandidate } from './bisect-candidate';
 import { PREPARED_MERGE_LABEL, repositoryOperationState } from './repository-operation';
 import { AsyncStateController } from './async-state';
@@ -2018,10 +2018,10 @@ export class GitKhronosService implements OnDestroy {
   }
 
   /** Creates a branch at a commit without checking it out. */
-  async createBranchReference(name: string, oid: string, repositoryId?: string): Promise<MutationResult | null> {
+  async createBranchReference(name: string, oid: string, repositoryId?: string, review?: IssueBranchReview): Promise<MutationResult | null> {
     if (repositoryId && !this.requireRecoveryRepository(repositoryId)) return null;
     if (!name.trim()) return null;
-    return this.runBranchMutation(() => this.mutateWithResult('create_branch_reference', `Creating ${name}…`, `Created ${name}`, { name: name.trim(), oid }));
+    return this.runBranchMutation(() => this.mutateWithResult('create_branch_reference', `Creating ${name}…`, `Created ${name}`, { name: name.trim(), oid, ...(review ? { review } : {}) }));
   }
 
   async createWorktree(

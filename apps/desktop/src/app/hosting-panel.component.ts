@@ -1,4 +1,5 @@
 import { HostedPagerComponent } from './hosted-pager.component';
+import { HostedIssueBranchComponent, type HostedIssueBranchContext } from './hosted-issue-branch.component';
 import { load_hosted_filtered_pull_page } from '@git-khronos/contracts/deferred-hosting';
 import { HostedInlineCommentsComponent } from './hosted-inline-comments.component';
 import { HostedReviewThreadsComponent } from './hosted-review-threads.component';
@@ -18,7 +19,7 @@ type PullPageScope = { scope: HostedPullFilterScope; account: string };
 
 @Component({
   selector: 'gk-hosting-panel',
-  imports: [HostedPagerComponent, HostedWritePanelComponent, HostedInlineCommentsComponent, HostedReviewThreadsComponent],
+  imports: [HostedPagerComponent, HostedWritePanelComponent, HostedInlineCommentsComponent, HostedReviewThreadsComponent, HostedIssueBranchComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h3>Reviews and checks</h3>
@@ -68,9 +69,15 @@ type PullPageScope = { scope: HostedPullFilterScope; account: string };
           @if (entry.commitOid) { <code>{{ entry.commitOid }}</code> }
           @if (entry.body) { <details><summary>Description</summary><pre>{{ entry.body }}</pre></details> }
           <div class="tools"><button type="button" [disabled]="git.busy()" (click)="open(entry)">Open #{{ entry.number }} on GitHub</button>
-          @if (section() === 'pullRequests') { <button type="button" [disabled]="busy() || git.busy()" (click)="inspect(entry)">Inspect #{{ entry.number }}</button> }</div>
+          @if (section() === 'pullRequests') { <button type="button" [disabled]="busy() || git.busy()" (click)="inspect(entry)">Inspect #{{ entry.number }}</button> }
+          @else { <button type="button" [disabled]="busy() || git.busy() || !issueBranchAvailable()" (click)="openIssueBranch(entry)">Review local branch for issue #{{ entry.number }}</button> }</div>
         </article>
       } @empty { <p>{{ visiblePullScope() ? 'No pull requests match on this page.' : page.entries.length ? 'No records match this filter.' : 'No records on this API page.' }}</p> }
+    }
+    @if (visibleIssueBranch(); as selected) {
+      @for (context of [selected]; track context) {
+        <gk-hosted-issue-branch [context]="context" (dismiss)="issueBranch.set(null)" />
+      }
     }
     @if (visibleReview(); as review) {
       <section aria-label="Pull request inspection" data-hosted-review-status tabindex="-1"><h3>Pull request #{{ reviewNumber() }}</h3><p>{{ review.headBranch }} → {{ review.baseBranch }}</p><code>Head commit: {{ review.headOid }}</code>
@@ -170,6 +177,7 @@ export class HostingPanelComponent implements OnDestroy {
   readonly review = signal<{ key: string; value: HostedReview } | null>(null);
   readonly reviewNumber = signal('');
   readonly writeIntent = signal<HostedWriteIntent | null>(null);
+  protected readonly issueBranch = signal<HostedIssueBranchContext | null>(null);
   private readonly submission = viewChild(HostedWritePanelComponent);
   private writeOpener: HTMLElement | null = null;
   private operation: { id: string; cancelled: boolean } | null = null;
@@ -179,6 +187,17 @@ export class HostingPanelComponent implements OnDestroy {
   private readonly readKey = computed(() => JSON.stringify([this.key(), this.filters()]));
   private readonly visibleRecord = computed(() => this.page()?.key === this.readKey() ? this.page() : null);
   readonly visiblePage = computed(() => this.visibleRecord()?.value ?? null);
+  protected readonly visibleIssueBranch = computed(() => {
+    const context = this.issueBranch();
+    return context && this.section() === 'issues' && context.readKey === this.readKey()
+      && context.checkoutScope === this.git.activeCheckoutScope() && this.visiblePage()?.entries.includes(context.issue)
+      ? context : null;
+  });
+  protected readonly issueBranchAvailable = computed(() => {
+    const repo = this.git.repository();
+    return !!repo && !repo.bare && !!repo.headOid && repo.branches.some(branch => !branch.remote);
+  });
+
   protected readonly visiblePullScope = computed(() => this.visibleRecord()?.pullScope ?? null);
   readonly visibleReview = computed(() => this.review()?.key === this.readKey() ? this.review()!.value : null);
   readonly fileCommentSides = computed(() => new Map(
@@ -192,9 +211,10 @@ export class HostingPanelComponent implements OnDestroy {
     effect(() => { const remotes = this.remotes(); if (!remotes.some(remote => remote.name === this.remote())) this.remote.set(remotes.find(remote => remote.name === 'origin')?.name ?? remotes[0]?.name ?? ''); });
     effect(() => { this.key(); this.invalidateHostedSnapshot(); this.error.set(''); this.writeIntent.set(null); if (this.operation) { this.operation.cancelled = true; void ipc.cancel_git_operation({ operationId: this.operation.id }).catch(() => undefined); } });
     effect(() => {
-      this.git.activeCheckoutScope();
+      const scope = this.git.activeCheckoutScope();
       untracked(() => {
         this.retireTargetedWrite();
+        if (this.issueBranch()?.checkoutScope !== scope) this.issueBranch.set(null);
       });
     });
   }
@@ -245,7 +265,7 @@ export class HostingPanelComponent implements OnDestroy {
     this.selectedReview = null;
     const state = this.state(), filters = this.filters();
     const key = this.readKey(), remote = this.remote(), section = this.section();
-    this.page.set(null); this.review.set(null); this.query.set('');
+    this.page.set(null); this.review.set(null); this.issueBranch.set(null); this.query.set('');
     await this.run(async (repoId, id) => {
       let value: HostingPage;
       let pullScope: PullPageScope | null = null;
@@ -323,7 +343,7 @@ export class HostingPanelComponent implements OnDestroy {
     const opener = this.writeOpener;
     setTimeout(() => { if (!this.destroyed) { if (opener?.isConnected) opener.focus(); else this.host.nativeElement.querySelector<HTMLElement>('.tools button')?.focus(); } });
   }
-  invalidateHostedSnapshot(): void { this.page.set(null); this.review.set(null); this.selectedReview = null; }
+  invalidateHostedSnapshot(): void { this.page.set(null); this.review.set(null); this.issueBranch.set(null); this.selectedReview = null; }
   private focusResult(selector: string, key: string): void {
     setTimeout(() => { if (!this.destroyed && this.readKey() === key) this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus(); });
   }
@@ -336,6 +356,14 @@ export class HostingPanelComponent implements OnDestroy {
       if (!acknowledged && !this.destroyed) this.error.set('Cancellation is not yet acknowledged; the result will be discarded.');
     }
     catch { if (!this.destroyed) { this.error.set('Cancellation could not be confirmed. Close this panel or wait for the request.'); this.cancelling.set(false); } }
+  }
+  protected openIssueBranch(issue: HostedEntry): void {
+    const page = this.visiblePage(), repo = this.git.repository(), number = Number(issue.number);
+    if (!page?.entries.includes(issue) || !repo?.headOid || this.section() !== 'issues' || !this.issueBranchAvailable()
+      || this.busy() || this.git.busy() || !Number.isSafeInteger(number) || number < 1 || number > 0xffffffff) return;
+    this.issueBranch.set({ issue, repository: page.repository, remote: this.remote(), repoId: repo.id,
+      checkoutScope: this.git.activeCheckoutScope(), checkoutBranch: repo.status.branch,
+      checkoutOid: repo.headOid, readKey: this.readKey() });
   }
   open(entry: HostedEntry): void { if (this.visiblePage()?.entries.includes(entry)) void this.git.openExternalUrl(entry.url); }
   ngOnDestroy(): void { this.destroyed = true; if (this.operation) { this.operation.cancelled = true; void ipc.cancel_git_operation({ operationId: this.operation.id }).catch(() => undefined); } }
