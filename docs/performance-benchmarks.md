@@ -2927,3 +2927,51 @@ fixture, archive, receipts, matched traces, raw reports and replay:
 `target/local-review/recap-mutations-31-zIsgu2/`. This is a comparison
 of input states, not a before/after optimization, compositor timing or
 WSLg startup measurement.
+
+##### Moving the recap read across the first file-row frame
+
+For #31, does the post-submission wait persist if the same native read
+starts later in the History → Changes transition? The test-only fetch
+observer on the traced archive above (SHA-256
+`c9c9ca136ceabfa6938b6e420f04235bafc1dea8a912e41c94ab38706e6c182d`)
+either forwarded the request immediately, forwarded it after observing
+both file lists within that animation frame, or waited for the following
+frame. The request, Git comparisons and returned counts were unchanged.
+All three conditions used the same submission observer and independent
+Git oracle. The measured intervals include any deliberate deferral except
+in the last column.
+
+Four private Xvfb launches used the 406-path corpus in 8/128/128/8 order.
+Each excluded one warmup per condition, then rotated the three conditions
+and reversed order in the second launch per profile. Each cell has 24
+trusted returns. Times in milliseconds are median / nearest-rank p95
+from click to frame callback, not compositor paint. The last column is
+the median from WebKit response submission return to the first JavaScript
+fetch reaction; values within 2 ms of zero are below timing resolution.
+
+| Edited paths | Dispatch | Both file lists | Both exact recaps | Submission → reaction |
+| --- | --- | ---: | ---: | ---: |
+| 8 | Immediate | 68.5 / 154 | 115.5 / 226 | 42.7 |
+| 8 | File-row frame | 61.5 / 87 | 119 / 174 | 7.4 |
+| 8 | Following frame | 62.5 / 87 | 159 / 230 | ≈0 |
+| 128 | Immediate | 81 / 113 | 124 / 156 | 49.0 |
+| 128 | File-row frame | 75.5 / 106 | 146 / 200 | ≈0 |
+| 128 | Following frame | 73 / 107 | 175 / 258 | ≈0 |
+
+All 144 visits had a unique matched request and both exact labels.
+Separate staged and disk freshness checks with unchanged porcelain
+passed in each launch. In 36 of 48 immediate reads, the first file-row
+callback fell between submission and the JavaScript reaction, allowing
+2 ms on each boundary. The gap is not a fixed cost per reply. Delaying
+dispatch can shrink it while **increasing** time to the labels. On the
+8-edit profile, moving dispatch to the file-row frame changed median
+click-to-recaps from 137.5 to 118 ms in one launch but from 104 to
+122 ms in the other. The host was shared with other workloads; compare
+within launches, not against earlier absolute timings.
+
+Do not defer recap dispatch on this evidence. The experiment does not
+identify which WebKit work or scheduling decision delayed reception.
+It changes no production code and does not qualify WSLg startup. Exact
+package and receipt, source patch, protocol, harness (`d21264f6` plus
+diagnostic scripts), traces, reports and `replay.sh`:
+`target/local-review/recap-window-31-D4xQcl/`.
