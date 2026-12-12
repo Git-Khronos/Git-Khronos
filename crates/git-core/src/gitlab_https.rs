@@ -15,6 +15,8 @@ pub struct GitLabHttpsTransport {
     credential: HeaderValue,
     runtime: Option<tokio::runtime::Runtime>,
     client: reqwest::Client,
+    // This transport belongs to one native connection, never the whole host.
+    limited: Option<(std::time::Instant, u64)>,
 }
 
 fn failure(kind: &str, message: &str, hint: Option<&str>) -> AppError {
@@ -97,6 +99,14 @@ fn connection_failure_message(error: &dyn Error) -> &'static str {
     "A verified HTTPS read from GitLab could not complete. A verified connection could not be established."
 }
 
+fn limited(seconds: u64) -> AppError {
+    failure(
+        "gitlabRateLimit",
+        &format!("GitLab limited reads on this connection. Retry in {seconds} s."),
+        Some("No automatic retry. Other connections remain available."),
+    )
+}
+
 fn status_error(status: reqwest::StatusCode) -> AppError {
     match status.as_u16() {
         300..=399 => failure(
@@ -113,11 +123,6 @@ fn status_error(status: reqwest::StatusCode) -> AppError {
             "gitlabPermission",
             "GitLab refused access to this account or resource.",
             Some("Check account access and the credential's read scope."),
-        ),
-        429 => failure(
-            "gitlabRateLimit",
-            "GitLab temporarily limited API reads.",
-            Some("Wait before explicitly retrying."),
         ),
         500..=599 => failure(
             "gitlabUnavailable",
@@ -303,6 +308,7 @@ impl GitLabHttpsTransport {
             credential,
             runtime: Some(runtime),
             client,
+            limited: None,
         })
     }
 }
@@ -329,6 +335,13 @@ impl GitLabReadTransport for GitLabHttpsTransport {
             return Err(invalid_request());
         }
         let url = endpoint_url(instance, endpoint)?;
+        if let Some((start, seconds)) = self.limited {
+            let remaining = seconds.saturating_sub(start.elapsed().as_secs());
+            if remaining > 0 {
+                return Err(limited(remaining));
+            }
+            self.limited = None;
+        }
         let runtime = self.runtime.as_ref().ok_or_else(|| {
             failure(
                 "gitlabConnection",
@@ -348,6 +361,17 @@ impl GitLabReadTransport for GitLabHttpsTransport {
                     .map_err(network_error)?;
                 if response.url().origin().ascii_serialization() != instance.origin() {
                     return Err(invalid_response());
+                }
+                if response.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+                    let seconds = response
+                        .headers()
+                        .get(reqwest::header::RETRY_AFTER)
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|v| v.parse::<u64>().ok())
+                        .unwrap_or(60)
+                        .max(1);
+                    self.limited = Some((std::time::Instant::now(), seconds));
+                    return Err(limited(seconds));
                 }
                 if response.status() != reqwest::StatusCode::OK {
                     return Err(status_error(response.status()));

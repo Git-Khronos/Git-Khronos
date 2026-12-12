@@ -106,6 +106,23 @@ def qualify_merge_requests(driver, fixtures, repository, report):
                                 'sourceBranch': 'topic', 'targetBranch': 'main',
                                 'url': origin + '/' + project + '/-/merge_requests/7'}]
     assert [item['path'] for item in requests()[start:]] == ['/api/v4/user', lookup, summary, lookup]
+    (gate / 'retry-seconds').write_text('120')
+    (gate / 'read-status.json').write_text(json.dumps({summary: 429}))
+    start = len(requests())
+    for attempt in range(2):
+        try:
+            workspace_read()
+        except RuntimeError as err:
+            error = json.loads(str(err))
+            assert error['kind'] == 'gitlabRateLimit' and 'Retry in' in error['message'], error
+            assert token not in str(err) and 'owned-upstream-diagnostic' not in str(err)
+            if not attempt:
+                assert '120 s' in error['message']
+                (gate / 'read-status.json').unlink()
+        else:
+            raise AssertionError('The selected GitLab connection ignored the retry delay')
+        assert [item['path'] for item in requests()[start:]] == ['/api/v4/user', lookup, summary]
+    report['scenarios'].append('native-gitlab-held-retry-does-not-send-another-request')
     button('Disconnect owned-reader')
     driver.wait("return document.querySelector('#gitlab-account')?.value === ''")
     start = len(requests())

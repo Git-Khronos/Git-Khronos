@@ -48,6 +48,13 @@ def workspace_hosted_reviews(driver, fixtures, report, output):
         driver.wait(f"return !!document.querySelector('{panel} [role=alert]')")
         assert driver.script(f"""return !document.querySelector('{panel} li button')
             && !!document.querySelector('gk-workspace-center article input:checked:not(:disabled)')""")
+        for mode, guidance in (("sso", "single sign-on"), ("limit", "120 s")):
+            config_path.write_text(json.dumps(config | {"readFailure": mode}))
+            driver.activate_visible_by_key(panel + " button", load)
+            driver.wait(f"""return document.querySelector('{panel} [role=alert]')?.textContent.includes({json.dumps(guidance)})""")
+            assert driver.script(f"""return !document.querySelector('{panel}').textContent.includes('owned-private')
+                && !document.querySelector('{panel} li button')""")
+        report["scenarios"].append("workspace-github-sso-and-rate-limit-guidance-without-private-details")
         driver.activate_visible_by_key("gk-workspace-center button", "Refresh local state")
         driver.wait("return document.querySelector('gk-workspace-center article')?.textContent.includes('Read locally at')")
         prefix = "repos/" + slug
@@ -55,7 +62,8 @@ def workspace_hosted_reviews(driver, fixtures, report, output):
         rows = requests()
         (output / "workspace-review-reads.json").write_text(json.dumps(rows, indent=2) + "\n")
         assert all(row["method"] == "GET" for row in rows)
-        assert [row["endpoint"] for row in rows] == ["user", "user", prefix, page, prefix, "user", prefix, page]
+        assert [row["endpoint"] for row in rows] == ["user", "user", prefix, page, prefix, "user", prefix, page,
+                                                      "user", prefix, "user", prefix]
         assert checkout_footprint(fixtures, repo, ("fixture.txt",)) == before
         report["scenarios"].append("workspace-review-provider-failure-keeps-local-refresh-usable")
         return repo, repo_id

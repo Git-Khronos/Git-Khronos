@@ -7581,3 +7581,28 @@ The combined SVG and provider archive, SHA-256
 passed all 36 media scenarios. The first run could not see row 13 in a
 12-row virtual window. The final harness waits for populated rows before
 using End to reveal the last item. No package bytes changed between runs.
+
+### Account-scoped provider recovery
+
+The `workspace-hosted-reviews` suite uses a controlled CLI response to
+distinguish an explicit GitHub organization SSO requirement from a rate
+limit with a 120-second delay. Check that the warning contains neither
+the provider link nor the private response body, and that local refresh
+still works. GitHub REST reads provide retry guidance, not an automatic
+retry or an account-wide lockout. Ordinary forbidden responses are not
+evidence of an SSO requirement.
+
+The `gitlab-merge-requests` suite uses an owned HTTPS fixture. A 429 with
+a 120-second retry interval must prevent another request through that
+connection even when the fixture immediately resumes serving data.
+Core tests advance the connection's test clock and also read a second
+account on the same origin. Disconnecting retires the connection. These
+are controlled read tests, not live SSO, credential or hosted-write tests.
+
+The same combined archive as the static SVG check passed the two provider
+suites (three scenarios each), five workflow scenarios, two gitlink checks
+and two PR commit checks. The PR link check ran in an isolated Linux
+namespace with the Windows opener hidden; the ordinary WSL run correctly
+refused to launch. Logs and receipts: `target/local-review/provider-91-VQMcDD/`,
+with the final virtual-list harness and report under
+`target/local-review/svg-90-m50bip/`.

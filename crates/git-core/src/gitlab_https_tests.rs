@@ -1120,9 +1120,33 @@ mod tls {
     }
 
     #[test]
+    fn gitlab_https_rate_limit_belongs_to_the_selected_connection() {
+        let fixture = Fixture::new();
+        let mut first = fixture.transport();
+        let mut second = fixture.transport();
+        second.credential = HeaderValue::from_static("owned-second-reader");
+        assert_eq!(fixture.read(&mut first).unwrap()["id"], 41);
+        fixture.mode("status-429");
+        fs::write(fixture.root.join("retry-seconds"), "120").unwrap();
+        let error = fixture.read(&mut first).unwrap_err();
+        assert_eq!(error.kind, "gitlabRateLimit");
+        assert!(error.message.contains("120 s"));
+        fixture.mode("normal");
+        assert_eq!(
+            fixture.read(&mut first).unwrap_err().kind,
+            "gitlabRateLimit"
+        );
+        assert_eq!(fixture.requests().len(), 2);
+        assert_eq!(fixture.read(&mut second).unwrap()["id"], 42);
+        // Advance only this fixture's monotonic clock, not the host clock.
+        first.limited.as_mut().unwrap().0 -= Duration::from_secs(120);
+        assert_eq!(fixture.read(&mut first).unwrap()["id"], 41);
+        assert_eq!(fixture.requests().len(), 4);
+    }
+
+    #[test]
     fn gitlab_https_status_errors_never_echo_upstream_diagnostics_or_credentials() {
         let fixture = Fixture::new();
-        let mut transport = fixture.transport();
         for (status, expected) in [
             (401, "gitlabAuthentication"),
             (403, "gitlabPermission"),
@@ -1131,7 +1155,7 @@ mod tls {
             (404, "gitlabReadRefused"),
         ] {
             fixture.mode(&format!("status-{status}"));
-            let error = fixture.read(&mut transport).unwrap_err();
+            let error = fixture.read(&mut fixture.transport()).unwrap_err();
             assert_eq!(error.kind, expected);
             let encoded = serde_json::to_string(&error).unwrap();
             assert!(!encoded.contains("owned-api-fixture-token"));

@@ -139,6 +139,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             payload = json.dumps(reply).encode()
         self.send_response(status)
         self.send_header('Content-Type', 'application/json')
+        if status == 429 and (root / 'retry-seconds').exists():
+            self.send_header('Retry-After', (root / 'retry-seconds').read_text())
         if mode != 'streamed-large':
             self.send_header('Content-Length', str(len(payload)))
         self.end_headers()
@@ -257,6 +259,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body = b'{"message":"owned-api-fixture-token owned-upstream-diagnostic"}'
         elif self.path == '/api/v4/user':
             user = json.loads((root / 'user.json').read_text()) if (root / 'user.json').exists() else {'id': 41, 'username': 'owned-reader'}
+            if self.headers.get('PRIVATE-TOKEN') == 'owned-second-reader':
+                user = {'id': 42, 'username': 'second-reader'}
             status, body = 200, json.dumps(user).encode()
         elif (root / 'fork-resources.json').exists() and self.path in json.loads((root / 'fork-resources.json').read_text()):
             resource = json.loads((root / 'fork-resources.json').read_text())[self.path]
@@ -284,6 +288,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             status, body = 404, b'{}'
         self.send_response(status)
         self.send_header('Content-Type', 'application/json')
+        if status == 429 and (root / 'retry-seconds').exists():
+            self.send_header('Retry-After', (root / 'retry-seconds').read_text())
         if mode != 'streamed-large':
             self.send_header('Content-Length', str(len(body)))
         self.end_headers()

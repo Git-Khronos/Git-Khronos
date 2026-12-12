@@ -2758,3 +2758,13 @@ The [GitHub pull list](https://docs.github.com/en/rest/pulls/pulls#list-pull-req
 [GitLab project merge requests](https://docs.gitlab.com/api/merge_requests/#list-project-merge-requests)
 define public query parameters and response fields for the read-only
 summary and local fixtures. No implementation code was copied.
+
+## Provider read recovery
+
+- [GitHub REST authentication and SSO](https://docs.github.com/en/rest/authentication/authenticating-to-the-rest-api)
+- [GitHub REST rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
+- [GitHub CLI API response headers](https://cli.github.com/manual/gh_api)
+- [GitLab rate-limit response headers](https://docs.gitlab.com/administration/settings/user_and_ip_rate_limits/)
+
+Used for status and response-header semantics and controlled fixture
+expectations. No provider implementation or response body was copied.

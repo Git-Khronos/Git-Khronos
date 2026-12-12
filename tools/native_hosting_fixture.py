@@ -380,6 +380,9 @@ def main(argv):
             raise ValueError("Fixture authentication is disabled")
         print("owned-token-" + config.get("actor", "owned-author"))
         return
+    include = len(argv) == 9 and argv[4] == "GET" and argv[-1] == "--include"
+    if include:
+        argv = argv[:-1]
     if len(argv) not in (8, 10) or argv[:4] != ["api", "--hostname", "github.com", "--method"] or argv[5:7] != ["-H", "Accept: application/vnd.github+json"]:
         raise ValueError("Only an explicit owned API request is allowed")
     method, endpoint = argv[4], argv[7]
@@ -399,6 +402,13 @@ def main(argv):
     with (gate / "requests.jsonl").open("a") as output:
         output.write(json.dumps({"endpoint": endpoint, "cwd": os.getcwd(), "method": method,
                                  "payload": payload, "actor": acting_account(config), "pid": os.getpid()}) + "\n")
+    if include and endpoint.startswith("repos/") and config.get("readFailure") in ("sso", "limit"):
+        if config["readFailure"] == "sso":
+            print("HTTP/2.0 403 Forbidden\nX-GitHub-SSO: required; url=owned-private-link\n")
+        else:
+            print("HTTP/2.0 429 Too Many Requests\nRetry-After: 120\n")
+        print("owned-private-body")
+        raise SystemExit(1)
     (gate / "started").write_text(str(os.getpid()))
     while (gate / "hold").exists() and (writing or not config.get("holdWritesOnly")):
         time.sleep(.02)
@@ -429,6 +439,8 @@ def main(argv):
             config["actor"] = "owned-other-account"
             config.pop("flipActorAfterBaseRead")
             (gate / "config.json").write_text(json.dumps(config))
+    if include:
+        print("HTTP/2.0 200 OK\nContent-Type: application/json\n")
     print(json.dumps(result))
 
 

@@ -1,5 +1,7 @@
 //! Read-only GitHub data from the documented REST API through the user's gh CLI.
 //! No credentials are returned to the renderer or written by this module.
+#[path = "github_read_response.rs"]
+mod github_read_response;
 use super::*;
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -589,7 +591,14 @@ fn review_section<T>(
 ) -> Result<Option<T>, AppError> {
     match result {
         Ok(value) => Ok(Some(value)),
-        Err(error) if error.kind == "operationCancelled" => Err(error),
+        Err(error)
+            if matches!(
+                error.kind.as_str(),
+                "operationCancelled" | "githubRateLimit" | "githubSso"
+            ) =>
+        {
+            Err(error)
+        }
         Err(_) => {
             warnings.push(format!("{name} could not be loaded. Check provider permissions and rate limits, then reload."));
             Ok(None)
@@ -883,6 +892,9 @@ pub(crate) fn api_command_for_method(endpoint: &str, method: &str) -> Command {
         "Accept: application/vnd.github+json",
         endpoint,
     ]);
+    if method == "GET" {
+        command.arg("--include");
+    }
     command
 }
 pub(super) fn github_cli_command() -> Command {
@@ -912,6 +924,7 @@ pub(crate) fn request_command(
     command: Command,
     cancellation: &CancellationToken,
 ) -> Result<Value, AppError> {
+    let headers = command.get_args().any(|arg| arg == "--include");
     let (output, truncated) = run_cancellable_command_with_stdout_limit(
         command,
         cancellation,
@@ -928,6 +941,14 @@ pub(crate) fn request_command(
             )
         }
     })?;
+    let payload = if headers && !truncated {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        github_read_response::body(&output.stdout, output.status.success(), now.as_secs())?
+    } else {
+        &output.stdout
+    };
     if !output.status.success() {
         // CLI diagnostics may contain URLs or credentials. Do not forward raw stderr.
         return Err(AppError::new(
@@ -945,7 +966,7 @@ pub(crate) fn request_command(
             Some("Open the repository on GitHub to inspect the complete result."),
         ));
     }
-    serde_json::from_slice(&output.stdout).map_err(|_| {
+    serde_json::from_slice(payload).map_err(|_| {
         AppError::new(
             "hostingResponse",
             "GitHub returned an unreadable response.",
@@ -1866,7 +1887,8 @@ mod tests {
                 "GET",
                 "-H",
                 "Accept: application/vnd.github+json",
-                "repos/team/repo/pulls?per_page=50"
+                "repos/team/repo/pulls?per_page=50",
+                "--include"
             ]
         );
         assert_eq!(

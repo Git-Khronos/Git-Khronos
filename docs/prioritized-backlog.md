@@ -1099,7 +1099,7 @@ Controlled provider evidence does not establish live status reads and exact comm
 
 **Verify provider-specific SSO and rate-limit recovery guidance** · Qualification · P3 · score 18 (impact 3, frequency 3, evidence 2, unblock 1; effort 2/3)
 
-Generic transport diagnostics do not establish useful provider-specific recovery.
+[Controlled provider recovery](linux-acceptance.md#account-scoped-provider-recovery) distinguishes SSO and rate limits and verifies GitLab connection-local retry timing.
 
 **Acceptance:** Use authorized controlled responses for SSO-required and rate limit cases; show distinct guidance, honor retry timing, and isolate unrelated accounts.
 
