@@ -387,6 +387,11 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite submodule-update --headless" }
     },
+    "native-nested-submodule-update": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite nested-submodule-update --headless" }
+    },
     "native-discard-subset": {
       "executor": "nx:run-commands",
       "cache": false,

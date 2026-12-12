@@ -1,5 +1,6 @@
 """Exercise scoped remote updates without any transport outside owned Git fixtures."""
 import json
+import subprocess
 
 
 def update_one_submodule(driver, fixtures, report):
@@ -128,3 +129,111 @@ def update_one_submodule(driver, fixtures, report):
     unchanged(chosen_after)
     report['scenarios'].append('native-submodule-review-shows-and-filters-exact-recorded-and-checked-out-commits')
     return parent, repository_id
+
+
+def nested_update_refusals(driver, fixtures, report):
+    """External changes after review must not start a recursive remote update."""
+    from native_acceptance import open_ui
+    from native_worktree_scenarios import checkout_footprint
+
+    leaf_source = fixtures.repository('owned-nested-leaf-source', commits=2)
+    mid_source = fixtures.repository('owned-nested-middle-source', commits=2)
+    root = fixtures.repository('owned-nested-update-root', commits=2)
+    selected, inner = "middle", "leaf"
+    fixtures.git(mid_source, "submodule", "add", "--", str(leaf_source), inner)
+    fixtures.git(mid_source, "commit", "-qm", "Record nested submodule")
+    fixtures.git(root, "submodule", "add", "--", str(mid_source), selected)
+    fixtures.git(root, "commit", "-qm", "Record intermediate submodule")
+    fixtures.git(root, "submodule", "update", "--init", "--recursive")
+    middle, leaf = root / selected, root / selected / inner
+    fixtures.git(middle, "switch", "-q", "--detach")
+    recorded = fixtures.git(leaf, "rev-parse", "HEAD")
+    (mid_source / "fixture.txt").write_text("Incoming content at the middle checkout\n")
+    fixtures.git(mid_source, "commit", "-qam", "Advance intermediate upstream")
+    upstream = fixtures.git(mid_source, "rev-parse", "HEAD")
+    (leaf_source / "fixture.txt").write_text("Incoming content at the leaf checkout\n")
+    fixtures.git(leaf_source, "commit", "-qam", "Advance nested upstream")
+    nested_upstream = fixtures.git(leaf_source, "rev-parse", "HEAD")
+    assert fixtures.git(middle, "rev-parse", "refs/remotes/origin/main") != upstream
+    assert fixtures.git(leaf, "rev-parse", "refs/remotes/origin/main") != nested_upstream
+    evidence = report["nestedSubmoduleUpdates"] = {"cases": {}, "target": "middle/leaf"}
+    repo_id = open_ui(driver, root)
+    heading = '#reference-section-submodules .heading-toggle'
+    actions = '.submodule-actions[aria-label="Submodule actions for middle"]'
+    dialog = 'gk-submodule-state-review [role="dialog"]'
+    group = dialog + ' [aria-label="Update middle"]'
+
+    def open_review():
+        driver.wait(f"return !!document.querySelector({heading!r})")
+        if driver.script(
+            f"return document.querySelector({heading!r}).getAttribute('aria-expanded') === 'false'"
+        ):
+            driver.activate_visible_by_key(heading)
+        driver.activate_visible_by_key(actions)
+        driver.activate_visible_by_key(".submodule-menu [role=menuitem]", "Update from remote…")
+        driver.wait(f"return !!document.querySelector({(group + ' [data-single-submodule-cancel]')!r})")
+
+    def snapshot():
+        return {name: checkout_footprint(fixtures, repo) for name, repo in
+                (("root", root), ("middle", middle), ("leaf", leaf))}
+
+    def detach_check():
+        for path in (middle, leaf):
+            assert checkout_footprint(fixtures, path)["branch"] is None
+
+    def close_review():
+        driver.activate_visible_by_key(dialog + ' footer button', 'Close')
+        driver.wait(f"return !document.querySelector({dialog!r})")
+
+    def refused(case):
+        before = snapshot()
+        driver.activate_visible_by_key(group + ' button', 'Update from remote')
+        message = driver.wait(f"""return [...document.querySelectorAll({(dialog + ' [role=alert]')!r})]
+          .find(node => node.textContent.includes('conflict-free and clean before updating'))?.textContent.trim();""")
+        assert snapshot() == before, f"{case} refusal changed nested state"
+        evidence["cases"][case] = {"unchanged": before, "message": message}
+        assert "middle/leaf" in message, message
+        report["scenarios"].append("native-submodule-update-refuses-" + case + "-and-names-nested-checkout")
+        close_review()
+
+    open_review()
+    detach_check()
+    (leaf / "fixture.txt").write_text("Unrelated staged change in the detached leaf\n")
+    fixtures.git(leaf, "add", "--", "fixture.txt")
+    refused("staged-edit")
+    fixtures.git(leaf, "restore", "--source=HEAD", "--staged", "--worktree", "--", "fixture.txt")
+
+    open_review()
+    fixtures.git(leaf, 'switch', '-qc', 'left')
+    (leaf / "fixture.txt").write_text("Owned left variant\n")
+    fixtures.git(leaf, "commit", "-qam", "Left variant")
+    fixtures.git(leaf, 'switch', '-qc', 'right', recorded)
+    (leaf / "fixture.txt").write_text("Owned right variant\n")
+    fixtures.git(leaf, "commit", "-qam", "Right variant")
+    fixtures.git(leaf, 'switch', '-q', '--detach')
+    conflict = subprocess.run(["git", "-C", str(leaf), "merge", "--no-edit", "left"],
+                              env=fixtures.env, capture_output=True, timeout=10)
+    assert conflict.returncode and fixtures.git(leaf, "ls-files", "--unmerged")
+    detach_check()
+    refused("conflict")
+    fixtures.git(leaf, "merge", "--abort")
+    fixtures.git(leaf, "switch", "-q", "--detach", recorded)
+
+    # A clean detached checkout remains usable; the explicit update changes
+    # only the selected hierarchy and does not stage new parent gitlinks.
+    open_review()
+    detach_check()
+    root_before = checkout_footprint(fixtures, root)
+    driver.activate_visible_by_key(group + ' button', 'Update from remote')
+    driver.wait("""return document.querySelector('[data-submodule-sync]')?.textContent
+      .includes('Updated middle from its remote.');""")
+    assert fixtures.git(middle, "rev-parse", "HEAD") == upstream
+    assert fixtures.git(leaf, "rev-parse", "HEAD") == nested_upstream
+    detach_check()
+    after = snapshot()
+    for key in ("head", "branch", "references", "indexSha256", "configSha256", "files"):
+        assert root_before[key] == after["root"][key]
+    evidence["cleanDetachedAfter"] = after
+    report["scenarios"].append("native-submodule-explicit-update-succeeds-on-clean-detached-hierarchy")
+    close_review()
+    return root, repo_id

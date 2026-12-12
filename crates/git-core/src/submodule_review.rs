@@ -69,6 +69,7 @@ pub fn review_submodule_state(path: &Path) -> Result<SubmoduleStateReview, AppEr
     let status = parse_status(&bounded(
         path,
         &[
+            "--no-optional-locks",
             "status",
             "--porcelain=v2",
             "-z",
@@ -178,6 +179,46 @@ pub fn review_submodule_state(path: &Path) -> Result<SubmoduleStateReview, AppEr
         gitmodules_present,
         entries,
     })
+}
+
+/// Inspect only the blocked branch of an explicit remote update. The primary
+/// guard has already refused transport, so a failed diagnostic must not turn
+/// a refusal into permission to proceed.
+pub(super) fn remote_update_blocker(root: &Path, blocked: &SubmoduleState) -> String {
+    let mut display = blocked.path.clone();
+    if blocked.conflict.is_some() || !blocked.checked_out {
+        return display;
+    }
+    let Ok(parent) = root.canonicalize() else {
+        return display;
+    };
+    git_cancellation::inspect_within(std::time::Duration::from_secs(3), || {
+        without_lazy_fetch(|| {
+            for _ in 0..8 {
+                let module = parent.join(&display);
+                // Do not attribute edits to another checkout through a symlink.
+                if module.canonicalize().ok().as_ref() != Some(&module)
+                    || !module.join(".git").exists()
+                {
+                    break;
+                }
+                let Ok(review) = review_submodule_state(&module) else {
+                    break;
+                };
+                let Some(entry) = review.entries.into_iter().find(|entry| {
+                    entry.conflict.is_some() || entry.tracked_changes || entry.untracked_changes
+                }) else {
+                    break;
+                };
+                display.push('/');
+                display.push_str(&entry.path);
+                if entry.conflict.is_some() || !entry.checked_out {
+                    break;
+                }
+            }
+        })
+    });
+    display
 }
 
 fn bounded(path: &Path, args: &[&str], limit: usize, label: &str) -> Result<Vec<u8>, AppError> {

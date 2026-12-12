@@ -2635,10 +2635,17 @@ pub fn update_all_submodules_cancellable(
             Some("Initialize missing submodules before updating all of them from their remotes."),
         ));
     }
-    if !review.entries.iter().all(submodule_can_update_from_remote) {
+    if let Some(blocked) = review
+        .entries
+        .iter()
+        .find(|entry| !submodule_can_update_from_remote(entry))
+    {
+        let affected = submodule_review::remote_update_blocker(path, blocked);
         return Err(AppError::new(
             "submoduleUpdateUnsafe",
-            "Every submodule must be declared, recorded, conflict-free and clean before updating all of them.",
+            format!(
+                "{affected} must be declared, recorded, conflict-free and clean before updating all submodules."
+            ),
             Some("Review the submodule state and resolve local changes before trying again."),
         ));
     }
@@ -2680,15 +2687,16 @@ fn update_submodule_with_cancellation(
         ));
     }
     let review = review_submodule_state(path)?;
-    if !review
-        .entries
-        .iter()
-        .any(|entry| entry.path == target && submodule_can_update_from_remote(entry))
-    {
+    let entry = review.entries.iter().find(|entry| entry.path == target);
+    if !entry.is_some_and(submodule_can_update_from_remote) {
+        let affected = entry.map_or_else(
+            || target.to_owned(),
+            |blocked| submodule_review::remote_update_blocker(path, blocked),
+        );
         return Err(AppError::new(
             "submoduleUpdateUnsafe",
             format!(
-                "{target} must be declared, recorded, conflict-free and clean before updating."
+                "{affected} must be declared, recorded, conflict-free and clean before updating."
             ),
             Some("Review the submodule state and resolve local changes before trying again."),
         ));
@@ -24888,6 +24896,55 @@ exec "$GIT_KHRONOS_REWRITE_CHECKOUT_GIT" "$@"
         assert_eq!(current.branch.as_deref(), Some("review/topic"));
         assert_eq!(current.path, linked_text);
         assert_eq!(opened.status.untracked, 1);
+    }
+
+    #[test]
+    fn submodule_remote_update_refuses_and_names_nested_untracked_checkout() {
+        let leaf_source = TestRepository::new();
+        leaf_source.write("file", "base\n");
+        stage_all(&leaf_source.path).unwrap();
+        commit(&leaf_source.path, "Leaf base").unwrap();
+
+        let middle_source = TestRepository::new();
+        add_submodule(
+            &middle_source.path,
+            leaf_source.path.to_str().unwrap(),
+            "leaf",
+        )
+        .unwrap();
+        commit(&middle_source.path, "Record leaf").unwrap();
+        let root = TestRepository::new();
+        add_submodule(&root.path, middle_source.path.to_str().unwrap(), "middle").unwrap();
+        commit(&root.path, "Record middle").unwrap();
+        initialize_submodule(&root.path, "middle").unwrap();
+        let middle = root.path.join("middle");
+        let leaf = middle.join("leaf");
+        let current = |path: &Path| run_git(path, &["show-ref"]).unwrap().stdout;
+        let before = (current(&root.path), current(&middle), current(&leaf));
+        leaf_source.write("file", "incoming update\n");
+        stage_all(&leaf_source.path).unwrap();
+        commit(&leaf_source.path, "Incoming leaf").unwrap();
+        fs::write(leaf.join("local note"), b"keep in leaf\n").unwrap();
+
+        let single = update_submodule(&root.path, "middle").unwrap_err();
+        let all = update_all_submodules_cancellable(&root.path, &CancellationToken::default())
+            .unwrap_err();
+        for error in [single, all] {
+            assert_eq!(error.kind, "submoduleUpdateUnsafe");
+            assert!(
+                error.message.starts_with("middle/leaf "),
+                "{}",
+                error.message
+            );
+        }
+        assert_eq!(
+            (current(&root.path), current(&middle), current(&leaf)),
+            before
+        );
+        assert_eq!(
+            fs::read(leaf.join("local note")).unwrap(),
+            b"keep in leaf\n"
+        );
     }
 
     #[test]

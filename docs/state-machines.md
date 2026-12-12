@@ -445,6 +445,11 @@ state or bulk-operation scope. A new request starts with empty filters.
 An open confirmation disables filtering so the reviewed entry cannot
 disappear before confirmation or cancellation.
 
+An explicit remote update rechecks native submodule status before starting
+transport. A refusal may name a deeper dirty or conflicted checkout using a
+bounded, read-only inspection; failure to inspect it does not lift the refusal.
+A clean detached HEAD does not, by itself, prevent an explicit update.
+
 ### Prepared single-file discard
 
 Single-file discard from the row or context menu prepares a native token for
