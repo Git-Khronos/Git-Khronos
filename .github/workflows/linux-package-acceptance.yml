@@ -340,6 +340,14 @@ jobs:
     env:
       USE_SHARED_WEBDRIVER: ${{ inputs.shared-webdriver-artifact != '' && !inputs.expect-update-trust }}
     steps:
+      - name: Bootstrap tools for Debian container actions
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update
+          compiler_tools=()
+          if [[ "${USE_SHARED_WEBDRIVER:-false}" != true ]]; then compiler_tools=(gcc libc6-dev); fi
+          apt-get install --yes ca-certificates curl git tar xz-utils "${compiler_tools[@]}"
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.ref }}
@@ -368,14 +376,6 @@ jobs:
           digest="$(awk -v package="${packages[0]}" '$2 == package { print $1 }' SHA256SUMS)"
           [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
           printf 'PACKAGE=%s\nPACKAGE_SHA256=%s\n' "$PWD/${packages[0]}" "$digest" >> "$GITHUB_ENV"
-      - name: Bootstrap tools for Debian container actions
-        shell: bash
-        run: |
-          set -euo pipefail
-          apt-get update
-          compiler_tools=()
-          if [[ "${USE_SHARED_WEBDRIVER:-false}" != true ]]; then compiler_tools=(gcc libc6-dev); fi
-          apt-get install --yes ca-certificates curl git tar xz-utils "${compiler_tools[@]}"
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc

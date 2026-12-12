@@ -1033,6 +1033,12 @@ test('installed CI pins producer archives and separately verifies publisher mani
   const workflow = (await readFile(new URL('../.github/workflows/linux-package-acceptance.yml', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
   const blocks = [...workflow.matchAll(/^      - name: Verify the build job's exact artifact checksums\n((?:^ {8}.*\n)+)/gm)];
   assert.equal(blocks.length, 2);
+  // A slim image without Git would receive a source archive rather than a Git checkout.
+  const debianJob = workflow.slice(workflow.indexOf('image: debian:'));
+  const checkout = debianJob.indexOf('uses: actions/checkout@');
+  assert.ok(checkout > 0);
+  assert.match(debianJob.slice(0, checkout), /apt-get install [^\n]*\bgit\b/);
+  assert.ok(checkout < debianJob.indexOf("Verify the build job's exact artifact checksums"));
   const [ubuntu, debian] = blocks.map(match => match[1].replace(/^[ \t]*#[^\n]*\n/gm, ''));
   assert.equal(ubuntu, debian);
   assert.match(blocks[0][1], /PRODUCER_SHA256: \$\{\{ inputs\.package-sha256 \}\}/);
