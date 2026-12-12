@@ -4489,6 +4489,7 @@ export class GitKhronosService implements OnDestroy {
       'push_repository',
       'force_push_repository',
       'publish_branch',
+      'apply_identity_scope',
       'lfs_pull',
       'lfs_fetch_object',
       'lfs_checkout_object',

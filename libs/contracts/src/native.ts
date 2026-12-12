@@ -155,6 +155,12 @@ export type EditorDraftReviewRequest = { editorId: string; revision: string; id:
 export type EditorSnapshot = { editorId: string; revision: string; path: string; text: string; encoding: WorkingTextEncoding; bom: boolean; encodedByteLen: string; lineEndings: LineEndings; readOnlyReason: string | null; workingReference: string | null; headOid: string | null }
 export type EditorStage = "notRequested" | "staged" | "unconfirmed"
 export type EditorWriteResult = { editorId: string; revision: string; file: EditorSnapshot | null; disk: WorkingFileWriteStatus; stage: EditorStage; stageError: AppError | null; warning: string | null }
+export type EffectiveIdentityScope = { name: ScopedIdentityValue | null; email: ScopedIdentityValue | null;
+/**
+ * Git's resolved identities, which may differ from user.name/user.email
+ * due to more specific configuration or author/committer environment.
+ */
+author: IdentityPair | null; committer: IdentityPair | null }
 export type ExecuteFileToolReviewRequest = { contextId: string; token: string; operationId: string }
 /**
  * Optional history extension for shallow repositories.
@@ -393,6 +399,14 @@ export type HostingQuery = { page: number; state: HostingState;
 branch: string | null }
 export type HostingSection = "pullRequests" | "issues"
 export type HostingState = "open" | "closed" | "all"
+export type IdentityPair = { name: string; email: string }
+export type IdentityScopeReview = { scope: IdentityWriteScope; configPath: string; createsConfig: boolean; before: EffectiveIdentityScope; proposed: IdentityPair;
+/**
+ * Opaque state stamp. No credential/config content leaves this boundary.
+ */
+state: string }
+export type IdentityValueScope = "system" | "global" | "local" | "worktree" | "command" | "unknown"
+export type IdentityWriteScope = "repository" | "global"
 export type IncomingRepositoryLink = { id: string; payload: IncomingRepositoryLinkPayload }
 export type IncomingRepositoryLinkPayload = { kind: "ready"; uri: string; link: RepositoryLink } | { kind: "rejected"; message: string }
 export type IncomingRepositoryLinkState = { requests: IncomingRepositoryLink[]; overflowed: boolean }
@@ -618,6 +632,7 @@ filesUnscanned?: boolean | null; entryCount: number; entriesTruncated: boolean; 
 export type RetireForkRequest = { recordId: string; expectedRevision: string; acknowledgeUnconfirmed: boolean; operationId: string }
 export type SaveFileToolResultRequest = { contextId: string; token: string; operationId: string; finishedEditing: boolean }
 export type SavedCheckoutStatus = { branch: string | null; bare: boolean; unborn: boolean; staged: number; unstaged: number; untracked: number; conflicted: number; ahead: number; behind: number }
+export type ScopedIdentityValue = { value: string; scope: IdentityValueScope; origin: string }
 export type ShallowHistoryState = { shallow: boolean; boundaryCommits: number }
 export type SigningDiagnostic = { available: boolean; program: string; format: string; keyConfigured: boolean; message: string }
 export type SigningInfo = { enabled: boolean; format: string; key: string | null }
@@ -1109,6 +1124,8 @@ export type DeferredHostingCommandMap = {
   prepare_gitlab_fork_remote: (args: { repoId: string; contextId: string; connectionId: string; request: GitLabForkRemoteRequest; operationId: string }) => Promise<PreparedGitLabForkRemote>;
   execute_gitlab_fork_remote: (args: { repoId: string; contextId: string; token: string; operationId: string }) => Promise<GitLabForkRemoteReview>;
   discard_gitlab_fork_remote: (args: { repoId: string; contextId: string; token: string }) => Promise<boolean>;
+  preview_identity_scope: (args: { repoId: string; scope: IdentityWriteScope; name: string; email: string; operationId: string }) => Promise<IdentityScopeReview>;
+  apply_identity_scope: (args: { repoId: string; review: IdentityScopeReview; operationId: string }) => Promise<RepositorySnapshot>;
 };
 export type CommandMap = DeferredHostingCommandMap & {
   answer_authentication: typeof answer_authentication;

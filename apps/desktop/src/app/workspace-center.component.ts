@@ -2,7 +2,7 @@ import { CiPanelComponent } from './ci-panel.component';
 import { HostingPanelComponent } from './hosting-panel.component';
 import { ChangeDetectionStrategy, Component, ElementRef, HostListener, Injector, OnDestroy, afterNextRender, afterRenderEffect, computed, effect, inject, input, linkedSignal, output, signal, untracked, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { ipc, type ContributorSummary, type ContentSearchPage, type FileMoveReview, type CiProviderId, type RepositoryFiles, type RepositorySnapshot, type SavedCheckoutStatus } from '@git-khronos/contracts';
+import { invokeCommand, ipc, type IdentityScopeReview, type IdentityWriteScope, type ContributorSummary, type ContentSearchPage, type FileMoveReview, type CiProviderId, type RepositoryFiles, type RepositorySnapshot, type SavedCheckoutStatus } from '@git-khronos/contracts';
 import { open } from '@tauri-apps/plugin-dialog';
 import { GitKhronosService, type OpenRepositoryResult, type SavedRepositoryReplacement } from './git-khronos.service';
 import { IDENTITY_PROFILES_KEY, parseIdentityProfiles, validIdentityProfile, type IdentityProfile } from './identity-profiles';
@@ -21,6 +21,8 @@ export interface WorkspaceCenterRequest { workspaceId: string; panel: 'overview'
 export interface WorkspaceTabsCloseRequest { workspaceId: string; scope: string; tabs: readonly Pick<RepositorySnapshot, 'id' | 'path'>[] }
 type MoveDraft = { source: string; destination: string; scope: string; visit: string; phase: 'edit' | 'reading' | 'ready'; review?: FileMoveReview };
 interface IdentityApplyReview { profile: IdentityProfile; visit: string; path: string }
+interface ScopedIdentityOwner { request: WorkspaceCenterRequest; checkout: string }
+interface OwnedIdentityScopeReview { owner: ScopedIdentityOwner; review: IdentityScopeReview }
 interface SavedPathsRemoval { workspaceId: string; scope: string; paths: readonly string[] }
 interface FileDeletionReview { file: RepositoryFiles['files'][number]; action: RepositoryFileDeletion; repositoryId: string; path: string; scope: string }
 interface WorkspaceActionResult { id: string; path: string; action: 'fetch' | 'pull' | 'open' | 'close' | 'remove' | 'locate'; status: 'pending' | 'running' | 'success' | 'review needed' | 'error' | 'cancelled'; detail: string | null }
@@ -290,6 +292,42 @@ interface WorkspaceActionResult { id: string; path: string; action: 'fetch' | 'p
           <aside aria-label="Confirm repository identity"><h3>Apply {{ apply.profile.label }}?</h3><p>{{ apply.profile.name }} &lt;{{ apply.profile.email }}&gt;</p><p>Repository: <code>{{ apply.path }}</code></p><p>Future commits will use this identity. Local settings are shared by linked worktrees. Existing commits and global Git settings remain unchanged.</p>
           <div class="tools"><button type="button" (click)="pending.set(null)">Cancel identity change</button><button type="button" [disabled]="git.busy()" (click)="applyIdentity(apply)">Apply to this repository</button></div></aside>
         }
+        <details #identityDetails (toggle)="!identityDetails.open && dismissScopedIdentity()">
+          <summary>Review an identity change by scope</summary>
+          <form (submit)="$event.preventDefault(); previewScopedIdentity()">
+            <fieldset [disabled]="!git.repository() || git.busy() || identityWriting()">
+              <legend>Commit identity destination</legend>
+              <label><input type="radio" name="identity-write-scope" [checked]="identityScope() === 'repository'" (change)="changeIdentityScope('repository')" /> This repository (including linked worktrees)</label>
+              <label><input type="radio" name="identity-write-scope" [checked]="identityScope() === 'global'" (change)="changeIdentityScope('global')" /> Global default for this Git user</label>
+              <label>Proposed name<input required maxlength="320" autocomplete="name" [value]="scopedName()" (input)="changeScopedIdentity('name', $any($event.target).value)" /></label>
+              <label>Proposed email<input required maxlength="320" autocomplete="email" [value]="scopedEmail()" (input)="changeScopedIdentity('email', $any($event.target).value)" /></label>
+              <button type="submit" [disabled]="!!identityPreview()">Preview identity settings</button>
+            </fieldset>
+          </form>
+          @if (scopedReview(); as entry) {
+            @let review = entry.review;
+            <aside aria-label="Review scoped Git identity">
+              <h3>{{ review.scope === 'global' ? 'Global default' : 'Repository-local settings' }}</h3>
+              <p>{{ review.createsConfig ? 'Create' : 'Update' }} <code>{{ review.configPath }}</code></p>
+              <dl>
+                <dt>Current configured name</dt><dd>@if (review.before.name; as value) { {{ value.value }} ({{ value.scope }} · <code>{{ value.origin }}</code>) } @else { Not configured }</dd>
+                <dt>Current configured email</dt><dd>@if (review.before.email; as value) { {{ value.value }} ({{ value.scope }} · <code>{{ value.origin }}</code>) } @else { Not configured }</dd>
+                <dt>Current Git author</dt><dd>@if (review.before.author; as value) { {{ value.name }} &lt;{{ value.email }}&gt; } @else { Not resolved }</dd>
+                <dt>Current Git committer</dt><dd>@if (review.before.committer; as value) { {{ value.name }} &lt;{{ value.email }}&gt; } @else { Not resolved }</dd>
+                <dt>Proposed configuration</dt><dd>{{ review.proposed.name }} &lt;{{ review.proposed.email }}&gt;</dd>
+              </dl>
+              @if (review.scope === 'global') { <p>Changes the default for other repositories that inherit it. Their repository settings will not be edited.</p> }
+              <p>More specific Git configuration or environment overrides may still take precedence. Existing commits will not change.</p>
+              <div class="tools">
+                <button type="button" [disabled]="identityWriting()" (click)="dismissScopedIdentity()">Cancel scope review</button>
+                <button type="button" [disabled]="identityWriting() || git.busy()" (click)="confirmScopedIdentity(entry)">{{ review.scope === 'global' ? 'Update global Git default' : 'Update repository-local identity' }}</button>
+              </div>
+            </aside>
+          }
+          @if (identityPreview()) { <p role="status">Reading Git identity configuration…</p> }
+          @if (scopedIdentityError()) { <p role="alert">{{ scopedIdentityError() }}</p> }
+          @if (scopedIdentityNotice()) { <p role="status">{{ scopedIdentityNotice() }}</p> }
+        </details>
         @if (notice()) { <p role="status">{{ notice() }}</p> }
       }
       </div>
@@ -417,6 +455,25 @@ export class WorkspaceCenterComponent implements OnDestroy {
   readonly label = signal(''); readonly name = signal(''); readonly email = signal('');
   readonly error = signal(''); readonly notice = signal('');
   readonly pending = signal<IdentityApplyReview | null>(null);
+  readonly identityScope = signal<IdentityWriteScope>('repository');
+  readonly scopedName = signal('');
+  readonly scopedEmail = signal('');
+  readonly identityPreview = signal<CancellableOperation | null>(null);
+  readonly identityWriting = signal(false);
+  readonly scopedIdentityError = signal('');
+  readonly scopedIdentityNotice = signal('');
+  private readonly scopedIdentityReview = signal<OwnedIdentityScopeReview | null>(null);
+  private readonly scopedIdentityOwner = computed(() => {
+    const request = this.request();
+    const checkout = this.git.activeCheckoutScope();
+    return this.panel() === 'identities' && !this.suspended() && request.workspaceId === this.git.activeWorkspaceId()
+      ? { request, checkout } : null;
+  });
+  readonly scopedReview = computed(() => {
+    const entry = this.scopedIdentityReview();
+    return entry?.owner === this.scopedIdentityOwner() ? entry : null;
+  });
+
   readonly files = signal<RepositoryFiles | null>(null);
   readonly filesLoading = signal(false);
   readonly fileMutating = signal(false);
@@ -598,6 +655,13 @@ export class WorkspaceCenterComponent implements OnDestroy {
       this.panel.set(request.panel);
       untracked(() => {
         if (this.savedStatusRun && this.savedStatusRun.request !== request) this.stopSavedStatus();
+      });
+    });
+    effect(() => {
+      this.scopedIdentityOwner();
+      untracked(() => {
+        this.dismissScopedIdentity();
+        this.identityScope.set('repository');
       });
     });
     effect(() => {
@@ -1338,13 +1402,80 @@ export class WorkspaceCenterComponent implements OnDestroy {
     if (this.git.error()) this.error.set(this.git.error()!);
     else { this.pending.set(null); this.notice.set(`Applied ${apply.profile.label} to ${apply.path}`); }
   }
-  ngOnDestroy(): void { this.destroyed = true; this.stopContent(); this.retireFileDelete(); this.stopSavedStatus(); this.invalidateFileRequest(); }
+  dismissScopedIdentity(): void {
+    const preview = this.identityPreview();
+    this.identityPreview.set(null);
+    if (preview) void preview.cancel();
+    this.scopedIdentityReview.set(null);
+    this.scopedIdentityError.set('');
+    this.scopedIdentityNotice.set('');
+  }
+
+  changeIdentityScope(scope: IdentityWriteScope): void {
+    this.dismissScopedIdentity();
+    this.identityScope.set(scope);
+  }
+
+  changeScopedIdentity(field: 'name' | 'email', value: string): void {
+    this.dismissScopedIdentity();
+    (field === 'name' ? this.scopedName : this.scopedEmail).set(value);
+  }
+
+  async previewScopedIdentity(): Promise<void> {
+    const repo = this.git.repository();
+    const owner = this.scopedIdentityOwner();
+    if (this.destroyed || !repo || !owner || this.git.busy() || this.identityPreview() || this.identityWriting()) return;
+    this.dismissScopedIdentity();
+    const name = this.scopedName().trim();
+    const email = this.scopedEmail().trim();
+    if (!validIdentityProfile({ id: 'preview', label: 'Git identity', name, email })) {
+      this.scopedIdentityError.set('Enter a name and email without control characters.');
+      return;
+    }
+    const scope = this.identityScope();
+    const preview = new CancellableOperation(crypto.randomUUID());
+    this.identityPreview.set(preview);
+    const owns = () => !this.destroyed && owner === this.scopedIdentityOwner() && this.identityPreview() === preview;
+    try {
+      const review = await invokeCommand('preview_identity_scope', { repoId: repo.id, scope, name, email, operationId: preview.id });
+      if (!owns()) return;
+      if (review.scope !== scope || review.proposed.name !== name || review.proposed.email !== email) {
+        this.scopedIdentityError.set('Git returned an identity review for different settings. Preview the change again.');
+        return;
+      }
+      this.scopedIdentityReview.set({ owner, review });
+    } catch (error) {
+      if (owns()) this.scopedIdentityError.set(this.git.formatError(error));
+    } finally {
+      preview.finish();
+      if (this.identityPreview() === preview) this.identityPreview.set(null);
+    }
+  }
+
+  async confirmScopedIdentity(entry: OwnedIdentityScopeReview): Promise<void> {
+    const repo = this.git.repository();
+    if (this.destroyed || !repo || this.scopedReview() !== entry || this.git.busy() || this.identityWriting()) return;
+    this.scopedIdentityReview.set(null);
+    this.identityWriting.set(true);
+    try {
+      const result = await this.git.mutateRepositoryWithResult(repo, 'apply_identity_scope',
+        'Updating reviewed Git identity configuration…', 'Updated the reviewed Git identity configuration', { review: entry.review });
+      if (this.destroyed || entry.owner !== this.scopedIdentityOwner()) return;
+      if (result.status === 'success') this.scopedIdentityNotice.set('Updated the reviewed Git identity configuration.');
+      else this.scopedIdentityError.set(result.error ?? 'No change was confirmed. Preview the settings again.');
+    } finally {
+      this.identityWriting.set(false);
+    }
+  }
+
+  ngOnDestroy(): void { this.destroyed = true; this.dismissScopedIdentity(); this.stopContent(); this.retireFileDelete(); this.stopSavedStatus(); this.invalidateFileRequest(); }
   close(restoreFocus = true): void {
     if (this.destroyed) return;
     const deletion = this.pendingFileDelete();
     if (deletion) { this.cancelDelete(deletion); return; }
     if (this.pendingTabsClose() || this.pendingSavedRemoval()) { this.cancelWorkspaceReview(); return; }
     this.cloneBatch()?.retire();
+    this.dismissScopedIdentity();
     this.stopSavedStatus();
     this.locationRequest = null;
     this.locatingPath.set(null);

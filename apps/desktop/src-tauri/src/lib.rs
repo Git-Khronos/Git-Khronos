@@ -3880,6 +3880,49 @@ fn set_remote_url(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
+async fn preview_identity_scope(
+    repo_id: String,
+    scope: git_khronos_git_core::IdentityWriteScope,
+    name: String,
+    email: String,
+    operation_id: String,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::IdentityScopeReview, AppError> {
+    let (cancellation, lease) = register_active_operation(&app, operation_id)?;
+    with_repository_background_read(repo_id, app, move |path| {
+        let _lease = lease;
+        git_khronos_git_core::prepare_identity_scope_review(
+            path,
+            scope,
+            &name,
+            &email,
+            &cancellation,
+        )
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn apply_identity_scope(
+    repo_id: String,
+    review: git_khronos_git_core::IdentityScopeReview,
+    operation_id: String,
+    app: AppHandle,
+) -> Result<RepositorySnapshot, AppError> {
+    mutate_and_refresh_cancellable_background(
+        repo_id,
+        operation_id,
+        app,
+        move |path, cancellation| {
+            git_khronos_git_core::apply_identity_scope_review(path, &review, cancellation)
+        },
+    )
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
 fn set_repository_identity(
     repo_id: String,
     name: String,
@@ -6058,6 +6101,8 @@ macro_rules! desktop_commands {
             add_remote,
             set_remote_url,
             set_repository_identity,
+            preview_identity_scope,
+            apply_identity_scope,
             remove_remote,
             stash_changes,
             pop_stash,

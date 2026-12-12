@@ -2880,3 +2880,71 @@ test('Scalar list is opt-in and distinguishes empty results from read failure', 
   await read.click(); await expect(dialog.getByRole('alert')).toContainText('Registration list unavailable');
   await read.click(); await expect(dialog.getByRole('list', { name: 'Registered Scalar paths' })).toContainText('/owned/large repo');
 });
+
+test('reviews exact global identity settings and retires a late scoped preview after editing', async ({ page }) => {
+  const dialog = await open(page, true);
+  await page.evaluate(() => {
+    const fixture = (window as any).__center;
+    (window as any).__TAURI_INTERNALS__ = { invoke: (command: string, args: any) => {
+      fixture.calls.push({ command, args });
+      if (command === 'preview_identity_scope') {
+        return new Promise(resolve => {
+          fixture.releaseIdentity = () => resolve({
+            scope: args.scope,
+            configPath: args.scope === 'global' ? '/owned/home/.gitconfig' : '/owned/alpha/.git/config',
+            createsConfig: false,
+            before: {
+              name: { scope: 'local', origin: 'file:.git/config', value: 'Local Name' },
+              email: null,
+              author: { name: 'Author Override', email: 'override@example.test' },
+              committer: null,
+            },
+            proposed: { name: args.name, email: args.email },
+            state: 'owned-review-token',
+          });
+        });
+      }
+      if (command === 'cancel_git_operation') return Promise.resolve(true);
+      if (command === 'apply_identity_scope' || command === 'refresh_repository_metadata') return Promise.resolve(fixture.first);
+      if (command === 'refresh_repository_status') return Promise.resolve(fixture.first.status);
+      return Promise.reject(Error(`Unexpected command: ${command}`));
+    } };
+  });
+  const calls = (command: string) => page.evaluate((name) =>
+    (window as any).__center.calls.filter((call: any) => call.command === name).map((call: any) => call.args), command);
+  const release = () => page.evaluate(() => (window as any).__center.releaseIdentity());
+  await dialog.getByText('Review an identity change by scope', { exact: true }).click();
+  await expect(dialog.getByRole('radio', { name: /This repository/ })).toBeChecked();
+  const name = dialog.getByRole('textbox', { name: 'Proposed name', exact: true });
+  const email = dialog.getByRole('textbox', { name: 'Proposed email', exact: true });
+  const preview = dialog.getByRole('button', { name: 'Preview identity settings' });
+  const review = dialog.getByLabel('Review scoped Git identity');
+  await name.fill('First Name');
+  await email.fill('user@example.test');
+  await preview.click();
+  await expect.poll(async () => (await calls('preview_identity_scope')).length).toBe(1);
+  await name.fill('Updated Name');
+  await release();
+  await expect.poll(async () => (await calls('cancel_git_operation')).length).toBeGreaterThan(0);
+  await expect(review).toHaveCount(0);
+  expect(await calls('apply_identity_scope')).toEqual([]);
+
+  await dialog.getByRole('radio', { name: 'Global default for this Git user' }).check();
+  await preview.click();
+  await expect.poll(async () => (await calls('preview_identity_scope')).length).toBe(2);
+  await release();
+  await expect(review).toContainText('/owned/home/.gitconfig');
+  await expect(review).toContainText('Local Name (local');
+  await expect(review).toContainText('file:.git/config');
+  await expect(review).toContainText('Author Override <override@example.test>');
+  await expect(review).toContainText('Updated Name <user@example.test>');
+  await expect(review).toContainText('other repositories that inherit it');
+  expect(await calls('apply_identity_scope')).toEqual([]);
+  await review.getByRole('button', { name: 'Update global Git default' }).click();
+  await expect.poll(() => calls('apply_identity_scope')).toEqual([expect.objectContaining({
+    operationId: expect.any(String),
+    review: expect.objectContaining({ scope: 'global', configPath: '/owned/home/.gitconfig',
+      proposed: { name: 'Updated Name', email: 'user@example.test' }, state: 'owned-review-token' }),
+  })]);
+  await expect(dialog.getByText('Updated the reviewed Git identity configuration.', { exact: true })).toBeVisible();
+});

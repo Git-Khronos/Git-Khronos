@@ -10,6 +10,8 @@ const deferredHosting = new Set([
   'discard_gitlab_fork_remote',
   'execute_gitlab_fork_remote',
   'load_ci_job_log',
+  'preview_identity_scope',
+  'apply_identity_scope',
   'load_hosted_filtered_pull_page',
   'load_hosted_pull_templates',
   'prepare_gitlab_fork_remote',

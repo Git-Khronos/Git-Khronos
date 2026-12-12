@@ -16,3 +16,5 @@ export const load_hosted_pull_templates: DeferredHostingCommandMap["load_hosted_
 export const prepare_gitlab_fork_remote: DeferredHostingCommandMap["prepare_gitlab_fork_remote"] = /* @__PURE__ */ __bindCommand__("prepare_gitlab_fork_remote");
 export const execute_gitlab_fork_remote: DeferredHostingCommandMap["execute_gitlab_fork_remote"] = /* @__PURE__ */ __bindCommand__("execute_gitlab_fork_remote");
 export const discard_gitlab_fork_remote: DeferredHostingCommandMap["discard_gitlab_fork_remote"] = /* @__PURE__ */ __bindCommand__("discard_gitlab_fork_remote");
+export const preview_identity_scope: DeferredHostingCommandMap["preview_identity_scope"] = /* @__PURE__ */ __bindCommand__("preview_identity_scope");
+export const apply_identity_scope: DeferredHostingCommandMap["apply_identity_scope"] = /* @__PURE__ */ __bindCommand__("apply_identity_scope");

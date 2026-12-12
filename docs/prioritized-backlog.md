@@ -929,6 +929,8 @@ Named commit templates do not cover the full choice of identity configuration sc
 
 **Evidence:** [git-feature-parity.md · W03](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L440) · **Dependencies:** None.
 
+**Verified:** Workspace Center previews the exact Git identity destination, current value origins, and proposed values before an explicitly scoped write. The packaged Linux suite verifies local/global routing, rejection after an intervening config edit, and preservation of unrelated repository configs, credentials and history. See [Linux acceptance](linux-acceptance.md#scoped-git-identity).
+
 ### GK-B074
 
 **Qualify hosted Git LFS transfers over private HTTPS and SSH** · Qualification · P2 · score 19 (impact 3, frequency 3, evidence 3, unblock 1; effort 2/3)

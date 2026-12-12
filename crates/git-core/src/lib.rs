@@ -65,6 +65,11 @@ pub use working_file_text::{
 };
 mod file_comparison;
 mod file_media;
+mod identity_scope;
+pub use identity_scope::{
+    IdentityScopeReview, IdentityWriteScope, apply_identity_scope_review,
+    prepare_identity_scope_review,
+};
 mod no_lazy_fetch;
 mod repository_files;
 mod repository_link_inspection;

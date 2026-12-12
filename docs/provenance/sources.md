@@ -2711,3 +2711,15 @@ remote, checkout and local base. No external implementation was copied.
 
 Used for wire behavior and destination constraints. No code or implementation
 material copied.
+
+## Scoped Git identity review
+
+- [Git config](https://git-scm.com/docs/git-config): global write target
+  selection, configuration origin and scope, and explicit file editing.
+- [Git var 2.43](https://git-scm.com/docs/git-var/2.43.0) and
+  [Git var 2.39](https://git-scm.com/docs/git-var/2.39.0): Git's author and
+  committer identity, and availability of global config path reporting.
+  Older Git installations without path reporting use the documented
+  environment and fallback paths.
+
+Used for configuration behavior only; no external implementation reused.

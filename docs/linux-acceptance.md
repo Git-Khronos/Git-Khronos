@@ -7365,3 +7365,16 @@ WebKitGTK, using the extracted archive from `c8a51f60` (SHA-256
 `f044231c10bdc99d096db7ffce52b35969ceee886e67cf3bb045596dd86638e1`).
 Archive, receipt and reports:
 `target/local-review/merge-preview-parity-32-RL5tKg/`.
+
+### Scoped Git identity
+
+Run `tools/native_acceptance.py --suite identity-scope --headless` with the
+reviewed `--package` and `--expect-package-sha256`. The app and independent
+Git oracle use disposable repositories, HOME and global config. Workspace
+Center previews the active author and committer, configured field origins
+and the exact write destination. The suite confirms a repository-local
+change, refuses a stale global review after an external config edit, and
+then applies a fresh global review. It checks the unselected repository's
+config and both tips byte-for-byte, the inheritance of the new global
+default, and preservation of an unrelated credential setting and the
+intervening edit. This does not qualify global path handling on Windows/macOS.
