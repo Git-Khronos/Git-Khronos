@@ -4,6 +4,7 @@ import { GitKhronosService } from './git-khronos.service';
 import { GitLabForkRecordsComponent } from './gitlab-fork-records.component';
 import { GitLabForksComponent } from './gitlab-forks.component';
 import { GitLabCloneComponent } from './gitlab-clone.component';
+import { HostedCatalogueCloneBatchComponent } from './hosted-catalogue-clone-batch.component';
 
 type Operation = { id: string; generation: number; kind: 'connecting' | 'reading' | 'merge-reading'; cancelled: boolean };
 type Busy = Operation['kind'] | 'listing' | 'disconnecting' | null;
@@ -15,7 +16,7 @@ function sameAccount(a: GitLabAccount, b: GitLabAccount): boolean {
 
 @Component({
   selector: 'gk-gitlab-projects',
-  imports: [GitLabCloneComponent, GitLabForksComponent, GitLabForkRecordsComponent],
+  imports: [GitLabCloneComponent, GitLabForksComponent, GitLabForkRecordsComponent, HostedCatalogueCloneBatchComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './gitlab-projects.component.html',
   styleUrl: './gitlab-projects.component.scss',
@@ -42,6 +43,8 @@ export class GitLabProjectsComponent implements OnDestroy {
   private readonly forkLoaderFocus = afterRenderEffect(() => this.forkLoaderClose()?.nativeElement.focus());
   private cloneGeneration = 0;
   private readonly cloneBrowser = viewChild(GitLabCloneComponent);
+  readonly batchBusy = signal(false);
+  readonly batch = viewChild(HostedCatalogueCloneBatchComponent);
   readonly origin = signal('https://gitlab.com');
   readonly token = signal('');
   readonly showToken = signal(false);
@@ -57,7 +60,7 @@ export class GitLabProjectsComponent implements OnDestroy {
   readonly notice = signal('');
   readonly busy = signal<Busy>(null);
   readonly cancelling = signal(false);
-  readonly unavailable = computed(() => !!this.busy() || !!this.cloneTarget() || !!this.forkTarget() || !!this.mergeTarget() || this.recordsOpen() || this.git.busy() || this.git.browserPreview());
+  readonly unavailable = computed(() => !!this.busy() || !!this.cloneTarget() || !!this.forkTarget() || !!this.mergeTarget() || this.recordsOpen() || this.batchBusy() || this.git.busy() || this.git.browserPreview());
   readonly validOrigin = computed(() => {
     try {
       const value = this.origin(), parsed = new URL(value);
@@ -75,7 +78,7 @@ export class GitLabProjectsComponent implements OnDestroy {
     || /[\u0000-\u001f\u007f]/.test(this.filters().search) ? 'Use a shorter, single-line project search.' : '');
   readonly canRead = computed(() => !this.unavailable() && !this.connectionsStale() && !!this.selected()
     && !this.searchError());
-  readonly canDisconnect = computed(() => !!this.selected() && !this.git.browserPreview()
+  readonly canDisconnect = computed(() => !!this.selected() && !this.batchBusy() && !this.git.browserPreview()
     && (this.busy() === null || this.busy() === 'reading' || this.busy() === 'merge-reading'));
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
   private readonly errorBox = viewChild<ElementRef<HTMLElement>>('errorBox');
@@ -201,6 +204,9 @@ export class GitLabProjectsComponent implements OnDestroy {
     return !!result && !!connection && !this.unavailable() && !this.connectionsStale() && !this.stale() && !this.queryChanged()
       && sameAccount(result.account, connection.account) && result.entries.some(entry => entry.id === project.id && entry.fullPath === project.fullPath);
   }
+  queue(project: GitLabProject): void {
+    if (this.canSelectClone(project)) this.batch()?.toggle({ id: project.id, path: project.fullPath, transport: 'https' });
+  }
   selectClone(project: GitLabProject): void {
     const connection = this.selected(); if (!connection || !this.canSelectClone(project)) return;
     this.cloneTarget.set({ generation: ++this.cloneGeneration, connection, project });
@@ -310,7 +316,7 @@ export class GitLabProjectsComponent implements OnDestroy {
   }
   dismiss(): void {
     if (this.closing) return;
-    this.cloneBrowser()?.dismiss(); this.forkBrowser()?.dismiss(); this.recordsBrowser()?.dismiss();
+    this.cloneBrowser()?.dismiss(); this.forkBrowser()?.dismiss(); this.recordsBrowser()?.dismiss(); this.batch()?.clear();
     this.closing = true; this.generation++; this.token.set(''); this.showToken.set(false);
     const operation = this.operation;
     if (operation) { operation.cancelled = true; void ipc.cancel_git_operation({ operationId: operation.id }).catch(() => undefined); }

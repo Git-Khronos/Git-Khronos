@@ -972,14 +972,14 @@ export class GitKhronosService implements OnDestroy {
     }), operationId, stillCurrent, options.preserveActiveTab);
   }
 
-  cloneHostedRepository(contextId: string, token: string, operationId: string, stillCurrent?: () => boolean): Promise<RepositoryCreationResult> {
+  cloneHostedRepository(contextId: string, token: string, operationId: string, stillCurrent?: () => boolean, preserveActiveTab = false): Promise<RepositoryCreationResult> {
     return this.runRepositoryCreation('Cloning reviewed hosted repository…', 'Cloned',
-      () => ipc.execute_hosted_clone({ contextId, token, operationId }), operationId, stillCurrent);
+      () => ipc.execute_hosted_clone({ contextId, token, operationId }), operationId, stillCurrent, preserveActiveTab);
   }
 
-  cloneGitLabRepository(contextId: string, token: string, operationId: string, stillCurrent?: () => boolean): Promise<RepositoryCreationResult> {
+  cloneGitLabRepository(contextId: string, token: string, operationId: string, stillCurrent?: () => boolean, preserveActiveTab = false): Promise<RepositoryCreationResult> {
     return this.runRepositoryCreation('Cloning reviewed GitLab project…', 'Cloned',
-      () => ipc.execute_gitlab_clone({ request: { contextId, token, operationId } }), operationId, stillCurrent);
+      () => ipc.execute_gitlab_clone({ request: { contextId, token, operationId } }), operationId, stillCurrent, preserveActiveTab);
   }
 
   initializeRepository(

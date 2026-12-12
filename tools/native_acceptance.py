@@ -1906,7 +1906,7 @@ def main():
         return 2
     suites = (
         "smoke", "full", "environment", "performance", "large-repo-performance", "recovery", "integrity-ui", "gitlab", "gitlab-connect", "gitlab-connect-after-smoke",
-        "gitlab-connect-refused", "gitlab-fork-ui", "gitlab-fork-remote", "gitlab-merge-requests", "file-tools", "configured-tools", "git-documentation", "file-manager-launch",
+        "gitlab-connect-refused", "gitlab-fork-ui", "gitlab-fork-remote", "gitlab-merge-requests", "catalogue-clone-batch", "file-tools", "configured-tools", "git-documentation", "file-manager-launch",
         "worktrees", "stale-worktree-reviews", "stale-branch-delete-reviews", "setup-keyboard", "remote-reviews", "push-reconciliation", "replay-restart", "mainline-replay", "merge-parent-inspector", "graph-filter-worktree", "combined-history-search", "sparse-changed-line-paging", "large-history-search-responsiveness", "large-history-search-cancellation", "paged-stage-feedback", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
         "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "workspace-restore", "editor-close", "working-file-editor", "editor-rewrite-reviews",
         "workspace-batch", "workspace-overview-parallel", "workspace-clone", "workspace-clone-options", "workspace-clone-recipe", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
@@ -2196,7 +2196,7 @@ def main():
         required_tools = ("git", "tauri-driver", "WebKitWebDriver", "dpkg-deb", "dbus-daemon", "dbus-send")
         if args.headless:
             required_tools += ("Xvfb",)
-        if args.suite in ("gitlab", "gitlab-fork-ui", "gitlab-fork-remote", "gitlab-merge-requests"):
+        if args.suite in ("gitlab", "gitlab-fork-ui", "gitlab-fork-remote", "gitlab-merge-requests", "catalogue-clone-batch"):
             required_tools += ("readelf",)
         if args.suite == "authentication-prompt":
             required_tools += ("openssl",)
@@ -2271,7 +2271,7 @@ def main():
                                     "signingUnavailableTools")
             for name in ("GPG_TTY", "GPG_AGENT_INFO"):
                 fixtures.env.pop(name, None)
-        if args.suite in ("gitlab", "gitlab-fork-ui", "gitlab-fork-remote", "gitlab-merge-requests"):
+        if args.suite in ("gitlab", "gitlab-fork-ui", "gitlab-fork-remote", "gitlab-merge-requests", "catalogue-clone-batch"):
             dependencies = run("dpkg-deb", "-f", str(package), "Depends")
             names = {alternative.strip().split()[0] for clause in dependencies.split(",")
                      for alternative in clause.split("|") if alternative.strip()}
@@ -2437,7 +2437,7 @@ def main():
             if args.suite in ("full", "environment"):
                 application_env.update(fixtures.terminal_environment())
                 application_env.update(fixtures.history_environment())
-            if args.suite in ("full", "environment", "hosted-clone", "hosted-fork-ui", "hosted-fork-remote", "hosted-inline-comments", "hosted-pull-templates", "hosted-pull-filters", "ci-runs"):
+            if args.suite in ("full", "environment", "hosted-clone", "hosted-fork-ui", "hosted-fork-remote", "hosted-inline-comments", "hosted-pull-templates", "hosted-pull-filters", "catalogue-clone-batch", "ci-runs"):
                 application_env.update(fixtures.hosting_environment(application_env.get("PATH")))
             if args.suite in ("repository-open-scope", "checkout-snapshot", "checkout-responsiveness", "comparison-responsiveness", "merge-rebase-review",
                               "stash-responsiveness", "commit-responsiveness", "history-control-responsiveness",
@@ -2449,7 +2449,7 @@ def main():
             if args.suite in ("file-history", "file-history-search-copy", "tracked-file-search", "stash-review", "large-history-search-cancellation", "sparse-changed-line-paging"):
                 application_env.update(fixtures.history_environment())
             if args.suite in ("gitlab", "gitlab-connect", "gitlab-connect-after-smoke", "gitlab-connect-refused",
-                              "gitlab-fork-ui", "gitlab-fork-remote", "gitlab-merge-requests", "repository-creation-scope"):
+                              "gitlab-fork-ui", "gitlab-fork-remote", "gitlab-merge-requests", "catalogue-clone-batch", "repository-creation-scope"):
                 from native_gitlab_scenarios import start_gitlab_fixture
                 application_env.update(start_gitlab_fixture(fixtures, children, log, report))
             if args.suite == "watcher-refresh" or os.environ.get("GIT_KHRONOS_NATIVE_TRACE_WATCHER") == "1":
@@ -3054,6 +3054,9 @@ def main():
                 repository = fixtures.repository("owned-merge-request-catalogue")
                 repo_id = open_ui(driver, repository)
                 qualify_merge_requests(driver, fixtures, repository, report)
+            elif args.suite == "catalogue-clone-batch":
+                from native_catalogue_clone_batch_scenarios import qualify_catalogue_clone_batch
+                repository, repo_id = qualify_catalogue_clone_batch(driver, fixtures, report, output)
             elif args.suite == "gitlab-fork-remote":
                 from native_gitlab_fork_remote_scenarios import qualify_gitlab_fork_remote
                 repository, repo_id = qualify_gitlab_fork_remote(driver, fixtures, report, output)

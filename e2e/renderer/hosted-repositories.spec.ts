@@ -33,9 +33,11 @@ test.beforeEach(async ({ page }) => {
     app.commitMessage.set('Owned retained commit draft');
     const account = { host: 'github.com', id: '9007199254740993', login: 'owned-user' };
     const repository = { id: '9007199254740995', ownerId: '11', owner: 'team', name: 'owned', fullName: 'team/owned', url: 'https://github.com/team/owned', cloneHttps: 'https://github.com/team/owned.git', cloneSsh: 'git@github.com:team/owned.git', description: 'Owned catalogue fixture', defaultBranch: 'main', private: true, archived: false, disabled: false, fork: false, parent: null, source: null, canPull: true, canPush: false };
+    const second = { ...repository, id: '9007199254740997', owner: 'other', fullName: 'other/owned',
+      url: 'https://github.com/other/owned', cloneHttps: 'https://github.com/other/owned.git' };
     const base = git.repository();
     const snapshot = { ...base, id: 'cloned-owned', name: 'owned', path: '/owned/clones/owned', commits: [], branches: [], headOid: null, status: { ...base.status, branch: 'main', staged: 0, unstaged: 0, untracked: 0, conflicted: 0, entries: [], mergeInProgress: false, rebaseInProgress: false, historyOperation: null } };
-    const fixture = { account, repository, calls: [] as any[], plans: {} as Record<string, any>, next: 0, hold: '', release: null as (() => void) | null, fail: '', mismatch: false, snapshot };
+    const fixture = { account, repository, second, batch: false, collide: '', calls: [] as any[], plans: {} as Record<string, any>, next: 0, hold: '', release: null as (() => void) | null, fail: '', mismatch: false, snapshot };
     (window as any).__hostedCatalogue = fixture;
     (window as any).__TAURI_INTERNALS__ = { invoke: async (command: string, args: any) => {
       fixture.calls.push({ command, args: structuredClone(args) });
@@ -43,17 +45,20 @@ test.beforeEach(async ({ page }) => {
       let result: any;
       if (command === 'load_hosted_repositories') {
         if (args.query.expectedAccountId && args.query.expectedAccountId !== fixture.account.id) throw { kind: 'hostingDiscoveryRequest', message: 'The provider account changed. Reload its first repository page.' };
-        result = { account: fixture.account, query: args.query, entries: args.query.page === 1 ? [fixture.repository] : [], mayHaveMore: args.query.page === 1, nextPage: args.query.page === 1 ? 2 : null };
+        result = { account: fixture.account, query: args.query, entries: args.query.page === 1 ? [fixture.repository] : fixture.batch ? [fixture.second] : [], mayHaveMore: args.query.page === 1, nextPage: args.query.page === 1 ? 2 : null };
       } else if (command === 'inspect_hosted_repository') result = { account: fixture.account, repository: { ...fixture.repository, id: fixture.mismatch ? 'replaced-id' : fixture.repository.id } };
       else if (command === 'prepare_hosted_clone') {
         const request = args.request; const token = `owned-clone-${++fixture.next}`;
-        const plan = { account: fixture.account, repository: { id: fixture.repository.id, fullName: fixture.repository.fullName }, transport: request.transport, url: request.transport === 'https' ? fixture.repository.cloneHttps : fixture.repository.cloneSsh, parentPath: request.parentPath, folder: request.folder, destination: request.parentPath + '/' + request.folder, branch: request.branch, depth: request.depth, recurseSubmodules: request.recurseSubmodules,
+        const row = request.repositoryId === fixture.second.id ? fixture.second : fixture.repository;
+        const plan = { account: fixture.account, repository: { id: row.id, fullName: row.fullName }, transport: request.transport, url: request.transport === 'https' ? row.cloneHttps : row.cloneSsh, parentPath: request.parentPath, folder: request.folder, destination: request.parentPath + '/' + request.folder, branch: request.branch, depth: request.depth, recurseSubmodules: request.recurseSubmodules,
           sparseDirectories: request.sparseDirectories, deferBlobs: request.deferBlobs };
         fixture.plans[token] = { contextId: args.contextId, plan: structuredClone(plan) }; result = { token, plan };
       } else if (command === 'discard_hosted_clone_plan') { delete fixture.plans[args.token]; result = true; }
       else if (command === 'execute_hosted_clone') {
         const cached = fixture.plans[args.token]; if (!cached || cached.contextId !== args.contextId) throw { message: 'Clone preview expired or consumed' };
-        delete fixture.plans[args.token]; result = fixture.snapshot;
+        delete fixture.plans[args.token];
+        if (cached.plan.folder === fixture.collide) throw { kind: 'cloneDestinationExists', message: 'Destination already exists' };
+        result = fixture.batch ? { ...fixture.snapshot, id: 'owned-' + cached.plan.folder, path: cached.plan.destination } : fixture.snapshot;
       } else if (command === 'cancel_git_operation') result = true;
       else if (command === 'refresh_repository' || command === 'refresh_repository_metadata') result = fixture.snapshot;
       else if (command === 'refresh_repository_status') result = fixture.snapshot.status;
@@ -270,4 +275,55 @@ for (const theme of ['khronos', 'midnight']) test(`${theme} hosted catalogue sta
   expect(await dialog.evaluate(element => { const box = element.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth && element.scrollWidth <= element.clientWidth; })).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('hosted-catalogue-' + theme + '.png') });
   await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
+});
+
+test('GitHub catalogue batch keeps selected identities across pages and reports a late collision without replay', async ({ page }) => {
+  await page.evaluate(() => { const fixture = (window as any).__hostedCatalogue; fixture.batch = true; fixture.collide = 'owned'; });
+  const dialog = await open(page);
+  await dialog.getByRole('button', { name: 'Load repositories', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Queue team/owned' }).click();
+  await dialog.getByRole('button', { name: 'Next page', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Queue other/owned' }).click();
+  const queue = dialog.getByRole('region', { name: 'Catalogue clone queue' });
+  await expect(queue.getByLabel('Folder for other/owned')).toHaveValue('owned-2');
+  await queue.getByLabel('Destination directory').fill('/owned/clones');
+  await queue.getByLabel('Folder for other/owned').fill('OWNED');
+  await expect(queue.getByRole('button', { name: 'Review queued clones' })).toBeDisabled();
+  await queue.getByLabel('Folder for other/owned').fill('owned-2');
+  await queue.getByRole('button', { name: 'Review queued clones' }).click();
+  await expect(queue).toContainText('/owned/clones/owned-2');
+  await expect(queue).toContainText('https://github.com/other/owned.git');
+  expect(await page.evaluate(() => (window as any).__hostedCatalogue.calls.filter((c: any) => c.command === 'execute_hosted_clone'))).toHaveLength(0);
+  await queue.getByRole('button', { name: 'Clone 2 reviewed repositories' }).click();
+  await expect(queue.getByRole('listitem').filter({ hasText: 'team/owned' })).toContainText('Destination already exists');
+  await expect(queue.getByRole('listitem').filter({ hasText: 'other/owned' })).toContainText('Cloned');
+  const calls = await page.evaluate(() => (window as any).__hostedCatalogue.calls);
+  const plans = calls.filter((c: any) => c.command === 'prepare_hosted_clone');
+  const executions = calls.filter((c: any) => c.command === 'execute_hosted_clone');
+  expect(plans.map((c: any) => c.args.request.accountId)).toEqual(['9007199254740993', '9007199254740993']);
+  expect(executions.map((c: any) => c.args.contextId)).toEqual(plans.map((c: any) => c.args.contextId));
+  expect(new Set(executions.map((c: any) => c.args.token)).size).toBe(2);
+  expect(calls.some((c: any) => c.command === 'clone_repository')).toBe(false);
+  await expect(dialog).toBeVisible();
+});
+
+test('stopping a catalogue batch keeps the completed result and retires the next native plan', async ({ page }) => {
+  await page.evaluate(() => { (window as any).__hostedCatalogue.batch = true; });
+  const dialog = await open(page);
+  await dialog.getByRole('button', { name: 'Load repositories', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Queue team/owned' }).click();
+  await dialog.getByRole('button', { name: 'Next page', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Queue other/owned' }).click();
+  const queue = dialog.getByRole('region', { name: 'Catalogue clone queue' });
+  await queue.getByLabel('Destination directory').fill('/owned/clones');
+  await queue.getByRole('button', { name: 'Review queued clones' }).click();
+  await page.evaluate(() => { (window as any).__hostedCatalogue.hold = 'execute_hosted_clone'; });
+  await queue.getByRole('button', { name: 'Clone 2 reviewed repositories' }).click();
+  await queue.getByRole('button', { name: 'Stop after current clone' }).click();
+  await page.evaluate(() => { const fixture = (window as any).__hostedCatalogue; fixture.hold = ''; fixture.release(); });
+  await expect(queue.getByRole('listitem').filter({ hasText: 'team/owned' })).toContainText('Cloned');
+  await expect(queue.getByRole('listitem').filter({ hasText: 'other/owned' })).toContainText('Not started');
+  const calls = await page.evaluate(() => (window as any).__hostedCatalogue.calls);
+  expect(calls.filter((c: any) => c.command === 'execute_hosted_clone')).toHaveLength(1);
+  expect(calls.some((c: any) => c.command === 'discard_hosted_clone_plan' && c.args.token === 'owned-clone-2')).toBe(true);
 });

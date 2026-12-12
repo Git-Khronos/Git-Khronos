@@ -2241,6 +2241,31 @@ selection, review and clone without contacting GitHub. The suite checks that
 the selected directories are present, an excluded blob remains missing, and
 a remote refusing the partial clone leaves the new repository without checkout.
 
+## Clone batch from a hosted catalogue
+
+The extracted Debian package from `1a9be060` plus the retained tested overlay
+(SHA-256 `cb030172b454960bdee48a378f56cd7612bb634088c422426b0834d3738b7ac2`) passed two
+`catalogue-clone-batch` scenarios in packaged WebKitGTK on private Xvfb.
+Both providers listed two repositories with the same basename. The queue
+offered distinct destinations, made no directory during review, and used
+repository-scoped native reviews and real Git for cloning. An existing
+checkout installed after the GitHub review retained its refs, index, config
+and working bytes while the other reviewed item cloned successfully. Both
+GitLab projects cloned to distinct directories. The original active
+repository and source checkouts stayed unchanged. Provider API traffic was
+limited to owned read fixtures.
+
+Chromium passed all 36 catalogue/clone cases. A broad WebKit run passed 35
+cases and a final focused WebKit run passed the three batch cases, including
+stop-after-current and retiring an old GitLab account's queue. The targeted
+clone-core check passed 31 cases; the pre-existing opt-in Git LFS test was
+ignored. Renderer startup assets totaled 1,399,712 bytes (limit 1,400,000);
+this was not a startup timing measurement.
+
+Build receipt, source overlay, archive and provider logs are retained under
+`target/local-review/hosted-catalogue-bulk-68-8ljtuq/`. The stronger existing-checkout test used the
+same archive and a separately retained harness-only patch.
+
 ## Reviewed GitLab fork remote attachment
 
 The extracted Debian package from `80ed9aff` plus the retained tested overlay

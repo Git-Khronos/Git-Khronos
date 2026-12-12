@@ -74,11 +74,15 @@ def response(endpoint, config, state=None):
                 raise PermissionError("Owned fork objects are pending")
             return {"sha": config["oid"], "tree": {"sha": config.get("treeOid", "b" * 40)}}
     if config.get("allowDiscovery"):
+        batch = config.get("batchRepositories", [])
+        if batch and not parsed.query and parsed.path in {"repos/" + row["repository"] for row in batch}:
+            row = next(row for row in batch if parsed.path == "repos/" + row["repository"])
+            return discovery_repository(config | row)
         if parsed.path == "user/repos":
             query = parse_qs(parsed.query)
             if query.get("per_page") != ["50"] or int(query.get("page", ["0"])[0]) < 1:
                 raise ValueError("Unbounded or invalid owned catalogue page")
-            return [discovery_repository(config)] if query["page"] == ["1"] else []
+            return [discovery_repository(config | row) for row in (batch or [{}])] if query["page"] == ["1"] else []
         if parsed.path == prefix:
             return discovery_repository(config)
     if config.get("allowWrites") and parsed.path.startswith(prefix + "/branches/") and unquote(parsed.path[len(prefix + "/branches/"):]) == config.get("baseBranch", "main"):

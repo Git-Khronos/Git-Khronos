@@ -55,10 +55,11 @@ test.beforeEach(async ({ page }) => {
     const account = { origin: 'https://gitlab.example.test:8443', id: '9007199254740993', login: 'owned-reader' };
     const project = { id: '9007199254740995', name: 'Owned project', fullPath: 'team/subgroup/owned',
       url: account.origin + '/team/subgroup/owned', defaultBranch: null, description: null, archived: true, visibility: 'private' };
+    const second = { ...project, id: '9007199254740997', fullPath: 'another/owned', url: account.origin + '/another/owned' };
     const snapshot = { ...base, id: 'owned-gitlab-clone', name: 'Owned GitLab clone', path: '/owned/clones/owned',
       commits: [], branches: [], headOid: null, status: { ...base.status, branch: 'main', staged: 0, unstaged: 0,
         untracked: 0, conflicted: 0, entries: [], mergeInProgress: false, rebaseInProgress: false, historyOperation: null } };
-    const fixture = { account, project, snapshot, repositories, connections: [] as any[], calls: [] as any[],
+    const fixture = { account, project, second, batch: false, snapshot, repositories, connections: [] as any[], calls: [] as any[],
       plans: {} as Record<string, any>, next: 0, hold: '', release: null as (() => void) | null,
       releaseFailure: false, fail: '', mismatch: '', wrongPlan: false, lostExecutionReply: false,
       https: 'https://git.example.test:9443/team/subgroup/owned.git', ssh: 'ssh://git@ssh.example.test:2222/team/subgroup/owned.git' };
@@ -72,14 +73,14 @@ test.beforeEach(async ({ page }) => {
         result = { connectionId: first, account: fixture.account, canCreateFork: false, expiresAtMillis: String(Date.now() + 30 * 60 * 1000) };
         fixture.connections = [structuredClone(result)];
       } else if (command === 'load_gitlab_projects') result = { account: fixture.account, query: args.request.query,
-        entries: [fixture.project], mayHaveMore: false, nextPage: null, warnings: [] };
+        entries: fixture.batch && args.request.query.page === 2 ? [fixture.second] : [fixture.project], mayHaveMore: fixture.batch && args.request.query.page === 1, nextPage: fixture.batch && args.request.query.page === 1 ? 2 : null, warnings: [] };
       else if (command === 'inspect_gitlab_project') {
         result = { account: fixture.mismatch === 'account' ? { ...fixture.account, login: 'changed' } : fixture.account,
           project: { ...fixture.project, ...(fixture.mismatch === 'id' ? { id: 'changed' } : {}),
             ...(fixture.mismatch === 'path' ? { fullPath: 'team/moved/owned' } : {}) }, cloneHttps: fixture.https || null, cloneSsh: fixture.ssh || null };
       } else if (command === 'prepare_gitlab_clone') {
         const request = args.request.request, token = (++fixture.next).toString(16).padStart(32, '0');
-        const plan = { account: fixture.account, project: fixture.project, transport: request.transport,
+        const plan = { account: fixture.account, project: request.projectId === fixture.second.id ? fixture.second : fixture.project, transport: request.transport,
           url: request.transport === 'https' ? fixture.https : fixture.ssh, parentPath: request.parentPath, folder: request.folder,
           destination: request.parentPath + '/' + request.folder, branch: request.branch, depth: request.depth, recurseSubmodules: request.recurseSubmodules,
           sparseDirectories: request.sparseDirectories, deferBlobs: request.deferBlobs };
@@ -304,4 +305,24 @@ for (const theme of ['khronos', 'midnight']) test(`${theme} GitLab clone review 
   await review(page).scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('gitlab-clone-' + theme + '.png') });
   await page.keyboard.press('Escape'); await expect(dialog(page)).toHaveCount(0);
+});
+
+test('GitLab catalogue batch reviews one connection across pages and retires all plans on disconnect', async ({ page }) => {
+  await page.evaluate(() => { (window as any).__gitlabClone.batch = true; });
+  await loaded(page);
+  const catalogue = panel(page);
+  await catalogue.getByRole('button', { name: 'Queue team/subgroup/owned' }).click();
+  await catalogue.getByRole('button', { name: 'Next GitLab page' }).click();
+  await catalogue.getByRole('button', { name: 'Queue another/owned' }).click();
+  const queue = catalogue.getByRole('region', { name: 'Catalogue clone queue' });
+  await expect(queue.getByLabel('Folder for another/owned')).toHaveValue('owned-2');
+  await queue.getByLabel('Destination directory').fill('/owned/clones');
+  await queue.getByRole('button', { name: 'Review queued clones' }).click();
+  await expect(queue.getByRole('button', { name: 'Clone 2 reviewed repositories' })).toBeEnabled();
+  expect((await calls(page, 'prepare_gitlab_clone')).map(c => [c.args.request.connectionId, c.args.request.request.projectId]))
+    .toEqual([[FIRST, '9007199254740995'], [FIRST, '9007199254740997']]);
+  await catalogue.getByRole('button', { name: 'Disconnect owned-reader' }).click();
+  await expect(queue).toHaveCount(0);
+  await expect.poll(async () => (await calls(page, 'discard_gitlab_clone_plan')).length).toBe(2);
+  expect(await calls(page, 'execute_gitlab_clone')).toHaveLength(0);
 });

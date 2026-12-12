@@ -107,7 +107,9 @@
         </div><div class="project-actions"><button type="button" (click)="copyPath(project.fullPath)">Copy path for {{ project.fullPath }}</button>
           <button type="button" [disabled]="!canSelectClone(project)" (click)="selectMergeRequests(project)">Browse merge requests for {{ project.fullPath }}</button>
           <button type="button" [disabled]="!canSelectClone(project)" (click)="selectForks(project)">Browse forks of {{ project.fullPath }}</button>
-          <button type="button" [disabled]="!canSelectClone(project)" (click)="selectClone(project)">Inspect and clone {{ project.fullPath }}</button></div></li>
+          <button type="button" [disabled]="!canSelectClone(project)" (click)="selectClone(project)">Inspect and clone {{ project.fullPath }}</button>
+          <button type="button" [disabled]="!canSelectClone(project) || !batch()?.canToggle(project.id)"
+            [attr.aria-pressed]="batch()?.contains(project.id) ?? false" (click)="queue(project)">Queue {{ project.fullPath }}</button></div></li>
       } @empty { <li>No projects were returned for this page and query.</li> }
     </ul>
     <nav aria-label="GitLab project pages">
@@ -115,6 +117,10 @@
       <button type="button" [disabled]="!canRead() || queryChanged() || !result.nextPage" (click)="load(result.nextPage!)">Next GitLab page</button>
     </nav>
     <p>{{ result.mayHaveMore ? 'More projects may exist beyond this page.' : 'No further page was indicated.' }} Results describe the selected account at the time of the read.</p>
+  }
+  @if (selected(); as connection) {
+    <gk-hosted-catalogue-clone-batch [account]="{ provider: 'gitlab', connection: connection }" [initialParentPath]="initialParentPath()"
+      [disabled]="unavailable() || connectionsStale()" (busyChange)="batchBusy.set($event)" />
   }
   @for (target of forkTarget() ? [forkTarget()!] : []; track target.generation) {
     @defer (on immediate) {

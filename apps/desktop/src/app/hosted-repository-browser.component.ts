@@ -2,13 +2,14 @@ import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, afterRenderE
 import { ipc, type HostedCloneTransport, type HostedRepository, type HostedRepositoryInspection, type HostedRepositoryPage, type HostedRepositoryQuery, type PreparedHostedClone } from '@git-khronos/contracts';
 import { GitKhronosService } from './git-khronos.service';
 import { HostedForksComponent } from './hosted-forks.component';
+import { HostedCatalogueCloneBatchComponent } from './hosted-catalogue-clone-batch.component';
 
 type Filters = Omit<HostedRepositoryQuery, 'page' | 'expectedAccountId'>;
 const DEFAULT_FILTERS: Filters = { visibility: 'all', affiliation: 'accessible', sort: 'fullName', direction: 'ascending' };
 
 @Component({
   selector: 'gk-hosted-repository-browser',
-  imports: [HostedForksComponent],
+  imports: [HostedForksComponent, HostedCatalogueCloneBatchComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section aria-label="GitHub repository catalogue" (keydown.enter)="preventInputSubmit($event)">
@@ -31,8 +32,13 @@ const DEFAULT_FILTERS: Filters = { visibility: 'all', affiliation: 'accessible',
         <p class="account" data-hosted-account><strong>{{ page.account.host }} · {{ page.account.login }}</strong> · page {{ page.query.page }} · {{ page.entries.length }} repositories on this page</p>
         <label for="hosted-page-filter">Filter this page<input id="hosted-page-filter" type="search" [value]="pageFilter()" (input)="pageFilter.set($any($event.target).value)" placeholder="Repository name or description" /></label>
         <ul aria-label="Hosted repositories">@for (repository of visibleEntries(); track repository.id) {
-          <li><div><strong>{{ repository.fullName }}</strong><span>{{ visibility(repository) }}{{ repository.archived ? ' · Archived' : '' }}{{ repository.fork ? ' · Fork' : '' }}</span>@if (repository.description) { <p>{{ repository.description }}</p> }</div><button type="button" [disabled]="unavailable() || repository.disabled === true || repository.canPull === false" (click)="select(repository)">Select {{ repository.fullName }}</button></li>
+          <li><div><strong>{{ repository.fullName }}</strong><span>{{ visibility(repository) }}{{ repository.archived ? ' · Archived' : '' }}{{ repository.fork ? ' · Fork' : '' }}</span>@if (repository.description) { <p>{{ repository.description }}</p> }</div><button type="button" [disabled]="unavailable() || repository.disabled === true || repository.canPull === false" (click)="select(repository)">Select {{ repository.fullName }}</button>
+            <button type="button" [disabled]="unavailable() || repository.disabled === true || repository.canPull === false || !batch()?.canToggle(repository.id)"
+              [attr.aria-pressed]="batch()?.contains(repository.id) ?? false" (click)="queue(repository)">Queue {{ repository.fullName }}</button>
+          </li>
         } @empty { <li>{{ page.entries.length ? 'No matching repositories on this page.' : 'No repositories returned for this page and access filter.' }}</li> }</ul>
+        <gk-hosted-catalogue-clone-batch [account]="{ provider: 'github', account: page.account }" [initialParentPath]="initialParentPath()"
+          [disabled]="unavailable()" (busyChange)="batchBusy.set($event)" />
         <nav aria-label="Repository catalogue pages"><button type="button" [disabled]="unavailable() || page.query.page <= 1" (click)="loadPage(page.query.page - 1)">Previous page</button><button type="button" [disabled]="unavailable() || !page.nextPage" (click)="loadPage(page.nextPage!)">Next page</button></nav>
         <p>{{ page.mayHaveMore ? 'More repositories may be available on the next page.' : 'No further page was indicated by this result.' }} A page is not a snapshot of the entire account.</p>
       }
@@ -123,6 +129,8 @@ export class HostedRepositoryBrowserComponent implements OnDestroy {
   private readonly forkGeneration = signal(0);
   readonly forkViews = computed(() => this.showForks() ? [this.forkGeneration()] : []);
   readonly forkBusy = signal(false);
+  readonly batchBusy = signal(false);
+  readonly batch = viewChild(HostedCatalogueCloneBatchComponent);
   private readonly forks = viewChild(HostedForksComponent);
   private readonly cloneOptions = viewChild<ElementRef<HTMLElement>>('cloneOptions');
   private readonly focusCloneOptions = signal(false);
@@ -137,7 +145,7 @@ export class HostedRepositoryBrowserComponent implements OnDestroy {
   private previewBinding = '';
   private autoFolder = '';
   private initialParentApplied = false;
-  readonly parentUnavailable = computed(() => this.busy() || this.picking() || this.git.busy() || this.git.browserPreview());
+  readonly parentUnavailable = computed(() => this.busy() || this.picking() || this.batchBusy() || this.git.busy() || this.git.browserPreview());
   readonly unavailable = computed(() => this.parentUnavailable() || this.forkBusy());
   readonly visibleEntries = computed(() => {
     const query = this.pageFilter().trim().toLocaleLowerCase();
@@ -193,6 +201,11 @@ export class HostedRepositoryBrowserComponent implements OnDestroy {
       if (expectedAccountId && result.account.id !== expectedAccountId) throw Error('The account changed. Reload account and repositories.');
       this.page.set(result); this.notice.set(`Loaded page ${number} for ${result.account.login}.`);
     });
+  }
+  queue(repository: HostedRepository): void {
+    if (this.unavailable() || repository.canPull === false || repository.disabled === true
+      || !this.page()?.entries.some(item => item.id === repository.id && item.fullName === repository.fullName)) return;
+    this.batch()?.toggle({ id: repository.id, path: repository.fullName, transport: repository.cloneHttps ? 'https' : 'ssh' });
   }
   async select(repository: HostedRepository): Promise<void> {
     const account = this.page()?.account; if (!account || this.unavailable()) return;
@@ -269,6 +282,7 @@ export class HostedRepositoryBrowserComponent implements OnDestroy {
   dismiss(): void {
     if (this.destroyed) return;
     this.forks()?.dismiss();
+    this.batch()?.clear();
     this.destroyed = true; this.invalidate();
     if (this.operation) void ipc.cancel_git_operation({ operationId: this.operation.id }).catch(() => undefined);
   }
