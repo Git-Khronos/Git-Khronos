@@ -2975,3 +2975,47 @@ It changes no production code and does not qualify WSLg startup. Exact
 package and receipt, source patch, protocol, harness (`d21264f6` plus
 diagnostic scripts), traces, reports and `replay.sh`:
 `target/local-review/recap-window-31-D4xQcl/`.
+
+##### Renderer activity during immediate recap delivery
+
+A separate #31 diagnostic kept dispatch immediate on that traced archive.
+Each private Xvfb launch rotated three treatments: both panels at normal
+opacity, only the history panel transparent, or only the inspector
+transparent. The override was set before selecting History and retained
+through Changes. Computed opacity was checked before the trusted click
+and after the recap; both panel sizes stayed fixed at 1028×970 and
+354×970 CSS pixels. Opacity zero preserves geometry, **not visibility**.
+These test-only conditions do not measure usability or compositor paint.
+
+The probe sampled cumulative CPU on the verified child WebKit web-process
+main thread, nominally every 2 ms. Use only samples wholly inside the
+submission-return → fetch-reaction interval, trimming 2 ms at each edge
+for clock uncertainty. The CPU and sampled duration columns are separate
+medians; scheduler accounting has tick granularity. Each cell has 24
+returns from two launches, with the three-arm rotation reversed in the
+second launch. All 144 joins were unique and all Git totals and separate
+unchanged-porcelain freshness controls passed. Times are milliseconds.
+
+| Edits | Transparent panel | Submission → reaction | Main CPU / sampled duration | Click → exact labels, frame callback |
+| --- | --- | ---: | ---: | ---: |
+| 8 | Neither | 56.7 | 48.0 / 49.0 | 93 |
+| 8 | History | 41.7 | 36.0 / 36.0 | 77 |
+| 8 | Inspector | 49.1 | 44.0 / 43.1 | 87.5 |
+| 128 | Neither | 31.4 | 24.0 / 24.4 | 86 |
+| 128 | History | 25.2 | 16.0 / 18.5 | 74.5 |
+| 128 | Inspector | 27.9 | 24.0 / 22.0 | 80 |
+
+In 47 of 48 controls both file lists had rows in the DOM before response
+submission. The main thread was running during nearly the entire sampled
+interval, not merely waiting for CPU. The frame observer itself overlapped
+the interval by 5 / 3 ms median (8 / 128 edits); the synchronous DOM
+probe found only `getClientRects` calls among geometry or text reads
+lasting at least 4 ms and overlapping it. That does not exclude other
+layout, painting or script work outside these probes.
+
+History transparency reduced the median delivery gap in each launch,
+but most of the gap remained. Neither override identifies a particular
+element or call stack. Do not hide either panel or infer a production
+speedup; the next useful split is the remaining web-process CPU by task.
+Exact package, source patch, checksums, CPU samples, reports and replay:
+`target/local-review/recap-render-31-OKOVyA/`.
