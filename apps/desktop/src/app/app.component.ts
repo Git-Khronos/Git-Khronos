@@ -423,6 +423,7 @@ interface ContextMenuState {
   oids: string[];
   label: string;
   integration?: ContextBranchIntegration;
+  publish?: BranchPublishSource;
 }
 
 interface PreparedCommitFixup {
@@ -529,9 +530,14 @@ interface PendingBranchUpstream {
   current: string | null;
 }
 
-interface PendingPublishBranch extends CheckoutVisitReview {
-  branch: string;
+interface BranchPublishSource {
+  readonly branch: string;
+  readonly branchOid: string;
+  readonly upstream: string | null;
+  readonly remotes: readonly Remote[];
 }
+
+type PendingPublishBranch = CheckoutVisitReview & BranchPublishSource;
 
 interface FileContextMenuState {
   content: FileMediaSelection | null;
@@ -3953,6 +3959,7 @@ export class AppComponent implements OnInit, OnDestroy {
     prepareContextCommitFixup: this.prepareContextCommitFixup.bind(this),
     canStartBisectAt: this.canStartBisectAt.bind(this),
     checkoutContextTarget: this.checkoutContextTarget.bind(this),
+    pushContextBranch: this.pushContextBranch.bind(this),
     closeContextBranchCreator: this.closeContextBranchCreator.bind(this),
     compareContextCommitWithWorkingTree: this.compareContextCommitWithWorkingTree.bind(this),
     compareContextReferenceWithWorkingTree: this.compareContextReferenceWithWorkingTree.bind(this),
@@ -13404,9 +13411,42 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private openPublishBranchReview(branch: string, remote: string, returnFocus: HTMLElement | null): void {
     const owner = this.captureRepositoryEditorOwner();
-    if (!owner) return;
+    const source = this.capturePublishSource(branch);
+    if (!owner || !source) return;
     this.publishRemote.set(remote);
-    this.pendingPublishBranch.set({ ...owner, returnFocus, branch, checkoutVisit: this.git.activeRepositoryReadScope() });
+    this.pendingPublishBranch.set({ ...owner, ...source, returnFocus, checkoutVisit: this.git.activeRepositoryReadScope() });
+  }
+
+  private publishUpstream(branch: Branch): string | null {
+    const target = branch.upstreamTarget;
+    return target ? target.remote + '/' + target.branch : branch.upstream;
+  }
+
+  private capturePublishSource(name: string): BranchPublishSource | undefined {
+    const repo = this.git.repository();
+    const branch = repo?.branches.find(row => !row.remote && row.name === name);
+    if (!repo || !branch) return;
+    return { branch: name, branchOid: branch.oid, upstream: this.publishUpstream(branch),
+      remotes: repo.remotes.map(remote => ({ ...remote })) };
+  }
+
+  private async publishSelectedBranch(source: BranchPublishSource, name: string): Promise<void> {
+    const remote = source.remotes.find(row => row.name === name);
+    const repo = this.git.repository();
+    const current = repo?.branches.find(row => !row.remote && row.name === source.branch);
+    const live = repo?.remotes.find(row => row.name === name);
+    if (!remote || !live || !current || current.oid !== source.branchOid || this.publishUpstream(current) !== source.upstream
+      || (live.pushUrl || live.fetchUrl) !== (remote.pushUrl || remote.fetchUrl)) {
+      this.git.error.set('The branch or push destination changed. Check the branch and try again.');
+      return;
+    }
+    await this.git.publishBranch(name, source.branch, source.branchOid, remote.pushUrl || remote.fetchUrl);
+  }
+
+  protected async pushContextBranch(menu: ContextMenuState, remote: string): Promise<void> {
+    if (!this.ownsLocalBranchMenu(menu) || !menu.publish || this.git.busy()) return;
+    this.dismissGraphActionMenu(true);
+    await this.publishSelectedBranch(menu.publish, remote);
   }
 
   protected requestForcePush(): void {
@@ -13494,7 +13534,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if (!pending || pending !== expected || !this.ownsCheckoutVisitReview(pending) || this.git.busy()
       || !this.git.repository()?.remotes.some((candidate) => candidate.name === remote)) return;
     this.closePublishBranch(true, pending);
-    await this.git.publishBranch(remote, pending.branch);
+    await this.publishSelectedBranch(pending, remote);
   }
 
   protected closePublishBranch(restoreFocus = true, expected = this.pendingPublishBranch()): void {
@@ -15527,7 +15567,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   protected async renameContextBranch(menu = this.contextMenu()): Promise<void> {
     const name = this.contextRenameName().trim();
-    if (!menu || !this.ownsContextBranchRename(menu) || !name || name === menu.label || this.git.busy()) return;
+    if (!menu || !this.ownsLocalBranchMenu(menu) || !name || name === menu.label || this.git.busy()) return;
     const checkoutVisit = this.git.activeRepositoryReadScope();
     const wasPinned = this.pinnedBranch() === menu.label;
     this.actionOverlays.close('context');
@@ -15535,7 +15575,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if (renamed && checkoutVisit === this.git.activeRepositoryReadScope()) this.followRenamedBranch(menu.label, name, wasPinned);
   }
 
-  private ownsContextBranchRename(menu: ContextMenuState): boolean {
+  private ownsLocalBranchMenu(menu: ContextMenuState): boolean {
     const owner = this.git.repository();
     return this.contextMenu() === menu && menu.kind === 'branch'
       && !!owner && menu.repositoryId === owner.id && menu.repositoryPath === owner.path
@@ -15544,7 +15584,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   protected setContextBranchRenameName(value: string, menu: ContextMenuState): void {
     // Busy blocks submission, not drafting in the still-owned input.
-    if (this.ownsContextBranchRename(menu)) this.contextRenameName.set(value);
+    if (this.ownsLocalBranchMenu(menu)) this.contextRenameName.set(value);
   }
 
   /** Keeps per-repository branch preferences attached to a branch after it is renamed. */
@@ -16330,8 +16370,10 @@ export class AppComponent implements OnInit, OnDestroy {
     const pair = source && receiving ? this.captureBranchPair(source, receiving) : null;
     const integration = pair && pair.sourceOid === oid && pair.targetOid === repository?.headOid
       ? { scope: this.git.activeRepositoryReadScope(), review: pair } : undefined;
+    const publish = kind === 'branch' ? this.capturePublishSource(label) : undefined;
     this.actionOverlays.open({ kind: 'context', value: {
       kind,
+      publish: publish?.branchOid === oid ? publish : undefined,
       repositoryId: this.git.activeRepositoryId(),
       repositoryPath: this.git.repository()?.path,
       repositoryVisit: this.git.activeRepositoryReadScope(),

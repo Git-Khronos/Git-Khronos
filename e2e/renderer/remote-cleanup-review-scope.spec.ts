@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 type Review = 'publish' | 'force' | 'lfs' | 'retention';
 const reviews: Review[] = ['publish', 'force', 'lfs', 'retention'];
-const writes = ['publish_branch', 'force_push_repository', 'lfs_prune_objects', 'lfs_prune'];
+const writes = ['publish_branch', 'push_repository', 'force_push_repository', 'checkout_branch', 'lfs_prune_objects', 'lfs_prune'];
 
 async function open(page: Page, review: Review) {
   await page.evaluate(review => (window as any).__openRemoteReview(review), review);
@@ -85,6 +85,65 @@ test.beforeEach(async ({ page }) => {
     };
   });
 });
+
+async function branchPush(page: Page, branch = 'release', remote = 'origin') {
+  await page.getByRole('button', { name: 'Local branch ' + branch, exact: true }).click({ button: 'right' });
+  const action = page.getByRole('menuitem', { name: 'Push to ' + remote + '/' + branch });
+  await expect(action).toBeEnabled();
+  return action;
+}
+
+for (const [branch, remote, hint] of [
+  ['release', 'origin', ''],
+  ['release', 'upstream', 'Change upstream from origin/release'],
+  ['feature/partial-staging', 'origin', 'Set upstream'],
+]) {
+  test(`push branch sends ${branch} directly to ${remote} without checking it out`, async ({ page }) => {
+    const expected = await page.evaluate(({ branch, remote }) => {
+      const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+      const repository = git.repository();
+      const expectedPushUrl = 'https://example.test/owned-push.git';
+      git.repositories.update((items: any[]) => items.map(item => item.id !== repository.id ? item : {
+        ...item, remotes: item.remotes.map((destination: any) => destination.name === remote
+          ? { ...destination, pushUrl: expectedPushUrl } : destination),
+      }));
+      return { repoId: repository.id, branch, remote, expectedPushUrl,
+        expectedBranchOid: repository.branches.find((item: any) => item.fullName === 'refs/heads/' + branch).oid };
+    }, { branch, remote });
+    await branchPush(page, branch, remote);
+    await page.keyboard.press('Escape');
+    expect(await calls(page)).toEqual([]);
+
+    const action = await branchPush(page, branch, remote);
+    await expect(action).toHaveAccessibleName('Push to ' + remote + '/' + branch + (hint ? ' ' + hint : ''));
+    if (hint) await expect(action).toContainText(hint);
+    else await expect(action).not.toContainText(/(set|change) upstream/i);
+    await action.click();
+    await expect.poll(() => calls(page)).toEqual([{ command: 'publish_branch', args: expect.objectContaining(expected) }]);
+    await expect(page.getByRole('dialog', { name: 'Publish ' + branch })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Local branch main, current/ })).toBeVisible();
+  });
+}
+
+for (const moved of ['tip', 'push URL']) {
+  test(`push branch refuses a changed ${moved} before the menu redraws`, async ({ page }) => {
+    const action = await branchPush(page);
+    await action.evaluate((button, moved) => {
+      const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+      const id = git.repository().id;
+      git.repositories.update((items: any[]) => items.map(item => {
+        if (item.id !== id) return item;
+        if (moved === 'tip') return { ...item, branches: item.branches.map((branch: any) =>
+          branch.fullName === 'refs/heads/release' ? { ...branch, oid: 'a'.repeat(40) } : branch) };
+        return { ...item, remotes: item.remotes.map((remote: any) =>
+          remote.name === 'origin' ? { ...remote, pushUrl: 'https://example.test/replaced.git' } : remote) };
+      }));
+      (button as HTMLButtonElement).click();
+    }, moved);
+    await expect(action).not.toBeVisible();
+    expect(await calls(page)).toEqual([]);
+  });
+}
 
 for (const review of reviews) {
   for (const change of ['repository', 'path']) {

@@ -2745,12 +2745,12 @@ export class GitKhronosService implements OnDestroy {
     );
   }
 
-  async publishBranch(remote: string, branch: string): Promise<void> {
+  async publishBranch(remote: string, branch: string, expectedBranchOid: string, expectedPushUrl: string): Promise<void> {
     await this.mutate(
       'publish_branch',
       `Publishing ${branch} to ${remote}…`,
       `Published ${branch} to ${remote}`,
-      { remote, branch },
+      { remote, branch, expectedBranchOid, expectedPushUrl },
     );
   }
 

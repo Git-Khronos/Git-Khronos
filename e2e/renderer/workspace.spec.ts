@@ -7343,6 +7343,7 @@ test('compares local and remote branch tips with the working directory', async (
   const remoteBranch = page.locator('#reference-section-local').getByLabel('Remote branch origin/main', { exact: true });
   await remoteBranch.click({ button: 'right' });
   menu = page.getByRole('menu').filter({ hasText: 'origin/main' });
+  await expect(menu.getByRole('menuitem', { name: /^Push to / })).toHaveCount(0);
   await menu.getByRole('menuitem', { name: 'Compare with working directory' }).click();
   await expect(panel.getByLabel('Selected commit range')).toContainText('Merge feature/partial-staging');
   await expect(page.locator('.commit-row.range-selected')).toHaveCount(2);
@@ -9680,10 +9681,11 @@ test('guides an unpublished branch through remote selection', async ({ page }) =
   await page.goto('/?unpublished-branch');
   const publish = page.getByRole('button', { name: 'Publish feature/partial-staging to origin' });
   await expect(publish).toContainText('Publish');
-  await page.evaluate(() => {
+  const expected = await page.evaluate(() => {
     const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
     (window as any).__publishCalls = [];
     git.publishBranch = async (...args: unknown[]) => { (window as any).__publishCalls.push(args); };
+    return [git.repository().headOid, git.repository().remotes.find((remote: any) => remote.name === 'upstream').pushUrl];
   });
   await publish.click();
 
@@ -9706,7 +9708,7 @@ test('guides an unpublished branch through remote selection', async ({ page }) =
   await dialog.getByRole('button', { name: 'Publish Branch' }).click();
   await expect(dialog).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__publishCalls))
-    .toEqual([['upstream', 'feature/partial-staging']]);
+    .toEqual([['upstream', 'feature/partial-staging', ...expected]]);
 });
 
 test('routes an unpublished branch without remotes into remote setup', async ({ page }) => {

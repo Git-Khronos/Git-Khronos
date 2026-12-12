@@ -5561,7 +5561,14 @@ def advanced(driver, fixtures, report):
     bare = fixtures.root / "remote.git"
     run("git", "init", "--bare", "-q", str(bare), env=fixtures.env)
     call("add_remote", name="origin", url=str(bare))
-    call("publish_branch", remote="origin", branch="main", operationId=str(uuid.uuid4()))
+    call("checkout_branch", name="edit-topic")
+    checked_out = fixtures.git(repository, "rev-parse", "HEAD")
+    call("publish_branch", remote="origin", branch="main", operationId=str(uuid.uuid4()),
+         expectedBranchOid=fixtures.git(repository, "rev-parse", "refs/heads/main"), expectedPushUrl=str(bare))
+    assert fixtures.git(repository, "symbolic-ref", "--short", "HEAD") == "edit-topic"
+    assert fixtures.git(repository, "rev-parse", "HEAD") == checked_out
+    assert fixtures.git(repository, "rev-parse", "--abbrev-ref", "main@{upstream}") == "origin/main"
+    call("checkout_branch", name="main")
     assert fixtures.git(bare, "rev-parse", "main") == fixtures.git(repository, "rev-parse", "main")
     call("fetch_branches", options=dict(remote="origin", prune=True), operationId=str(uuid.uuid4()))
     cloned = driver.invoke("clone_repository", remote=str(bare), parentPath=str(fixtures.root), folder="native-clone",

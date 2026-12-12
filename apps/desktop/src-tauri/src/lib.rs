@@ -3899,6 +3899,8 @@ async fn publish_branch(
     repo_id: String,
     remote: String,
     branch: String,
+    expected_branch_oid: String,
+    expected_push_url: String,
     operation_id: String,
     app: AppHandle,
 ) -> Result<RepositorySnapshot, AppError> {
@@ -3907,7 +3909,14 @@ async fn publish_branch(
         operation_id,
         app,
         move |path, cancellation| {
-            git_publish_branch_cancellable(path, &remote, &branch, cancellation)
+            git_publish_branch_cancellable(
+                path,
+                &remote,
+                &branch,
+                &expected_branch_oid,
+                &expected_push_url,
+                cancellation,
+            )
         },
     )
     .await

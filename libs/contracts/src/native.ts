@@ -1073,7 +1073,7 @@ export const pull_repository: (args: { repoId: string; strategy: string; remote?
 export const push_repository: (args: { repoId: string; remote?: string | null; branch?: string | null; expectedHeadOid?: string | null; operationId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("push_repository");
 export const review_push_destination: (args: { repoId: string; remote: string }) => Promise<PushDestinationReview> = /* @__PURE__ */ __bindCommand__("review_push_destination");
 export const force_push_repository: (args: { repoId: string; remote: string; branch: string; expectedRemoteOid: string; expectedHeadOid: string; expectedDestinationState: string; operationId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("force_push_repository");
-export const publish_branch: (args: { repoId: string; remote: string; branch: string; operationId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("publish_branch");
+export const publish_branch: (args: { repoId: string; remote: string; branch: string; expectedBranchOid: string; expectedPushUrl: string; operationId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("publish_branch");
 export const add_remote: (args: { repoId: string; name: string; url: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("add_remote");
 export const set_remote_url: (args: { repoId: string; name: string; url: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("set_remote_url");
 export const set_repository_identity: (args: { repoId: string; name: string; email: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("set_repository_identity");

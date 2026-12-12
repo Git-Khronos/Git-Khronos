@@ -5894,6 +5894,7 @@ fn run_scoped_branch_push(
     remote: &str,
     refspec: &str,
     extra_flags: &[&str],
+    readback: Option<push_destination::PushRefReadback>,
     operation: &str,
     cancellation: Option<&CancellationToken>,
 ) -> Result<(), AppError> {
@@ -5903,9 +5904,6 @@ fn run_scoped_branch_push(
     let mut args = vec!["push", "--no-follow-tags", "--recurse-submodules=no"];
     args.extend_from_slice(extra_flags);
     args.extend(["--", remote, refspec]);
-    let readback = git_cancellation::inspect_within(std::time::Duration::from_secs(2), || {
-        push_destination::prepare_push_ref_readback(path, remote)
-    });
     let outcome = run_mutation_with_cancellation(path, &args, operation, cancellation);
     if !outcome
         .as_ref()
@@ -6001,6 +5999,7 @@ fn push_to_remote_with_cancellation(
         remote,
         &refspec,
         &[],
+        push_destination::prepare_push_ref_readback(path, remote),
         "push to the selected remote",
         cancellation,
     )
@@ -6077,6 +6076,7 @@ fn push_force_with_reviewed_lease(
         remote,
         &refspec,
         &[&lease],
+        push_destination::prepare_push_ref_readback(path, remote),
         "force-push to the selected remote safely",
         cancellation,
     )
@@ -6356,56 +6356,83 @@ fn run_lfs_mutation_with_cancellation(
 }
 
 pub fn publish_branch(path: &Path, remote: &str, branch: &str) -> Result<(), AppError> {
-    publish_branch_with_cancellation(path, remote, branch, None)
+    publish_branch_with_cancellation(path, remote, branch, None, None)
 }
 
 pub fn publish_branch_cancellable(
     path: &Path,
     remote: &str,
     branch: &str,
+    expected_branch_oid: &str,
+    expected_push_url: &str,
     cancellation: &CancellationToken,
 ) -> Result<(), AppError> {
-    publish_branch_with_cancellation(path, remote, branch, Some(cancellation))
+    publish_branch_with_cancellation(
+        path,
+        remote,
+        branch,
+        Some((expected_branch_oid, expected_push_url)),
+        Some(cancellation),
+    )
 }
 
 fn publish_branch_with_cancellation(
     path: &Path,
     remote: &str,
     branch: &str,
+    reviewed: Option<(&str, &str)>,
     cancellation: Option<&CancellationToken>,
 ) -> Result<(), AppError> {
-    validate_branch_name(path, branch)?;
-    if remote.is_empty()
-        || remote.starts_with('-')
-        || remote.trim() != remote
-        || remote.contains(['\0', '\n', '\r'])
-        || !read_remotes(path)?
-            .iter()
-            .any(|candidate| candidate.name == remote)
-    {
-        return Err(AppError::new(
-            "remoteNotFound",
-            format!("Remote '{remote}' is not configured for this repository."),
-            Some("Refresh the repository or choose another remote."),
-        ));
-    }
-    let local_reference = format!("refs/heads/{branch}");
-    let local = run_git(path, &["show-ref", "--verify", "--quiet", &local_reference])?;
-    if !local.status.success() {
-        return Err(AppError::new(
-            "localBranchNotFound",
-            format!("Local branch '{branch}' no longer exists."),
-            Some("Refresh the repository and try again."),
-        ));
-    }
-    // Qualifying both sides prevents a same-named tag from resolving as the
-    // source or destination. Git still owns the successful upstream update.
+    let (local_reference, readback) = git_cancellation::with(cancellation, || {
+        let (review, endpoints) = push_destination::read_push_destination(path, remote)?;
+        // The publish dialog reviews exactly one effective URL. Never let an
+        // additional pushurl silently expand this to a second destination.
+        let [endpoint]: [String; 1] = endpoints.try_into().map_err(|_| {
+            AppError::new(
+                "multiplePublishDestinations",
+                "This remote has more than one push destination. Nothing was sent.",
+                Some("Choose a remote with a single push URL."),
+            )
+        })?;
+        let (reference, tip) = local_branch_ref_and_tip(path, branch)?;
+        // A symbolic local ref would make Git install the upstream on its
+        // referent, even when both refs have the exact reviewed OID.
+        let symbolic = run_git(
+            path,
+            &["symbolic-ref", "--quiet", "--no-recurse", &reference],
+        )?;
+        if symbolic.status.code() != Some(1) {
+            return Err(AppError::new(
+                "indirectPublishBranch",
+                "The selected ref is not a direct local branch. Nothing was sent.",
+                Some("Refresh the repository and choose the branch itself."),
+            ));
+        }
+        if let Some((expected_tip, expected_url)) = reviewed {
+            validate_commit_oid(expected_tip)?;
+            if tip != expected_tip || endpoint != expected_url {
+                return Err(AppError::new(
+                    "stalePublishReview",
+                    "The selected branch or push destination changed. Nothing was sent.",
+                    Some("Refresh the repository and review the branch and destination again."),
+                ));
+            }
+        }
+        Ok((
+            reference,
+            push_destination::push_ref_readback(review, endpoint),
+        ))
+    })?;
+    // Git needs a named source to set the upstream on success. Use full
+    // branch refs, not HEAD or an ambiguous short name. The preflight above
+    // cannot lock out another Git process between inspection and dispatch.
     let refspec = format!("{local_reference}:{local_reference}");
     run_scoped_branch_push(
         path,
         remote,
         &refspec,
         &["--set-upstream"],
+        readback,
         "publish that branch",
         cancellation,
     )
@@ -17416,6 +17443,132 @@ exec "$GIT_KHRONOS_OWNED_SLOW_TRACKED_FILE_REAL_GIT" "$@"
                 .git_output(&["config", "--get", "push.recurseSubmodules"])
                 .trim(),
             "only"
+        );
+    }
+
+    #[test]
+    fn publish_branch_pushes_main_while_dev_and_its_dirty_index_stay_untouched() {
+        let repository = TestRepository::new();
+        repository.git(&["commit", "--allow-empty", "-m", "Shared base"]);
+        let remote = repository.path.join(".git/receiver.git");
+        let url = remote.to_str().unwrap();
+        repository.git(&["init", "--bare", url]);
+        repository.git(&["remote", "add", "origin", url]);
+        repository.git(&["push", "origin", "refs/heads/main:refs/heads/main"]);
+        repository.git(&["branch", "dev"]);
+        repository.git(&["commit", "--allow-empty", "-m", "Selected main"]);
+        let main = repository.git_output(&["rev-parse", "HEAD"]);
+        repository.git(&["checkout", "dev"]);
+        repository.git(&["commit", "--allow-empty", "-m", "Private dev"]);
+        let dev = repository.git_output(&["rev-parse", "HEAD"]);
+        repository.write("draft", "staged");
+        repository.git(&["add", "draft"]);
+        repository.write("draft", "unstaged");
+        let index = fs::read(repository.path.join(".git/index")).unwrap();
+
+        publish_branch_cancellable(
+            &repository.path,
+            "origin",
+            "main",
+            main.trim(),
+            url,
+            &CancellationToken::default(),
+        )
+        .unwrap();
+
+        assert_eq!(
+            repository
+                .git_output(&[
+                    "--git-dir",
+                    url,
+                    "for-each-ref",
+                    "--format=%(refname) %(objectname)"
+                ])
+                .trim(),
+            format!("refs/heads/main {}", main.trim())
+        );
+        assert_eq!(
+            repository
+                .git_output(&["rev-parse", "--abbrev-ref", "main@{upstream}"])
+                .trim(),
+            "origin/main"
+        );
+        assert!(
+            repository
+                .git_output(&["config", "--get", "branch.dev.remote"])
+                .is_empty()
+        );
+        assert_eq!(
+            repository.git_output(&["symbolic-ref", "HEAD"]).trim(),
+            "refs/heads/dev"
+        );
+        assert_eq!(repository.git_output(&["rev-parse", "HEAD"]), dev);
+        assert_eq!(fs::read(repository.path.join(".git/index")).unwrap(), index);
+        assert_eq!(
+            fs::read(repository.path.join("draft")).unwrap(),
+            b"unstaged"
+        );
+    }
+
+    #[test]
+    fn publish_branch_rejects_stale_indirect_or_expanded_targets_and_non_fast_forwards() {
+        let repository = TestRepository::new();
+        repository.git(&["commit", "--allow-empty", "-m", "Selected main"]);
+        let main = repository.git_output(&["rev-parse", "HEAD"]);
+        repository.git(&["checkout", "-b", "dev"]);
+        repository.git(&["commit", "--allow-empty", "-m", "Later dev"]);
+        let dev = repository.git_output(&["rev-parse", "HEAD"]);
+        let remote = repository.path.join(".git/receiver.git");
+        let other = repository.path.join(".git/other.git");
+        let url = remote.to_str().unwrap();
+        let other_url = other.to_str().unwrap();
+        for path in [url, other_url] {
+            repository.git(&["init", "--bare", path]);
+        }
+        repository.git(&["remote", "add", "origin", url]);
+        let reject = || {
+            publish_branch_cancellable(
+                &repository.path,
+                "origin",
+                "main",
+                main.trim(),
+                url,
+                &CancellationToken::default(),
+            )
+            .unwrap_err()
+        };
+
+        repository.git(&["branch", "-f", "main", "dev"]);
+        assert_eq!(reject().kind, "stalePublishReview");
+        repository.git(&["branch", "-f", "main", main.trim()]);
+        repository.git(&["config", "remote.origin.pushurl", other_url]);
+        assert_eq!(reject().kind, "stalePublishReview");
+        repository.git(&["config", "remote.origin.pushurl", url]);
+        repository.git(&["config", "--add", "remote.origin.pushurl", other_url]);
+        assert_eq!(reject().kind, "multiplePublishDestinations");
+        repository.git(&["config", "--unset-all", "remote.origin.pushurl"]);
+        repository.git(&["branch", "alias-target", main.trim()]);
+        repository.git(&["symbolic-ref", "refs/heads/main", "refs/heads/alias-target"]);
+        assert_eq!(reject().kind, "indirectPublishBranch");
+        repository.git(&["symbolic-ref", "--delete", "refs/heads/main"]);
+        repository.git(&["branch", "main", main.trim()]);
+        for path in [url, other_url] {
+            assert!(
+                repository
+                    .git_output(&["--git-dir", path, "for-each-ref"])
+                    .is_empty()
+            );
+        }
+        repository.git(&["push", "origin", "HEAD:refs/heads/main"]);
+        reject();
+        assert_eq!(
+            repository.git_output(&["--git-dir", url, "rev-parse", "refs/heads/main"]),
+            dev
+        );
+        assert!(
+            repository
+                .git_output(&["config", "--get-regexp", "^branch\\."])
+                .is_empty()
         );
     }
 

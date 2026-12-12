@@ -599,6 +599,22 @@ The deferred presenter receives a read-only view and emits an action; the
 root checks the current repository scope before executing it. A late chunk
 does not reopen the menu or take focus away from another control.
 
+### Push from a local branch menu
+
+Each destination in the local branch menu names the remote and same-name
+branch. Choosing it directly requests a normal push with upstream setup.
+The menu indicates a new or changed upstream. It does not switch branches,
+use the toolbar destination, open another dialog, or retry with force.
+The toolbar still uses its existing publish dialog for untracked branches.
+
+The menu captures the repository visit, source ref and tip, upstream and
+remote URLs. Before dispatch the renderer checks those values against the
+current snapshot. The shared native publish command checks the direct local
+branch tip and single effective push URL again under the mutation lock.
+Git resolves the fully qualified named branch and updates its upstream on
+success. The lock cannot exclude an external Git process changing refs or
+configuration between those checks and Git's own read.
+
 ### Upstream status actions versus toolbar sync
 
 The ahead/behind status badges compare the checkout with its configured

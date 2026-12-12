@@ -161,6 +161,17 @@
       } @else if (menu.kind === 'branch') {
         <button type="button" role="menuitem" [disabled]="view.git.busy() || !view.git.repository()?.headOid" (click)="view.previewContextMerge()"><span><gk-icon name="merge" [size]="13" /></span>Preview merge conflicts…</button>
         <div class="context-divider"></div>
+        @if (menu.publish; as source) {
+          @for (remote of source.remotes; track remote.name) {
+            @let destination = remote.name + '/' + source.branch;
+            <button type="button" role="menuitem" [disabled]="view.git.busy()" (click)="view.pushContextBranch(menu, remote.name)">
+              <span><gk-icon name="push" [size]="13" /></span>
+              <span class="branch-push-target">Push to {{ destination }}
+                @if (source.upstream !== destination) { <small>{{ source.upstream ? 'Change upstream from ' + source.upstream : 'Set upstream' }}</small> }
+              </span>
+            </button>
+          }
+        }
         <div class="context-section-label" aria-hidden="true">Tracking and worktrees</div>
         <button type="button" role="menuitem" [disabled]="!view.remoteUpstreamBranches().length" (click)="view.requestBranchUpstream()"><span><gk-icon name="remote" [size]="13" /></span>{{ view.contextBranchUpstream(menu.label) ? 'Change upstream…' : 'Set upstream…' }}</button>
         @if (view.contextBranchUpstream(menu.label)) {

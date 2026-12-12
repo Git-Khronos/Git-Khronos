@@ -167,8 +167,17 @@ pub(super) struct PushRefReadback {
 }
 
 pub(super) fn prepare_push_ref_readback(path: &Path, remote: &str) -> Option<PushRefReadback> {
-    let (review, endpoints) = read_push_destination(path, remote).ok()?;
-    let [endpoint]: [String; 1] = endpoints.try_into().ok()?;
+    git_cancellation::inspect_within(std::time::Duration::from_secs(2), || {
+        let (review, endpoints) = read_push_destination(path, remote).ok()?;
+        let [endpoint]: [String; 1] = endpoints.try_into().ok()?;
+        push_ref_readback(review, endpoint)
+    })
+}
+
+pub(super) fn push_ref_readback(
+    review: PushDestinationReview,
+    endpoint: String,
+) -> Option<PushRefReadback> {
     // Avoid starting arbitrary transport helpers solely for reconciliation.
     let standard = Path::new(&endpoint).is_absolute()
         || ["https://", "http://", "ssh://", "file://"]
