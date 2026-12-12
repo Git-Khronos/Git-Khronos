@@ -1017,6 +1017,8 @@ Explicit configured tool launch exists; restart storage and profile selection ne
 
 **Acceptance:** Restart with two owned repositories and named terminal profiles; verify the selected profile, correct working directory, and safe refusal for a missing program.
 
+**Verified:** Packaged `terminal-profile-restart` passed two process restarts, checkout-specific launches, missing-program refusal and explicit retry.
+
 **Evidence:** [git-feature-parity.md · W05](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L442) · **Dependencies:** None.
 
 ### GK-B082

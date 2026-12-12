@@ -7424,3 +7424,15 @@ head on a backwards read. The owned Linux opener must receive the first
 commit's exact URL. No rows may survive the stale response. The suite also
 checks GraphQL read operations and an unchanged checkout; it does not
 exercise a live GitHub repository.
+
+### Terminal profile restart
+
+Run `tools/native_acceptance.py --suite terminal-profile-restart --headless`
+with the archive and its expected SHA-256. Two saved terminal profiles and
+two open repositories survive an actual process restart. The owned PTY
+recorder checks the non-first default, literal repository argument and
+working directory for each tab. After a second restart with that executable
+missing, an explicit launch must name the unavailable profile and report
+ENOENT, without a fallback tab. Restoring only the executable and choosing
+Try again must launch in the same checkout. The report retains the process
+transitions and recorder observations. No user's terminal profiles are used.
