@@ -1913,7 +1913,7 @@ def main():
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
         "workspace-locate-nearby", "workspace-reopen", "workspace-draft-restart", "feature-rebase", "rebase-resume-comparison", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-hunk", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "sparse-checkout",
         "stash-review", "stash-selection", "stash-hunk-batch", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "mail-patch-restart", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "windowed-diff-keyboard", "large-diff-performance",
-        "commit-preview-performance", "commit-diff-first-input", "graph-filter-wheel", "wrapped-diff-performance", "cold-start-performance",
+        "commit-preview-performance", "commit-diff-first-input", "graph-filter-wheel", "wrapped-diff-performance", "cold-start-performance", "virtual-frame-calibration",
         "watcher-checkout", "watcher-reftable", "watcher-worktree-reopen", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "destructive-review-focus", "first-status", "first-status-visits", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
         "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-clone", "hosted-fork-ui", "hosted-fork-remote", "hosted-inline-comments", "ci-runs", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history",
@@ -2124,6 +2124,11 @@ def main():
         parser.error(f"{args.suite} requires --headless (private Xvfb)")
     if args.suite == "lfs-lock-actions" and not args.headless:
         parser.error("lfs-lock-actions requires --headless (private Xvfb)")
+    if args.suite == "virtual-frame-calibration" and not (
+        args.headless and not args.installed and args.package is not None
+        and expected_package_sha256 is not None and not args.inherited_git_environment
+    ):
+        parser.error("virtual-frame-calibration requires a checksum-pinned extracted package on private Xvfb")
     if args.suite == "application-update-consent" and not (
         args.headless and args.installed and {name for _, name in socket.if_nameindex()} == {"lo"}
     ):
@@ -2180,6 +2185,8 @@ def main():
             required_tools += ("readelf",)
         if args.suite == "authentication-prompt":
             required_tools += ("openssl",)
+        if args.suite == "virtual-frame-calibration":
+            required_tools += ("cc", "pkg-config")
         if args.suite in ("full", "environment", "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-snapshot-timeout"):
             required_tools += ("git-lfs",)
         for name in required_tools:
@@ -2461,6 +2468,9 @@ def main():
                 verify_startup_size(driver, expected_startup_size, report, center_on_private_display=bool(driver.owned_display))
             if args.suite == "cold-start-performance":
                 report["scenarios"].append("fresh-profile-cold-process-to-hit-testable-open-repository-action")
+            elif args.suite == "virtual-frame-calibration":
+                from native_frame_calibration import calibrate
+                calibrate(driver, fixtures, report)
             elif args.suite == "workspace-restore":
                 from native_workspace_edit_scenarios import saved_workspace_repository_workflow
                 repository = saved_workspace_repository_workflow(driver, fixtures, report)
