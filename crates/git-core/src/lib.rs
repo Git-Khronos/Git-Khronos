@@ -95,6 +95,7 @@ pub use repository_links::{
 mod no_commit_replay;
 mod operation_recovery;
 mod operation_storage;
+mod rebase_resume_comparison;
 mod rebase_split;
 pub use rebase_split::{RebaseSplitStatus, begin_rebase_split};
 mod branch_workflow;
@@ -5260,11 +5261,30 @@ fn execute_interactive_rebase_impl(
                 None,
             )
         })?;
-    finish_rebase_command(path, output, "run the interactive rebase")
+    let result = finish_rebase_command(path, output, "run the interactive rebase");
+    if reviewed_tips.is_some() && !root {
+        rebase_resume_comparison::Review::record(
+            &support_dir.with_file_name("rebase-merge"),
+            &source_ref,
+            &plan,
+            &target_ref,
+        );
+    }
+    result
 }
 
 pub fn continue_rebase(path: &Path) -> Result<(), AppError> {
     run_rebase_control(path, "--continue", "continue the rebase")
+}
+
+/// Run the existing Git Continue and return optional evidence for this
+/// completion. An unsupported or unrecognized rebase still continues normally.
+pub fn continue_rebase_with_comparison(
+    path: &Path,
+) -> Result<Option<(String, RebaseComparison)>, AppError> {
+    let review = rebase_resume_comparison::Review::read(path);
+    continue_rebase(path)?;
+    Ok(review.and_then(|review| review.completed(path)))
 }
 
 pub fn skip_rebase(path: &Path) -> Result<(), AppError> {

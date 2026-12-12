@@ -1911,7 +1911,7 @@ def main():
         "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "workspace-restore", "editor-close", "working-file-editor", "editor-rewrite-reviews",
         "workspace-batch", "workspace-overview-parallel", "workspace-clone", "workspace-clone-options", "workspace-clone-recipe", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
-        "workspace-locate-nearby", "workspace-reopen", "workspace-draft-restart", "feature-rebase", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-hunk", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "sparse-checkout",
+        "workspace-locate-nearby", "workspace-reopen", "workspace-draft-restart", "feature-rebase", "rebase-resume-comparison", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-hunk", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "sparse-checkout",
         "stash-review", "stash-selection", "stash-hunk-batch", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "windowed-diff-keyboard", "large-diff-performance",
         "commit-preview-performance", "commit-diff-first-input", "graph-filter-wheel", "wrapped-diff-performance", "cold-start-performance",
         "watcher-checkout", "watcher-reftable", "watcher-worktree-reopen", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "destructive-review-focus", "first-status", "first-status-visits", "repository-creation-scope",
@@ -2564,6 +2564,9 @@ def main():
                 repository = fixtures.repository()
                 repo_id = open_ui(driver, repository)
                 hosted_fork_remote_attachment(driver, fixtures, repository, report)
+            elif args.suite == "rebase-resume-comparison":
+                from native_rebase_resume_comparison_scenarios import rebase_resume_comparison
+                repository, repo_id = rebase_resume_comparison(driver, fixtures, report)
             elif args.suite == "feature-rebase":
                 from native_feature_rebase_scenarios import feature_rebase_on_configured_development
                 repository, repo_id = feature_rebase_on_configured_development(driver, fixtures, report)

@@ -22,7 +22,7 @@ use git_khronos_git_core::{
     compare_commit_with_working_tree as git_compare_commit_with_working_tree,
     compare_commits as git_compare_commits, conflict_details as git_conflict_details,
     conflict_reuse_settings as git_conflict_reuse_settings, continue_merge as git_continue_merge,
-    continue_rebase as git_continue_rebase,
+    continue_rebase_with_comparison as git_continue_rebase,
     control_history_operation as git_control_history_operation, create_branch as git_create_branch,
     create_branch_at as git_create_branch_at,
     create_branch_reference as git_create_branch_reference, create_tag as git_create_tag,
@@ -304,6 +304,13 @@ struct RepositorySnapshot {
 struct RemoteCheckoutResult {
     snapshot: RepositorySnapshot,
     outcome: git_khronos_git_core::RemoteCheckoutOutcome,
+}
+
+#[derive(Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+struct RebaseContinueResult {
+    snapshot: RepositorySnapshot,
+    rebase_comparison: Option<git_khronos_git_core::RebaseComparison>,
 }
 
 #[tauri::command]
@@ -3084,8 +3091,29 @@ fn control_mail_patch(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
-async fn continue_rebase(repo_id: String, app: AppHandle) -> Result<RepositorySnapshot, AppError> {
-    mutate_and_refresh_background(repo_id, app, git_continue_rebase).await
+async fn continue_rebase(
+    repo_id: String,
+    app: AppHandle,
+) -> Result<RebaseContinueResult, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let session = repository_session(&repo_id, &state)?;
+        let _operation = session.operation.lock().map_err(state_error)?;
+        let comparison = git_continue_rebase(&session.path)?;
+        let snapshot = build_snapshot(repo_id, &session)?;
+        let rebase_comparison = comparison.and_then(|(branch, comparison)| {
+            (snapshot.data.status.branch.as_deref() == Some(branch.as_str())
+                && snapshot.data.head_oid.as_deref() == Some(comparison.current_tip.as_str())
+                && !snapshot.data.status.rebase_in_progress)
+                .then_some(comparison)
+        });
+        Ok(RebaseContinueResult {
+            snapshot,
+            rebase_comparison,
+        })
+    })
+    .await
+    .map_err(background_task_error)?
 }
 
 #[tauri::command(rename_all = "camelCase")]

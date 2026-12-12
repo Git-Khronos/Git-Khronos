@@ -1851,3 +1851,132 @@ fn root_onto_conflict_stops_for_explicit_resolution_and_abort_restores_history()
         original
     );
 }
+
+#[test]
+fn resumed_comparison_belongs_only_to_the_final_reviewed_continue() {
+    let repository = Repository::new();
+    let base = repository.oid();
+    let first = repository.edit("first", b"first\n", "First");
+    repository.edit("second", b"second\n", "Second");
+    let previous_tip = repository.edit("third", b"third\n", "Third");
+    let selection = [first];
+    let plan = repository.plan(&selection);
+    let mut steps = picks(&plan);
+    steps[0].action = "edit".into();
+    steps[1].action = "edit".into();
+    steps[2].action = "reword".into();
+    steps[2].message = Some("Third after the stops".into());
+    execute_reviewed_interactive_rebase(
+        &repository.0,
+        "main",
+        "main",
+        &steps,
+        Some(&selection),
+        false,
+        None,
+        &plan.tips,
+    )
+    .unwrap();
+    assert!(read_status(&repository.0).unwrap().rebase_edit_stopped);
+    assert!(
+        continue_rebase_with_comparison(&repository.0)
+            .unwrap()
+            .is_none()
+    );
+    assert!(read_status(&repository.0).unwrap().rebase_edit_stopped);
+    let (branch, comparison) = continue_rebase_with_comparison(&repository.0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(branch, "main");
+    assert_eq!(comparison.previous_base, base);
+    assert_eq!(comparison.current_base, base);
+    assert_eq!(comparison.previous_tip, previous_tip);
+    assert_eq!(comparison.current_tip, repository.oid());
+    assert_ne!(comparison.current_tip, previous_tip);
+    assert!(!read_status(&repository.0).unwrap().rebase_in_progress);
+    let result = compare_rebase_revisions(&repository.0, &comparison).unwrap();
+    assert!(result.contains("Third after the stops"));
+    assert_eq!(repository.oid(), comparison.current_tip);
+}
+
+#[test]
+fn resumed_comparison_does_not_follow_an_aborted_review_into_a_replacement() {
+    let repository = Repository::new();
+    let first = repository.edit("first", b"first\n", "First");
+    repository.edit("second", b"second\n", "Second");
+    let selection = [first];
+    let plan = repository.plan(&selection);
+    let mut steps = picks(&plan);
+    steps[0].action = "edit".into();
+    steps[1].action = "reword".into();
+    steps[1].message = Some("Replacement run".into());
+    execute_reviewed_interactive_rebase(
+        &repository.0,
+        "main",
+        "main",
+        &steps,
+        Some(&selection),
+        false,
+        None,
+        &plan.tips,
+    )
+    .unwrap();
+    // Ordinary Git abort removes the sequencer directory, including the
+    // comparison receipt, independently of any app or workspace lifetime.
+    repository.git(&["rebase", "--abort"]);
+    execute_interactive_rebase_with_selection(
+        &repository.0,
+        "main",
+        "main",
+        &steps,
+        Some(&selection),
+    )
+    .unwrap();
+    assert!(read_status(&repository.0).unwrap().rebase_edit_stopped);
+    assert!(
+        continue_rebase_with_comparison(&repository.0)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        repository.output(&["show", "-s", "--format=%s", "HEAD"]),
+        "Replacement run"
+    );
+}
+
+#[test]
+fn resumed_comparison_after_conflict_keeps_distinct_old_and_new_bases() {
+    let repository = Repository::new();
+    let base = repository.oid();
+    repository.git(&["switch", "-c", "destination"]);
+    let onto = repository.edit("base", b"destination\n", "Destination");
+    repository.git(&["switch", "main"]);
+    let previous_tip = repository.edit("base", b"original topic\n", "Topic");
+    let plan = prepare_interactive_rebase(&repository.0, "main", "destination").unwrap();
+    let steps = picks(&plan);
+    assert!(
+        execute_reviewed_interactive_rebase(
+            &repository.0,
+            "main",
+            "destination",
+            &steps,
+            None,
+            false,
+            None,
+            &plan.tips,
+        )
+        .is_err()
+    );
+    assert!(read_status(&repository.0).unwrap().conflicted > 0);
+    assert!(continue_rebase_with_comparison(&repository.0).is_err());
+    fs::write(repository.0.join("base"), b"reviewed resolution\n").unwrap();
+    stage_path(&repository.0, "base").unwrap();
+    let (_, comparison) = continue_rebase_with_comparison(&repository.0)
+        .unwrap()
+        .unwrap();
+    assert_eq!(comparison.previous_base, base);
+    assert_eq!(comparison.previous_tip, previous_tip);
+    assert_eq!(comparison.current_base, onto);
+    assert_eq!(comparison.current_tip, repository.oid());
+    assert_eq!(repository.output(&["rev-parse", "HEAD^"]), onto);
+}

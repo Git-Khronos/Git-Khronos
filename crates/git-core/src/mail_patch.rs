@@ -1107,9 +1107,9 @@ pub fn check_mail_patch_whitespace(
     })
 }
 
-const MAX_COMPARED_COMMITS: usize = 50;
+pub(super) const MAX_COMPARED_COMMITS: usize = 50;
 
-#[derive(Debug, Deserialize, specta::Type)]
+#[derive(Debug, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RebaseComparison {
     pub previous_base: String,
@@ -1150,7 +1150,7 @@ pub fn compare_rebase_revisions(
     })
 }
 
-fn linear_range(path: &Path, base: &str, tip: &str) -> Result<String, AppError> {
+pub(super) fn linear_range(path: &Path, base: &str, tip: &str) -> Result<String, AppError> {
     let base = base.to_ascii_lowercase();
     let tip = tip.to_ascii_lowercase();
     let range = format!("{base}..{tip}");

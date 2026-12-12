@@ -481,6 +481,7 @@ export type RasterMetadata = { mime: string;
  */
 width: number; height: number }
 export type RebaseComparison = { previousBase: string; previousTip: string; currentBase: string; currentTip: string }
+export type RebaseContinueResult = { snapshot: RepositorySnapshot; rebaseComparison: RebaseComparison | null }
 export type RebaseSplitStatus = { preparing: boolean; partCount: number; treeMatches: boolean }
 export type ReconcileForkRequest = { connectionId: string; recordId: string; expectedRevision: string; operationId: string }
 /**
@@ -894,7 +895,7 @@ export const continue_merge: (args: { repoId: string }) => Promise<RepositorySna
 export const abort_merge: (args: { repoId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("abort_merge");
 export const prepare_interactive_rebase: (args: { repoId: string; source: string; target: string; selectionOids?: string[] | null; root?: boolean | null }) => Promise<InteractiveRebasePlan> = /* @__PURE__ */ __bindCommand__("prepare_interactive_rebase");
 export const execute_interactive_rebase: (args: { repoId: string; source: string; target: string; steps: InteractiveRebaseStep[]; selectionOids?: string[] | null; root?: boolean | null; ontoOid?: string | null; reviewedTips: InteractiveRebaseTips }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("execute_interactive_rebase");
-export const continue_rebase: (args: { repoId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("continue_rebase");
+export const continue_rebase: (args: { repoId: string }) => Promise<RebaseContinueResult> = /* @__PURE__ */ __bindCommand__("continue_rebase");
 export const begin_rebase_split: (args: { repoId: string; expectedHead: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("begin_rebase_split");
 export const preview_merge: (args: { repoId: string; request: MergePreviewRequest; operationId: string }) => Promise<MergePreview> = /* @__PURE__ */ __bindCommand__("preview_merge");
 export const compare_branches: (args: { repoId: string; target: string; source: string }) => Promise<BranchComparison> = /* @__PURE__ */ __bindCommand__("compare_branches");

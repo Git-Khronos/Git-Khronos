@@ -149,7 +149,7 @@ interface MutationInspection {
   conflict: number;
 }
 
-type RepositoryMutationCommand = SnapshotCommand | 'sync_checkout_remote_branch';
+type RepositoryMutationCommand = SnapshotCommand | 'sync_checkout_remote_branch' | 'continue_rebase';
 
 function sameItems<T>(left: readonly T[], right: readonly T[], key: (item: T) => string): boolean {
   return left.length === right.length && left.every((item, index) => key(item) === key(right[index]));
@@ -3868,6 +3868,7 @@ export class GitKhronosService implements OnDestroy {
       const result = await this.run(pending, async report => {
         let snapshot: RepositorySnapshot;
         let checkoutOutcome: RemoteCheckoutOutcome | null = null;
+        let rebaseComparison: RebaseComparison | null | undefined;
         try {
           const response = await invokeCommand(command, {
             repoId: repo.id,
@@ -3877,6 +3878,9 @@ export class GitKhronosService implements OnDestroy {
           if ('outcome' in response && 'snapshot' in response) {
             snapshot = response.snapshot;
             checkoutOutcome = response.outcome;
+          } else if ('rebaseComparison' in response && 'snapshot' in response) {
+            snapshot = response.snapshot;
+            rebaseComparison = response.rebaseComparison;
           } else {
             snapshot = response;
           }
@@ -3940,7 +3944,11 @@ export class GitKhronosService implements OnDestroy {
         }
         const completion = preparedMerge ? `${PREPARED_MERGE_LABEL} · ${this.pathLabel(repo.path)}`
           : typeof done === 'function' ? done(snapshot, checkoutOutcome) : done;
-        if (typeof completion === 'string') report(completion);
+        if (typeof completion === 'string' && command === 'continue_rebase' && matchingSnapshot
+          && rebaseComparison !== undefined && !repositoryOperationState(snapshot.status).rebaseInProgress) {
+          if (rebaseComparison?.currentTip === snapshot.headOid) report(completion, rebaseComparison);
+          else report(`${completion} · No captured comparison (requires a reviewed linear range of 1–50 commits on each side).`);
+        } else if (typeof completion === 'string') report(completion);
         else report(completion.description, matchingSnapshot ? completion.rebaseComparison : undefined);
       }, repo.id, operationId, true, true, {
         announceFailure: () => !expectedBranchRefusal(),

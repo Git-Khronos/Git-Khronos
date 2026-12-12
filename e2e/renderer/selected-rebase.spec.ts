@@ -20,6 +20,7 @@ test.beforeEach(async ({ page }) => {
     const tips = { sourceOid: clean.headOid, targetOid: clean.headOid };
     const fixture = { original: clean, commits, tips, calls: [] as any[], deferred: false,
       finish: null as (() => void) | null, refused: false, newHead: null as string | null,
+      continuation: null as any,
       comparisons: [] as ((text: string) => void)[] };
     (window as any).__selectedRebase = fixture;
     app.commitMessage.set('Retained unrelated draft');
@@ -46,6 +47,10 @@ test.beforeEach(async ({ page }) => {
         }
         if (command === 'execute_interactive_rebase') {
           return Promise.resolve(fixture.newHead ? { ...fixture.original, headOid: fixture.newHead } : fixture.original);
+        }
+        if (command === 'continue_rebase' && fixture.continuation) {
+          fixture.original = fixture.continuation.snapshot;
+          return Promise.resolve(fixture.continuation);
         }
         if (command === 'compare_rebase_revisions') return new Promise<string>(resolve => fixture.comparisons.push(resolve));
         if (command === 'refresh_repository_status') return Promise.resolve(fixture.original.status);
@@ -102,6 +107,43 @@ test('completed selected rebase compares its reviewed endpoints on demand and dr
   await page.evaluate(() => (window as any).__selectedRebase.comparisons[1]('Topic before → Topic after'));
   await expect(logs.getByLabel('Rebase range diff')).toHaveText('Topic before → Topic after');
 });
+
+for (const captured of [true, false]) {
+  test(`continued rebase ${captured ? 'offers the returned comparison only on its completion' : 'explains an unavailable comparison'}`, async ({ page }) => {
+    const expected = await page.evaluate(captured => {
+      const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
+      const fixture = (window as any).__selectedRebase;
+      const repo = fixture.original;
+      const paused = { ...repo, status: { ...repo.status, rebaseInProgress: true, rebaseEditStopped: true } };
+      git.repositories.update((items: any[]) => items.map(item => item.id === repo.id ? paused : item));
+      const comparison = { previousBase: 'a'.repeat(40), previousTip: repo.headOid,
+        currentBase: 'd'.repeat(40), currentTip: 'f'.repeat(40) };
+      fixture.continuation = {
+        snapshot: { ...repo, headOid: comparison.currentTip },
+        rebaseComparison: captured ? comparison : null,
+      };
+      return { repoId: repo.id, comparison };
+    }, captured);
+    await page.locator('.rebase-progress').getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(page.locator('.rebase-progress')).toHaveCount(0);
+    await page.getByRole('button', { name: /^Open Activity Logs/ }).click();
+    const logs = page.getByRole('region', { name: 'Activity logs' });
+    await logs.getByRole('tab', { name: /^Repository/ }).click();
+    const compare = logs.getByRole('button', { name: 'Compare before and after rebase' });
+    if (captured) {
+      await expect(compare).toHaveCount(1);
+      await expect(compare.locator('xpath=ancestor::div[contains(@class, "activity-line")]//strong')).toHaveText('Rebase complete');
+      await compare.click();
+      expect(await page.evaluate(() => (window as any).__selectedRebase.calls
+        .filter((call: any) => call.command === 'compare_rebase_revisions'))).toEqual([
+        { command: 'compare_rebase_revisions', args: expected },
+      ]);
+    } else {
+      await expect(logs).toContainText('No captured comparison (requires a reviewed linear range of 1–50 commits on each side).');
+      await expect(compare).toHaveCount(0);
+    }
+  });
+}
 
 test('whole-history review explicitly includes root with no unchanged base and sends only root IPC', async ({ page }) => {
   await requestRoot(page);
