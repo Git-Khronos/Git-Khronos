@@ -155,8 +155,8 @@ image validity or a hard allocator limit inside an operating-system decoder.
 The renderer reports actual decoding errors and also checks natural decoded
 dimensions before accepting the display. Missing, absent, binary, text, over-limit,
 symlink, gitlink, unmerged, unavailable and LFS pointer sides remain distinct.
-SVG remains text. The preview neither fetches nor materializes LFS objects;
-validated previews from existing local LFS objects remain open work.
+At this historical checkpoint, SVG remained text and previews from existing
+local LFS objects were open work. No preview fetched or materialized LFS objects.
 
 The original Content view sits alongside Diff, History and Blame. It provides
 before/after metadata, both-side and single-side views, fit/actual size, bounded
@@ -293,3 +293,17 @@ native executions. The qualification documentation adds no runtime change.
 Exact-commit remote CI remains separate and pending after integration. This
 checkpoint does not accept the complete G08 inventory, other platforms, SVG or
 local LFS previews.
+
+
+### Verified local LFS images
+
+The Content reader can display supported images from the configured primary
+LFS cache while still showing the originating pointer. It does not depend on
+an installed Git LFS CLI to read cached bytes. It checks ordinary local file
+metadata without following symlinks or reparse points, refuses to open payloads
+declared over 8 MiB, and verifies the bounded bytes against the pointer's
+decimal size and raw SHA-256. A size match alone does not grant decoder access.
+The ordinary raster MIME/dimension and inert SVG rules still apply. Missing,
+wrong-hash, unsafe, oversized and unsupported objects remain explicit, with no
+implicit transfer, hydration, config edit or cache repair. No external
+resource URL is returned to the renderer. Windows/macOS runtime qualification is separate.

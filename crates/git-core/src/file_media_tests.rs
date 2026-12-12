@@ -438,3 +438,161 @@ fn primary_cache_inspection_is_read_only_and_distinguishes_absence_and_size() {
         );
     }
 }
+
+struct LfsPreviewFixture(PathBuf);
+
+impl LfsPreviewFixture {
+    fn new() -> Self {
+        let mut nonce = [0; 12];
+        getrandom::fill(&mut nonce).unwrap();
+        let unique: String = nonce.iter().map(|byte| format!("{byte:02x}")).collect();
+        let path = fs::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .join(format!("khronos-verified-lfs-image-{unique}"));
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    fn side(&self, digest: &str, size: u64) -> FileMediaSide {
+        let pointer = format!(
+            "version https://git-lfs.github.com/spec/v1\noid sha256:{digest}\nsize {size}\n"
+        );
+        present(selected(pointer.as_bytes(), "no-extension"))
+    }
+
+    fn store(&self, side: &FileMediaSide, bytes: &[u8]) -> PathBuf {
+        let path = lfs_object_path(&self.0, side.lfs.as_ref().unwrap());
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    fn inspect(&self, side: &mut FileMediaSide) -> FileLfsCacheState {
+        inspect_local_lfs_side(side, Some(&self.0), FileLfsToolState::Unavailable);
+        side.lfs
+            .as_ref()
+            .unwrap()
+            .availability
+            .as_ref()
+            .unwrap()
+            .cache
+    }
+}
+
+impl Drop for LfsPreviewFixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn local_lfs_image_uses_raw_hash_and_existing_raster_limits_without_the_tool() {
+    let fixture = LfsPreviewFixture::new();
+    let png = include_bytes!("../tests/fixtures/media/tiles.png");
+    let digest = raw_lfs_hash(png).unwrap();
+    // LFS points to the file's raw SHA-256, not a Git blob object ID.
+    assert_ne!(
+        digest,
+        gix::objs::compute_hash(gix::hash::Kind::Sha256, gix::objs::Kind::Blob, png)
+            .unwrap()
+            .to_string()
+    );
+    let mut side = fixture.side(&digest, png.len() as u64);
+    let unchanged_git_blob = side.oid.clone();
+    assert_eq!(fixture.inspect(&mut side), FileLfsCacheState::Missing);
+    assert_eq!(side.state, FileMediaState::LfsPointer);
+    assert!(side.data_url.is_none());
+    let path = fixture.store(&side, png);
+    assert_eq!(fixture.inspect(&mut side), FileLfsCacheState::Verified);
+    assert_eq!(side.state, FileMediaState::Raster);
+    assert_eq!(side.oid, unchanged_git_blob);
+    assert_eq!(side.lfs.as_ref().unwrap().sha256, digest);
+    assert_eq!(side.raster.as_ref().unwrap().mime, "image/png");
+    assert_eq!(
+        base64::engine::general_purpose::STANDARD
+            .decode(
+                side.data_url
+                    .as_deref()
+                    .unwrap()
+                    .strip_prefix("data:image/png;base64,")
+                    .unwrap()
+            )
+            .unwrap(),
+        png
+    );
+    assert_eq!(fs::read(path).unwrap(), png);
+}
+
+#[test]
+fn local_lfs_image_refuses_bad_hash_size_and_giant_cache_objects() {
+    let fixture = LfsPreviewFixture::new();
+    let png = include_bytes!("../tests/fixtures/media/tiles.png");
+    let mut corrupt = fixture.side(&"a".repeat(64), png.len() as u64);
+    fixture.store(&corrupt, png);
+    assert_eq!(
+        fixture.inspect(&mut corrupt),
+        FileLfsCacheState::HashMismatch
+    );
+    assert_eq!(corrupt.state, FileMediaState::LfsPointer);
+    assert!(corrupt.data_url.is_none());
+
+    let large_size = MAX_FILE_CONTENT_BYTES as u64 + 1;
+    let mut huge = fixture.side(&"b".repeat(64), large_size);
+    let path = fixture.store(&huge, b"tiny");
+    assert_eq!(fixture.inspect(&mut huge), FileLfsCacheState::SizeMismatch);
+    assert!(huge.data_url.is_none());
+    fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_len(large_size)
+        .unwrap();
+    assert_eq!(fixture.inspect(&mut huge), FileLfsCacheState::PresentBySize);
+    assert!(huge.message.as_deref().unwrap().contains("not opened"));
+    assert!(huge.data_url.is_none());
+}
+
+#[test]
+fn local_lfs_svg_remains_an_image_uri_and_nonimages_remain_pointers() {
+    let fixture = LfsPreviewFixture::new();
+    for (bytes, state) in [
+        (
+            b"<svg xmlns='http://www.w3.org/2000/svg'><rect width='2' height='2'/></svg>"
+                .as_slice(),
+            FileMediaState::Svg,
+        ),
+        (
+            b"ordinary plain text".as_slice(),
+            FileMediaState::LfsPointer,
+        ),
+    ] {
+        let mut side = fixture.side(&raw_lfs_hash(bytes).unwrap(), bytes.len() as u64);
+        fixture.store(&side, bytes);
+        assert_eq!(fixture.inspect(&mut side), FileLfsCacheState::Verified);
+        assert_eq!(side.state, state);
+        assert_eq!(side.data_url.is_some(), state == FileMediaState::Svg);
+        assert!(side.markdown_text.is_none() && side.json_text.is_none());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn local_lfs_reader_refuses_symlinked_leaf_and_parent_even_with_matching_image_bytes() {
+    let fixture = LfsPreviewFixture::new();
+    let outside = LfsPreviewFixture::new();
+    let png = include_bytes!("../tests/fixtures/media/tiles.png");
+    let mut side = fixture.side(&raw_lfs_hash(png).unwrap(), png.len() as u64);
+    let valid = outside.store(&side, png);
+    let object = lfs_object_path(&fixture.0, side.lfs.as_ref().unwrap());
+    fs::create_dir_all(object.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&valid, &object).unwrap();
+    assert!(read_local_lfs_bytes(&object, png.len()).is_none());
+    assert_eq!(fixture.inspect(&mut side), FileLfsCacheState::Unknown);
+    assert!(side.data_url.is_none());
+    fs::remove_file(&object).unwrap();
+    fs::remove_dir(object.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(valid.parent().unwrap(), object.parent().unwrap()).unwrap();
+    assert!(read_local_lfs_bytes(&object, png.len()).is_none());
+    assert_eq!(fixture.inspect(&mut side), FileLfsCacheState::Unknown);
+    assert!(side.data_url.is_none());
+}

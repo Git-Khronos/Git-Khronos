@@ -4343,8 +4343,8 @@ HEAD, references, index and working file. Passive file details leave
 configuration unchanged. On the fixture's previously uninitialized repository,
 an explicit Git LFS review may initialize the local cache directories and add
 its format-version marker; the fixture allows only that config change and no
-network activity before confirmation. The primary cache label checks size
-only, not the object's hash or availability in another cache.
+network activity before confirmation. The size-only cache label is not hash verification. The local image preview
+separately verifies eligible cached bytes; neither check queries another cache.
 The fixture simulates a missing Git LFS version command independently of the
 already cached object. To replace an eligible working pointer with verified
 local contents, use the separate Git preferences hydration review. The file
@@ -4376,6 +4376,19 @@ hosted workspace sync or the folder chooser on another platform.
 
 ```sh
 python3 tools/native_acceptance.py --suite workspace-layout --headless \
+  --package "$archive" --expect-package-sha256 "$sha256"
+```
+
+### Verified local LFS images
+
+The `lfs-image-preview` suite reads an owned cached PNG and verifies decoded
+dimensions and exact image bytes. Missing, same-sized wrong-hash and oversized
+cache objects remain pointers. It checks that neither the local Git/LFS
+endpoint nor the working files, index, references or config were touched.
+This suite uses an extracted package and private display, not WSLg timing.
+
+```sh
+python3 tools/native_acceptance.py --suite lfs-image-preview --headless \
   --package "$archive" --expect-package-sha256 "$sha256"
 ```
 

@@ -38,8 +38,10 @@ pub struct RasterMetadata {
 #[serde(rename_all = "camelCase")]
 pub enum FileLfsCacheState {
     PresentBySize,
+    Verified,
     Missing,
     SizeMismatch,
+    HashMismatch,
     Unknown,
 }
 
@@ -342,9 +344,33 @@ fn present(side: FileComparisonSide) -> FileMediaSide {
             Some("Git LFS pointer. Preview does not fetch or materialize its object.".into());
         return result;
     }
-    if let Some(mime) = raster_mime(&bytes) {
+    if present_image(&mut result, &bytes) {
+        return result;
+    }
+    if !bytes.contains(&0)
+        && let Ok(text) = std::str::from_utf8(&bytes)
+    {
+        result.state = FileMediaState::Text;
+        if is_markdown_path(&result.path) && bytes.len() <= MAX_TEXT_PREVIEW_BYTES {
+            result.markdown_text = Some(text.to_owned());
+        } else if Path::new(&result.path)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+        {
+            if bytes.len() <= MAX_TEXT_PREVIEW_BYTES {
+                result.json_text = Some(text.to_owned());
+            } else {
+                result.message = Some("JSON exceeds the 1 MiB structured preview limit.".into());
+            }
+        }
+    }
+    result
+}
+
+fn present_image(result: &mut FileMediaSide, bytes: &[u8]) -> bool {
+    if let Some(mime) = raster_mime(bytes) {
         result.state = FileMediaState::InvalidRaster;
-        match imagesize::blob_size(&bytes) {
+        match imagesize::blob_size(bytes) {
             Ok(dimensions) => {
                 let width = u32::try_from(dimensions.width).unwrap_or(u32::MAX);
                 let height = u32::try_from(dimensions.height).unwrap_or(u32::MAX);
@@ -374,34 +400,17 @@ fn present(side: FileComparisonSide) -> FileMediaSide {
             }
             Err(_) => result.message = Some("Image metadata is incomplete or invalid.".into()),
         }
-        return result;
+        return true;
     }
-    if is_svg_image(&bytes) {
+    if is_svg_image(bytes) {
         result.state = FileMediaState::Svg;
         result.data_url = Some(format!(
             "data:image/svg+xml;base64,{}",
             base64::engine::general_purpose::STANDARD.encode(bytes)
         ));
-        return result;
+        return true;
     }
-    if !bytes.contains(&0)
-        && let Ok(text) = std::str::from_utf8(&bytes)
-    {
-        result.state = FileMediaState::Text;
-        if is_markdown_path(&result.path) && bytes.len() <= MAX_TEXT_PREVIEW_BYTES {
-            result.markdown_text = Some(text.to_owned());
-        } else if Path::new(&result.path)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
-        {
-            if bytes.len() <= MAX_TEXT_PREVIEW_BYTES {
-                result.json_text = Some(text.to_owned());
-            } else {
-                result.message = Some("JSON exceeds the 1 MiB structured preview limit.".into());
-            }
-        }
-    }
-    result
+    false
 }
 
 // Do not run `git lfs env`: even a fresh repository gets cache directories
@@ -434,7 +443,7 @@ fn primary_lfs_objects(path: &Path) -> Option<PathBuf> {
     if truncated || !common.status.success() {
         return None;
     }
-    let common = Path::new(std::str::from_utf8(common.stdout.strip_suffix(b"\n")?).ok()?);
+    let common = git_absolute_path(&common.stdout).ok()?;
     if !common.is_absolute() {
         return None;
     }
@@ -446,13 +455,17 @@ fn primary_lfs_objects(path: &Path) -> Option<PathBuf> {
     Some(common.join(storage).join("objects"))
 }
 
+fn lfs_object_path(objects: &Path, pointer: &FileLfsPointer) -> PathBuf {
+    let hash = &pointer.sha256;
+    objects.join(&hash[..2]).join(&hash[2..4]).join(hash)
+}
+
 fn primary_lfs_cache_state(objects: Option<&Path>, pointer: &FileLfsPointer) -> FileLfsCacheState {
     use FileLfsCacheState::*;
     let (Some(objects), Ok(size)) = (objects, pointer.size.parse::<u64>()) else {
         return Unknown;
     };
-    let hash = &pointer.sha256;
-    let object = objects.join(&hash[..2]).join(&hash[2..4]).join(hash);
+    let object = lfs_object_path(objects, pointer);
     if object
         .components()
         .any(|component| matches!(component, std::path::Component::ParentDir))
@@ -466,19 +479,205 @@ fn primary_lfs_cache_state(objects: Option<&Path>, pointer: &FileLfsPointer) -> 
             continue;
         }
         match fs::symlink_metadata(&current) {
-            Ok(entry) if current == object && entry.is_file() => {
+            Ok(entry)
+                if current == object
+                    && entry.is_file()
+                    && !repository_files::is_link_or_reparse_point(&entry) =>
+            {
                 return if entry.len() == size {
                     PresentBySize
                 } else {
                     SizeMismatch
                 };
             }
-            Ok(entry) if current != object && entry.is_dir() => {}
+            Ok(entry)
+                if current != object
+                    && entry.is_dir()
+                    && !repository_files::is_link_or_reparse_point(&entry) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Missing,
             _ => return Unknown,
         }
     }
     Unknown
+}
+
+/// Open no cache path component through a symbolic link. In particular do not
+/// open a FIFO or device as image content if a cache entry is replaced.
+#[cfg(unix)]
+fn with_lfs_cache_file<T>(path: &Path, action: impl FnOnce(fs::File) -> Option<T>) -> Option<T> {
+    use rustix::fs::{AtFlags, FileType, Mode, OFlags, openat, statat};
+    use std::os::unix::fs::MetadataExt;
+    let directory = file_content::worktree::absolute(path.parent()?).ok()?;
+    let name = path.file_name()?;
+    let expected = statat(&directory, name, AtFlags::SYMLINK_NOFOLLOW).ok()?;
+    if FileType::from_raw_mode(expected.st_mode) != FileType::RegularFile {
+        return None;
+    }
+    let file = fs::File::from(
+        openat(
+            &directory,
+            name,
+            OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .ok()?,
+    );
+    let actual = file.metadata().ok()?;
+    if !actual.is_file()
+        || actual.dev() as i128 != expected.st_dev as i128
+        || actual.ino() as i128 != expected.st_ino as i128
+    {
+        return None;
+    }
+    action(file)
+}
+
+#[cfg(windows)]
+fn with_lfs_cache_file<T>(path: &Path, action: impl FnOnce(fs::File) -> Option<T>) -> Option<T> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::path::{Component, Prefix};
+    const SHARE_READ: u32 = 0x0000_0001;
+    const SHARE_WRITE: u32 = 0x0000_0002;
+    const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    let mut components = path.parent()?.components();
+    let Component::Prefix(prefix) = components.next()? else {
+        return None;
+    };
+    if !matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+        || components.next()? != Component::RootDir
+    {
+        return None;
+    }
+    let mut parent = PathBuf::from(prefix.as_os_str());
+    parent.push(std::path::MAIN_SEPARATOR_STR);
+    // Open and hold each directory without delete sharing, so later
+    // path lookups cannot follow a swapped directory or reparse point.
+    let mut guards = Vec::new();
+    let mut guard = |directory: &Path| -> Option<()> {
+        let handle = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(SHARE_READ | SHARE_WRITE)
+            .custom_flags(BACKUP_SEMANTICS | OPEN_REPARSE_POINT)
+            .open(directory)
+            .ok()?;
+        let metadata = handle.metadata().ok()?;
+        if !metadata.is_dir() || repository_files::is_link_or_reparse_point(&metadata) {
+            return None;
+        }
+        guards.push(handle);
+        Some(())
+    };
+    guard(&parent)?;
+    for item in components {
+        let Component::Normal(name) = item else {
+            return None;
+        };
+        if !name.eq_ignore_ascii_case(".git") && repository_files::unsafe_windows_component(name) {
+            return None;
+        }
+        parent.push(name);
+        guard(&parent)?;
+    }
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(SHARE_READ)
+        .custom_flags(OPEN_REPARSE_POINT)
+        .open(parent.join(path.file_name()?))
+        .ok()?;
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() || repository_files::is_link_or_reparse_point(&metadata) {
+        return None;
+    }
+    let result = action(file);
+    drop(guards);
+    result
+}
+
+#[cfg(not(any(unix, windows)))]
+fn with_lfs_cache_file<T>(_path: &Path, _action: impl FnOnce(fs::File) -> Option<T>) -> Option<T> {
+    None
+}
+
+fn read_local_lfs_bytes(path: &Path, size: usize) -> Option<Vec<u8>> {
+    use std::io::Read;
+    with_lfs_cache_file(path, |mut file| {
+        let metadata = file.metadata().ok()?;
+        if metadata.len() != size as u64 {
+            return None;
+        }
+        let mut bytes = Vec::with_capacity(size);
+        let mut buffer = [0; 64 * 1024];
+        while bytes.len() < size {
+            git_cancellation::inspection_checkpoint().ok()?;
+            let limit = (size - bytes.len()).min(buffer.len());
+            let read = file.read(&mut buffer[..limit]).ok()?;
+            if read == 0 {
+                return None;
+            }
+            bytes.extend_from_slice(&buffer[..read]);
+        }
+        git_cancellation::inspection_checkpoint().ok()?;
+        let after = file.metadata().ok()?;
+        if after.len() != metadata.len() || after.modified().ok() != metadata.modified().ok() {
+            return None;
+        }
+        Some(bytes)
+    })
+}
+
+fn raw_lfs_hash(bytes: &[u8]) -> Option<String> {
+    let mut hasher = gix::hash::hasher(gix::hash::Kind::Sha256);
+    hasher.update(bytes);
+    hasher.try_finalize().ok().map(|hash| hash.to_string())
+}
+
+fn inspect_local_lfs_side(
+    side: &mut FileMediaSide,
+    objects: Option<&Path>,
+    tool: FileLfsToolState,
+) {
+    use FileLfsCacheState::*;
+    let Some(pointer) = side.lfs.as_ref() else {
+        return;
+    };
+    let mut cache = primary_lfs_cache_state(objects, pointer);
+    // Size is a separate admission boundary; even a matching huge object is
+    // never opened to determine its format or digest.
+    if cache == PresentBySize
+        && let (Some(objects), Ok(size)) = (objects, pointer.size.parse::<u64>())
+    {
+        if size > MAX_FILE_CONTENT_BYTES as u64 {
+            side.message = Some(
+                "The cached LFS object exceeds the 8 MiB image preview limit. It was not opened."
+                    .into(),
+            );
+        } else if let Some(bytes) =
+            read_local_lfs_bytes(&lfs_object_path(objects, pointer), size as usize)
+        {
+            if raw_lfs_hash(&bytes).as_deref() == Some(&pointer.sha256) {
+                cache = Verified;
+                side.message = None;
+                if !present_image(side, &bytes) {
+                    side.message = Some(
+                        "The verified local LFS object is not a supported, bounded image.".into(),
+                    );
+                }
+            } else {
+                cache = HashMismatch;
+                side.message = Some(
+                    "The cached LFS bytes do not match the pointer SHA-256. No image was shown."
+                        .into(),
+                );
+            }
+        } else {
+            cache = Unknown;
+            side.message = Some("The cached LFS file could not be read safely for preview.".into());
+        }
+    }
+    if let Some(pointer) = side.lfs.as_mut() {
+        pointer.availability = Some(FileLfsAvailability { cache, tool });
+    }
 }
 
 pub fn read_file_media(
@@ -497,6 +696,12 @@ pub fn read_file_media(
             git_cancellation::inspect_within(LFS_SNAPSHOT_BUDGET, || {
                 without_lazy_fetch(|| {
                     let objects = primary_lfs_objects(path);
+                    // Cache verification is independent of the CLI. Let it
+                    // run before an optional executable probe could consume
+                    // the remaining inspection budget.
+                    for side in [&mut before, &mut after] {
+                        inspect_local_lfs_side(side, objects.as_deref(), FileLfsToolState::Unknown);
+                    }
                     let tool = match ensure_lfs_available(path) {
                         Ok(()) => FileLfsToolState::Available,
                         Err(error) if error.kind == "lfsUnavailable" => {
@@ -505,10 +710,9 @@ pub fn read_file_media(
                         Err(_) => FileLfsToolState::Unknown,
                     };
                     for pointer in [&mut before.lfs, &mut after.lfs].into_iter().flatten() {
-                        pointer.availability = Some(FileLfsAvailability {
-                            cache: primary_lfs_cache_state(objects.as_deref(), pointer),
-                            tool,
-                        });
+                        if let Some(availability) = &mut pointer.availability {
+                            availability.tool = tool;
+                        }
                     }
                 })
             })

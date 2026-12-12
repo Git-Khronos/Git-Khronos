@@ -300,7 +300,7 @@ def lfs_file_availability(driver, fixtures, report):
             read = driver.invoke("inspect_file_media", repoId=repo_id, operationId=str(uuid.uuid4()),
                                  request=dict(context=dict(kind="workingTree", staged=False),
                                               path=filename, previousPath=None))
-            assert read["before"]["lfs"]["availability"] == {"cache": "presentBySize", "tool": "available"}
+            assert read["before"]["lfs"]["availability"] == {"cache": "verified", "tool": "available"}
             report["scenarios"].append("native-lfs-distinguishes-explicit-denial-and-reviews-exact-cache-only-retry")
             gate = fixtures.history_gate
             (gate / "target").write_text(str(repo))
@@ -310,7 +310,7 @@ def lfs_file_availability(driver, fixtures, report):
                 request_count = len(requests)
                 driver.click_scrolled_text("gk-file-media button", "Reload content", wait_for_ready=True)
                 wait_text("Not available on PATH")
-                wait_text("Found in the primary cache; size matches, hash not verified.")
+                wait_text("Verified local object: size and SHA-256 match.")
                 assert len(requests) == request_count
                 check_checkout(allow_lfs_version=True)
                 report["scenarios"].append(

@@ -915,6 +915,8 @@ Current image preview support does not establish rendering actual eligible LFS o
 
 **Evidence:** [git-feature-parity.md · G08](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L259) · **Dependencies:** [GK-B068](#gk-b068).
 
+**Verified:** The Content view now decodes only size-bounded local LFS bytes whose SHA-256 matches the pointer. The packaged Linux WebKit test covers valid, missing, corrupt and oversized objects and checks that there are no requests to the configured endpoint or writes to repository state. See [Linux acceptance](linux-acceptance.md) (`lfs-image-preview`).
+
 ### GK-B073
 
 **Preview repository-local versus global identity changes explicitly** · Enhancement · P2 · score 19 (impact 3, frequency 3, evidence 3, unblock 1; effort 2/3)

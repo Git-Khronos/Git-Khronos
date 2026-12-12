@@ -661,3 +661,27 @@ test('a late LFS fetch review cannot cross a retired content side', async ({ pag
     .filter((call: { command: string }) => call.command.startsWith('lfs_fetch'))
     .map((call: { command: string }) => call.command))).toEqual(['lfs_fetch_preview']);
 });
+
+test('shows a verified local LFS image with its pointer and never starts a fetch', async ({ page }) => {
+  const pointer = { ...raster(), lfs: { sha256: 'a'.repeat(64), size: '123',
+    availability: { cache: 'verified', tool: 'unavailable' } } };
+  await prepare(page, pointer as any, 'ready', { ...raster(), state: 'absent', dataUrl: null, raster: null } as any);
+  const after = page.getByRole('article', { name: 'After content' });
+  await expect(after.getByRole('img')).toBeVisible();
+  await expect(after).toContainText('Verified local object: size and SHA-256 match.');
+  await expect(after).toContainText('Referenced LFS object: 123 bytes');
+  await expect(after).toContainText('Not available on PATH');
+  await expect(after.getByRole('button', { name: 'Review LFS fetch' })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__media.calls
+    .filter((call: { command: string }) => call.command.startsWith('lfs_fetch')))).toEqual([]);
+});
+
+test('same-sized corrupt LFS content remains a pointer and has no decoded image', async ({ page }) => {
+  const corrupt = { ...raster(), state: 'lfsPointer', raster: null, dataUrl: null,
+    lfs: { sha256: 'a'.repeat(64), size: '123', availability: { cache: 'hashMismatch', tool: 'available' } } };
+  await prepare(page, corrupt as any);
+  const after = page.getByRole('article', { name: 'After content' });
+  await expect(after).toContainText('Cached content does not match the pointer hash.');
+  await expect(after.getByRole('img')).toHaveCount(0);
+  await expect(after.getByRole('button', { name: 'Review LFS fetch' })).toHaveCount(0);
+});

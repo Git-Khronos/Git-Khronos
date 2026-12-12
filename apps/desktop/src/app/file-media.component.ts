@@ -79,13 +79,16 @@ interface LfsReviewTarget {
               @if (entry.side.message) { <p class="notice">{{ entry.side.message }}</p> }
               @if (entry.side.lfs; as pointer) {
                 <p>Referenced LFS object: {{ pointer.size }} bytes</p><code class="identity">{{ pointer.sha256 }}</code>
+                @if (safeImage(entry.side)) { <p>This preview uses the verified local LFS object. No content was downloaded or written to the working file.</p> }
                 @if (pointer.availability; as availability) {
                   <dl aria-label="Git LFS availability">
                     <div><dt>Local cache</dt><dd>
                       @switch (availability.cache) {
                         @case ('presentBySize') { Found in the primary cache; size matches, hash not verified. }
+                        @case ('verified') { Verified local object: size and SHA-256 match. }
                         @case ('missing') { Not found in the primary local cache. }
                         @case ('sizeMismatch') { Cached file does not match the declared size. }
+                        @case ('hashMismatch') { Cached content does not match the pointer hash. }
                         @default { Primary local cache could not be checked. }
                       }
                     </dd></div>
@@ -247,7 +250,8 @@ export class FileMediaComponent {
   }
   canReviewLfs(side: FileMediaSide): boolean {
     const pointer = side.lfs;
-    return pointer?.availability?.tool === 'available' && pointer.availability.cache !== 'presentBySize'
+    return pointer?.availability?.tool === 'available'
+      && ['missing', 'sizeMismatch', 'unknown'].includes(pointer.availability.cache)
       && Number.isSafeInteger(Number(pointer.size)) && this.lfsRemotes().length > 0;
   }
   ownsLfsTarget(target: LfsReviewTarget): boolean {
