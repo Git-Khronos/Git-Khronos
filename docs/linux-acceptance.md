@@ -1630,6 +1630,42 @@ desktop launches and repository/file workflows.
 Evidence: `target/local-review/appimage-review-94-Nw7tfU/` (inventory,
 checksums, versioned package/notice comparison, image IDs and loader logs).
 
+#### Replay the AppImage asset notice check
+
+On Linux with `/proc` mounted, use stable, private extraction directories.
+First authenticate the AppImage and Ubuntu packages independently and
+record their hashes. Extract the SquashFS payload without running it.
+Unpack each Jammy amd64 or architecture-independent Debian package into
+its own directory under `$packages`, named for its binary package (for
+example, `$packages/gir1.2-glib-2.0/usr/...`). Use one version per package.
+Keep the original archives and APT metadata outside those directories.
+
+```sh
+node tools/appimage-asset-notices.mjs "$payload" "$packages" > asset-notices.json
+```
+
+This offline check reads the extracted files, not the installer or host
+package database. Each typelib under `usr/lib/girepository-1.0` must match
+the name and SHA-256 of exactly one file under a package's
+`usr/lib/x86_64-linux-gnu/girepository-1.0`. Schema XML, DTD and override
+files must match at `usr/share/glib-2.0/schemas` on both sides. The generated
+`gschemas.compiled` cache is excluded. Each matched package's
+`usr/share/doc/<package>/copyright` must have a byte-identical copy under
+a payload `usr/share/doc/*/copyright` path. Identical texts can share a copy.
+
+Exit 0 means these assets are covered. Exit 1 writes a report with gaps,
+including unmatched or ambiguous owners; check each asset's status, not
+just the missing-notice count. Exit 2 indicates invalid input or a read
+failure, including symlinks on inspected paths or exceeded inventory limits.
+This does not validate package authenticity, other payload classes or
+distribution readiness.
+
+Against the retained `root/` and `debs/` trees above, `check-before.json`
+reproduced the 55 missing notices by asset (exit 1). Adding only the eight
+distinct missing texts to a separate private `notice-copy/` tree gave
+76/76 covered in `check-after.json` (exit 0). That positive control did
+not modify the historical archive or qualify a rebuilt one.
+
 ### Installed commit co-authors
 
 Use `--suite commit-coauthors` to add a suggested and a manual co-author
