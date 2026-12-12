@@ -737,6 +737,8 @@ Recent repository entries and saved paths can diverge; canonicalization needs be
 
 **Evidence:** [git-feature-parity.md · G02](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L253) · **Dependencies:** None.
 
+**Qualification:** [Exact Debian archive: Locate and restart](linux-acceptance.md#focused-relocation-of-unavailable-saved-paths).
+
 ### GK-B058
 
 **Qualify offline history and diff when promised blobs are missing** · Qualification · P2 · score 20 (impact 3, frequency 4, evidence 2, unblock 1; effort 2/3)

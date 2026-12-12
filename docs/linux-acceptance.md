@@ -1880,6 +1880,20 @@ when a checkout was renamed in its original parent. The keyboard selects the
 sole row in the chooser's starting folder without navigating; only the exact
 renamed checkout in the original saved slot is accepted as success.
 
+For saved display names and Recent Repositories, use
+`desktop:native-workspace-locate-metadata` with the archive and
+`--expect-package-sha256`, or run `--suite workspace-locate-metadata --headless`
+with those same inputs. After the native picker and a full process restart,
+the moved checkout must have its previous display name and one recent entry
+under its canonical path, with no recent entry or alias at the retired path.
+An independent saved layout and the Git data must not change.
+
+The previous archive reproduced a lost display name and two recent entries
+for one checkout. The Debian archive built from `1ec5c8e9` (SHA-256
+`39df2e91a728dedc3349e6dcead27096698fe9da487f1aeab0243b082b068e51`)
+passed the metadata, bulk Locate, and nearby Locate suites on private Xvfb.
+The installed app and live display were not used for these checks.
+
 Use `--suite workspace-reopen --headless` to exercise session-local tab
 history in two saved layouts with a shared checkout. The other workspace
 must not inherit the close action. Reopening in the original workspace
