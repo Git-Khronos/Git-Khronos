@@ -2812,3 +2812,71 @@ generalize to deep graph navigation, large diffs, actual presentation, or
 WSLg cold restore. The exact archive, source and build receipt, probes,
 raw reports, excluded focus preflight, and
 `review.json` are in `target/local-review/warm-ack-issue-6-43f9Fv/`.
+
+### Replay retained native benchmark evidence without launching the app
+
+`tools/replay-native-performance.py` seals a named set of retained files and
+replays the comparison from a private snapshot. It uses the checked-in
+comparison program, not any executable or program supplied by the
+evidence. It does not start Git Khronos, reproduce the run, install a package
+or use the desktop. It supports the existing comparison modes, including
+the two distinct WSLg early-status modes.
+
+Put the evidence under one root; use canonical paths relative to that
+root in a small JSON plan. For example (abbreviated; list every report in
+each cohort):
+
+```json
+{
+  "version": 1,
+  "mode": "early-status-wslg",
+  "comparison": "run/qualification-repeat/comparison.json",
+  "harnessCommit": "run/harness-commit",
+  "baseline": {
+    "archive": "baseline/Git-Khronos_0.2.0_amd64.deb",
+    "buildReceipt": "run/baseline-package-receipt.json",
+    "sourceCommit": "baseline/source-commit.txt",
+    "sourcePatch": "baseline/source.patch",
+    "reports": ["run/qualification-repeat/02-baseline/sample/report.json"]
+  },
+  "candidate": {
+    "archive": "candidate/Git-Khronos_0.2.0_amd64.deb",
+    "buildReceipt": "run/candidate-package-receipt.json",
+    "sourceCommit": "candidate/source-commit.txt",
+    "sourcePatch": "candidate/source.patch",
+    "reports": ["run/qualification-repeat/01-candidate/sample/report.json"]
+  }
+}
+```
+
+For clean sources retain an empty `source.patch` alongside the exact source
+commit. For another protocol use mode `standard`, `large-diff`,
+`graphics-compatibility`, `same-archive-wslg`, or `interaction`; the last
+also requires the existing comparator's `interactionSuite` name.
+
+```sh
+python3 tools/replay-native-performance.py --root "$EVIDENCE" seal \
+  --plan plan.json --output manifest.json
+# Save the printed manifestSha256 as a separate review input.
+python3 tools/replay-native-performance.py --root "$COPIED_EVIDENCE" verify \
+  --manifest manifest.json --expect-manifest-sha256 "$REVIEWED_MANIFEST_SHA256"
+```
+
+The verifier pins both package bytes and their embedded executable hashes,
+separately from any pre-packaging executable hash. It validates the named
+build receipts, source commit and patch files, all raw reports, and any
+referenced Trace2 receipt. The comparator checks the fixture sizes, probe
+context, interleaving and measurement shape applicable to the protocol.
+The manifest pins the comparator version as well as the evidence. Treat the
+manifest hash as a reviewed input: sealing confirms consistency, not who
+produced a file or that the archived source can recreate the exact binary.
+A successful replay means the evidence is consistent and gives the recorded
+result; it need not pass the rollout gate.
+
+Verified with the retained `qualification-repeat` WSLg cohort: 30 restores
+per variant per fixture, at 20,000 and 100,000 commits. The evidence has 130
+named files; moving a copy to a different root produced precisely the
+same comparison and the same **not qualified** verdict. Removing a required
+Git Trace2 file from the copy refused verification with exit 2. The
+original receipts and archives were not changed. This does not constitute a
+new WSLg or performance run.

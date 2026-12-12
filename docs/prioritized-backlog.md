@@ -985,6 +985,8 @@ Qualification depends on exact archives, source and raw reports, not transient b
 
 **Evidence:** [linux-acceptance.md](linux-acceptance.md#startup-and-ordinary-interaction-limits) · **Dependencies:** None.
 
+**Verified:** A checksum-pinned copy of the retained WSLg qualification reproduced the exact gate verdict from the raw reports and both reviewed archives. Removing a required trace was refused before comparison. See [retained benchmark replay](performance-benchmarks.md#replay-retained-native-benchmark-evidence-without-launching-the-app).
+
 ### GK-B079
 
 **Show opt-in hosted review status in Workspace Center** · Enhancement · P2 · score 19 (impact 3, frequency 3, evidence 3, unblock 1; effort 3/3)
