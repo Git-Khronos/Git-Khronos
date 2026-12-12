@@ -1847,6 +1847,7 @@ test('input edits, additions, renames and deletions invalidate the build', async
     'tools/prepare-frontend-notices.mjs',
     'tools/collect-rust-notices.mjs',
     'packaging/licenses/reviewed-rust-notices.json',
+    'packaging/licenses/supplemental-rust-notices.json',
     'packaging/licenses/fixture-LICENSE',
     'tools/check-production-renderer.mjs',
     'Cargo.lock',

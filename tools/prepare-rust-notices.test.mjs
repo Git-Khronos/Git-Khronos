@@ -12,6 +12,7 @@ function fixture(t) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, 'packaging/licenses'), { recursive: true });
   writeFileSync(join(root, 'packaging/licenses/reviewed-rust-notices.json'), '[]');
+  writeFileSync(join(root, 'packaging/licenses/supplemental-rust-notices.json'), '[]');
   mkdirSync(join(root, 'dependency'));
   writeFileSync(join(root, 'dependency/Cargo.toml'), '[package]\n');
   writeFileSync(join(root, 'dependency/LICENSE'), 'Owned license fixture terms\r\n');
@@ -49,6 +50,20 @@ test('prepares deterministic compressed notices for the explicit build target wi
   assert.equal(catalog.packages.length, 1);
   assert.equal(catalog.packages[0].notices[0].text, 'Owned license fixture terms\r\n');
   assert.ok(!text.includes(f.root));
+});
+
+test('preparation verifies supplemental pins for the selected version before compressing', t => {
+  const f = fixture(t);
+  const options = { repositoryRoot: f.root, target: f.target, run: f.run };
+  const text = 'Fixture alternative terms\n';
+  const pin = { name: 'owned-fixture', version: '1.0.0', path: 'UNLICENSE',
+    sha256: createHash('sha256').update(text).digest('hex') };
+  writeFileSync(join(f.root, 'dependency/UNLICENSE'), text);
+  writeFileSync(join(f.root, 'packaging/licenses/supplemental-rust-notices.json'), JSON.stringify([pin]));
+  const catalog = JSON.parse(gunzipSync(prepareRustNotices(options)));
+  assert.deepEqual(catalog.packages[0].notices[1], { file: pin.path, sha256: pin.sha256, text });
+  writeFileSync(join(f.root, 'dependency/UNLICENSE'), 'changed');
+  assert.throws(() => prepareRustNotices(options), /digest changed/);
 });
 
 test('missing or invalid build targets fail before running Cargo', () => {

@@ -4,6 +4,9 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 const MAX_NOTICE_BYTES = 2 * 1024 * 1024;
 const MAX_PACKAGE_NOTICES = 128;
+const SUPPLEMENTAL_FILENAMES = new Set([
+  'ATTRIBUTION.md', 'COPYING', 'COPYING-CMAKE-SCRIPTS', 'LICENSE', 'LICENSE-UNICODE', 'NOTICES.md', 'UNLICENSE',
+]);
 const REVIEWED_LICENSES = new Set([
   'MIT', 'MIT-0', 'Apache-2.0', 'MPL-2.0', 'Unlicense', 'Zlib', 'Unicode-3.0',
   '0BSD', 'ISC', 'CC0-1.0', 'BSD-2-Clause', 'BSD-3-Clause', 'GPL-3.0-only',
@@ -145,19 +148,49 @@ function reviewedNotice(pkg, root, budget, policy, noticeRoot) {
   });
 }
 
-function packageNotices(pkg, budget, policy, noticeRoot) {
+// Supplemental files are exact, reviewed crate inputs. Do not search arbitrary
+// source subtrees, infer inclusion from the basename, or replace root terms.
+function supplementalPins(records) {
+  if (!Array.isArray(records)) throw new Error('Supplemental notices must be an explicit list');
+  const packages = new Map();
+  for (const record of records) {
+    const { name, version, path, sha256 } = record ?? {};
+    if (typeof name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)
+        || typeof version !== 'string' || !/^\d+\.\d+\.\d+[A-Za-z0-9.+-]*$/.test(version)
+        || typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256)
+        || typeof path !== 'string' || path.length > 512 || !SUPPLEMENTAL_FILENAMES.has(path.split('/').at(-1))
+        || !path.split('/').every(part => /^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(part) && !part.endsWith('.'))) {
+      throw new Error('Invalid supplemental notice pin');
+    }
+    const key = `${name}@${version}`;
+    const pins = packages.get(key) ?? new Map();
+    if (pins.has(path)) throw new Error('Duplicate supplemental notice pin');
+    pins.set(path, sha256);
+    packages.set(key, pins);
+  }
+  return packages;
+}
+
+function packageNotices(pkg, budget, policy, noticeRoot, pins) {
   if (!lstatSync(pkg.manifest_path).isFile()) throw new Error('Package manifest must be an ordinary file');
   const root = realpathSync(dirname(pkg.manifest_path));
   const paths = new Set();
   let entries = 0;
-  function add(path, depth = 0) {
+  function add(path, { depth = 0, pinned = false } = {}) {
     if (++entries > 512) throw new Error('Too many upstream notice entries');
-    if (!within(root, path) || !within(root, realpathSync(path))) throw new Error('Upstream notice escapes its package');
+    if (!within(root, path)) throw new Error('Upstream notice escapes its package');
+    const real = realpathSync(path);
+    if (!within(root, real)) throw new Error('Upstream notice escapes its package');
     const metadata = lstatSync(path);
+    // Pinned paths select one file only. Reject even an in-package link
+    // (including ancestors), not just links escaping the package root.
+    if (pinned && (real !== path || !metadata.isFile())) {
+      throw new Error('Supplemental notice must be an ordinary file without links');
+    }
     if (metadata.isSymbolicLink()) throw new Error('Linked upstream notices are not supported');
     if (metadata.isDirectory()) {
       if (depth >= 3) throw new Error('Upstream notice directory nesting exceeds limit');
-      for (const entry of readdirSync(path).sort()) add(resolve(path, entry), depth + 1);
+      for (const entry of readdirSync(path).sort()) add(resolve(path, entry), { depth: depth + 1 });
     } else if (metadata.isFile()) {
       paths.add(path);
       if (paths.size > MAX_PACKAGE_NOTICES) throw new Error('Too many upstream notice files');
@@ -168,15 +201,25 @@ function packageNotices(pkg, budget, policy, noticeRoot) {
   }
   if (pkg.license_file) add(resolve(root, pkg.license_file));
   if (!paths.size) {
-    if (policy) return reviewedNotice(pkg, root, budget, policy, noticeRoot);
+    if (policy && !pins) return reviewedNotice(pkg, root, budget, policy, noticeRoot);
     throw new Error('No upstream license or notice files were found');
   }
   if (policy) throw new Error('Reviewed notice exception no longer matches a missing-notice package');
-  return [...paths].sort().map(path => notice(root, path, budget));
+  for (const file of pins?.keys() ?? []) {
+    const path = resolve(root, file);
+    if (paths.has(path)) throw new Error('Supplemental notice already covered by package');
+    add(path, { pinned: true });
+  }
+  return [...paths].sort().map(path => {
+    const result = notice(root, path, budget);
+    const expected = pins?.get(result.file);
+    if (expected && result.sha256 !== expected) throw new Error('Supplemental notice digest changed');
+    return result;
+  });
 }
 
 /** Conservative normal/build closure, including proc-macro tooling. Not an artifact SBOM. */
-export function collectRustNotices(metadata, { rootPackage, target, reviewedNotices = [], noticeRoot }) {
+export function collectRustNotices(metadata, { rootPackage, target, reviewedNotices = [], supplementalNotices = [], noticeRoot }) {
   if (!target || !/^[A-Za-z0-9_.-]+$/.test(target)) throw new Error('An explicit metadata target is required');
   if (!Array.isArray(metadata.packages) || !Array.isArray(metadata.resolve?.nodes)
       || !Array.isArray(metadata.workspace_members)) throw new Error('Incomplete Cargo metadata');
@@ -190,6 +233,7 @@ export function collectRustNotices(metadata, { rootPackage, target, reviewedNoti
   if (!Array.isArray(reviewedNotices)) throw new Error('Reviewed notices must be an explicit list');
   const policies = new Map(reviewedNotices.map(policy => [`${policy.name}@${policy.version}`, policy]));
   if (policies.size !== reviewedNotices.length) throw new Error('Duplicate reviewed notice exceptions');
+  const supplements = supplementalPins(supplementalNotices);
   const budget = { remaining: 32 * 1024 * 1024 };
   while (queue.length) {
     const id = queue.pop();
@@ -209,10 +253,11 @@ export function collectRustNotices(metadata, { rootPackage, target, reviewedNoti
       if (!identityValid) throw new Error('Unsupported package identity');
       if (!CRATES_IO.has(pkg.source)) throw new Error('Unreviewed package source');
       assertReviewedLicense(pkg.license);
+      const key = `${pkg.name}@${pkg.version}`;
       result.push({
         name: pkg.name, version: pkg.version, license: pkg.license,
         source: `https://static.crates.io/crates/${pkg.name}/${pkg.name}-${pkg.version}.crate`,
-        notices: packageNotices(pkg, budget, policies.get(`${pkg.name}@${pkg.version}`), noticeRoot),
+        notices: packageNotices(pkg, budget, policies.get(key), noticeRoot, supplements.get(key)),
       });
     } catch (error) {
       // Do not echo unreviewed URLs, absolute paths, or file contents.

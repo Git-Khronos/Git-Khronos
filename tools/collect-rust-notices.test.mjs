@@ -44,6 +44,77 @@ test('collects exact upstream bytes, hashes and pinned source locations determin
   assert.match(result.scope, /not an exact linked-artifact SBOM or legal approval/);
 });
 
+function supplementalFixture(t, settings) {
+  const { add, metadata } = fixture(t);
+  const { pkg, directory } = add('fixture', settings);
+  const text = 'Separate fixture terms\r\n';
+  const pin = { name: pkg.name, version: pkg.version, path: 'src/data/LICENSE-UNICODE',
+    sha256: createHash('sha256').update(text).digest('hex') };
+  mkdirSync(join(directory, 'src/data'), { recursive: true });
+  writeFileSync(join(directory, pin.path), text);
+  const collect = (supplementalNotices = [pin]) => collectRustNotices(metadata, {
+    rootPackage: 'desktop', target: 'x86_64-unknown-linux-gnu', supplementalNotices,
+  }).packages[0].notices;
+  return { directory, pin, collect, text };
+}
+
+test('supplements only exact package versions and reviewed paths, retaining the original terms', t => {
+  const { directory, pin, collect, text } = supplementalFixture(t);
+  writeFileSync(join(directory, 'src/data/NOTICE'), 'Unselected file');
+  const original = collect([]);
+  assert.deepEqual(original.map(n => n.file), ['LICENSE']);
+  assert.deepEqual(collect([{ ...pin, version: '1.2.4' }, { ...pin, name: 'other' }]), original);
+  assert.deepEqual(collect(), [...original, { file: pin.path, sha256: pin.sha256, text }]);
+  writeFileSync(join(directory, pin.path), 'Drift');
+  assert.throws(() => collect(), /digest changed/);
+  rmSync(join(directory, pin.path));
+  assert.throws(() => collect(), /ENOENT/);
+});
+
+test('pins cannot replace missing root terms, duplicate existing notices or bypass file limits', t => {
+  assert.throws(() => supplementalFixture(t, { text: null }).collect(), /No upstream license/);
+  const { directory, pin, collect } = supplementalFixture(t);
+  assert.throws(() => collect([pin, pin]), /Duplicate supplemental/);
+  assert.throws(() => collect([{ ...pin, path: 'LICENSE' }]), /already covered/);
+  mkdirSync(join(directory, 'src/COPYING'));
+  assert.throws(() => collect([{ ...pin, path: 'src/COPYING' }]), /ordinary file/);
+  for (let i = 0; i < 127; i++) writeFileSync(join(directory, 'NOTICE-' + i), 'Fixture terms');
+  assert.throws(() => collect(), /Too many upstream notice files/);
+});
+
+test('rejects malformed or unsafe supplemental pins before selecting files', t => {
+  const { pin, collect } = supplementalFixture(t);
+  for (const path of ['', '/LICENSE', '../LICENSE', 'src/../LICENSE', 'src//LICENSE', 'src/./LICENSE',
+    'C:/LICENSE', 'src\\LICENSE', 'src/NOTICE:stream', 'src/NOTICE\0', 'src/lib.rs', 'AUTHORS', '.license_template']) {
+    assert.throws(() => collect([{ ...pin, path }]), /Invalid supplemental/);
+  }
+  for (const field of ['sha256', 'version', 'name']) {
+    assert.throws(() => collect([{ ...pin, [field]: '*' }]), /Invalid supplemental/);
+  }
+});
+
+test('rejects supplemental file and ancestor links even within the crate', { skip: process.platform === 'win32' }, t => {
+  const { directory, pin, collect } = supplementalFixture(t);
+  symlinkSync(join(directory, pin.path), join(directory, 'NOTICES.md'));
+  symlinkSync(join(directory, 'src/data'), join(directory, 'alias'));
+  for (const path of ['NOTICES.md', 'alias/LICENSE-UNICODE']) {
+    assert.throws(() => collect([{ ...pin, path }]), /ordinary file without links/);
+  }
+});
+
+test('supplemental notice pins still identify locked registry releases', t => {
+  const pins = JSON.parse(readFileSync(new URL('../packaging/licenses/supplemental-rust-notices.json', import.meta.url), 'utf8'));
+  const lock = readFileSync(new URL('../Cargo.lock', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  const releases = new Set(Array.from(lock.matchAll(/^\[\[package\]\]\nname = "([^"]+)"\nversion = "([^"]+)"\nsource = "registry\+https:\/\/github\.com\/rust-lang\/crates\.io-index"$/gm),
+    ([, name, version]) => `${name}@${version}`));
+  assert.equal(pins.length, 15, 'Review supplemental notice inventory changes');
+  for (const { name, version } of pins) {
+    assert.ok(releases.has(`${name}@${version}`), `Revisit supplemental notices for ${name}@${version}`);
+  }
+  // Validate path and digest syntax even when the package isn't built on this platform.
+  supplementalFixture(t).collect(pins);
+});
+
 test('includes normal/build and proc-macro dependency edges but excludes dev-only edges', t => {
   const f = fixture(t);
   f.add('normal');

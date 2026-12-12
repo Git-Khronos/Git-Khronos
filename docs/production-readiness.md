@@ -5182,6 +5182,32 @@ The project now carries the upstream btoi MIT text in
 byte-for-byte with the checkout in addition to the generated catalogs.
 This is prospective: neither the signed release nor its SBOM was changed.
 
+#### Supplemental registry notices (#8)
+
+The offline Linux x86-64 normal/build closure at `82cb816d` contained
+463 registry packages. All 463 local archives matched their lockfile
+checksums. The existing catalog had 820 package-scoped notices. A separate
+filename inventory found another 15 files in 14 of those packages. Fresh
+public archives for those 14 packages matched the same checksums.
+
+- Five nested files cover D-Bus and CMake scripts in libdbus-sys, Unicode
+  tables in regex-syntax, the rfd portal window identifier and the
+  tracing-core spin subtree.
+- cfg_aliases has a plural `NOTICES.md`; keyboard-types has a documentation
+  `ATTRIBUTION.md`. This adds no artwork.
+- Eight packages carry an identical `UNLICENSE` alongside other terms.
+
+`packaging/licenses/supplemental-rust-notices.json` pins the package,
+version, relative path and SHA-256 for each additional file. These pins
+cannot substitute for missing root terms. Two independent generations
+with the Linux toolchain yielded identical gzip bytes and 835 package
+notices, preserving every prior path and hash and adding exactly those
+15 records. This is conservative package coverage, **not** evidence that
+every subtree is linked, a complete source audit or a rebuilt release.
+
+Pre-change catalog, archive checks, file selections and replay:
+`target/local-review/locked-notice-audit-8-Qtz3K2/`.
+
 #### Faster-hex encode provenance remains unresolved
 
 The same local replay has a nonzero linker entry for

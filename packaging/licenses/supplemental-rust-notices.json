@@ -1,0 +1,92 @@
+[
+  {
+    "name": "aho-corasick",
+    "version": "1.1.5",
+    "path": "UNLICENSE",
+    "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c"
+  },
+  {
+    "name": "byteorder",
+    "version": "1.5.0",
+    "path": "UNLICENSE",
+    "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c"
+  },
+  {
+    "name": "cfg_aliases",
+    "version": "0.1.1",
+    "path": "NOTICES.md",
+    "sha256": "1e2b7ade3fb228130408b9990cae6a7618eb314c75aa0b164bfe485d9d9756ee"
+  },
+  {
+    "name": "jiff-core",
+    "version": "0.1.1",
+    "path": "UNLICENSE",
+    "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c"
+  },
+  {
+    "name": "jiff-static",
+    "version": "0.2.37",
+    "path": "UNLICENSE",
+    "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c"
+  },
+  {
+    "name": "jiff",
+    "version": "0.2.37",
+    "path": "UNLICENSE",
+    "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c"
+  },
+  {
+    "name": "keyboard-types",
+    "version": "0.8.3",
+    "path": "docs/ATTRIBUTION.md",
+    "sha256": "c67dfe54608eb71d70000c05083e6fb515f1a797a28363a45da4faf36ce479aa"
+  },
+  {
+    "name": "libdbus-sys",
+    "version": "0.2.7",
+    "path": "vendor/dbus/COPYING",
+    "sha256": "e61807cd1c32ff4e7bd5b4b61dd21997c6dc5642cf19316124fe38d50e1f9fa3"
+  },
+  {
+    "name": "libdbus-sys",
+    "version": "0.2.7",
+    "path": "vendor/dbus/cmake/modules/COPYING-CMAKE-SCRIPTS",
+    "sha256": "c666ec2313dba24523ccad88f4c04ea4b24fad6545263a35b1d4ab2b08efe50a"
+  },
+  {
+    "name": "memchr",
+    "version": "2.8.3",
+    "path": "UNLICENSE",
+    "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c"
+  },
+  {
+    "name": "regex-syntax",
+    "version": "0.8.11",
+    "path": "src/unicode_tables/LICENSE-UNICODE",
+    "sha256": "74db5baf44a41b1000312c673544b3374e4198af5605c7f9080a402cec42cfa3"
+  },
+  {
+    "name": "rfd",
+    "version": "0.17.2",
+    "path": "src/backend/xdg_desktop_portal/window_identifier/LICENSE",
+    "sha256": "ae26bc7b1bc91fb8648f6a298decbb1a77090a56c9d04e2c23b8365e5f54acb5"
+  },
+  {
+    "name": "same-file",
+    "version": "1.0.6",
+    "path": "UNLICENSE",
+    "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c"
+  },
+  {
+    "name": "tracing-core",
+    "version": "0.1.36",
+    "path": "src/spin/LICENSE",
+    "sha256": "58545fed1565e42d687aecec6897d35c6d37ccb71479a137c0deb2203e125c79"
+  },
+  {
+    "name": "walkdir",
+    "version": "2.5.0",
+    "path": "UNLICENSE",
+    "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c"
+  }
+]

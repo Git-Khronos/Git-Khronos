@@ -75,6 +75,7 @@ export function prepareRustNotices({ repositoryRoot, target, toolchain, run = ex
   const catalog = collectRustNotices(metadata, {
     rootPackage: 'git-khronos-desktop', target,
     reviewedNotices: JSON.parse(readFileSync(join(repositoryRoot, 'packaging/licenses/reviewed-rust-notices.json'), 'utf8')),
+    supplementalNotices: JSON.parse(readFileSync(join(repositoryRoot, 'packaging/licenses/supplemental-rust-notices.json'), 'utf8')),
     noticeRoot: join(repositoryRoot, 'packaging/licenses'),
   });
   return gzipSync(`${JSON.stringify(toolchain ? { ...catalog, toolchain } : catalog, null, 2)}\n`, { level: 9 });
