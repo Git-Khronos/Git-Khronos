@@ -759,6 +759,8 @@ Layout audits and zoom subscriptions do not guarantee critical controls stay rea
 
 **Evidence:** [git-feature-parity.md · U03](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L451) · **Dependencies:** None.
 
+**Diagnosis:** [Packaged 200% zoom overlaps the diff controls](linux-acceptance.md#compact-high-zoom-diff-toolbar-diagnosis). Not yet qualified.
+
 ### GK-B060
 
 **Browse GitLab merge requests in the selected project and account** · Enhancement · P2 · score 20 (impact 3, frequency 3, evidence 3, unblock 2; effort 3/3)

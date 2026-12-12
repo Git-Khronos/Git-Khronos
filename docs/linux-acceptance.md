@@ -2319,6 +2319,21 @@ or WSLg. On WSLg, verify the frame against the Windows monitor work area.
 After Restore, normal-window placement remains under the compositor's
 control.
 
+## Compact high-zoom diff toolbar diagnosis
+
+The pinned Debian build from `1ec5c8e9` (SHA-256
+`39df2e91a728dedc3349e6dcead27096698fe9da487f1aeab0243b082b068e51`)
+reproduced a toolbar overlap on private Xvfb at 200% zoom. The web viewport
+measured 544 × 340 CSS pixels. Trusted keyboard input selected Split, but
+the center of the Split control hit a File view tab instead of Split.
+The commit inspector still opened the expected long-named file, and the
+graph gave the current branch and tag distinct icons and accessible names.
+
+A diagnostic override moved only the layout controls to a separate grid row.
+Computed grid placement confirmed row 3, and hit-testing hit all three
+layout buttons. The override was not shipped. The high-zoom confirmation
+flow and an exact-package check of a production layout change remain open.
+
 ## Focused diff line selection
 
 Use `--suite diff-line-selection --headless --installed --package "$PACKAGE"`
