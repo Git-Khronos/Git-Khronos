@@ -7562,3 +7562,22 @@ documentation and manual via container-only dpkg path rules. No host
 configuration changed. This does not resolve the independent notice coverage
 review in #8. Both attempts, image IDs, archive, signature, probes, logs and
 checksum manifest are retained under `target/local-review/reinstall-92-1U7dxl/`.
+
+### Static SVG content comparisons
+
+Use the headless `file-media` suite. A small extensionless drawing must
+decode in WebKit at its expected dimensions. Compare the exact bytes
+returned for committed, staged and working sides. Separate scripted,
+resource-linked and excessive-width files must yield no image URL and a
+visible explanation. A private loopback listener is exercised by a control
+connection, then must see no further connection while the references are
+inspected. Compare the index, config, refs, HEAD and dirty file contents
+after the run. The separate renderer test passes a scripted image directly
+to the image component to exercise the non-interactive context even when
+native admission is bypassed by the test double.
+
+The combined SVG and provider archive, SHA-256
+`1f4a659b3f3e6660f44ff67faf5f50e1b475a59bc17e9d6b923420d20cab5e5e`,
+passed all 36 media scenarios. The first run could not see row 13 in a
+12-row virtual window. The final harness waits for populated rows before
+using End to reveal the last item. No package bytes changed between runs.

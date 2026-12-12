@@ -33,13 +33,18 @@ Sources:
    type and dimensions. Begin with PNG, JPEG, GIF, WebP, BMP and ICO; verify each
    against actual Chromium and packaged WebKitGTK. A recognized but invalid
    image reports a decoding failure. It never becomes an empty successful view.
-4. SVG retains its text diff and can also render as a separate image preview
-   when it is a bounded, well-formed UTF-8 SVG document with the SVG namespace.
-   Reject DTDs and processing instructions; render only through an `<img>` image
-   context, never by inserting SVG markup into the application DOM. This keeps
-   SVG non-interactive and disables scripts and external resource loads. Limit
-   SVG source to 4 MiB. Unsupported formats remain explicitly identified as
-   unsupported rather than misrendered.
+4. Keep the SVG text diff. For the image view, admit a static subset of
+   UTF-8 SVG up to 4 MiB: one SVG namespace root, basic shapes and groups,
+   text, and simple literal paint. Limit the tree to 32,768 elements, 64
+   levels and 64 attributes per element. A declared viewport needs both
+   dimensions in pixels or unitless numbers; otherwise the image container
+   supplies the viewport. Bound explicit dimensions and viewBox extents
+   to positive finite values, 16,384 per edge and 40 million pixels.
+   Unsupported features (including styles, scripts, references, animation,
+   processing instructions and DTDs) do not receive an image URL. Show
+   the fallback, not an altered drawing. Never insert document markup in
+   the application DOM. Only use the original bytes in an image context;
+   apply the same admission to verified local LFS bytes.
 5. An original Khronos comparison panel provides readable side labels, a fit
    view, zoom and keyboard-operable comparison controls. Side-by-side and
    single-side views accommodate different dimensions and compact windows.

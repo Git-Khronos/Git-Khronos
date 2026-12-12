@@ -1089,7 +1089,7 @@ Controlled provider evidence does not establish live status reads and exact comm
 
 **Specify a bounded read-only SVG diff preview** · Investigation · P3 · score 18 (impact 3, frequency 3, evidence 2, unblock 1; effort 2/3)
 
-SVG is a documented preview gap. A preview should not interpret untrusted document behavior or access external resources.
+[Static SVG previews and explicit fallback](linux-acceptance.md#static-svg-content-comparisons) were checked on the packaged WebKitGTK renderer.
 
 **Acceptance:** Demonstrate conservative rendering or explicit unsupported fallback with bounded bytes and dimensions, no script execution or network reads, and unchanged file data.
 

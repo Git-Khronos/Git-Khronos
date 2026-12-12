@@ -596,3 +596,48 @@ fn local_lfs_reader_refuses_symlinked_leaf_and_parent_even_with_matching_image_b
     assert_eq!(fixture.inspect(&mut side), FileLfsCacheState::Unknown);
     assert!(side.data_url.is_none());
 }
+
+#[test]
+fn svg_preview_admits_bounded_static_shapes_and_refuses_document_features() {
+    let image = |attrs: &str, body: &str| {
+        let xml = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" {attrs}>{body}</svg>"#);
+        present(selected(xml.as_bytes(), "review.SVG"))
+    };
+    for attrs in [
+        "width='16384px' height='1'",
+        "width='8000' height='5000'",
+        "viewBox='0 0 24 24'",
+    ] {
+        let side = image(attrs, "<g><path fill='#123abc' d='M1 1L4 5'/></g>");
+        assert_eq!(side.state, FileMediaState::Svg);
+        assert!(side.data_url.is_some());
+    }
+    for (attrs, body) in [
+        ("width='16385' height='1'", ""),
+        ("width='8001' height='5000'", ""),
+        ("width='1' height='0'", ""),
+        ("width='1' height='1e200'", ""),
+        ("width='1' height='NaN'", ""),
+        ("width='20%'", ""),
+        ("viewBox='0,0,8001,5000'", ""),
+        ("viewBox='0 0 22 0'", ""),
+        ("style='width: 2px'", ""),
+        ("", "<script/>"),
+        ("", "<foreignObject/>"),
+        ("", "<image href='https://example.invalid/icon.png'/>"),
+        ("", "<rect fill='url(#pattern)'/>"),
+        ("", "<animate/>"),
+        ("", "<svg/>"),
+    ] {
+        let side = image(attrs, body);
+        assert_eq!(side.state, FileMediaState::Text, "{attrs} {body}");
+        assert!(side.data_url.is_none());
+        assert!(side.message.unwrap().contains("SVG preview unavailable"));
+    }
+    for body in [
+        "<g>".repeat(64) + &"</g>".repeat(64),
+        "<rect/>".repeat(32768),
+    ] {
+        assert!(image("", &body).data_url.is_none());
+    }
+}

@@ -192,32 +192,140 @@ fn raster_mime(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// Accept only well-formed UTF-8 SVG documents in the SVG namespace. SVG stays
-/// in an `<img>` image context in the renderer; it is never inserted as markup or
-/// opened as a document. In image context browsers disable scripting and external
-/// resource loads. Reject DTDs and processing instructions before creating a URI.
-fn svg_root(element: &quick_xml::events::BytesStart<'_>) -> bool {
-    let qualified_name = element.name();
-    if qualified_name.local_name().as_ref() != "svg" {
+/// Admit a small static drawing vocabulary, not arbitrary SVG documents.
+/// No style sheets, resource references, event handlers or embedded documents.
+/// Keep the original bytes in an image context; never rewrite repository data.
+fn svg_dimensions(width: f64, height: f64) -> bool {
+    let edge = f64::from(MAX_PREVIEW_DIMENSION);
+    width > 0.0
+        && height > 0.0
+        && width <= edge
+        && height <= edge
+        && width.ceil() * height.ceil() <= MAX_PREVIEW_PIXELS as f64
+}
+
+fn svg_view_box(value: &str) -> bool {
+    let mut values = value
+        .split(|c: char| c.is_ascii_whitespace() || c == ',')
+        .filter(|part| !part.is_empty())
+        .map(|part| part.parse::<f64>());
+    matches!((values.next(), values.next(), values.next(), values.next(), values.next()),
+        (Some(Ok(x)), Some(Ok(y)), Some(Ok(w)), Some(Ok(h)), None)
+            if x.is_finite() && y.is_finite() && svg_dimensions(w, h))
+}
+
+fn svg_element(element: &quick_xml::events::BytesStart<'_>, root: bool) -> bool {
+    let name = element.name();
+    if root {
+        if name.local_name().as_ref() != "svg" {
+            return false;
+        }
+    } else if !matches!(
+        name.as_ref(),
+        "g" | "rect"
+            | "circle"
+            | "ellipse"
+            | "line"
+            | "path"
+            | "polygon"
+            | "polyline"
+            | "title"
+            | "desc"
+            | "text"
+            | "tspan"
+    ) {
         return false;
     }
-    let qualified_name = qualified_name.as_ref();
-    let namespace_attribute = qualified_name.split_once(':').map_or_else(
-        || "xmlns".to_owned(),
-        |(prefix, _)| format!("xmlns:{prefix}"),
-    );
-    let mut matched_namespace = false;
-    for attribute in element.attributes() {
-        let Ok(attribute) = attribute else {
+    let namespace = name
+        .as_ref()
+        .split_once(':')
+        .map(|(prefix, _)| format!("xmlns:{prefix}"));
+    let mut matched = false;
+    let mut width = None;
+    let mut height = None;
+    for (index, attr) in element.attributes().enumerate() {
+        let Ok(attr) = attr else {
             return false;
         };
-        if attribute.key.as_ref() == namespace_attribute {
-            // Requiring the canonical literal URI keeps this check strict
-            // without expanding attacker-provided XML entities.
-            matched_namespace = attribute.value.as_ref() == SVG_NAMESPACE;
+        let value = attr.value.as_ref();
+        if index >= 64 || value.contains('&') {
+            return false;
+        }
+        match attr.key.as_ref() {
+            key if root && key == namespace.as_deref().unwrap_or("xmlns") => {
+                matched = value == SVG_NAMESPACE;
+            }
+            "viewBox" if root => {
+                if !svg_view_box(value) {
+                    return false;
+                }
+            }
+            key @ ("width" | "height") if root => {
+                let Ok(size) = value.strip_suffix("px").unwrap_or(value).parse::<f64>() else {
+                    return false;
+                };
+                if key == "width" {
+                    width = Some(size);
+                } else {
+                    height = Some(size);
+                }
+            }
+            "fill" | "stroke" | "color" => {
+                // Named colors and hex only. Never resolve a paint server.
+                if !value
+                    .strip_prefix('#')
+                    .unwrap_or(value)
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric())
+                {
+                    return false;
+                }
+            }
+            "id"
+            | "class"
+            | "role"
+            | "aria-label"
+            | "aria-hidden"
+            | "preserveAspectRatio"
+            | "version"
+            | "d"
+            | "points"
+            | "transform"
+            | "x"
+            | "y"
+            | "x1"
+            | "x2"
+            | "y1"
+            | "y2"
+            | "width"
+            | "height"
+            | "cx"
+            | "cy"
+            | "r"
+            | "rx"
+            | "ry"
+            | "opacity"
+            | "fill-opacity"
+            | "fill-rule"
+            | "stroke-opacity"
+            | "stroke-width"
+            | "stroke-linecap"
+            | "stroke-linejoin"
+            | "stroke-dasharray"
+            | "stroke-dashoffset"
+            | "stroke-miterlimit"
+            | "font-size"
+            | "text-anchor" => {}
+            _ => return false,
         }
     }
-    matched_namespace
+    !root
+        || (matched
+            && match (width, height) {
+                (None, None) => true, // viewport determined by the image container
+                (Some(w), Some(h)) => svg_dimensions(w, h),
+                _ => false,
+            })
 }
 
 fn is_svg_image(bytes: &[u8]) -> bool {
@@ -229,53 +337,44 @@ fn is_svg_image(bytes: &[u8]) -> bool {
     };
     let mut reader = quick_xml::Reader::from_str(source);
     reader.config_mut().trim_text(true);
+    reader.config_mut().expand_empty_elements = true;
     let mut saw_root = false;
-    let mut root_closed = false;
+    let mut declared = false;
+    let mut elements = 0usize;
     let mut depth = 0usize;
+    use quick_xml::events::Event;
     loop {
         match reader.read_event() {
-            Ok(quick_xml::events::Event::Start(element)) => {
-                if depth == 0 && (saw_root || root_closed) {
+            Ok(Event::Start(element)) => {
+                elements += 1;
+                if elements > 32768
+                    || depth >= 64
+                    || (depth == 0 && saw_root)
+                    || !svg_element(&element, depth == 0)
+                {
                     return false;
                 }
-                if !saw_root {
-                    if !svg_root(&element) {
-                        return false;
-                    }
-                    saw_root = true;
-                }
+                saw_root = true;
                 depth += 1;
             }
-            Ok(quick_xml::events::Event::Empty(element)) => {
-                if depth == 0 {
-                    if saw_root || root_closed || !svg_root(&element) {
-                        return false;
-                    }
-                    saw_root = true;
-                    root_closed = true;
-                }
-            }
-            Ok(quick_xml::events::Event::End(_)) => {
+            Ok(Event::End(_)) => {
                 let Some(next_depth) = depth.checked_sub(1) else {
                     return false;
                 };
                 depth = next_depth;
-                if depth == 0 {
-                    root_closed = true;
+            }
+            Ok(Event::Decl(decl)) if !saw_root && !declared => {
+                if let Some(encoding) = decl.encoding()
+                    && !encoding.is_ok_and(|value| value.eq_ignore_ascii_case("utf-8"))
+                {
+                    return false;
                 }
+                declared = true;
             }
-            Ok(quick_xml::events::Event::DocType(_) | quick_xml::events::Event::PI(_)) => {
-                return false;
-            }
-            Ok(quick_xml::events::Event::Decl(_)) if saw_root => return false,
-            Ok(quick_xml::events::Event::Text(text))
-                if depth == 0 && !text.as_ref().trim().is_empty() =>
-            {
-                return false;
-            }
-            Ok(quick_xml::events::Event::CData(_)) if depth == 0 => return false,
-            Ok(quick_xml::events::Event::Eof) => return saw_root && root_closed && depth == 0,
-            Ok(_) => {}
+            Ok(Event::Comment(_)) => {}
+            Ok(Event::Text(text)) if depth > 0 || text.as_ref().trim().is_empty() => {}
+            Ok(Event::Eof) => return saw_root && depth == 0,
+            Ok(_) => return false,
             Err(_) => return false,
         }
     }
@@ -346,6 +445,13 @@ fn present(side: FileComparisonSide) -> FileMediaSide {
     }
     if present_image(&mut result, &bytes) {
         return result;
+    }
+    if Path::new(&result.path)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
+        || bytes.starts_with(b"<svg")
+    {
+        result.message = Some("SVG preview unavailable. Only static drawings up to 4 MiB, 16,384 pixels per edge and 40 million pixels are supported.".into());
     }
     if !bytes.contains(&0)
         && let Ok(text) = std::str::from_utf8(&bytes)

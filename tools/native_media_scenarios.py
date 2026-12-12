@@ -2,6 +2,7 @@
 import base64
 import json
 import shlex
+import socket
 import subprocess
 from pathlib import Path
 import uuid
@@ -37,8 +38,24 @@ def file_media_comparisons(driver, fixtures, original_repository, report):
     dirty['pointer-image'] = ('version https://git-lfs.github.com/spec/v1\noid sha256:'
                               + 'ab' * 32 + '\nsize 18446744073709551615\n').encode()
     dirty['svg-image'] = (b'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10">'
-                          b'<script>window.__ownedSvgScriptRan = true</script>'
                           b'<rect width="20" height="10" fill="red"/></svg>')
+    # A local control proves the listener can observe a connection. Leave
+    # later connections queued through the entire native comparison.
+    listener = socket.create_server(('127.0.0.1', 0))
+    listener.settimeout(2)
+    with socket.create_connection(listener.getsockname(), timeout=2):
+        listener.accept()[0].close()
+    listener.setblocking(False)
+    url = f'http://127.0.0.1:{listener.getsockname()[1]}/shape.png'
+    rejected = {
+        'linked.svg': f'<image href="{url}"/>',
+        'scripted.svg': '<script>window.__ownedSvgScriptRan = true</script>',
+        'oversized.svg': '<rect width="1" height="1"/>',
+    }
+    for path, body in rejected.items():
+        width = 16385 if path == 'oversized.svg' else 20
+        dirty[path] = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="10">'
+                       f'{body}</svg>').encode()
     dirty['binary-image'] = b'owned\0binary'
     dirty['malformed-image'] = (source / 'tiles.png').read_bytes()[:24]
     for path, data in dirty.items():
@@ -54,6 +71,11 @@ def file_media_comparisons(driver, fixtures, original_repository, report):
                                  path=path, previousPath=None))
 
     def click_file(selector):
+        # The new SVG cases can place the last row outside the virtual window.
+        driver.wait("return !!document.querySelector('#unstaged-files-list .file-row')")
+        if not driver.script('return !!document.querySelector(arguments[0])', selector):
+            driver.script("document.querySelector('#unstaged-files-list').focus()")
+            driver.key('\ue010')  # End
         driver.wait('return !!document.querySelector(' + json.dumps(selector) + ')')
         driver.script("""
           const candidates = [...document.querySelectorAll(arguments[0])]
@@ -153,6 +175,18 @@ def file_media_comparisons(driver, fixtures, original_repository, report):
         driver.click('[aria-label="Close diff"]')
         report['scenarios'].append('native-ui-svg-renders-as-non-interactive-image')
 
+        for path in rejected:
+            side = call(path)['after']
+            assert side['state'] == 'text' and side['dataUrl'] is None, side
+            assert 'SVG preview unavailable' in side['message']
+            click_file(f'[aria-label="View changes in {path}"]')
+            open_content()
+            driver.wait("""return document.querySelector('gk-file-media article[aria-label="After content"]')
+              ?.textContent.includes('SVG preview unavailable')""")
+            assert driver.script("""return !document.querySelector('gk-file-media article img, gk-file-media article svg')
+                && window.__ownedSvgScriptRan === undefined""")
+            driver.click('[aria-label="Close diff"]')
+            driver.wait("return !document.querySelector('[aria-label=\"Diff viewer\"]')")
         selector = '[aria-label="View changes in malformed-image"]'
         click_file(selector)
         open_content()
@@ -168,6 +202,13 @@ def file_media_comparisons(driver, fixtures, original_repository, report):
         assert fixtures.git(repository, 'rev-parse', 'HEAD') == base
         for path, data in dirty.items():
             assert (repository / path).read_bytes() == data
+        try:
+            listener.accept()[0].close()
+        except BlockingIOError:
+            pass
+        else:
+            raise AssertionError('SVG comparison contacted the owned resource listener')
+        report['scenarios'].append('native-static-svg-fallback-without-resource-load-or-file-change')
         direct_file_content(driver, fixtures, source, report)
     except Exception:
         try:
@@ -187,6 +228,7 @@ def file_media_comparisons(driver, fixtures, original_repository, report):
             (Path(report['artifactsDirectory']) / 'media-capture-error.txt').write_text(str(capture_error))
         raise
     finally:
+        listener.close()
         open_ui(driver, original_repository)
 
 
