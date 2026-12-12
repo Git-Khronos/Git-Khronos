@@ -106,8 +106,12 @@ test.beforeEach(async ({ page }) => {
     const second = { ...base, id: 'clean-repo', name: 'Beta', path: '/owned/beta', branches: [], status: { ...base.status, branch: null, staged: 0, unstaged: 0, untracked: 0, conflicted: 0, ahead: 0, behind: 0, mergeInProgress: false, rebaseInProgress: false, historyOperation: null, bisectInProgress: false } };
     git.repositories.set([first, second]);
     (window as any).__center = { first, second, calls: [], fail: false };
-    app.commitMessage.set('Workspace draft');
+    // Replacing snapshots bypasses the repository handoff, including draft ownership.
+    app.restoreCommitDraft();
   });
+  const summary = page.getByRole('textbox', { name: 'Commit summary', exact: true });
+  await summary.fill('Workspace draft');
+  await expect(summary).toHaveValue('Workspace draft');
 });
 
 test('shows local repository state, filters attention and opens a repository', async ({ page }) => {
