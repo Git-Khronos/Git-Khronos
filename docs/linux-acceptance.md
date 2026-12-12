@@ -662,7 +662,15 @@ the user's existing profile, or the Windows desktop compositing path.
 
 Use the installed build and profile you intend to qualify. First compare
 the installed files with the reviewed archive using
-`task install:linux:status -- "$archive"`. Save work, quit Git Khronos,
+`task install:linux:status -- "$archive"`. This compares installed payloads;
+it does not recover the digest of the archive used by an earlier install.
+Different Debian archives can have identical installed executable and
+desktop-entry bytes. Record the SHA-256 of the exact archive from the
+installation record as well as the two installed-file checksums. If the
+install record is missing, qualify a new checksum-pinned installation in an
+approved Windows/WSLg setup rather than assigning a digest to the old one.
+
+Save work, quit Git Khronos,
 then open it from the existing Windows taskbar pin. Verify that the
 window opens, redraws after a resize, and can minimize, restore, and close.
 Repeat from the Windows Start menu and the Linux terminal only if the pin
@@ -703,6 +711,15 @@ WSLg diagnostic reported both local display sockets present and redirection
 enabled. Those observations isolate the checks: Xvfb proves the installed app
 can render in a controlled X11 session, and the socket probe does not prove
 that the actual Windows-pinned window renders.
+
+For [#51](https://github.com/Git-Khronos/Git-Khronos/issues/51), a read-only
+check of the installed 0.2.0 build in `DEV` matched both the executable and
+the desktop entry from two archives with different SHA-256 digests
+(`11de4a9e…` and `cf822361…`). The session had no working Windows executable
+interop, and an existing Git Khronos process was left running. No pin was
+activated or independently identified and no input was sent; the Windows
+launch and input checks remain open. Local checksums and interop observations
+are in `target/local-review/windows-pin-51-Q7aswB/`.
 
 ## GitLab catalogue stale-element regression
 
