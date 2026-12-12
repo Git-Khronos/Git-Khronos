@@ -2331,8 +2331,11 @@ graph gave the current branch and tag distinct icons and accessible names.
 
 A diagnostic override moved only the layout controls to a separate grid row.
 Computed grid placement confirmed row 3, and hit-testing hit all three
-layout buttons. The override was not shipped. The high-zoom confirmation
-flow and an exact-package check of a production layout change remain open.
+layout buttons. The override was not shipped. A separate baseline run at
+the same zoom reached the discard confirmation by keyboard. Its confirm
+button was within the viewport and unobstructed; Escape canceled without
+changing the checkout. The production toolbar layout still requires an
+exact-package check.
 
 ## Focused diff line selection
 
@@ -6481,6 +6484,18 @@ checks the two separate Escape/focus transitions, and opens content search
 from the palette. It verifies that typing alone does not display a hit, Enter
 submits the query, the literal match is marked, and clearing restores input
 focus. Both flows leave the repository's HEAD and staging status unchanged.
+
+### Offline partial-clone diff diagnosis
+
+The Debian build from `1ec5c8e9` searched both commits in an owned partial
+clone without requesting blobs. With its sole file-based promisor taken
+offline, opening commit details or a diff against another commit or the
+working tree attempted an implicit fetch for the missing historical blob.
+An absent path returned an empty patch instead. App-only Git trace events
+and an owned upload-pack receipt distinguished those attempts from the
+review action. Reconnecting the fixture and explicitly confirming the
+reviewed download made the blob local and the patch readable. This was an
+extracted-package diagnosis on private Xvfb; it did not use a network remote.
 
 ## Installed Orca daily-driver journey
 

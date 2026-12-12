@@ -749,6 +749,8 @@ Partial-clone support must distinguish promised content from nonexistent files, 
 
 **Evidence:** [history-investigation.md](history-investigation.md#comparisons-and-limits) · **Dependencies:** None.
 
+**Diagnosis:** [Packaged offline history versus diff reads](linux-acceptance.md#offline-partial-clone-diff-diagnosis). Not yet qualified.
+
 ### GK-B059
 
 **Verify graph, inspector and dialogs at compact and high-zoom layouts** · Qualification · P2 · score 20 (impact 3, frequency 4, evidence 2, unblock 1; effort 2/3)
