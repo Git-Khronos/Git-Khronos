@@ -1491,6 +1491,48 @@ descendant is the bottleneck. No production styling changed.
 Exact archive, computed styles and timing replay:
 `target/local-review/xvfb-graph-svg-skip-vIbzKs/`.
 
+#### Lane SVG versus commit markers on isolated WSLg (#4)
+
+Three separate diagnostics used the same extracted package
+`34ec8da3e80e8eef0f6d82e9f2464fd36635321d9a5dca04eb15f9255dc9af0b`
+(source `d511618a`, empty patch), with early status and related-commit
+highlighting off throughout. The owned WSL2 Wayland socket was
+`242:12`, separate from the live `40:44`. Each launch restored 20k then
+100k with 1,000 dirty files at 1920 × 1187 CSS px and 1.3×. Each cohort
+had four computed-style preflights and 12 separate timing launches.
+The only override was `display:none` on either the commit lane SVG or
+the commit marker. In preflight the other element and sibling row data
+remained visible, and the compared dimensions, scroll extent, path
+counts and row counts matched (32 rows at first observation, 40 at the
+final read). Timed runs read styles only after the callbacks.
+
+Graph DOM to graph frame callback, **ms**. A is ordinary rendering,
+B hides the indicated element. Block differences are B minus A medians
+within each four-launch block, not differences of overall medians.
+
+| Hidden element and order | 20k median A → B | 100k median A → B | 100k block differences |
+| --- | ---: | ---: | ---: |
+| Lane SVG, ABBA | 169 → 147 | 152 → 165.5 | +38.5, −25, +31.5 |
+| Marker, ABBA | 183.5 → 180 | 187.5 → 153.5 | −44.5, −44.5, −41.5 |
+| Marker, BAAB | 189.5 → 178 | 182 → 177.5 | −28, −31, +17.5 |
+
+The 100k SVG arm already reached window map 20–32 ms earlier per
+block, before the override could affect the graph. Do not credit its
+earlier first-file callbacks to SVG removal. Marker suppression shortened
+the graph interval in five of six 100k blocks, but the size did not
+replicate in reverse order. First-file callbacks improved in only three
+of those six blocks. The longest status-ready to renderer continuation
+across the timing runs was under 4 ms. This did not reproduce the old
+seconds-long stall. These diagnostics neither measure presentation nor
+qualify the rollout. Keep both visible. To narrow the marker signal,
+test a single property with initials, marker size, color and HEAD
+distinction preserved, and reverse the order again.
+
+Local archives, receipts, scripts, checksums and independent replays:
+`target/local-review/wslg-svg-only-jOwDst/`,
+`target/local-review/wslg-marker-only-3PwLU6/` and
+`target/local-review/wslg-marker-only-reverse-mcuPaA/`.
+
 #### Attempting to skip offscreen rows only
 
 A separate preflight on `057abf8a…` set `content-visibility:auto`
