@@ -84,6 +84,9 @@ type PullPageScope = { scope: HostedPullFilterScope; account: string };
       <section aria-label="Pull request inspection" data-hosted-review-status tabindex="-1"><h3>Pull request #{{ reviewNumber() }}</h3><p>{{ review.headBranch }} → {{ review.baseBranch }}</p><code>Head commit: {{ review.headOid }}</code>
         <p>This inspection describes the captured head commit. Prepare a separate submission to review or merge it.</p>
         <div class="tools"><button type="button" [disabled]="busy() || git.busy()" (click)="openWrite('review', review.headOid)">Review pull request</button><button type="button" [disabled]="busy() || git.busy()" (click)="openReviewerRequest(review)">Request reviewers</button><button type="button" [disabled]="busy() || git.busy()" (click)="openWrite('merge', review.headOid)">Merge pull request</button>
+          @if (review.cleanupBranch && review.commitRevision) {
+            <button type="button" [disabled]="busy() || git.busy() || git.browserPreview()" (click)="openCleanup(review)">Review source branch deletion…</button>
+          }
           @if (review.stateAction && review.commitRevision) {
             <button type="button" [disabled]="busy() || git.busy() || git.browserPreview()" (click)="openPullState(review)">{{ review.stateAction === 'close' ? 'Close' : 'Reopen' }} pull request…</button>
           }
@@ -302,10 +305,16 @@ export class HostingPanelComponent implements OnDestroy {
     const review = this.visibleReview(), entry = this.selectedReview;
     if (review && entry && !this.busy() && !this.git.busy()) void this.inspect(entry, { ...review.query, [field]: page });
   }
-  openWrite(kind: Exclude<HostedWriteIntent['kind'], 'reply' | 'fileComment' | 'threadState' | 'requestReviewers' | 'pullState'>, headOid = ''): void {
+  openWrite(kind: 'createPull' | 'review' | 'merge', headOid = ''): void {
     if (this.busy() || this.git.busy() || !this.remote()) return;
     this.writeOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     this.writeIntent.set({ kind, number: kind === 'createPull' ? 0 : Number(this.reviewNumber()), headOid });
+  }
+  openCleanup(review: HostedReview): void {
+    const revision = review.commitRevision, branch = review.cleanupBranch;
+    if (!revision || !branch || this.visibleReview() !== review || this.busy() || this.git.busy()
+      || this.git.browserPreview() || !this.remote() || revision.number !== Number(this.reviewNumber())) return;
+    this.openTargetedWrite({ kind: 'cleanupBranch', number: revision.number, headOid: revision.headOid, revision, branch });
   }
   openPullState(review: HostedReview): void {
     const revision = review.commitRevision, action = review.stateAction;
@@ -342,7 +351,7 @@ export class HostingPanelComponent implements OnDestroy {
     this.writeIntent.set(intent);
     setTimeout(() => {
       if (!this.destroyed && this.writeIntent() === intent) {
-        const field = intent.kind === 'pullState' || intent.kind === 'threadState' || intent.kind === 'requestReviewers' ? '#hosted-write-heading' :
+        const field = intent.kind === 'cleanupBranch' || intent.kind === 'pullState' || intent.kind === 'threadState' || intent.kind === 'requestReviewers' ? '#hosted-write-heading' :
           intent.kind === 'fileComment' && intent.lineOptions ? '#hosted-write-line' : '#hosted-write-body';
         this.host.nativeElement.querySelector<HTMLElement>(field)?.focus();
       }
@@ -356,7 +365,7 @@ export class HostingPanelComponent implements OnDestroy {
   }
   private retireTargetedWrite(): void {
     const kind = this.writeIntent()?.kind;
-    if (kind === 'pullState' || kind === 'fileComment' || kind === 'reply' || kind === 'threadState' || kind === 'requestReviewers') this.writeIntent.set(null);
+    if (kind === 'cleanupBranch' || kind === 'pullState' || kind === 'fileComment' || kind === 'reply' || kind === 'threadState' || kind === 'requestReviewers') this.writeIntent.set(null);
   }
   closeWrite(): void {
     this.writeIntent.set(null);

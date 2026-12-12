@@ -7409,6 +7409,21 @@ after a change must not produce a success receipt or allow immediate replay.
 Check the recorded provider state and unchanged local checkout in both cases.
 This does not qualify a live account or guarantee atomic head validation.
 
+### Merged source branch cleanup
+
+Run `tools/native_acceptance.py --suite hosted-cleanup --headless` with
+`--package` and `--expect-package-sha256`. The offline provider identifies
+a merged pull request. The fixture routes Git pushes to its own local bare
+repository. Check the exact source ref and commit in the separate preview,
+then confirm and compare both remote heads and the local checkout. Only
+the remote source should disappear. The provider should receive reads only.
+
+Core tests also move the remote source between review and deletion. Git
+must reject the stale lease without affecting the new tip. Git authentication
+is independent of the GitHub CLI account. The lease protects the object ID,
+not a deletion and recreation at the same ID. Local checks do not lock out
+external Git configuration changes or override server rules.
+
 ### GitHub reviewer requests
 
 Run `tools/native_acceptance.py --suite hosted-reviewers --headless` against

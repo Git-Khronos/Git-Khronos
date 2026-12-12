@@ -183,6 +183,8 @@ pub struct HostedReview {
     /// Only stable, explicitly unmerged reviews offer a state transition.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state_action: Option<HostedPullStateAction>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cleanup_branch: Option<String>,
     pub head_oid: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub commit_revision: Option<HostedCommitRevision>,
@@ -571,13 +573,24 @@ pub fn load_hosted_review(
         ));
     }
     let repository = repository_for_remote(path, remote)?;
-    let result = load_review_from(
+    let mut result = load_review_from(
         &repository,
         pull_number,
         expected_head_oid,
         query,
         |endpoint| request(endpoint, cancellation),
     )?;
+    if let (Some(branch), Some(revision)) = (&result.cleanup_branch, &result.commit_revision)
+        && hosting_cleanup::available(path, remote, revision, branch, |endpoint| {
+            request(endpoint, cancellation)
+        })
+        .is_err()
+    {
+        if cancellation.is_cancelled() {
+            return Err(operation_cancelled());
+        }
+        result.cleanup_branch = None;
+    }
     if repository_for_remote(path, remote)? != repository {
         return Err(AppError::new(
             "hostingStale",
@@ -767,6 +780,7 @@ fn load_review_from(
     let revision = hosting_pr_commits::capture_revision(repository, pull_number, &pull);
     let mut result = HostedReview {
         state_action: None,
+        cleanup_branch: None,
         commit_revision: None,
         head_oid: head_oid.clone(),
         head_branch: text(head, "ref"),
@@ -861,6 +875,12 @@ fn load_review_from(
     }
     let final_revision = hosting_pr_commits::capture_revision(repository, pull_number, &latest);
     if revision.is_some() && revision == final_revision {
+        if let Some(rev) = &revision
+            && let Some(branch) = hosting_cleanup::source(&pull, rev)
+            && hosting_cleanup::source(&latest, rev) == Some(branch)
+        {
+            result.cleanup_branch = Some(branch.to_owned());
+        }
         result.commit_revision = revision;
         if pull_action(&pull) == pull_action(&latest) {
             result.state_action = pull_action(&pull);

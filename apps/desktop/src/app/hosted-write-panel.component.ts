@@ -7,6 +7,7 @@ import { HostedPullTemplatePickerComponent } from './hosted-pull-template-picker
 
 export type HostedWriteIntent = { number: number; headOid: string } & (
   { kind: 'createPull' | 'review' | 'merge' }
+  | { kind: 'cleanupBranch'; branch: string; revision: HostedCommitRevision }
   | { kind: 'pullState'; action: HostedPullStateAction; revision: HostedCommitRevision }
   | { kind: 'requestReviewers'; repository: string }
   | { kind: 'reply'; commentId: string; accountId: string }
@@ -27,7 +28,7 @@ export type HostedWriteIntent = { number: number; headOid: string } & (
         <button type="button" [disabled]="git.busy()" (click)="inspectProvider()">Inspect result on GitHub</button>
       }
       @if (receipt(); as result) {
-        <div role="status" data-write-receipt tabindex="-1"><h4>{{ result.reviewerOutcome ? 'Review requests checked on GitHub' : 'Provider confirmed the submission' }}</h4><p>{{ result.actor }} · {{ result.repository }} · #{{ result.number }}</p><code>{{ result.commitOid }}</code>
+        <div role="status" data-write-receipt tabindex="-1"><h4>{{ intent().kind === 'cleanupBranch' ? 'Remote branch deleted' : result.reviewerOutcome ? 'Review requests checked on GitHub' : 'Provider confirmed the submission' }}</h4><p>{{ result.actor }} · {{ result.repository }} · #{{ result.number }}</p><code>{{ result.commitOid }}</code>
           @if (result.reviewerOutcome; as outcome) {
             @if (outcome.requested.length) {
               <p>Now requested: @for (person of outcome.requested; track reviewerKey(person)) { <code>{{ reviewerLabel(person) }}</code> }</p>
@@ -89,6 +90,10 @@ export type HostedWriteIntent = { number: number; headOid: string } & (
           @if (previewTitle()) { <h4>{{ previewTitle() }}</h4> }
           @if (previewBody()) { <pre>{{ previewBody() }}</pre> }
           @if (intent().kind === 'createPull') { <p>The provider creates a request from the current remote branch. Any source movement reported in its reply is disclosed.</p> }
+          @if (preview.plan.request.kind === 'cleanupBranch') {
+            <p>Delete <code>refs/heads/{{ preview.plan.request.branch }}</code> on <code>{{ remote() }}</code> for merged PR #{{ preview.plan.request.revision.number }} only at the source commit above.</p>
+            <p>Git uses its own push credentials, which may differ from the GitHub account shown. Local branches stay intact.</p>
+          }
           @if (preview.plan.request.kind === 'pullState') {
             <p>{{ preview.plan.request.action === 'close' ? 'Open → Closed' : 'Closed → Open' }} · #{{ preview.plan.request.revision.number }}</p>
             <p>GitHub does not lock the head during the state change. This does not merge or delete branches.</p>
@@ -128,6 +133,8 @@ export type HostedWriteIntent = { number: number; headOid: string } & (
               }
             } @else if (intent().kind === 'reply') {
               <p>Reply to the selected review comment. Review the current comment and submitting account before sending.</p>
+            } @else if (intent().kind === 'cleanupBranch') {
+              <p>Check the merged pull request and its remote source branch. Preparing this review does not delete anything.</p>
             } @else if (intent().kind === 'pullState') {
               <p>Prepare to check the current account and pull request. No branch or commit will change.</p>
             } @else if (intent().kind === 'threadState') {
@@ -169,7 +176,7 @@ export type HostedWriteIntent = { number: number; headOid: string } & (
             @if (intent().kind === 'merge') { <label for="hosted-merge-method">Merge method<select id="hosted-merge-method" [value]="method()" (change)="method.set($any($event.target).value)"><option value="merge">Merge commit</option><option value="squash">Squash</option><option value="rebase">Rebase</option></select></label>
               @if (method() !== 'rebase') { <label for="hosted-write-title">Optional commit title<input id="hosted-write-title" [value]="title()" (input)="title.set($any($event.target).value)" /></label> }
             }
-            @if (intent().kind !== 'pullState' && intent().kind !== 'threadState' && intent().kind !== 'requestReviewers' && (intent().kind !== 'merge' || method() !== 'rebase')) {
+            @if (intent().kind !== 'cleanupBranch' && intent().kind !== 'pullState' && intent().kind !== 'threadState' && intent().kind !== 'requestReviewers' && (intent().kind !== 'merge' || method() !== 'rebase')) {
               @if (suggestion()) {
                 <p id="hosted-suggestion-help">Enter replacement code as plain text without surrounding Markdown fences. Indentation is preserved.</p>
               }
@@ -246,11 +253,12 @@ export class HostedWritePanelComponent implements OnDestroy {
   private destroyed = false;
   readonly remotes = computed(() => (this.git.repository()?.remotes ?? []).filter(remote => /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)/.test(remote.fetchUrl)));
   protected readonly context = computed(() => JSON.stringify([
-    this.intent().kind === 'pullState' || this.intent().kind === 'reply' || this.intent().kind === 'fileComment' || this.intent().kind === 'threadState' || this.intent().kind === 'requestReviewers' ? this.git.activeCheckoutScope() : this.git.activeRepositoryReadScope(),
+    this.intent().kind === 'cleanupBranch' || this.intent().kind === 'pullState' || this.intent().kind === 'reply' || this.intent().kind === 'fileComment' || this.intent().kind === 'threadState' || this.intent().kind === 'requestReviewers' ? this.git.activeCheckoutScope() : this.git.activeRepositoryReadScope(),
     this.remote(), this.remotes().map(remote => [remote.name, remote.fetchUrl]), this.intent(),
   ]));
   readonly heading = computed(() => {
     const intent = this.intent();
+    if (intent.kind === 'cleanupBranch') return `Delete remote branch ${intent.branch}`;
     if (intent.kind === 'pullState') return `${intent.action === 'close' ? 'Close' : 'Reopen'} pull request #${intent.number}`;
     if (intent.kind === 'requestReviewers') return `Request reviewers for pull request #${intent.number}`;
     if (intent.kind === 'reply') return `Reply to comment #${intent.commentId}`;
@@ -271,7 +279,7 @@ export class HostedWritePanelComponent implements OnDestroy {
   });
   readonly valid = computed(() => {
     const request = this.request();
-    if (request.kind === 'pullState') return request.revision.number > 0;
+    if (request.kind === 'cleanupBranch' || request.kind === 'pullState') return request.revision.number > 0;
     if (request.kind === 'requestReviewers') return !!request.expectedAccountId && !!request.selection.length && !this.reviewerRead();
     if (request.kind === 'threadState') return request.number > 0 && !!request.threadId && !!request.viewerId;
     if (Array.from(request.body).length > 65536 || ('title' in request && Array.from(request.title).length > 256)) return false;
@@ -284,7 +292,7 @@ export class HostedWritePanelComponent implements OnDestroy {
   readonly previewBody = computed(() => { const request = this.prepared()?.plan.request; return request && 'body' in request ? request.body : ''; });
   readonly submissionLabel = computed(() => {
     const request = this.prepared()?.plan.request ?? this.request();
-    if (request.kind === 'pullState') return this.heading();
+    if (request.kind === 'cleanupBranch' || request.kind === 'pullState') return this.heading();
     if (request.kind === 'createPull') return request.draft ? 'Create draft pull request' : 'Create pull request';
     if (request.kind === 'merge') return `${request.method === 'squash' ? 'Squash and merge' : request.method === 'rebase' ? 'Rebase and merge' : 'Merge pull request'} #${request.number}`;
     if (request.kind === 'reply') return `Send reply to comment #${request.commentId}`;
@@ -315,6 +323,7 @@ export class HostedWritePanelComponent implements OnDestroy {
       expectedAccountId: this.reviewerPage()?.accountId ?? '', expectedRepository: intent.repository,
       expectedRepositoryId: this.reviewerPage()?.repositoryId ?? '', selection: this.reviewerSelection(),
     };
+    if (intent.kind === 'cleanupBranch') return { kind: 'cleanupBranch', revision: intent.revision, branch: intent.branch };
     if (intent.kind === 'pullState') return { kind: 'pullState', revision: intent.revision, action: intent.action };
     if (intent.kind === 'review') return { kind: 'review', number: intent.number, expectedHeadOid: intent.headOid, event: this.event(), body: this.body() };
     if (intent.kind === 'reply') return { kind: 'reply', number: intent.number, expectedHeadOid: intent.headOid,
@@ -453,7 +462,7 @@ export class HostedWritePanelComponent implements OnDestroy {
       if (preview.plan.request.kind === 'requestReviewers' && !result.reviewerOutcome) {
         throw { kind: 'hostingWriteUncertain', message: 'GitHub reviewer results could not be reconciled.' };
       }
-      report(result.reviewerOutcome ? `Checked requested reviewers on GitHub: ${result.url}` : `GitHub submission confirmed: ${result.url}`);
+      report(preview.plan.request.kind === 'cleanupBranch' ? result.notice ?? 'Remote branch deleted' : result.reviewerOutcome ? `Checked requested reviewers on GitHub: ${result.url}` : `GitHub submission confirmed: ${result.url}`);
       if (!this.destroyed && this.context() === key) { this.receipt.set(result); this.prepared.set(null); this.previewRepository = null; this.previewContext = null; this.submitted.emit(); this.focus('[data-write-receipt]', key); }
     });
   }

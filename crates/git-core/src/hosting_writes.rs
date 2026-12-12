@@ -119,6 +119,10 @@ pub enum HostedWriteRequest {
         suggestion: bool,
         body: String,
     },
+    CleanupBranch {
+        revision: HostedCommitRevision,
+        branch: String,
+    },
     PullState {
         revision: HostedCommitRevision,
         action: hosting::HostedPullStateAction,
@@ -148,6 +152,9 @@ pub struct HostedWritePlan {
     #[serde(skip)]
     #[specta(skip)]
     pub line_patch_fingerprint: Option<String>,
+    #[serde(skip)]
+    #[specta(skip)]
+    pub cleanup_destination_state: Option<String>,
     pub request: HostedWriteRequest,
 }
 
@@ -178,7 +185,7 @@ fn refused(message: &str) -> AppError {
 fn stale() -> AppError {
     refused("The account, remote or commits changed. Prepare and review a fresh request.")
 }
-fn uncertain() -> AppError {
+pub(super) fn uncertain() -> AppError {
     AppError::new(
         "hostingWriteUncertain",
         "The provider write could not be confirmed. It may already have been applied.",
@@ -368,7 +375,8 @@ fn validate(path: &Path, request: &HostedWriteRequest) -> Result<(), AppError> {
             }
             validate_commit_oid(expected_head_oid)?;
         }
-        HostedWriteRequest::PullState { revision, .. } => {
+        HostedWriteRequest::CleanupBranch { revision, .. }
+        | HostedWriteRequest::PullState { revision, .. } => {
             if revision.number == 0
                 || !hosting_threads::valid_node_id(&revision.repository_node_id)
                 || !hosting_threads::valid_node_id(&revision.pull_node_id)
@@ -406,6 +414,9 @@ pub(crate) fn encode_segment(value: &str) -> String {
     encoded
 }
 pub(crate) trait Transport {
+    fn cancellation(&self) -> CancellationToken {
+        CancellationToken::default()
+    }
     fn get(&mut self, endpoint: &str) -> Result<Value, AppError>;
     fn query_graphql(&mut self, _payload: &Value) -> Result<Value, AppError> {
         Err(refused("GitHub conversation queries are unavailable."))
@@ -493,6 +504,9 @@ impl<'a> CliTransport<'a> {
     }
 }
 impl Transport for CliTransport<'_> {
+    fn cancellation(&self) -> CancellationToken {
+        self.cancellation.clone()
+    }
     fn get(&mut self, endpoint: &str) -> Result<Value, AppError> {
         hosting::request_command(self.command("GET", endpoint), self.cancellation)
     }
@@ -682,6 +696,7 @@ fn prepare_with(
     let mut thread_target = None;
     let mut line_excerpt = None;
     let mut line_patch_fingerprint = None;
+    let mut cleanup_destination_state = None;
     let (source_repository, head_oid, base_oid, base_branch) = match &request {
         HostedWriteRequest::CreatePull {
             head_remote,
@@ -702,6 +717,28 @@ fn prepare_with(
             }
             let base = branch_oid(transport, &repository, base_branch)?;
             (Some(source), head, base, base_branch.clone())
+        }
+        HostedWriteRequest::CleanupBranch { revision, branch } => {
+            if repository != revision.repository {
+                return Err(stale());
+            }
+            let pull = transport.get(&format!("repos/{repository}/pulls/{}", revision.number))?;
+            if hosting_cleanup::source(&pull, revision) != Some(branch.as_str()) {
+                return Err(stale());
+            }
+            cleanup_destination_state = Some(hosting_cleanup::available(
+                path,
+                remote,
+                revision,
+                branch,
+                |endpoint| transport.get(endpoint),
+            )?);
+            (
+                None,
+                revision.head_oid.clone(),
+                revision.base_oid.clone(),
+                text(&pull["base"], "ref"),
+            )
         }
         HostedWriteRequest::PullState { revision, action } => {
             if repository != revision.repository {
@@ -955,6 +992,7 @@ fn prepare_with(
         thread_target,
         line_excerpt,
         line_patch_fingerprint,
+        cleanup_destination_state,
         request,
     };
     verify_local_bindings(path, remote, &plan)?;
@@ -1022,6 +1060,32 @@ fn execute_with(
     }
     if current != *plan {
         return Err(stale());
+    }
+    if let HostedWriteRequest::CleanupBranch { revision, branch } = &plan.request {
+        hosting_cleanup::remove(
+            path,
+            remote,
+            plan.cleanup_destination_state
+                .as_deref()
+                .ok_or_else(stale)?,
+            branch,
+            &plan.head_oid,
+            &transport.cancellation(),
+        )?;
+        return Ok(HostedWriteReceipt {
+            repository: plan.repository.clone(),
+            number: revision.number,
+            url: format!(
+                "https://github.com/{}/pull/{}",
+                plan.repository, revision.number
+            ),
+            actor: plan.actor.clone(),
+            commit_oid: plan.head_oid.clone(),
+            notice: Some(format!(
+                "Git confirmed deletion of refs/heads/{branch} on {remote}. Local branches were not deleted."
+            )),
+            reviewer_outcome: None,
+        });
     }
     if let HostedWriteRequest::RequestReviewers {
         number,
@@ -1091,7 +1155,9 @@ fn execute_with(
         });
     }
     let (method, endpoint, payload, number) = match &plan.request {
-        HostedWriteRequest::RequestReviewers { .. } | HostedWriteRequest::PullState { .. } => {
+        HostedWriteRequest::CleanupBranch { .. }
+        | HostedWriteRequest::RequestReviewers { .. }
+        | HostedWriteRequest::PullState { .. } => {
             unreachable!("reconciled above")
         }
         HostedWriteRequest::CreatePull {
@@ -1207,7 +1273,9 @@ fn execute_with(
     let mut notice = None;
     let mut anchor = String::new();
     let (actor, actor_id, commit_oid) = match &plan.request {
-        HostedWriteRequest::RequestReviewers { .. } | HostedWriteRequest::PullState { .. } => {
+        HostedWriteRequest::CleanupBranch { .. }
+        | HostedWriteRequest::RequestReviewers { .. }
+        | HostedWriteRequest::PullState { .. } => {
             unreachable!("reconciled above")
         }
         HostedWriteRequest::CreatePull {
@@ -1552,6 +1620,88 @@ mod tests {
             }
             Ok(self.response.clone())
         }
+    }
+    #[test]
+    fn merged_source_cleanup_keeps_moved_and_local_refs() {
+        let f = Fixture::new();
+        f.git(&["init", "--bare", "--template=", "-q", "destination.git"]);
+        f.git(&["remote", "add", "owned", "./destination.git"]);
+        f.git(&["push", "owned", "main", BRANCH]);
+        let original = f.git(&["rev-parse", "HEAD"]);
+        let state = review_push_destination(&f.0, "owned").unwrap().state;
+        let delete = |oid: &str| {
+            hosting_cleanup::remove(
+                &f.0,
+                "owned",
+                &state,
+                BRANCH,
+                oid,
+                &CancellationToken::default(),
+            )
+        };
+        f.git(&["commit", "--allow-empty", "-qm", "Moved source"]);
+        f.git(&["push", "owned", &format!("HEAD:refs/heads/{BRANCH}")]);
+        let moved = f.git(&["rev-parse", "HEAD"]);
+        let before = f.state();
+        let refs = || f.git(&["ls-remote", "--heads", "owned"]);
+        let advertised = refs();
+        assert!(delete(&original).is_err());
+        assert_eq!(advertised, refs());
+        assert_eq!(before, f.state());
+        delete(&moved).unwrap();
+        assert_eq!(refs(), format!("{original}\trefs/heads/main"));
+        assert_eq!(f.git(&["rev-parse", BRANCH]), original);
+        assert_eq!(f.git(&["rev-parse", "HEAD"]), moved);
+        assert_eq!(f.state().1, before.1);
+        assert_eq!(f.state().2, before.2);
+    }
+
+    #[test]
+    fn merged_source_cleanup_requires_exact_unprotected_same_repository_tip() {
+        let f = Fixture::new();
+        let mut provider = f.transport();
+        let mut pull = provider.get("repos/team/upstream/pulls/7").unwrap();
+        pull["merged"] = json!(true);
+        pull["state"] = json!("closed");
+        pull["head"]["ref"] = json!(BRANCH);
+        pull["head"]["repo"] =
+            json!({"node_id":"R_owned","full_name":"team/upstream","default_branch":"main"});
+        let revision = hosting_pr_commits::capture_revision("team/upstream", 7, &pull).unwrap();
+        assert_eq!(hosting_cleanup::source(&pull, &revision), Some(BRANCH));
+        for (pointer, value) in [
+            ("/merged", json!(false)),
+            ("/state", json!("open")),
+            ("/head/repo/node_id", json!("R_fork")),
+            ("/head/repo/full_name", json!("other/upstream")),
+            ("/head/repo/default_branch", json!(BRANCH)),
+            ("/base/ref", json!(BRANCH)),
+            ("/head/sha", json!("c".repeat(40))),
+        ] {
+            let mut changed = pull.clone();
+            *changed.pointer_mut(pointer).unwrap() = value;
+            assert!(hosting_cleanup::source(&changed, &revision).is_none());
+        }
+        let check = |protected: bool, oid: &str| {
+            hosting_cleanup::available(&f.0, "origin", &revision, BRANCH, |endpoint| {
+                assert_eq!(
+                    endpoint,
+                    "repos/team/upstream/branches/feature%2Fslash%2Bpercent%25"
+                );
+                Ok(json!({"name":BRANCH,"protected":protected,"commit":{"sha":oid}}))
+            })
+        };
+        assert!(check(false, &provider.head).is_ok());
+        assert!(check(true, &provider.head).is_err());
+        assert!(check(false, &provider.base).is_err());
+        f.git(&[
+            "remote",
+            "set-url",
+            "--push",
+            "origin",
+            "https://github.com/other/upstream.git",
+        ]);
+        assert!(check(false, &provider.head).is_err());
+        assert!(provider.writes.is_empty());
     }
     #[test]
     fn reviewed_pull_state_checks_identity_and_reconciles_without_replaying() {

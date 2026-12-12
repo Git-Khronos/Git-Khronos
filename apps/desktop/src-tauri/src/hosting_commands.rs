@@ -149,15 +149,23 @@ pub async fn execute_hosted_write(
         let mut plans = state.hosted_write_plans.lock().map_err(state_error)?;
         take_plan(&mut plans, &repo_id, &token)?
     };
-    with_repository_background_read(repo_id, app, move |path| {
+    let mutates_refs = matches!(
+        cached.plan.request,
+        HostedWriteRequest::CleanupBranch { .. }
+    );
+    let execute = move |path: &std::path::Path| {
         git_khronos_git_core::execute_hosted_write(
             path,
             &cached.remote,
             &cached.plan,
             &cancellation,
         )
-    })
-    .await
+    };
+    if mutates_refs {
+        with_repository_background(repo_id, app, execute).await
+    } else {
+        with_repository_background_read(repo_id, app, execute).await
+    }
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -310,6 +318,7 @@ mod tests {
                 thread_target: None,
                 line_excerpt: None,
                 line_patch_fingerprint: None,
+                cleanup_destination_state: None,
                 request: HostedWriteRequest::Review {
                     number: 1,
                     expected_head_oid: "a".repeat(40),

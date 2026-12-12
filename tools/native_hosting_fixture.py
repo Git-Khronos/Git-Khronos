@@ -96,6 +96,8 @@ def response(endpoint, config, state=None):
         branch = unquote(parsed.path[len(source_prefix + "/branches/"):])
         if branch != config.get("headBranch", "feature"):
             raise ValueError("Unowned source branch")
+        if config.get("allowCleanup"):
+            return {"name": branch, "protected": False, "commit": {"sha": config["oid"]}}
         return {"name": branch, "commit": {"sha": config["oid"]}}
     if not parsed.path.startswith(prefix + "/"):
         raise ValueError("Unowned repository request")
@@ -133,7 +135,10 @@ def response(endpoint, config, state=None):
         record = pull_record(config, 1)
         if config.get("allowPullState"):
             record["state"] = (state or {}).get("pullState", "open")
-        if config.get("allowPullCommitLists") or config.get("allowPullState"):
+        if config.get("allowCleanup"):
+            record.update(state="closed", merged=True)
+            record["head"]["repo"].update(node_id="R_owned", default_branch="main")
+        if config.get("allowPullCommitLists") or config.get("allowPullState") or config.get("allowCleanup"):
             record["node_id"] = "PR_owned"
             record["base"]["repo"]["node_id"] = "R_owned"
         return record

@@ -110,7 +110,7 @@ pub fn review_push_destination(
     read_push_destination(path, remote).map(|(review, _)| review)
 }
 
-fn read_push_destination(
+pub(super) fn read_push_destination(
     path: &Path,
     remote: &str,
 ) -> Result<(PushDestinationReview, Vec<String>), AppError> {

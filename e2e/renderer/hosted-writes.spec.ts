@@ -47,7 +47,7 @@ test.beforeEach(async ({ page }) => {
       { name: 'fork', fetchUrl: 'git@github.com:person/fork.git', pushUrl: 'git@github.com:person/fork.git' },
     ] })));
     const fixture = { calls: [] as any[], plans: {} as Record<string, any>, actor: 'owned-author', head: 'a'.repeat(40),
-      pullAction: null as string | null, next: 1, applied: 0, uncertain: false, holdPrepare: false, holdSubmit: false, cancelAck: true,
+      cleanupBranch: null as string | null, pullAction: null as string | null, next: 1, applied: 0, uncertain: false, holdPrepare: false, holdSubmit: false, cancelAck: true,
       finishPrepare: null as (() => void) | null, finishSubmit: null as (() => void) | null,
       holdTemplate: false, finishTemplate: null as (() => void) | null, submittedBody: null as string | null };
     const conversation = { id: 'PRRT_owned', path: 'file.ts', line: 7, resolved: false,
@@ -58,7 +58,7 @@ test.beforeEach(async ({ page }) => {
       if (command === 'load_hosting_page') return { repository: 'team/repo', page: 1, nextPage: null, mayHaveMore: false,
         entries: [{ number: '12', title: 'Owned request', state: 'open', author: 'another-author', url: 'https://github.com/team/repo/pull/12', branch: 'feature', commitOid: fixture.head, body: 'Original change' }] };
       if (command === 'load_hosted_review') return { headOid: fixture.head, headBranch: 'feature', baseBranch: 'main',
-        stateAction: fixture.pullAction, commitRevision: fixture.pullAction ? { repository: 'team/repo', number: 12, repositoryNodeId: 'R_owned', pullNodeId: 'PR_owned', baseOid: 'b'.repeat(40), headOid: fixture.head } : undefined,
+        cleanupBranch: fixture.cleanupBranch, stateAction: fixture.pullAction, commitRevision: fixture.pullAction || fixture.cleanupBranch ? { repository: 'team/repo', number: 12, repositoryNodeId: 'R_owned', pullNodeId: 'PR_owned', baseOid: 'b'.repeat(40), headOid: fixture.head } : undefined,
         query: args.query,
         sections: { files: true, reviews: true, checks: true, statuses: true }, warnings: [], reviews: [], currentReviews: [], checks: [],
         files: args.query.filesPage === 1 ? [
@@ -665,6 +665,25 @@ for (const action of ['close', 'reopen'] as const) {
     await expect(form.locator('[data-write-receipt]')).toHaveCount(0);
   });
 }
+
+test('merged source branch deletion requires a separate review and explicit confirmation', async ({ page }) => {
+  await page.evaluate(() => (window as any).__writes.cleanupBranch = 'topic/owned');
+  const dialog = await inspect(page);
+  await dialog.getByRole('button', { name: 'Review source branch deletion…' }).click();
+  const form = dialog.getByRole('region', { name: 'Hosted submission' });
+  await expect(form.locator('textarea')).toHaveCount(0);
+  await form.getByRole('button', { name: 'Prepare submission preview' }).click();
+  const preview = form.locator('[data-write-preview]');
+  await expect(preview).toContainText('refs/heads/topic/owned');
+  await expect(preview).toContainText('team/repo');
+  await expect(preview).toContainText('Git uses its own push credentials');
+  const request = await page.evaluate(() => Object.values((window as any).__writes.plans as Record<string, any>)[0].plan.request);
+  expect(request).toMatchObject({ kind: 'cleanupBranch', branch: 'topic/owned', revision: { number: 12, repositoryNodeId: 'R_owned', pullNodeId: 'PR_owned' } });
+  expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(0);
+  await form.getByRole('button', { name: 'Delete remote branch topic/owned', exact: true }).click();
+  await expect(form.locator('[data-write-receipt]')).toContainText('Remote branch deleted');
+  expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(1);
+});
 
 test('pull state review retires on a new inspection', async ({ page }) => {
   await page.evaluate(() => (window as any).__writes.pullAction = 'close');

@@ -1159,7 +1159,7 @@ GitHub close and reopen use separate one-shot reviews. See [offline packaged cov
 
 **Offer separately reviewed source branch cleanup after a merged PR** · Enhancement · P3 · score 17 (impact 3, frequency 2, evidence 3, unblock 1; effort 2/3)
 
-Closing or merging a PR must not implicitly delete a local or remote source branch.
+Closing or merging never deletes a branch. [Separate source cleanup](linux-acceptance.md#merged-source-branch-cleanup) targets only the reviewed remote ref at the inspected tip.
 
 **Acceptance:** Verify merge state and exact reviewed ref/repository before offering cleanup; refuse moved refs and unrelated forks and never delete as a merge side effect.
 
