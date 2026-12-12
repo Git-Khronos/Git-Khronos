@@ -71,6 +71,67 @@ On the separate additions control, first/next medians were 79.5/68.5 ms
 before and 81.5/73 ms after; no improvement was measured there. No paint
 or tail-latency claim follows from these samples.
 
+### First trusted input in a large committed diff
+
+This separate probe uses a commit that replaces 3,000 source lines in each of
+two files. It checks the configured layout and the exact source, not a loaded
+spinner, generic diff element, or synthetic scroll offset. Each command launches
+a fresh extracted package on private Xvfb and opens a new commit-file diff.
+No app installation, renderer settings override, or pre-scroll is needed.
+
+```sh
+python3 tools/native_acceptance.py --suite commit-diff-first-input --headless \
+  --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256" \
+  --commit-diff-layout hunk --commit-diff-action keyboard \
+  --output target/local-review/commit-diff-first-input
+```
+
+Rotate `hunk`, `inline`, and `split` with `keyboard` and `pointer` across
+fresh launches. For keyboard, WebDriver delivers trusted Page Down with focus
+on the diff scroller; the probe requires at least three quarters of a viewport
+of displacement and hit-tests a different exact source line. For pointer, an
+XTEST click must hit Next changed file, load the exact second path, and reach a
+frame callback with its first source line hit-testable. No Page Down precedes
+the pointer sample and no file switch precedes the keyboard sample.
+
+Record click-to-exact-source DOM and its frame callback, source readiness to
+input, event delivery, input to first scroll or destination DOM, and input to
+the verified result's frame callback separately. The ready-to-input interval
+includes driver preparation; it is not app latency. The input actions have
+different completion conditions, so the two totals are not interchangeable.
+Frame callbacks and hit testing do **not** measure compositor paint.
+
+#### Packaged six-cell baseline
+
+Ten serial, rotating launches per layout/action (60 total) used the same
+archive from clean source `dc7d423f945d322342c62ad1d531449cb74e0a7b`,
+SHA-256 `58a1ceb4c2928aaa2f0e95afe07244c112d6a1416b52e09d36c5b924a36b6de8`.
+This was WebKitGTK 2.52.6 on WSL2 with **private Xvfb**, a 1,632 × 918 CSS
+viewport, and no graphics override. Times are milliseconds; the last column
+also shows the observed range, not a p95.
+
+| Layout / input | Open → source DOM | Open → frame callback | Event delivery | Dispatch → scroll or destination DOM | Dispatch → verified result frame callback |
+|---|---:|---:|---:|---:|---:|
+| Hunk / Page Down | 70.5 | 92 | 0 | 17 | 151.5 (143–158) |
+| Inline / Page Down | 71 | 86 | 0 | 17 | 153.5 (146–159) |
+| Split / Page Down | 77 | 106.5 | 0 | 18 | 151.5 (146–160) |
+| Hunk / Next file | 72 | 73 | 6 | 62 | 64 (57–75) |
+| Inline / Next file | 71 | 75 | 5 | 65 | 66.5 (56–75) |
+| Split / Next file | 76 | 78.5 | 5 | 65.5 | 67.5 (58–80) |
+
+For this fixture, the keyboard result spends more time reaching the required
+scroll displacement and result frame than delivering the input or starting
+the scroll. This interval includes scrolling behavior; it is not evidence
+that the WebKit main thread was blocked. For pointer, the verified callback
+followed destination DOM closely. Neither action reproduced the earlier
+seconds-long first-input delay from a **working-tree** diff. No second archive
+was tested, no production optimization follows, and this result establishes
+neither WSLg startup behavior nor a speedup over the older fixture.
+
+Raw reports, order, summary, harness patch and host metadata:
+`target/local-review/commit-first-input-23-PTOSYi/`. The archive and original
+build log are in `target/local-review/stash-hunk-batch-22-DInYpM/`.
+
 ## Renderer workspace creation: startup recovery trial
 
 To check the bootstrap recovery change independently of Git or native window

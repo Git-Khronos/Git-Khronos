@@ -327,6 +327,8 @@ The selected-hunk workflow accepts one unstaged hunk; several independent hunks 
 
 **Evidence:** [git-feature-parity.md · G18](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L269) · **Dependencies:** None.
 
+**Local verification:** [Packaged multi-file hunk stash](linux-acceptance.md#reviewed-multi-file-hunk-stash), implementation `7678df41` and `dc7d423f`, qualification `fb9ef2cd`.
+
 ### GK-B021
 
 **Attribute first usable input in very large commit diffs** · Investigation · P2 · score 24 (impact 4, frequency 4, evidence 2, unblock 2; effort 2/3)
@@ -336,6 +338,8 @@ Earlier diff trials separate row construction from first input; reducing element
 **Acceptance:** Measure render markers and first trusted keyboard/pointer result for large Hunk, Inline and Split views; compare an isolated change only if actual usability improves.
 
 **Evidence:** [performance-benchmarks.md](performance-benchmarks.md#commit-preview) · **Dependencies:** None.
+
+**Local verification:** [Packaged six-cell baseline](performance-benchmarks.md#packaged-six-cell-baseline): 60 trusted-input samples. No production change or comparison claim.
 
 ### GK-B022
 

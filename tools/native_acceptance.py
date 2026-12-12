@@ -1913,7 +1913,7 @@ def main():
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
         "workspace-locate-nearby", "workspace-reopen", "feature-rebase", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-hunk", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "sparse-checkout",
         "stash-review", "stash-selection", "stash-hunk-batch", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "windowed-diff-keyboard", "large-diff-performance",
-        "commit-preview-performance", "wrapped-diff-performance", "cold-start-performance",
+        "commit-preview-performance", "commit-diff-first-input", "wrapped-diff-performance", "cold-start-performance",
         "watcher-checkout", "watcher-reftable", "watcher-worktree-reopen", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "first-status", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
         "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-clone", "hosted-fork-ui", "hosted-fork-remote", "hosted-inline-comments", "ci-runs", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history",
@@ -1975,10 +1975,18 @@ def main():
                         help="Wait for two frame callbacks after opening Changed Files before the diff click")
     parser.add_argument("--commit-preview-additions", action="store_true",
                         help="Measure 600 added lines per file instead of 400 replacement pairs")
+    parser.add_argument("--commit-diff-layout", choices=("hunk", "inline", "split"))
+    parser.add_argument("--commit-diff-action", choices=("keyboard", "pointer"))
     args = parser.parse_args()
+    if args.suite == "commit-diff-first-input" and not args.describe_runner and not (
+        args.headless and args.commit_diff_layout and args.commit_diff_action
+    ):
+        parser.error("commit-diff-first-input requires --headless, --commit-diff-layout and --commit-diff-action")
+    if (args.commit_diff_layout or args.commit_diff_action) and args.suite != "commit-diff-first-input":
+        parser.error("--commit-diff-layout and --commit-diff-action require commit-diff-first-input")
     if getattr(args, "commit_preview_additions", False) and args.suite != "commit-preview-performance":
         parser.error("--commit-preview-additions requires commit-preview-performance")
-    if args.suite in ("commit-preview-performance", "wrapped-diff-performance", "cold-start-performance") and not args.describe_runner and not (
+    if args.suite in ("commit-preview-performance", "commit-diff-first-input", "wrapped-diff-performance", "cold-start-performance") and not args.describe_runner and not (
         args.package and getattr(args, "expect_package_sha256", None)
     ):
         parser.error(f"{args.suite} requires a pinned package")
@@ -2305,7 +2313,7 @@ def main():
                 application_env["GIT_KHRONOS_TRACE_STARTUP_STATUS"] = "1"
                 report["startupGitTrace"] = trace_name
             if args.suite in ("performance", "large-repo-performance", "large-diff-performance",
-                              "commit-preview-performance", "wrapped-diff-performance", "cold-start-performance"):
+                              "commit-preview-performance", "commit-diff-first-input", "wrapped-diff-performance", "cold-start-performance"):
                 report["performanceContext"] = {
                     "display": "private-xvfb" if args.headless else "existing-session",
                     "earlyStatusExperimentRequested": early_status_experiment,
@@ -2317,7 +2325,7 @@ def main():
                     "scrollOffsetsPx": PERFORMANCE_SCROLL_OFFSETS,
                 }
                 report["performanceContext"].update(performance_render_overrides(application_env))
-                if args.suite in ("commit-preview-performance", "wrapped-diff-performance", "cold-start-performance"):
+                if args.suite in ("commit-preview-performance", "commit-diff-first-input", "wrapped-diff-performance", "cold-start-performance"):
                     del report["performanceContext"]["fixtureOrder"], report["performanceContext"]["scrollOffsetsPx"]
                     report["performanceContext"]["probeVersion"] = 1
                     report["performanceContext"]["installed"] = report["installedExecutable"]
@@ -2763,6 +2771,10 @@ def main():
             elif args.suite == "commit-preview-performance":
                 from native_commit_preview_performance import commit_preview_performance
                 repository, repo_id = commit_preview_performance(driver, fixtures, report, additions=args.commit_preview_additions)
+            elif args.suite == "commit-diff-first-input":
+                from native_commit_diff_first_input import commit_first_input
+                repository, repo_id = commit_first_input(driver, fixtures, report,
+                                                         layout=args.commit_diff_layout, action=args.commit_diff_action)
             elif args.suite == "wrapped-diff-performance":
                 from native_wrapped_diff_performance import wrapped_diff_performance
                 repository, repo_id = wrapped_diff_performance(driver, fixtures, report)
