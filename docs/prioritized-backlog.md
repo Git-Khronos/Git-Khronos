@@ -437,6 +437,8 @@ Warm file rows are already quick in private Xvfb; controlled loose/mixed fixture
 
 **Diagnostic checkpoint:** [Warm Changes recaps with committed source text](performance-benchmarks.md#warm-changes-recaps-with-committed-source-text). Both content updates passed the unchanged-status check. [Phase tracing](performance-benchmarks.md#splitting-the-post-git-interval) put the wait after WebKitGTK response submission. Four repeated recaps also coincided with a status read already in flight; test that overlap before optimizing it.
 
+**Rejected candidate:** [Bounded wait for a pending status reply](performance-benchmarks.md#bounded-wait-for-a-pending-status-reply-not-retained). It eliminated repeat requests in a forced short overlap but delayed dispatch and completion in the forced long overlap, with no demonstrated gain on ordinary returns.
+
 ### GK-B030
 
 **Verify merge preview matches Git for rename and conflict cases** · Qualification · P2 · score 24 (impact 4, frequency 4, evidence 2, unblock 2; effort 2/3)
@@ -459,7 +461,7 @@ The app does not offer mixed staged and unstaged hunk selection; overlapping hun
 
 **Evidence:** [git-feature-parity.md · G18](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L269) · **Dependencies:** [GK-B020](#gk-b020).
 
-**Git oracle only:** `target/local-review/mixed-stash-33-S6nWec/` demonstrates the standard two-parent stash shape for independent staged and unstaged hunks in the same file. Each parent-to-tree patch could be restored into its own scope without touching unrelated edits, and a clean peer accepted `git stash apply --index`. The overlapping working hunk failed without its staged preimage. This does not qualify app selection or cleanup; those still need native overlap and stale-review protection.
+**Prototype evidence only:** `target/local-review/mixed-stash-33-S6nWec/` demonstrates the standard two-parent stash shape for independent staged and unstaged hunks in the same file. Each parent-to-tree patch could be restored into its own scope without touching unrelated edits, and a clean peer accepted `git stash apply --index`. The overlapping working hunk failed without its staged preimage. A separate Rust projection prototype passed four checks, including real Git diffs with shifted offsets and exact overlap/stale refusal. This does not qualify app selection, publication or cleanup; those still need native review and guarded mutation wiring.
 
 ### GK-B032
 

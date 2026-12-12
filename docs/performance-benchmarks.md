@@ -2560,6 +2560,41 @@ Archive, source patch, submission probe and interleave:
 `target/local-review/recap-submit-31-ldqO6p/`. No production optimization,
 compositor-paint claim, or WSLg rollout evidence.
 
+##### Bounded wait for a pending status reply (not retained)
+
+One diagnostic archive (`13d0d3c56eb7560cd0f57474bc31eed0d2a539780361bba18813038674a18717`,
+source `537d0a9d` plus the retained patch) compared opening Changes
+normally with waiting briefly when a status RPC for the same checkout
+was already pending. The intended budget was 16 ms from the explicit
+open; this did not change startup, Git's read, or request retirement.
+Both arms used the same extracted package in private Xvfb.
+
+| Natural returns (40 per cell) | Control median / p95 | Wait median / p95 |
+| --- | ---: | ---: |
+| 8 edits, both exact recap callbacks | 65 / 73 ms | 64 / 72 ms |
+| 128 edits, both exact recap callbacks | 77 / 86 ms | 76.5 / 89 ms |
+
+Neither arm duplicated a recap in this natural cohort, so it did not
+reproduce the proposed benefit. A separate 128-edit controlled cohort
+held an actual status response in the test WebView before clicking.
+The short hold eliminated duplicate recap commands (40 → 20 calls for
+20 returns per arm; median to both post-status labels 118 → 112.5 ms).
+The longer hold did not save any commands (40 → 40); the same median
+worsened from 125.5 to 145.5 ms. On the longer hold, median first
+recap dispatch moved from 6 to 70.5 ms after input. The renderer timer
+did not bound wall-clock delay to the requested 16 ms; the nominal 9 ms
+hold also released much later in this WebView. These held-response cases
+are causal controls, not user-tail estimates.
+
+Exact totals, including separate staged and disk edits under unchanged
+porcelain, passed. All 24 focused Chromium recap tests passed. The
+candidate was not retained: it saved work only in the forced short
+overlap, and delayed useful work on the slow overlap. Do not retry
+another renderer-timer wait without a measurable difference in behavior.
+No optimization or WSLg gate result. Archive, patch, decision rule,
+receipt, pilot and interleaved reports:
+`target/local-review/recap-admission-31-SUnTZX/`.
+
 #### Trusted warm interactions on private Xvfb
 
 The element-click path on the zoomed WebView previously failed to
