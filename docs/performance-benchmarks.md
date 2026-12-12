@@ -2526,6 +2526,40 @@ was made. Package, observer, checksum, analysis and both sides of the
 comparison are retained under `target/local-review/recap-fetch-31-6gdCga/`
 and the phase directory above.
 
+The next same-archive interleave observed when the owned application
+returned from WebKitGTK's URI response submission call. The private
+diagnostic records only command-specific timestamps and PID, not request
+or response data. The controls used the same archive and renderer probe
+without the submission probe. Each profile had 20 warm returns per arm:
+
+| Median over unambiguous returns | 8 edits (18/20) | 128 edits (19/20) |
+| --- | ---: | ---: |
+| Native command ready → response submission | 0.17 ms | 0.16 ms |
+| Response submission call | 0.014 ms | 0.012 ms |
+| Submission return → first JavaScript fetch reaction | 20.6 ms (3.7–38.0) | 26.2 ms (23.8–36.4) |
+| Fetch reaction → recap continuation | 0 ms | 0 ms |
+
+This rules out a comparable wait in Git postprocessing, native response
+preparation, or recap rendering in this cohort. The remaining interval
+includes WebKit message delivery and JavaScript scheduling, which this
+probe still cannot separate. Reported ranges exclude ambiguous joins, not
+slow single-request samples. All visits, including the ambiguous ones,
+passed the exact-total checks.
+
+Four of the 80 measured visits across both arms issued two recap
+requests (85–116 ms to both exact labels). In each of the four an
+ordinary status read started 21–33 ms before the click. The first recap
+continuation did not produce the observed exact labels; a second read
+did. This timing is consistent with the normal status refresh retiring
+the first request, but does not prove that the two reads can be combined
+safely. Next reproduce the overlap with a held status reply and only
+test coalescing that still recounts after unchanged-porcelain content
+edits. Don't trade the extra read for a long wait behind status.
+
+Archive, source patch, submission probe and interleave:
+`target/local-review/recap-submit-31-ldqO6p/`. No production optimization,
+compositor-paint claim, or WSLg rollout evidence.
+
 #### Trusted warm interactions on private Xvfb
 
 The element-click path on the zoomed WebView previously failed to

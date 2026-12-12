@@ -435,7 +435,7 @@ Warm file rows are already quick in private Xvfb; controlled loose/mixed fixture
 
 **Evidence:** [performance-benchmarks.md](performance-benchmarks.md#pairing-warm-file-returns-with-native-git) · **Dependencies:** None.
 
-**Diagnostic checkpoint:** [Warm Changes recaps with committed source text](performance-benchmarks.md#warm-changes-recaps-with-committed-source-text). Both content updates passed the unchanged-status check. [Phase tracing](performance-benchmarks.md#splitting-the-post-git-interval) placed most of the post-Git interval between native command readiness and renderer continuation; the mechanism within that interval remains unverified.
+**Diagnostic checkpoint:** [Warm Changes recaps with committed source text](performance-benchmarks.md#warm-changes-recaps-with-committed-source-text). Both content updates passed the unchanged-status check. [Phase tracing](performance-benchmarks.md#splitting-the-post-git-interval) put the wait after WebKitGTK response submission. Four repeated recaps also coincided with a status read already in flight; test that overlap before optimizing it.
 
 ### GK-B030
 
