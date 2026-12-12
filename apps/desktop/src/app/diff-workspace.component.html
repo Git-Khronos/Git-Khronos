@@ -139,10 +139,10 @@
                   <div #diffRow [attr.data-diff-row]="windowed() ? startRow() + slot : null" class="split-marker {{ row.kind }}" [class.active-hunk]="row.hunkIndex === view.activeDiffHunk()" [attr.data-diff-hunk]="row.hunkIndex">{{ row.label }}</div>
                 } @else {
                   <div #diffRow [attr.data-diff-row]="windowed() ? startRow() + slot : null" class="split-row">
-                    <div class="split-side" data-side="Before" [attr.data-diff-old-line]="row.left && row.left.hunkIndex !== null ? row.left.oldLine : null" [class.deletion]="row.left?.kind === 'deletion'" [class.empty]="!row.left">
+                    <div class="split-side" data-side="Before" [attr.data-diff-old-line]="row.left && row.left.hunkIndex !== null ? row.left.oldLine : null" [class.deletion]="row.left?.kind === 'deletion'" [class.empty]="!row.left" [class.line-selected]="row.left?.kind === 'deletion' && view.isDiffLineSelected(row.left)">
                       <span>{{ row.left?.oldLine }}</span>@if (row.left | diffTokens:diff.path; as tokens) {<code>@for (token of tokens; track $index) {<span class="syntax-{{ token.kind }}" [class.word-change]="token.changed">{{ token.text }}</span>}</code>} @else {<code [textContent]="row.left?.text ?? ''"></code>}
                     </div>
-                    <div class="split-side" data-side="After" [attr.data-diff-new-line]="row.right && row.right.hunkIndex !== null ? row.right.newLine : null" [class.addition]="row.right?.kind === 'addition'" [class.empty]="!row.right">
+                    <div class="split-side" data-side="After" [attr.data-diff-new-line]="row.right && row.right.hunkIndex !== null ? row.right.newLine : null" [class.addition]="row.right?.kind === 'addition'" [class.empty]="!row.right" [class.line-selected]="row.right?.kind === 'addition' && view.isDiffLineSelected(row.right)">
                       <span>{{ row.right?.newLine }}</span>@if (row.right | diffTokens:diff.path; as tokens) {<code>@for (token of tokens; track $index) {<span class="syntax-{{ token.kind }}" [class.word-change]="token.changed">{{ token.text }}</span>}</code>} @else {<code [textContent]="row.right?.text ?? ''"></code>}
                     </div>
                   </div>

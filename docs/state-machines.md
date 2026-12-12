@@ -855,6 +855,10 @@ When scrolling evicts the focused row, the viewer restores focus to its
 scroller after that render and reapplies the intended offset. A different
 control that already took focus keeps it.
 Selection and native patch/change indices do not depend on DOM lifetime.
+Wrapping, displayed tab width, and changes between inline, hunk and split
+layouts do not resample the selected patch. Split view marks both selected
+sides using the same hunk and change indices as inline, not screen row
+positions. Native still checks the exact patch at dispatch.
 Full view presents the same patch as one selectable text document for Find
 and range selection; Copy patch always uses the original patch text. Before the
 viewer loads, the fallback can

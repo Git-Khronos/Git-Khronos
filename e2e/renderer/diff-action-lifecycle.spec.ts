@@ -67,6 +67,40 @@ async function prepare(page: Page, untrackedPath?: string, trackedPath = 'file.t
   }, { untrackedPath, trackedPath });
 }
 
+test('split review shows and stages only the selected lines after wrap and tab-width changes', async ({ page }) => {
+  await prepare(page);
+  const expected = await page.evaluate(async () => {
+    const state = (window as any).__diffAction;
+    state.patch = 'diff --git a/file.txt b/file.txt\n--- a/file.txt\n+++ b/file.txt\n'
+      + '@@ -1,5 +1,5 @@\n-old first\n+new first\n keep\n-old neighbor\n+new neighbor\n keep\n-\tlast\n+  last\n';
+    await state.app.inspectWorkingTreeFile('file.txt', false);
+    state.app.selectedDiffLineGroups.set([]);
+    return { repoId: state.repository.id, path: 'file.txt', staged: false, hunkIndex: 0,
+      lineIndices: [0, 1, 4, 5], action: 'stage', expectedPatch: state.patch };
+  });
+  await page.locator('[data-diff-mode="inline"]').click();
+  await page.getByRole('button', { name: 'Select added line 1', exact: true }).click();
+  await page.getByRole('button', { name: 'Select added line 5', exact: true }).click();
+  await page.locator('.diff-wrap-toggle:visible, .diff-footer-wrap-toggle:visible').click();
+  await page.getByRole('button', { name: 'Preferences', exact: true }).click();
+  await page.getByRole('tab', { name: /Diff Viewer/ }).click();
+  await page.getByLabel('Diff viewer tab width').selectOption({ label: '8 spaces' });
+  await page.getByRole('button', { name: 'Close preferences' }).click();
+  await page.getByRole('button', { name: 'Split', exact: true }).click();
+  const split = page.getByRole('region', { name: 'Before and after source lines', exact: true });
+  await expect(split).toHaveCSS('tab-size', '8');
+  await expect(split.locator('[data-side="Before"].line-selected')).toHaveCount(2);
+  await expect(split.locator('[data-side="After"].line-selected')).toHaveCount(2);
+  for (const line of [1, 5]) {
+    await expect(split.locator(`[data-diff-old-line="${line}"]`)).toHaveClass(/line-selected/);
+    await expect(split.locator(`[data-diff-new-line="${line}"]`)).toHaveClass(/line-selected/);
+  }
+  await expect(split.locator('[data-diff-new-line="3"]')).not.toHaveClass(/line-selected/);
+  await page.getByRole('group', { name: 'Selected line actions' }).getByRole('button', { name: 'Stage', exact: true }).click();
+  expect(await page.evaluate(() => (window as any).__diffAction.calls
+    .filter((call: any) => call.command === 'apply_working_tree_lines').map((call: any) => call.args))).toEqual([expected]);
+});
+
 test('stash hunk keeps its captured patch and checkout and supports keyboard cancellation', async ({ page }) => {
   await prepare(page);
   await page.locator('[data-diff-mode="hunk"]').click();

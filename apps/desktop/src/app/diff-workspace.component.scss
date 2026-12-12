@@ -171,7 +171,6 @@ gk-diff-workspace { display: contents; }
 .diff-line-selector:hover:not(:disabled), .diff-line-selector.selected { border-color: #8f83e8; background: #6558b2; color: white; }
 .diff-line-selector:focus-visible { position: relative; z-index: 1; outline: 2px solid #b6adff; outline-offset: 1px; }
 .diff-line-selector:disabled { opacity: .3; }
-.focus-diff-line.line-selected { box-shadow: inset 3px 0 #b2a5ff, inset 0 0 0 1px #8c7ee344; }
 .selected-line-actions { height: 25px; display: inline-flex; align-items: center; overflow: hidden; border: 1px solid #514c72; border-radius: 4px; background: #28263c; }
 .selected-line-actions span { padding: 0 7px; color: #aaa6c2; font-size: 12px; font-variant-numeric: tabular-nums; }
 .selected-line-actions button { align-self: stretch; padding: 0 7px; border-left: 1px solid #514c72; background: #474264; color: #ded9ff; font-size: 12px; font-weight: 750; }
@@ -194,6 +193,7 @@ gk-diff-workspace { display: contents; }
 .split-side.deletion > span { background: #4a2734; color: #d391a4; }
 .split-side.addition { background: #16332c; box-shadow: inset 3px 0 #54d6ad; }
 .split-side.addition > span { background: #1d4238; color: #6ebda4; }
+.focus-diff-line.line-selected, .split-side.line-selected { box-shadow: inset 3px 0 #b2a5ff, inset 0 0 0 1px #8c7ee344; }
 .split-side.empty { background: #11111a; background-image: repeating-linear-gradient(-45deg, transparent 0 5px, #1b1b27 5px 6px); }
 .split-marker { min-width: 720px; padding: 3px 10px 3px 58px; color: var(--muted); white-space: pre; }
 .split-marker.hunk { margin: 8px 0 3px; border-top: 1px solid #4a456d; border-bottom: 1px solid #353252; background: #282541; color: #a9a0ef; }

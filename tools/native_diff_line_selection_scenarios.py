@@ -545,6 +545,7 @@ def diff_line_selection(driver, fixtures, report):
     stage_after_patch_like_source_text(driver, fixtures, report)
     unterminated_final_line_actions(driver, fixtures, report)
     partial_line_endings_match_git(driver, fixtures, report)
+    partial_selection_across_diff_layouts(driver, fixtures, report)
     return discard_with_compact_blank_context(driver, fixtures, report)
 
 
@@ -634,6 +635,88 @@ def partial_line_endings_match_git(driver, fixtures, report):
             records.append(record)
     report["lineEndingParity"] = records
     return product, repo_id
+
+
+def partial_selection_across_diff_layouts(driver, fixtures, report):
+    repo = fixtures.repository("diff-layout-selection", commits=2)
+    name = "fixture.txt"
+    file = repo / name
+    long_line = b"a reusable token " * 33
+    original = [b"header", b"\told " + long_line, b"keep between",
+                b"old unselected", b"another context line", b"\tspace-only change", b"end"]
+    changed = [*original]
+    changed[1] = b"\tnew " + long_line
+    changed[3] = b"new unselected"
+    changed[5] = b"  space-only change"
+
+    def as_bytes(lines):
+        return b"\n".join(lines) + b"\n"
+
+    file.write_bytes(as_bytes(original))
+    fixtures.git(repo, "add", "--", name)
+    fixtures.git(repo, "commit", "-qm", "Prepare diff layout selection")
+    file.write_bytes(as_bytes(changed))
+    repo_id = open_ui(driver, repo)
+    before = checkout_footprint(fixtures, repo, (name,))
+    driver.click_visible(".wip-nav")
+    driver.click_visible(f'[aria-label="View changes in {name}"]')
+    driver.click_visible('[data-diff-mode="inline"]')
+    if driver.script("return !!document.querySelector('.diff-workspace.word-wrap')"):
+        driver.click_visible(".diff-wrap-toggle, .diff-footer-wrap-toggle")
+        driver.wait("return !document.querySelector('.diff-workspace.word-wrap');")
+
+    native_diff = driver.invoke("inspect_working_tree_file", repoId=repo_id, path=name, staged=False)
+    assert not native_diff["truncated"] and native_diff["patch"].count("\n@@ ") == 1
+    for line in (2, 6):
+        driver.click_scrolled_text(f'[aria-label="Select added line {line}"]', wait_for_ready=True)
+    selection = '[aria-label="Selected line actions"]'
+    driver.wait(f"""return document.querySelector({(selection + ' span')!r})?.textContent === '4 selected';""")
+    driver.click_visible(".diff-wrap-toggle, .diff-footer-wrap-toggle")
+    driver.wait("""const code = document.querySelector('.word-wrap [data-diff-new-line="2"].addition code');
+      return !!code && getComputedStyle(code).whiteSpace === 'pre-wrap';""")
+
+    driver.click_visible('[aria-label="Preferences"]')
+    driver.click_visible("#preferences-tab-editor")
+    tab_width = '[aria-label="Diff viewer tab width"]'
+    driver.click_scrolled_text(tab_width, wait_for_ready=True)
+    driver.key("\ue010")  # End selects 8 spaces.
+    driver.key("\ue007")
+    driver.wait(f"""return document.querySelector({tab_width!r})?.selectedOptions[0]?.textContent === '8 spaces';""")
+    driver.click_visible('[aria-label="Close preferences"]')
+    driver.click_visible('[data-diff-mode="hunk"]')
+    driver.wait("""return [...document.querySelectorAll('.focus-diff-line.line-selected.addition')]
+      .map(row => row.getAttribute('data-diff-new-line')).join(',') === '2,6'""")
+
+    driver.click_visible('[data-diff-mode="split"]')
+    split = driver.wait("""const code = document.querySelector('.split-diff-body [data-diff-new-line="2"].addition code');
+      if (!code || getComputedStyle(code).tabSize !== '8' || getComputedStyle(code).whiteSpace !== 'pre-wrap') return false;
+      const selected = (side, attribute) => [...document.querySelectorAll('.split-diff-body [data-side="' + side + '"].line-selected')]
+        .map(row => row.getAttribute(attribute));
+      const selectedShadow = getComputedStyle(code.closest('.split-side')).boxShadow;
+      const unselected = document.querySelector('.split-diff-body [data-diff-new-line="4"].addition');
+      return { before: selected('Before', 'data-diff-old-line'), after: selected('After', 'data-diff-new-line'),
+        visibleSelection: !!unselected && selectedShadow !== 'none'
+          && selectedShadow !== getComputedStyle(unselected).boxShadow };""")
+    assert split == {"before": ["2", "6"], "after": ["2", "6"], "visibleSelection": True}, split
+    assert checkout_footprint(fixtures, repo, (name,)) == before
+    assert driver.invoke("inspect_working_tree_file", repoId=repo_id, path=name, staged=False) == native_diff
+
+    driver.click_visible(selection + " button:not(:disabled)", "Stage")
+    driver.wait("return document.querySelector('.activity-status')?.textContent.includes('Selected lines staged');")
+    expected = [*original]
+    expected[1], expected[5] = changed[1], changed[5]
+    staged = subprocess.run(
+        ["git", "-C", str(repo), "cat-file", "blob", f":{name}"], env=fixtures.env,
+        check=True, capture_output=True, timeout=10,
+    ).stdout
+    assert staged == as_bytes(expected), staged
+    after = checkout_footprint(fixtures, repo, (name,))
+    for field in ("head", "branch", "references", "configSha256", "files"):
+        assert after[field] == before[field], field
+    report["lineSelectionAcrossLayouts"] = {"splitHighlights": split, "stagedBlobSha256": hashlib.sha256(staged).hexdigest(),
+                                            "width": 8, "wrapped": True}
+    report["scenarios"].append("native-wrap-tab-width-and-split-stage-only-the-reviewed-lines")
+    return repo, repo_id
 
 
 def nested_hunk_discard(driver, fixtures, report):
