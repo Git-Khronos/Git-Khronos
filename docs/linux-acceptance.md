@@ -6497,6 +6497,26 @@ review action. Reconnecting the fixture and explicitly confirming the
 reviewed download made the blob local and the patch readable. This was an
 extracted-package diagnosis on private Xvfb; it did not use a network remote.
 
+For the regression check, use a pinned extracted Debian archive and Git with
+revision-scoped `backfill`:
+
+```sh
+python3 tools/native_acceptance.py --suite offline-promised --headless \
+  --package "$PACKAGE" --expect-package-sha256 "$SHA256"
+```
+
+The regression passed on candidate SHA-256
+`8ec9d5d6b6524b09a0e939a342209223d05100215699d8ede703613a3ec61acd`,
+built from `135533de` with the offline diff and high-zoom layout changes.
+The commit inspector kept the file list without inventing line counts.
+Commit and working-tree comparisons marked unavailable totals as partial.
+A trusted diff action reported missing local content distinctly from the
+empty patch for an absent path. History, inspection, and review made no
+transfer, even after the origin was brought back online. The explicit
+reviewed download was the only action to retrieve the blob; stock Git
+verified the resulting patch and the unchanged checkout. The same archive
+passed the merge-parent inspector and comparison-patch regression suites.
+
 ## Installed Orca daily-driver journey
 
 For [#12](https://github.com/Git-Khronos/Git-Khronos/issues/12), the exact

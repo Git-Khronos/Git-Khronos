@@ -749,7 +749,7 @@ Partial-clone support must distinguish promised content from nonexistent files, 
 
 **Evidence:** [history-investigation.md](history-investigation.md#comparisons-and-limits) · **Dependencies:** None.
 
-**Diagnosis:** [Packaged offline history versus diff reads](linux-acceptance.md#offline-partial-clone-diff-diagnosis). Not yet qualified.
+**Qualification:** [Exact Debian archive: offline history and diff, then explicit reviewed download](linux-acceptance.md#offline-partial-clone-diff-diagnosis).
 
 ### GK-B059
 

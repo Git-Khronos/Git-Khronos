@@ -7951,34 +7951,41 @@ pub fn commit_details_against_parent(
     if !message_truncated {
         ensure_success("read that commit", &message_output)?;
     }
-    let read_files = |format: &[&str]| {
-        let mut args = vec![
-            "diff-tree",
-            "--no-commit-id",
-            "-r",
-            "-z",
-            "--find-renames",
-            &rename_limit,
-        ];
+    let read_files = |format: &[&str], renames: bool| {
+        let mut args = vec!["diff-tree", "--no-commit-id", "-r", "-z"];
+        if renames {
+            args.extend(["--find-renames", &rename_limit]);
+        } else {
+            args.push("--no-renames");
+        }
         if parent_oid.is_none() {
             args.extend(["--root", COMMIT_INSPECTOR_MERGE_DIFF]);
         }
         args.extend_from_slice(format);
         args.extend(parent_oid);
         args.extend([oid, "--"]);
-        run_git_with_stdout_limit(path, &args, MAX_COMMIT_DETAILS_BYTES)
+        without_lazy_fetch(|| run_git_with_stdout_limit(path, &args, MAX_COMMIT_DETAILS_BYTES))
     };
-    let (files_output, files_output_truncated) = read_files(&["--raw", "--no-abbrev"])?;
+    let raw = ["--raw", "--no-abbrev"];
+    let (mut files_output, mut files_output_truncated) = read_files(&raw, true)?;
+    if missing_promised_diff_object(&files_output) {
+        (files_output, files_output_truncated) = read_files(&raw, false)?;
+    }
     if !files_output_truncated {
         ensure_success("read the files in that commit", &files_output)?;
     }
-    let (stats_output, stats_output_truncated) = read_files(&["--numstat"])?;
-    if !stats_output_truncated {
+    let (stats_output, stats_output_truncated) = read_files(&["--numstat"], true)?;
+    let missing_stats = missing_promised_diff_object(&stats_output);
+    if !stats_output_truncated && !missing_stats {
         ensure_success("read the file statistics in that commit", &stats_output)?;
     }
     let mut files = commit_file_moves::committed_files(
         &files_output.stdout,
-        &stats_output.stdout,
+        if missing_stats {
+            &[]
+        } else {
+            &stats_output.stdout
+        },
         !files_output_truncated,
     );
     let files_truncated =
@@ -8067,6 +8074,33 @@ fn commit_has_signature_header(object: &[u8]) -> Result<bool, AppError> {
         .any(|line| line.starts_with(b"gpgsig ") || line.starts_with(b"gpgsig-sha256 ")))
 }
 
+// The bounded Git reader runs with LC_ALL=C. Only Git's specific promisor
+// diagnostic means the content is missing locally; other errors keep their
+// existing semantics rather than being mistaken for a missing blob.
+fn missing_promised_diff_object(output: &Output) -> bool {
+    !output.status.success()
+        && String::from_utf8_lossy(&output.stderr).lines().any(|line| {
+            line.strip_prefix("fatal: could not fetch ")
+                .and_then(|line| line.strip_suffix(" from promisor remote"))
+                .is_some_and(|oid| validate_commit_oid(oid).is_ok())
+        })
+}
+
+fn read_offline_file_diff(path: &Path, args: &[&str]) -> Result<(Output, bool), AppError> {
+    let (output, truncated) =
+        without_lazy_fetch(|| run_git_with_stdout_limit(path, args, MAX_FILE_DIFF_BYTES))?;
+    if missing_promised_diff_object(&output) {
+        return Err(AppError::new(
+            "promisedDiffContentMissing",
+            "This diff needs file content that is not available locally. No download was started.",
+            Some(
+                "Use Repository Integrity to review and download missing partial-clone objects, then reopen the diff.",
+            ),
+        ));
+    }
+    Ok((output, truncated))
+}
+
 pub fn commit_file_diff(
     path: &Path,
     oid: &str,
@@ -8110,7 +8144,7 @@ pub fn commit_file_diff_against_parent(
     if let Some(previous_file) = previous_file.filter(|previous| *previous != file) {
         args.push(previous_file);
     }
-    let (output, truncated) = run_git_with_stdout_limit(path, &args, MAX_FILE_DIFF_BYTES)?;
+    let (output, truncated) = read_offline_file_diff(path, &args)?;
     if !truncated {
         ensure_success("read that file's changes", &output)?;
     }
@@ -8137,42 +8171,50 @@ pub fn compare_commits(
             None,
         ));
     }
-    let output = run_git(
+    let (files, line_totals_partial) = read_offline_comparison_files(
         path,
-        &[
-            "diff",
-            "--name-status",
-            "-z",
-            "--find-renames",
-            base_oid,
-            target_oid,
-            "--",
-        ],
-    )?;
-    ensure_success("compare those commits", &output)?;
-    let stats_output = run_git(
-        path,
-        &[
-            "diff",
-            "--numstat",
-            "-z",
-            "--find-renames",
-            base_oid,
-            target_oid,
-            "--",
-        ],
-    )?;
-    ensure_success(
+        &[base_oid, target_oid],
+        "compare those commits",
         "read the file statistics for that comparison",
-        &stats_output,
     )?;
     Ok(CommitComparison {
         base_oid: base_oid.to_owned(),
         target_oid: target_oid.to_owned(),
         working_tree: false,
-        files: parse_commit_files_with_stats(&output.stdout, &stats_output.stdout),
-        line_totals_partial: false,
+        files,
+        line_totals_partial,
     })
+}
+
+fn read_offline_comparison_files(
+    path: &Path,
+    revisions: &[&str],
+    inventory_action: &str,
+    stats_action: &str,
+) -> Result<(Vec<CommitFile>, bool), AppError> {
+    let read = |format, rename| {
+        let mut args = vec!["diff", format, "-z", rename];
+        args.extend_from_slice(revisions);
+        args.push("--");
+        without_lazy_fetch(|| run_git(path, &args))
+    };
+    let mut output = read("--name-status", "--find-renames")?;
+    if missing_promised_diff_object(&output) {
+        output = read("--name-status", "--no-renames")?;
+    }
+    ensure_success(inventory_action, &output)?;
+    let stats_output = read("--numstat", "--find-renames")?;
+    let partial = missing_promised_diff_object(&stats_output);
+    let stats = if partial {
+        &[][..]
+    } else {
+        ensure_success(stats_action, &stats_output)?;
+        &stats_output.stdout
+    };
+    Ok((
+        parse_commit_files_with_stats(&output.stdout, stats),
+        partial,
+    ))
 }
 
 pub fn compare_commit_with_working_tree(
@@ -8180,35 +8222,20 @@ pub fn compare_commit_with_working_tree(
     base_oid: &str,
 ) -> Result<CommitComparison, AppError> {
     validate_commit_oid(base_oid)?;
-    let output = run_git(
+    let (mut files, tracked_totals_partial) = read_offline_comparison_files(
         path,
-        &[
-            "diff",
-            "--name-status",
-            "-z",
-            "--find-renames",
-            base_oid,
-            "--",
-        ],
-    )?;
-    ensure_success("compare that commit with the working directory", &output)?;
-    let stats_output = run_git(
-        path,
-        &["diff", "--numstat", "-z", "--find-renames", base_oid, "--"],
-    )?;
-    ensure_success(
+        &[base_oid],
+        "compare that commit with the working directory",
         "read the file statistics for that working directory comparison",
-        &stats_output,
     )?;
-    let mut files = parse_commit_files_with_stats(&output.stdout, &stats_output.stdout);
     let known: HashSet<_> = files.iter().map(|file| file.path.as_str()).collect();
-    let entries: Vec<_> = read_status(path)?
+    let entries: Vec<_> = without_lazy_fetch(|| read_status(path))?
         .entries
         .into_iter()
         .filter(|entry| entry.index_status == "?" && !known.contains(entry.path.as_str()))
         .collect();
     let paths: Vec<_> = entries.iter().map(|entry| entry.path.as_str()).collect();
-    let counts = file_statistics::untracked_additions(path, &paths)?;
+    let counts = without_lazy_fetch(|| file_statistics::untracked_additions(path, &paths))?;
     for (entry, additions) in entries.into_iter().zip(counts.counts) {
         files.push(CommitFile {
             status: "A".to_owned(),
@@ -8224,7 +8251,7 @@ pub fn compare_commit_with_working_tree(
         target_oid: base_oid.to_owned(),
         working_tree: true,
         files,
-        line_totals_partial: counts.partial,
+        line_totals_partial: tracked_totals_partial || counts.partial,
     })
 }
 
@@ -8240,7 +8267,7 @@ pub fn compare_commit_file_with_working_tree(
         "invalidPath",
         "Choose a repository-relative file to compare.",
     )?;
-    let untracked = read_status(path)?
+    let untracked = without_lazy_fetch(|| read_status(path))?
         .entries
         .into_iter()
         .any(|entry| entry.path == file && entry.index_status == "?");
@@ -8276,7 +8303,7 @@ pub fn compare_commit_file_with_working_tree(
         if let Some(previous_file) = previous_file.filter(|previous| *previous != file) {
             args.push(previous_file);
         }
-        run_git_with_stdout_limit(path, &args, MAX_FILE_DIFF_BYTES)?
+        read_offline_file_diff(path, &args)?
     };
     if !truncated {
         if untracked {
@@ -8328,7 +8355,7 @@ pub fn compare_commit_file(
     if let Some(previous_file) = previous_file.filter(|previous| *previous != file) {
         args.push(previous_file);
     }
-    let (output, truncated) = run_git_with_stdout_limit(path, &args, MAX_FILE_DIFF_BYTES)?;
+    let (output, truncated) = read_offline_file_diff(path, &args)?;
     if !truncated {
         ensure_success("compare that file", &output)?;
     }

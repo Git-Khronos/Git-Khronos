@@ -2944,3 +2944,80 @@ fn staged_summary_fails_locally_when_head_blob_is_missing_but_unstaged_still_cou
     assert!(recaps.staged.is_none());
     assert_eq!(recaps.unstaged.unwrap().additions, 1);
 }
+
+#[test]
+fn promised_commit_diff_is_local_and_keeps_paths_when_statistics_are_missing() {
+    let source = Repository::new();
+    source.git(&["config", "uploadpack.allowFilter", "true"]);
+    source.write("fixture.txt", b"before\n");
+    let base = source.commit("Base");
+    source.write("fixture.txt", b"after\n");
+    let head = source.commit("Head");
+    let root = Repository::new();
+    let url = url::Url::from_directory_path(&source.0).unwrap();
+    root.git(&["clone", "--filter=blob:none", url.as_str(), "partial"]);
+    let partial = root.0.join("partial");
+    let missing = || {
+        let objects = without_lazy_fetch(|| {
+            run_git(
+                &partial,
+                &["rev-list", "--objects", "HEAD", "--missing=print"],
+            )
+        })
+        .unwrap();
+        ensure_success("check promised objects", &objects).unwrap();
+        objects
+            .stdout
+            .split(|byte| *byte == b'\n')
+            .any(|line| line.starts_with(b"?"))
+    };
+    assert!(missing());
+    let details = commit_details(&partial, &head).unwrap();
+    assert_eq!(details.message, "Head");
+    assert_eq!(details.files.len(), 1);
+    assert_eq!(details.files[0].path, "fixture.txt");
+    assert_eq!(
+        (details.files[0].additions, details.files[0].deletions),
+        (None, None)
+    );
+    let comparison = compare_commits(&partial, &base, &head).unwrap();
+    assert!(comparison.line_totals_partial);
+    assert_eq!(comparison.files[0].path, "fixture.txt");
+    let working = compare_commit_with_working_tree(&partial, &base).unwrap();
+    assert!(working.line_totals_partial);
+    assert_eq!(working.files.len(), 1);
+    let file = &working.files[0];
+    assert_eq!(
+        (&*file.status, &*file.path, file.additions, file.deletions),
+        ("M", "fixture.txt", None, None)
+    );
+    assert_eq!(
+        compare_commit_file_with_working_tree(&partial, &base, "fixture.txt", None)
+            .unwrap_err()
+            .kind,
+        "promisedDiffContentMissing"
+    );
+
+    assert_eq!(
+        commit_file_diff(&partial, &head, "fixture.txt", None)
+            .unwrap_err()
+            .kind,
+        "promisedDiffContentMissing"
+    );
+    assert_eq!(
+        compare_commit_file(&partial, &base, &head, "fixture.txt", None)
+            .unwrap_err()
+            .kind,
+        "promisedDiffContentMissing"
+    );
+    assert!(
+        commit_file_diff(&partial, &head, "absent.txt", None)
+            .unwrap()
+            .patch
+            .is_empty()
+    );
+    assert!(
+        missing(),
+        "reading with an available promisor must not hydrate the checkout"
+    );
+}
