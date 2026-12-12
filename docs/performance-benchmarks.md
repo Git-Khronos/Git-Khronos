@@ -1331,6 +1331,46 @@ raw archives, Trace2 replay and checksums:
 `target/local-review/wslg-microtask-OEI3aM/` and
 `target/local-review/wslg-graph-dom-PZB6Uy/`.
 
+#### File row creation versus observer delivery (#3)
+
+The previous diagnostic's first-file DOM timestamp belongs to the
+MutationObserver, not to insertion. Replaying the app's own after-render
+mark (which requires a file row) put the 100k median from that mark to
+the observer at 0 ms with the timer and 56.5 ms with graph-DOM dispatch.
+The first virtual file window itself took a median 1 and 2 ms respectively.
+
+An independent repeat with both arms instrumented (same package, isolated
+WSLg, three timer/DOM/DOM/timer blocks, both fixtures, all 24 Trace2
+checks passed) counted rows synchronously at the app mark, then sampled a
+microtask queued at that mark. It did not request geometry or computed
+styles. **All 24 restores already had 13 mounted file rows** at the mark.
+The 32 → 40 commit-row change completed before the graph callback in all
+24. The last observed commit-list resize preceded the file mark by at least
+74 ms. Neither observation places graph row creation in the later gap.
+
+| 100k median after app mark | File observer | Queued microtask | File frame callback |
+| --- | ---: | ---: | ---: |
+| Timer | 2 ms | 2 ms | 36 ms |
+| Graph DOM | 40 ms | 40.5 ms | 42 ms |
+
+The delay also affected the independent microtask. Do not attribute it to
+file row construction, the observer alone or a specific WebKit operation.
+The frame callback is not compositor paint.
+
+**How much could file rendering alone recover?** On the original 71667af7
+qualification receipts, replace each candidate's file callback with its own
+snapshot publication time, holding all earlier work fixed. Re-sort those
+30 timestamps per size and take rank 29, rather than subtracting p95s.
+Even this zero-cost publication-to-frame scenario gives 1,466.5 ms at 20k
+and 1,736.1 ms at 100k, still 70.9 and 396.7 ms over the respective limits.
+This is a bound under fixed earlier timings, not a new qualification.
+Prioritize pre-publication work; the two graph mount passes are an earlier
+candidate to isolate, not proof that resizing causes the tail.
+
+Local receipts, probes, source and checksums:
+`target/local-review/wslg-render-observer-uoWXcA/`. Replay and per-run
+calculations: `target/local-review/wslg-render-phases-Fb97Z5/`.
+
 #### Sampling before the first graph frame
 
 The diagnostic on `057abf8a…` verified the restored app's PID,
