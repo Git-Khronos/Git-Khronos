@@ -5372,3 +5372,16 @@ attribution question or replace independent distribution review.
 Offline replays and per-file records:
 `target/local-review/closure-source-8-gXQOax/` and
 `target/local-review/emitted-notices-8-8tjloa/`.
+
+The offline candidate checker now requires those 24 upstream license
+declarations and text hashes, the exact helper hash under its parent
+and the full reviewed dialog supplement. Pins were derived from the
+integrity-checked tarballs and reviewed supplemental inputs. Replay
+passed for the retained Jammy catalogs and both receipt-bound local
+archives (`99a4945c…`, `9f113d67…`) with the historical source scan.
+Individually blanking each of the 24 Jammy license bodies failed, as
+did changing the supplement or dropping the helper record. A separate
+rebuilt fixture with a fresh receipt still failed for missing terms.
+This tests the reviewed notice set, not completeness of actual linked
+code. See the [maintenance procedure](linux-acceptance.md) and
+`target/local-review/frontend-pins-8-gV1Rny/` for the offline replay.

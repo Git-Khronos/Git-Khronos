@@ -22,7 +22,10 @@ function verifyTexts(notices) {
 
 // Keep the reference independent of both the archive and its build receipt.
 // Offline review must not use the reviewer's currently active Rust installation.
-const toolchainPins = JSON.parse(readFileSync(new URL('./rust-toolchain-notice-pins.json', import.meta.url), 'utf8'));
+const releasePins = {
+  toolchain: JSON.parse(readFileSync(new URL('./rust-toolchain-notice-pins.json', import.meta.url), 'utf8')),
+  frontend: JSON.parse(readFileSync(new URL('./frontend-notice-pins.json', import.meta.url), 'utf8')),
+};
 
 function verifyToolchain(toolchain, pins) {
   const count = verifyTexts(toolchain?.notices);
@@ -40,35 +43,58 @@ function verifyToolchain(toolchain, pins) {
   return count;
 }
 
-function frontendIdentities(text) {
+function frontendIdentities(text, pins) {
   const sections = text.split('\nFrontend package identities from the production build output metadata:\n');
   if (sections.length !== 2) throw new Error('Expected one versioned frontend inventory');
-  const names = new Set([...sections[0].matchAll(/^Package: (\S+)\r?$/gm)].map(match => match[1]));
+  // The bundler can reorder whole blocks. Check each release identity
+  // against the root license in its lockfile-verified upstream tarball.
+  const blocks = sections[0].split('\n' + '-'.repeat(80) + '\n');
+  const supplement = blocks.pop();
+  if (blocks.shift() !== '' || !supplement.endsWith('\n')
+      || sha256(supplement.slice(0, -1)) !== pins.supplementSha256) {
+    throw new Error('Missing or changed reviewed frontend supplement');
+  }
+  const notices = new Map();
+  for (const block of blocks) {
+    const match = /^Package: (\S+)\r?\nLicense: ([^\r\n]+)\r?\n/.exec(block);
+    if (!match || notices.has(match[1])) throw new Error('Invalid or duplicate frontend notice');
+    notices.set(match[1], { license: JSON.parse(match[2]), digest: sha256(block.slice(match[0].length).trim()) });
+  }
   const [packages, vendored, ...extra] = sections[1].trimEnd().split(
     '\n\nKnown vendored inputs (parent package identity; not a standalone npm version):\n');
   const identities = new Set();
   const emitted = new Set();
   for (const line of packages.split('\n')) {
     const match = /^- ((?:@[\w.-]+\/)?[\w.-]+)@(\d+\.\d+\.\d+[\w.+-]*)$/.exec(line);
-    if (!match || identities.has(line.slice(2)) || !names.has(match[1])) {
+    if (!match || identities.has(line.slice(2)) || !notices.has(match[1])) {
       throw new Error('Invalid or unrecognized frontend package identity');
+    }
+    const pin = pins.packages[line.slice(2)];
+    const notice = notices.get(match[1]);
+    if (!pin || pin.license !== notice.license || pin.sha256 !== notice.digest) {
+      throw new Error('Frontend notice differs from pinned upstream package: ' + line.slice(2));
     }
     identities.add(line.slice(2));
     emitted.add(match[1]);
   }
-  if (emitted.size !== names.size) throw new Error('Generated frontend notice lacks a versioned identity');
+  if (emitted.size !== notices.size) throw new Error('Generated frontend notice lacks a versioned identity');
+  if (identities.size !== Object.keys(pins.packages).length) throw new Error('Incomplete frontend package set');
   if (extra.length) throw new Error('Duplicate vendored input section');
   // A vendored helper has a parent package, not an inferred standalone npm version.
+  const remaining = new Set(Object.keys(pins.vendored));
   for (const line of vendored?.split('\n') ?? []) {
     const match = /^- (\S+)\/external\/tslib\/tslib\.es6\.js SHA-256 [a-f0-9]{64}$/.exec(line);
     if (!match || !identities.has(match[1])) throw new Error('Invalid vendored frontend parent');
+    const [path, digest] = line.slice(2).split(' SHA-256 ');
+    if (!remaining.delete(path) || pins.vendored[path] !== digest) throw new Error('Unexpected vendored frontend input');
   }
+  if (remaining.size) throw new Error('Missing vendored frontend input');
   return identities;
 }
 
 // A one-way coverage check. The source scan may also include dev-only packages
 // and other versions; a conservative Cargo notice is not evidence of linkage.
-export function reconcileNotices(source, version, rust, frontend, pins = toolchainPins) {
+export function reconcileNotices(source, version, rust, frontend, pins = releasePins) {
   const root = source?.metadata?.component;
   if (source?.bomFormat !== 'CycloneDX' || root?.name !== 'Git Khronos source dependencies'
       || root.type !== 'file' || root.version !== version || !Array.isArray(source.components)) {
@@ -97,8 +123,8 @@ export function reconcileNotices(source, version, rust, frontend, pins = toolcha
     crates.add(identity);
     rustNotices += verifyTexts(notices);
   }
-  const toolchainNotices = verifyToolchain(rust.toolchain, pins);
-  const npm = frontendIdentities(frontend);
+  const toolchainNotices = verifyToolchain(rust.toolchain, pins.toolchain);
+  const npm = frontendIdentities(frontend, pins.frontend);
   for (const [prefix, identities] of [['pkg:cargo/', crates], ['pkg:npm/', npm]]) {
     for (const identity of identities) {
       if (!packages.has(prefix + identity)) throw new Error('Source inventory does not cover ' + prefix + identity);
@@ -132,7 +158,7 @@ async function checkArchive(path, record) {
   return digest;
 }
 
-export async function checkDebianNoticeInventory(archive, receiptPath, sourcePath, pins = toolchainPins) {
+export async function checkDebianNoticeInventory(archive, receiptPath, sourcePath, pins = releasePins) {
   const receipt = JSON.parse(utf8.decode(boundedFile(receiptPath, MiB)));
   const sourceBytes = boundedFile(sourcePath, 64 * MiB);
   const source = JSON.parse(utf8.decode(sourceBytes));

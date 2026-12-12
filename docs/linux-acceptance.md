@@ -4042,6 +4042,28 @@ compare `rustc -vV` with its release identity and review the SHA-256 of
 `$(rustc --print sysroot)/share/doc/rust/licenses/`. Update the pins
 from those distribution files, not from the package under review.
 
+For the renderer, `tools/frontend-notice-pins.json` identifies the
+reviewed production package set. A dependency or bundling change that
+adds, removes or changes an emitted package requires a fresh review:
+
+1. Compare the production output metadata with the versioned identities
+   and the lockfile. Check the SHA-512 integrity of each upstream npm
+   tarball before reading its package manifest and root license file.
+2. Record the manifest's license declaration, the selected tar member
+   and SHA-256 of its UTF-8 text with surrounding whitespace stripped.
+   Keep internal whitespace intact. Review multiple license choices;
+   the current Tauri API block uses `package/LICENSE-APACHE-2.0`.
+3. Hash the vendored helper's original bytes under its parent identity.
+   For the dialog plugin, independently check the full supplement from
+   `packaging/licenses/reviewed-frontend-notices.json` and both retained
+   license files. The digest covers the complete appended supplement
+   including its two leading newlines and final newline, but not the
+   subsequent version inventory.
+
+The checker accepts reordered whole package blocks. It does not infer a
+new version from a matching license or treat a matching hash as approval
+of a license choice. Do not refresh pins from an unverified output.
+
 The separate `desktop:test-ssh` target requires `/usr/sbin/sshd`, or an absolute
 `GIT_KHRONOS_SSHD` path to an already available OpenSSH server. A private extracted
 package prefix is supported: keep `usr/lib/openssh/sshd-session` and `sshd-auth`

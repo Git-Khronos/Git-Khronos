@@ -1,0 +1,128 @@
+{
+  "packages": {
+    "@angular/common@22.3.0": {
+      "license": "MIT",
+      "file": "package/LICENSE",
+      "sha256": "46e0e16f1f97c3f818d0bc263e03f4d121a78a0713254dbe229043ceffc20355"
+    },
+    "@angular/core@22.3.0": {
+      "license": "MIT",
+      "file": "package/LICENSE",
+      "sha256": "46e0e16f1f97c3f818d0bc263e03f4d121a78a0713254dbe229043ceffc20355"
+    },
+    "@angular/forms@22.3.0": {
+      "license": "MIT",
+      "file": "package/LICENSE",
+      "sha256": "46e0e16f1f97c3f818d0bc263e03f4d121a78a0713254dbe229043ceffc20355"
+    },
+    "@angular/platform-browser@22.3.0": {
+      "license": "MIT",
+      "file": "package/LICENSE",
+      "sha256": "46e0e16f1f97c3f818d0bc263e03f4d121a78a0713254dbe229043ceffc20355"
+    },
+    "@codemirror/lang-json@6.0.2": {
+      "license": "MIT",
+      "file": "package/LICENSE",
+      "sha256": "b176a97483acf9db9e7bc2eeb9b788974e946146d294a3e9907a9dee4b19b1ef"
+    },
+    "@codemirror/language@6.13.1": {
+      "license": "MIT",
+      "file": "package/LICENSE",
+      "sha256": "b176a97483acf9db9e7bc2eeb9b788974e946146d294a3e9907a9dee4b19b1ef"
+    },
+    "@codemirror/search@6.7.3": {
+      "license": "MIT",
+      "file": "package/LICENSE",
+      "sha256": "b176a97483acf9db9e7bc2eeb9b788974e946146d294a3e9907a9dee4b19b1ef"
+    },
+    "@codemirror/state@6.7.6": {
+      "license": "MIT",
+      "file": "package/LICENSE",
+      "sha256": "b176a97483acf9db9e7bc2eeb9b788974e946146d294a3e9907a9dee4b19b1ef"
+    },
+    "@codemirror/view@6.44.2": {
+      "license": "MIT",
+      "file": "package/LICENSE",
+      "sha256": "b176a97483acf9db9e7bc2eeb9b788974e946146d294a3e9907a9dee4b19b1ef"
+    },
+    "@lezer/common@1.5.7": {
+      "license": "MIT",
+      "file": "package/LICENSE",
+      "sha256": "86e8dc0ab734bc492d45b30c18beabccbf2645ab73b4babcdf42e11a9fdf8165"
+    },
+    "@lezer/highlight@1.2.5": {
+      "license": "MIT",
+      "file": "package/LICENSE",
+      "sha256": "86e8dc0ab734bc492d45b30c18beabccbf2645ab73b4babcdf42e11a9fdf8165"
+    },
+    "@lezer/json@1.0.3": {
+      "license": "MIT",
+      "file": "package/LICENSE",
+      "sha256": "7e744ae18ef84389d576469a5781172b0d50b7981111109f6da7cbc6b4188288"
+    },
+    "@lezer/lr@1.4.13": {
+      "license": "MIT",
+      "file": "package/LICENSE",
+      "sha256": "86e8dc0ab734bc492d45b30c18beabccbf2645ab73b4babcdf42e11a9fdf8165"
+    },
+    "@marijn/find-cluster-break@1.0.4": {
+      "license": "MIT",
+      "file": "package/LICENSE",
+      "sha256": "081220319c27e9247dfc67a9ee5b3dcdd879724422b86da7bc7b40ad0bd5a615"
+    },
+    "@tauri-apps/api@2.12.5": {
+      "license": "Apache-2.0 OR MIT",
+      "file": "package/LICENSE-APACHE-2.0",
+      "sha256": "4bf96504d6e83ce5c6fc7167f1795d9ceaa68e70ab86bc5d08ab93184262bbbe"
+    },
+    "@tauri-apps/plugin-dialog@2.8.4": {
+      "license": "MIT OR Apache-2.0",
+      "file": "package/LICENSE.spdx",
+      "sha256": "eb8a6c84630461b352badcab1dbe5d0168c56d377358b2b8c86b51003272d5ef"
+    },
+    "@xterm/addon-fit@0.11.0": {
+      "license": "MIT",
+      "file": "package/LICENSE",
+      "sha256": "c434897a5a6c56ce8b89647531e8f25396ff288e331277615c895916ac2e6d25"
+    },
+    "@xterm/xterm@6.0.0": {
+      "license": "MIT",
+      "file": "package/LICENSE",
+      "sha256": "3474bccef5e42b233c8241e6b4fc2b78555f8a775a9e5a84d0d4b1cf724b20d9"
+    },
+    "crelt@1.0.7": {
+      "license": "MIT",
+      "file": "package/LICENSE",
+      "sha256": "1f7269cdcd8d4d3006402f765e3ff6abc082a7a27dc52e61045f2f5792ed8c59"
+    },
+    "marked@18.3.0": {
+      "license": "MIT",
+      "file": "package/LICENSE",
+      "sha256": "dd923de9769808b2820f68a2ea9d90b62d9348709e13ee95c234e4acc6d3ee09"
+    },
+    "rxjs@7.8.2": {
+      "license": "Apache-2.0",
+      "file": "package/LICENSE.txt",
+      "sha256": "d2471b7a8022e5a31c280c5993c89a7ca6410be9a0a8c71e6ac997200a4c3528"
+    },
+    "style-mod@4.1.5": {
+      "license": "MIT",
+      "file": "package/LICENSE",
+      "sha256": "fb5c40459b92238a3496eeb7e0d1e640ca3e540e2d21d4694bcf5d150da4acf2"
+    },
+    "tslib@2.9.1": {
+      "license": "0BSD",
+      "file": "package/LICENSE.txt",
+      "sha256": "210b19e543130388c68654b7497e967119ce17145f66ab7d85688fbd70f08751"
+    },
+    "w3c-keyname@2.2.8": {
+      "license": "MIT",
+      "file": "package/LICENSE",
+      "sha256": "4c54c0a6cedf9284bd56748ea6eb49bc0b3a5c8c621b17ccd0e1d9ffdb1a3a8f"
+    }
+  },
+  "vendored": {
+    "@tauri-apps/api@2.12.5/external/tslib/tslib.es6.js": "88571c39817ebe327cfb45cf2d5ff9e68c544523d526f09ac2cc99acfc8fcf1b"
+  },
+  "supplementSha256": "f442e31e5bc88b073fde69270426551cf1159d07bb535f9d7d0e3707d54754ed"
+}

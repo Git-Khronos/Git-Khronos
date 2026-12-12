@@ -13,8 +13,21 @@ const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const digest = bytes => ({ bytes: String(bytes.length), sha256: sha256(bytes) });
 const counts = { rustPackages: 1, rustNotices: 1, toolchainNotices: 2, frontendPackages: 2 };
 
-const pins = { release: '1.2.3', commit: 'a'.repeat(40),
+const toolchain = { release: '1.2.3', commit: 'a'.repeat(40),
   files: { 'COPYRIGHT-library.html': sha256('library'), 'licenses/MIT.txt': sha256('terms') } };
+
+const pins = {
+  toolchain,
+  frontend: {
+    packages: {
+      '@tauri-apps/api@2.0.0': { license: 'MIT', sha256: sha256('api terms') },
+      'tslib@2.9.1': { license: 'MIT', sha256: sha256('helper terms') },
+    },
+    vendored: { '@tauri-apps/api@2.0.0/external/tslib/tslib.es6.js': '1'.repeat(64) },
+    supplementSha256: sha256('extra terms'),
+  },
+};
+const separator = '-'.repeat(80);
 
 function fixture() {
   const source = {
@@ -33,9 +46,9 @@ function fixture() {
     packages: [{ name: 'sample', version: '1.0.0+build', notices,
       source: 'https://static.crates.io/crates/sample/sample-1.0.0+build.crate' }],
     toolchain: {
-      release: pins.release, commit: pins.commit,
+      release: toolchain.release, commit: toolchain.commit,
       sourceArchive: 'https://static.rust-lang.org/dist/rustc-1.2.3-src.tar.xz',
-      sourceTree: 'https://github.com/rust-lang/rust/tree/' + pins.commit + '/library',
+      sourceTree: 'https://github.com/rust-lang/rust/tree/' + toolchain.commit + '/library',
       notices: [
         { file: 'licenses/MIT.txt', text: 'terms', sha256: sha256('terms') },
         { file: 'COPYRIGHT-library.html', text: 'library', sha256: sha256('library') },
@@ -43,7 +56,8 @@ function fixture() {
     },
   };
   const frontend = [
-    'Package: @tauri-apps/api', 'Package: tslib', '',
+    '', separator, 'Package: @tauri-apps/api', 'License: "MIT"', '', 'api terms',
+    separator, 'Package: tslib', 'License: "MIT"', '', 'helper terms', separator, 'extra terms', '',
     'Frontend package identities from the production build output metadata:',
     '- @tauri-apps/api@2.0.0', '- tslib@2.9.1', '',
     'Known vendored inputs (parent package identity; not a standalone npm version):',
@@ -125,6 +139,22 @@ test('rejects name-only legacy notices, unaccounted packages and unknown vendore
   assert.throws(() => check(frontend + frontend), /versioned/);
 });
 
+test('checks frontend terms independently of ordering and refuses missing or substituted inputs', () => {
+  const { check, frontend } = fixture();
+  const parts = frontend.split('\n' + separator + '\n');
+  assert.deepEqual(check([parts[0], parts[2], parts[1], parts[3]].join('\n' + separator + '\n')), counts);
+  for (const [before, after] of [
+    ['api terms', ''], ['helper terms', 'other'], ['"MIT"', '"ISC"'], ['extra terms', ''],
+    ['tslib@2.9.1', 'tslib@2.8.1'], ['1'.repeat(64), '2'.repeat(64)],
+  ]) {
+    assert.throws(() => check(frontend.replace(before, after)), /pinned|supplement|vendored/);
+  }
+  const helper = frontend.slice(frontend.indexOf('- @tauri-apps/api@2.0.0/external'));
+  assert.throws(() => check(frontend + helper), /vendored/);
+  assert.throws(() => check(frontend.split('\n\nKnown vendored')[0]), /Missing vendored/);
+  assert.throws(() => check(frontend.replace(parts[2], parts[1])), /duplicate frontend/);
+});
+
 test('reads exact archive members and rejects a substituted archive or stale notice receipt',
   { skip: process.platform !== 'linux' }, async t => {
     const { source, rust, frontend } = fixture();
@@ -168,4 +198,13 @@ test('reads exact archive members and rejects a substituted archive or stale not
     outputs.package = digest(readFileSync(deb));
     outputs.rustNotices = digest(incomplete);
     await assert.rejects(verify(), /pinned distribution/);
+
+    writeFileSync(join(docs, 'rust-dependency-notices.json.gz'), cargo);
+    outputs.rustNotices = digest(cargo);
+    const missingTerms = gzipSync(frontend.replace('api terms', ''));
+    writeFileSync(join(docs, 'frontend-dependency-notices.txt.gz'), missingTerms);
+    execFileSync('dpkg-deb', ['--build', payload, deb]);
+    outputs.package = digest(readFileSync(deb));
+    outputs.frontendNotices = digest(missingTerms);
+    await assert.rejects(verify(), /pinned upstream package/);
   });
