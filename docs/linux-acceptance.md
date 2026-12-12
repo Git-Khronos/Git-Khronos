@@ -6156,6 +6156,28 @@ Both scenarios passed in 4.6 seconds on Ubuntu 26.04 under WSL2 using the
 Debian archive built from `99016b7` (SHA-256
 `a32d8bcb6b1419456acd24a7b1371980b098a4a83838a278c9a3dcda40cc5790`).
 
+#### Cone selection in a linked checkout
+
+```sh
+pnpm exec nx run desktop:native-linked-sparse-checkout --skipNxCache -- \
+  --package "$archive" --expect-package-sha256 "$sha256" --output "$evidence"
+```
+
+For [#52](https://github.com/Git-Khronos/Git-Khronos/issues/52), the app
+reviewed the new cone and full-index mode in a disposable linked checkout.
+Cancel modified neither checkout. Apply moved only the linked checkout's
+cone, restored the newly included file, removed a clean excluded file, and
+reported the retained out-of-cone edit. The excluded staged blob and all
+staged entries remained intact. The sibling's different cone and sparse
+index, local config, refs, raw index, and staged and unstaged bytes were
+unaltered.
+
+Both scenarios passed under private Xvfb on the extracted `55aad8d7` Debian
+archive (SHA-256
+`f021e91c951c4f7c7a4bb641ad617da1d84e8e784bc9e0221623a1957c4199aa`).
+The local report and stock Git observations are in
+`target/local-review/linked-sparse-52-jndGZ9/`. No production code changed.
+
 ### Narrow working-tree header qualification
 
 The package built from `6920036` (Debian SHA-256

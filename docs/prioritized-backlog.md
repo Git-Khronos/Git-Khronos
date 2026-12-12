@@ -665,7 +665,7 @@ Sparse checkout and worktree management are implemented; their combined configur
 
 **Acceptance:** Change the reviewed cone in one owned linked checkout; check sibling patterns, excluded dirty files and staged index entries remain unchanged.
 
-**Evidence:** [git-feature-parity.md · G07](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L258) · **Dependencies:** None.
+**Evidence:** [Packaged cone selection in a linked checkout](linux-acceptance.md#cone-selection-in-a-linked-checkout) · **Dependencies:** None.
 
 ### GK-B051
 

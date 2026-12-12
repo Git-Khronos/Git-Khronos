@@ -169,3 +169,103 @@ def sparse_checkout_workflow(driver, fixtures, report):
     assert content_state() == original
     report["scenarios"].append("native-sparse-reapply-removes-now-clean-excluded-file-without-changing-index-content")
     return repository, repo_id
+
+
+def sparse_linked_checkout(driver, fixtures, report):
+    """Sparse settings belong to the selected checkout, not its shared Git directory."""
+    from pathlib import Path
+    from native_acceptance import open_ui
+    from native_worktree_scenarios import checkout_footprint
+
+    sibling = fixtures.repository('owned-sparse-sibling', commits=2)
+    linked = fixtures.root / 'owned-sparse-linked'
+    paths = ('retiring/local.txt', 'retiring/staged.txt', 'retiring/clean.txt',
+             'sibling/only.txt', 'included/new.txt')
+    for name in paths:
+        path = sibling / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(f'{name} original\n')
+    fixtures.git(sibling, 'add', '--', 'retiring', 'sibling', 'included')
+    fixtures.git(sibling, 'commit', '-qm', 'Record three owned cones')
+    # This is a linked checkout of the disposable synthetic repository only.
+    fixtures.git(sibling, 'worktree', 'add', '-qb', 'linked', str(linked))
+    fixtures.git(sibling, 'sparse-checkout', 'set', '--cone', '--sparse-index', 'sibling')
+    fixtures.git(linked, 'sparse-checkout', 'set', '--cone', '--no-sparse-index', 'retiring')
+    (sibling / paths[3]).write_text('Sibling staged changes\n')
+    fixtures.git(sibling, 'add', '--', paths[3])
+    (sibling / paths[3]).write_text('Sibling staged changes\nSibling unstaged changes\n')
+    (linked / paths[0]).write_text('Keep excluded unstaged changes\n')
+    (linked / paths[1]).write_text('Keep excluded staged content\n')
+    fixtures.git(linked, 'add', '--', paths[1])
+
+    def git(repo, *args):
+        return fixtures.git(repo, '--no-optional-locks', *args)
+
+    def state(repo):
+        def git_path(name):
+            filename = Path(git(repo, 'rev-parse', '--path-format=absolute', '--git-path', name))
+            assert filename.resolve().is_relative_to(fixtures.root.resolve())
+            return filename
+        return {
+            'checkout': checkout_footprint(fixtures, repo, tuple(name for name in paths if (repo / name).exists())),
+            'directories': git(repo, 'sparse-checkout', 'list'),
+            'patterns': git_path('info/sparse-checkout').read_text(),
+            'worktreeConfig': git_path('config.worktree').read_text(),
+            'indexEntries': git(repo, 'ls-files', '--stage', '-z').split('\0'),
+        }
+
+    driver.request('POST', driver.path('window/rect'), {'width': 1440, 'height': 900})
+    repo_id = open_ui(driver, linked)
+    before = state(linked)
+    sibling_before = state(sibling)
+    assert before['directories'] == 'retiring' and sibling_before['directories'] == 'sibling'
+    assert before['patterns'] != sibling_before['patterns']
+    assert git(sibling, 'config', '--worktree', '--bool', 'index.sparse') == 'true'
+    assert git(linked, 'config', '--worktree', '--bool', 'index.sparse') == 'false'
+    assert not (linked / paths[4]).exists() and (linked / paths[2]).exists()
+    toggle = '[aria-label="Sparse checkout options"]'
+    editor = 'textarea[aria-label="Sparse checkout directories"]'
+    dialog = '[aria-labelledby="sparse-checkout-title"]'
+
+    def review():
+        driver.activate_visible_by_key(toggle)
+        driver.click_scrolled_text('#sparse-checkout-options-menu [role=menuitem] strong',
+                                   'Edit directories', wait_for_ready=True)
+        driver.wait(f'return document.querySelector({editor!r})?.getClientRects().length > 0')
+        assert driver.script(f'return document.querySelector({editor!r}).value') == 'retiring'
+        driver.script("""const input = document.querySelector(arguments[0]);
+          input.value = 'included';
+          input.dispatchEvent(new Event('input', {bubbles: true}));""", editor)
+        driver.activate_visible_by_key('#preference-sparse-checkout button', 'Update Directories')
+        driver.wait(f"""const review = document.querySelector({dialog!r});
+          return review?.textContent.includes({str(linked)!r})
+            && review.querySelector('ul[aria-label="Selected directories"]')?.textContent.trim() === 'included'
+            && review.querySelector('.sparse-index-review')?.textContent.trim() === 'Index: Full';""")
+        assert state(linked) == before and state(sibling) == sibling_before
+
+    review()
+    driver.activate_visible_by_key(dialog + ' button', 'Cancel')
+    driver.wait(f'return !document.querySelector({dialog!r})')
+    assert state(linked) == before and state(sibling) == sibling_before
+    report['scenarios'].append('native-linked-sparse-review-and-cancel-change-neither-checkout')
+
+    review()
+    driver.activate_visible_by_key(dialog + ' button', 'Apply Selection')
+    message = driver.wait("""return [...document.querySelectorAll('[role=alert]')].find(alert =>
+      alert.getClientRects().length && alert.textContent.includes('retiring/local.txt')
+      && alert.textContent.includes('The directory selection was applied'))?.textContent.trim();""")
+    after = state(linked)
+    assert after['directories'] == 'included' and after['patterns'] != before['patterns']
+    assert after['worktreeConfig'] == before['worktreeConfig']
+    assert after['indexEntries'] == before['indexEntries']
+    assert git(linked, 'show', ':' + paths[1]) == 'Keep excluded staged content'
+    for key in ('head', 'branch', 'references', 'configSha256', 'status'):
+        assert after['checkout'][key] == before['checkout'][key], key
+    assert after['checkout']['files'][paths[0]] == before['checkout']['files'][paths[0]]
+    assert not (linked / paths[2]).exists()
+    assert (linked / paths[4]).read_text() == paths[4] + ' original\n'
+    assert state(sibling) == sibling_before
+    report['linkedSparseSelection'] = {'before': before, 'after': after, 'unchangedSibling': sibling_before,
+                                       'visibleWarning': message}
+    report['scenarios'].append('native-linked-sparse-apply-keeps-sibling-excluded-edits-and-staged-index')
+    return linked, repo_id

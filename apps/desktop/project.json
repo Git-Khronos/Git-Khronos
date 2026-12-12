@@ -392,6 +392,11 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite sparse-checkout --headless" }
     },
+    "native-linked-sparse-checkout": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite linked-sparse-checkout --headless" }
+    },
     "native-submodule-update": {
       "executor": "nx:run-commands",
       "cache": false,
