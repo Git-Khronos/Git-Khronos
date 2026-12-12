@@ -685,7 +685,7 @@ The merge zero-file regression was fixed with first-parent diffs. The remaining 
 
 **Acceptance:** Show a readable default first-parent label; choosing another parent updates files, counts and patch together, and clearly distinguishes a genuinely unchanged tree.
 
-**Evidence:** [git-feature-parity.md · G16](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L267) · **Dependencies:** None.
+**Evidence:** [Exact-package merge-parent inspection](linux-acceptance.md#merge-parent-inspection-against-stock-git) · **Dependencies:** None.
 
 ### GK-B053
 

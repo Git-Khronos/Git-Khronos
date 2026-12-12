@@ -86,6 +86,9 @@ def merge_parent_inspection(driver, fixtures, report):
                          'firstPatch': first_patch, 'secondPatch': second_patch}
     report['scenarios'].append('native-merge-inspection-keeps-files-counts-and-open-patch-on-the-same-parent')
 
+    # The open diff occupies the graph workspace. Return to the graph
+    # through its real close control before selecting the next commit.
+    driver.activate_visible_by_key('.diff-close')
     inspect(empty)
     first = get_files(empty, parents[0], False)
     assert_visible_inventory(first)

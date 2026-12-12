@@ -6293,6 +6293,27 @@ The newer archive also passed smoke (19) and large nested discard (4)
 in parallel after the private-display startup fix in `a033692`. APT's
 host simulation showed no removals. No installation or release was made.
 
+### Merge-parent inspection against stock Git
+
+The extracted Debian archive from `0b5ca9dd` passed two merge-inspector and
+12 existing mainline-replay scenarios under private Xvfb on WSL2. Its SHA-256
+is `1d873f389d8bd809af14477737115feb1bd6cc1d21ed488398d7f23a84502094`.
+The checks use the real WebKitGTK parent selector and compare changed files,
+counts and patches with stock Git for both parents. An ancestry-only merge
+has a complete empty first-parent result but a non-empty second-parent
+result. Ref and checkout state are unchanged by inspection.
+
+```sh
+pnpm nx run desktop:native-merge-parent-inspector -- \
+  --package "$archive" --expect-package-sha256 "$sha256"
+```
+
+The first harness attempt completed the open-patch case but tried to select the
+next graph row while the diff still occupied the graph pane. The rerun closed
+the diff through its keyboard-accessible control and used the same archive.
+The production startup bundle measured 1,399,595 bytes against the unchanged
+1,400,000-byte budget. This is a bundle-size check, not a startup timing result.
+
 ### Packaged merge workflow checkpoint
 
 The extracted Debian build from `71cb301` (SHA-256
