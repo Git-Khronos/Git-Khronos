@@ -41,16 +41,21 @@ def graph_filter_worktree(driver, fixtures, report):
                     + json.dumps(str(path)), 15)
 
     def visit(path):
-        selector = '.repo-tab-main[role=tab][title$=' + json.dumps(' — ' + str(path)) + ']'
+        selector = '.repo-tab-main[role=tab][title$=' + json.dumps(str(path), ensure_ascii=False) + ']'
         driver.click_visible(selector)
         active(path)
 
     def graph(label, expected):
-        driver.wait(f"""const rows = new Set([...document.querySelectorAll('.commit-row[data-commit-oid]')]
+        read = f"""const rows = new Set([...document.querySelectorAll('.commit-row[data-commit-oid]')]
             .map(row => row.dataset.commitOid));
-          return rows.has({base!r}) && rows.has({local!r}) === {json.dumps(expected[0])}
-            && rows.has({remote!r}) === {json.dumps(expected[1])};""", 8)
-        evidence[label] = {'localTipVisible': expected[0], 'remoteTipVisible': expected[1]}
+          const visible = {{localTipVisible: rows.has({local!r}), remoteTipVisible: rows.has({remote!r})}};"""
+        try:
+            evidence[label] = driver.wait(read + f"""
+              return rows.has({base!r}) && visible.localTipVisible === {json.dumps(expected[0])}
+                && visible.remoteTipVisible === {json.dumps(expected[1])} ? visible : null;""", 8)
+        except TimeoutError:
+            evidence[label] = driver.script(read + "return visible;")
+            raise
 
     def trigger(label):
         driver.activate_visible_by_key('button[aria-label=' + json.dumps(label) + ']')
@@ -74,9 +79,10 @@ def graph_filter_worktree(driver, fixtures, report):
     visit(repo)
     graph('primaryRestored', (False, True))
     assert driver.script("return document.querySelector('.reference-filter-bar')?.textContent.includes('1 HIDDEN')")
-    driver.restart_application()
+    evidence['restart'] = driver.restart_application()
     active(repo)
     graph('primaryAfterRestart', (False, True))
+    assert driver.script("return document.querySelector('.reference-filter-bar')?.textContent.includes('1 HIDDEN')")
     visit(linked)
     graph('linkedAfterRestart', (False, True))
     assert driver.script("return document.querySelector('.reference-filter-bar')?.textContent.includes('SOLO MODE')")

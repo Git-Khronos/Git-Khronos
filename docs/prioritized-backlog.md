@@ -695,7 +695,7 @@ Reference hide/solo combinations and preference ownership across linked checkout
 
 **Acceptance:** Verify local and remote refs with colliding names, saved filters and two worktrees; a retired or unrelated checkout may not change current visibility.
 
-**Evidence:** [git-feature-parity.md · G05](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L256) · **Dependencies:** None.
+**Evidence:** [Exact-package graph filters across linked worktrees](linux-acceptance.md#graph-filters-between-linked-worktrees) · **Dependencies:** None.
 
 ### GK-B054
 

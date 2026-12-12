@@ -6293,6 +6293,28 @@ The newer archive also passed smoke (19) and large nested discard (4)
 in parallel after the private-display startup fix in `a033692`. APT's
 host simulation showed no removals. No installation or release was made.
 
+### Graph filters between linked worktrees
+
+An owned fixture gives `refs/heads/origin/topic` and
+`refs/remotes/origin/topic` different tips with the same display name. The
+older merge-inspector archive from `0b5ca9dd` hid **both** tips when the local
+branch alone was hidden. The archive from `6fcf0a54` hid only the intended
+tip, exercised remote-group hide and individual remote solo, and restored
+the two checkouts' separate filters after a new process started. Stock Git
+confirmed that refs, HEAD, index and fixture contents stayed unchanged.
+
+```sh
+pnpm nx run desktop:native-graph-filter-worktree -- \
+  --package "$archive" --expect-package-sha256 "$sha256"
+```
+
+The corrected archive SHA-256 is
+`6bc05c9fa99d8fdfbe095447c815a53172edcd7b738a4d343bb3068446ceab3d`.
+Both graph-filter scenarios passed in extracted WebKitGTK on private Xvfb.
+Renderer tests also exercised retired checkout menus, legacy filter values
+and exact Smart Branches upstream identity. The unchanged startup asset
+budget passed at 1,399,355 bytes; no startup timing change was measured.
+
 ### Merge-parent inspection against stock Git
 
 The extracted Debian archive from `0b5ca9dd` passed two merge-inspector and
