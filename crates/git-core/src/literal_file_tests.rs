@@ -72,7 +72,7 @@ fn merge_commit_inspection_reports_changes_from_the_receiving_parent() {
     let repo = Repository::new();
     repo.write("base.txt", b"before merge\n");
     repo.write("old[ab].txt", b"rename this without changing the content\n");
-    repo.commit("Base");
+    let non_parent = repo.commit("Base");
     repo.git(&["switch", "-c", "side"]);
     repo.write("base.txt", b"after merge\n");
     repo.git(&["mv", "--", "old[ab].txt", "new[ab].txt"]);
@@ -92,6 +92,8 @@ fn merge_commit_inspection_reports_changes_from_the_receiving_parent() {
         .to_owned();
     repo.git(&["config", "log.diffMerges", "separate"]);
 
+    let side = String::from_utf8(repo.git(&["rev-parse", "HEAD^2"])).unwrap();
+    let side = side.trim();
     let details = commit_details(&repo.0, &merge).unwrap();
     assert!(!details.files_truncated);
     assert_eq!(details.files.len(), 3);
@@ -123,6 +125,43 @@ fn merge_commit_inspection_reports_changes_from_the_receiving_parent() {
     assert!(patch.patch.contains("rename from old[ab].txt"));
     assert!(patch.patch.contains("rename to new[ab].txt"));
 
+    let alternate = commit_details_against_parent(&repo.0, &merge, Some(side)).unwrap();
+    assert_eq!(alternate.oid, merge);
+    assert_eq!(alternate.message, details.message);
+    assert!(!alternate.files_truncated);
+    assert_eq!(alternate.files.len(), 1);
+    let main_file = &alternate.files[0];
+    assert_eq!(main_file.path, "main-only.txt");
+    assert_eq!(
+        (main_file.additions, main_file.deletions),
+        (Some(1), Some(0))
+    );
+    let patch = commit_file_diff_against_parent(&repo.0, &merge, &main_file.path, None, Some(side))
+        .unwrap();
+    assert!(
+        patch
+            .patch
+            .contains("+already present on the receiving branch\n")
+    );
+    assert!(
+        commit_file_diff(&repo.0, &merge, &main_file.path, None)
+            .unwrap()
+            .patch
+            .is_empty()
+    );
+    assert_eq!(
+        commit_details_against_parent(&repo.0, &merge, Some(&non_parent))
+            .unwrap_err()
+            .kind,
+        "invalidMergeComparisonParent",
+    );
+    assert_eq!(
+        commit_file_diff_against_parent(&repo.0, &merge, &main_file.path, None, Some(&non_parent))
+            .unwrap_err()
+            .kind,
+        "invalidMergeComparisonParent",
+    );
+
     repo.git(&["switch", "-c", "unmerged-content"]);
     repo.write("excluded.txt", b"intentionally not included in the merge\n");
     repo.commit("Unmerged content");
@@ -139,6 +178,13 @@ fn merge_commit_inspection_reports_changes_from_the_receiving_parent() {
     let empty = commit_details(&repo.0, empty_merge.trim()).unwrap();
     assert!(!empty.files_truncated);
     assert!(empty.files.is_empty());
+    let second_parent = String::from_utf8(repo.git(&["rev-parse", "HEAD^2"])).unwrap();
+    let alternate =
+        commit_details_against_parent(&repo.0, empty_merge.trim(), Some(second_parent.trim()))
+            .unwrap();
+    assert_eq!(alternate.files.len(), 1);
+    assert_eq!(alternate.files[0].path, "excluded.txt");
+    assert_eq!(alternate.files[0].status, "D");
 }
 
 fn assert_bulk_index_operation_preserves_conflict(

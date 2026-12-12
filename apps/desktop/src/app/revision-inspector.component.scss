@@ -189,3 +189,21 @@
   .related-commit-link > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .commit-file-section { margin-top: 4px; }
 }
+.merge-parent-baseline {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+  min-width: 0;
+}
+
+.merge-parent-baseline select {
+  min-width: 0;
+  width: 100%;
+  color: var(--text);
+  background: var(--inspector-list);
+  border: 1px solid var(--inspector-divider);
+  border-radius: 4px;
+  padding: 5px 7px;
+}
+
+.merge-parent-baseline small { color: var(--inspector-muted); }

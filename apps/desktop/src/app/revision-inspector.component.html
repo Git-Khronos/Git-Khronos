@@ -1,7 +1,7 @@
 @let view = model();
 @let git = view.git;
 
-<ng-template #revisionChangedFiles let-source let-revision="revision" let-total="total" let-truncated="truncated" let-partialTotals="partialTotals" let-stats="stats">
+<ng-template #revisionChangedFiles let-source let-revision="revision" let-total="total" let-truncated="truncated" let-partialTotals="partialTotals" let-stats="stats" let-isMerge="isMerge">
   @let isComparison = source === 'comparison';
   @let emptyMessage = isComparison ? 'These commits have identical file trees' : 'This commit has no file changes';
   <section class="commit-file-section" [class.comparison-files]="isComparison" [class.files-open]="view.changedFilesOpen()">
@@ -57,7 +57,10 @@
               </span>
             </button>
           }
-        } @empty { <div class="clean-state">{{ view.fileFilterQuery() ? 'No matching changed files' : emptyMessage }}</div> }
+        } @empty {
+          <div class="clean-state">{{ isMerge && !total ? (truncated ? mergeMessages.incomplete : mergeMessages.unchanged)
+            : view.fileFilterQuery() ? 'No matching changed files' : emptyMessage }}</div>
+        }
         <div class="virtual-file-spacer" [style.height.px]="window.bottomPadding" aria-hidden="true"></div>
       </div>
     }
@@ -115,7 +118,7 @@
   } @else if (git.commitComparison(); as comparison) {
     <ng-container [ngTemplateOutlet]="revisionChangedFiles" [ngTemplateOutletContext]="{
       $implicit: 'comparison', revision: comparison.targetOid, total: comparison.files.length, truncated: false,
-      partialTotals: comparison.lineTotalsPartial, stats: view.comparisonFileStats(),
+      partialTotals: comparison.lineTotalsPartial, stats: comparisonFileStats(),
     }" />
     @if (git.detailsBusy()) {
       <div class="details-loading"><span></span><span></span><span></span></div>
@@ -216,10 +219,23 @@
       <dt>Children</dt><dd class="related-commits">@for (child of view.selectedCommitChildren(); track child.oid) { <button class="related-commit-link" type="button" title="{{ child.subject || child.oid }}" aria-label="Jump to child commit {{ child.oid }}{{ child.subject ? ': ' + child.subject : '' }}" (click)="view.jumpToCommit(child.oid)"><gk-icon name="git-commit" [size]="9" /><code>{{ view.shortOid(child.oid) }}</code>@if (child.subject) { <span>{{ child.subject }}</span> }</button> }</dd>
     }
   </dl>
+  @if (commit.parents.length > 1 && !view.selectedStash() && !git.browserPreview()) {
+    @let baseline = git.mergeParentFor(commit.oid) ?? commit.parents[0];
+    <div class="merge-parent-baseline">
+      <label for="merge-parent-baseline">{{ mergeMessages.label }}</label>
+      <select id="merge-parent-baseline" #parentChoice aria-describedby="merge-parent-explanation"
+        (change)="view.inspectMergeParent(commit, parentChoice.value)">
+        @for (parent of commit.parents; track $index) {
+          <option [value]="parent" [title]="parent" [selected]="parent === baseline">{{ mergeMessages.option($index, view.shortOid(parent)) }}</option>
+        }
+      </select>
+      <small id="merge-parent-explanation">{{ mergeMessages.explanation }}</small>
+    </div>
+  }
   @if (git.commitDetails(); as details) {
     <ng-container [ngTemplateOutlet]="revisionChangedFiles" [ngTemplateOutletContext]="{
       $implicit: 'commit', revision: details.oid, total: details.files.length, truncated: details.filesTruncated,
-      partialTotals: false, stats: view.selectedCommitFileStats(),
+      partialTotals: false, stats: commitFileStats(), isMerge: commit.parents.length > 1 && !view.selectedStash(),
     }" />
   }
   @if (git.detailsBusy()) {

@@ -420,6 +420,7 @@ export class GitKhronosService implements OnDestroy {
   readonly error = signal<string | null>(null);
   readonly backgroundOperationWarnings = signal<{ operationId: string; message: string }[]>([]);
   readonly commitDetails = signal<CommitDetails | null>(null);
+  private readonly commitParent = signal<{ oid: string; scope: string; parent: string } | null>(null);
   readonly commitFileDiff = signal<CommitFileDiff | null>(null);
   readonly selectedCommitFile = signal<string | null>(null);
   readonly inspectedStashReference = signal<string | null>(null);
@@ -3112,11 +3113,19 @@ export class GitKhronosService implements OnDestroy {
     ) === 'success';
   }
 
-  async inspectCommit(oid: string): Promise<void> {
+  mergeParentFor(oid: string): string | null {
+    const choice = this.commitParent();
+    return choice?.oid === oid && choice.scope === this.activeRepositoryReadScope() ? choice.parent : null;
+  }
+
+  async inspectCommit(oid: string, parent: string | null = null): Promise<void> {
     const repository = this.repository();
     if (!repository) return;
     const request = ++this.detailsRequest;
+    const scope = this.activeCheckoutScope();
+    const current = () => request === this.detailsRequest && scope === this.activeCheckoutScope();
     this.fileRequest += 1;
+    this.commitParent.set(parent ? { oid, scope: this.activeRepositoryReadScope(), parent } : null);
     this.commitDetails.set(null);
     this.inspectedStashReference.set(null);
     this.commitFileDiff.set(null);
@@ -3130,11 +3139,11 @@ export class GitKhronosService implements OnDestroy {
     try {
       const details = this.browserPreview()
         ? (await import('./repository-preview')).createPreviewCommitDetails(repository, oid)
-        : await ipc.inspect_commit({ repoId: repository.id, oid });
-      if (request !== this.detailsRequest || repository.id !== this.activeRepositoryId()) return;
+        : await ipc.inspect_commit({ repoId: repository.id, oid, ...(parent ? { parentOid: parent } : {}) });
+      if (!current() || details.oid !== oid) return;
       this.commitDetails.set(details);
     } catch (error: unknown) {
-      if (request === this.detailsRequest) this.error.set(this.formatError(error));
+      if (current()) this.error.set(this.formatError(error));
     } finally {
       if (request === this.detailsRequest) this.detailsBusy.set(false);
     }
@@ -3181,6 +3190,7 @@ export class GitKhronosService implements OnDestroy {
     if (!repository) return;
     const request = ++this.detailsRequest;
     this.fileRequest += 1;
+    this.commitParent.set(null);
     this.commitDetails.set(null);
     this.inspectedStashReference.set(stash.reference);
     this.commitFileDiff.set(null);
@@ -3209,6 +3219,8 @@ export class GitKhronosService implements OnDestroy {
     const details = this.commitDetails();
     if (!repository || !details) return;
     const request = ++this.fileRequest;
+    const scope = this.activeCheckoutScope();
+    const current = () => request === this.fileRequest && scope === this.activeCheckoutScope() && details === this.commitDetails();
     this.clearFileInsights();
     this.selectedCommitFile.set(file.path);
     this.commitFileDiff.set(null);
@@ -3216,6 +3228,7 @@ export class GitKhronosService implements OnDestroy {
     this.error.set(null);
     try {
       const stashReference = this.inspectedStashReference();
+      const parent = stashReference ? null : this.mergeParentFor(details.oid);
       const diff = this.browserPreview()
         ? (await import('./repository-preview')).createPreviewCommitFileDiff(details.oid, file)
         : stashReference
@@ -3230,16 +3243,13 @@ export class GitKhronosService implements OnDestroy {
             oid: details.oid,
             path: file.path,
             previousPath: file.previousPath,
+            ...(parent ? { parentOid: parent } : {}),
           });
-      if (
-        request === this.fileRequest &&
-        repository.id === this.activeRepositoryId() &&
-        details.oid === this.commitDetails()?.oid
-      ) {
+      if (current() && diff.oid === details.oid && diff.path === file.path) {
         this.commitFileDiff.set(diff);
       }
     } catch (error: unknown) {
-      if (request === this.fileRequest) this.error.set(this.formatError(error));
+      if (current()) this.error.set(this.formatError(error));
     } finally {
       if (request === this.fileRequest) this.detailsBusy.set(false);
     }
@@ -3351,6 +3361,7 @@ export class GitKhronosService implements OnDestroy {
   clearComparisonInspection(): void {
     this.detailsRequest += 1;
     this.fileRequest += 1;
+    this.commitParent.set(null);
     this.commitDetails.set(null);
     this.commitFileDiff.set(null);
     this.selectedCommitFile.set(null);
@@ -4423,6 +4434,7 @@ export class GitKhronosService implements OnDestroy {
   private clearCommitInspection(): void {
     this.detailsRequest += 1;
     this.fileRequest += 1;
+    this.commitParent.set(null);
     this.commitDetails.set(null);
     this.inspectedStashReference.set(null);
     this.commitFileDiff.set(null);

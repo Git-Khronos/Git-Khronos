@@ -16,8 +16,10 @@ use git_khronos_git_core::{
     checkout_remote_branch as git_checkout_remote_branch,
     cherry_pick_commits_with_options as git_cherry_pick_commits,
     clear_stashes_checked as git_clear_stashes_checked,
-    clone_repository_with_options as git_clone_repository, commit_details as git_commit_details,
-    commit_file_diff as git_commit_file_diff, compare_commit_file as git_compare_commit_file,
+    clone_repository_with_options as git_clone_repository,
+    commit_details_against_parent as git_commit_details,
+    commit_file_diff_against_parent as git_commit_file_diff,
+    compare_commit_file as git_compare_commit_file,
     compare_commit_file_with_working_tree as git_compare_commit_file_with_working_tree,
     compare_commit_with_working_tree as git_compare_commit_with_working_tree,
     compare_commits as git_compare_commits, conflict_details as git_conflict_details,
@@ -3930,9 +3932,13 @@ fn move_head(
 async fn inspect_commit(
     repo_id: String,
     oid: String,
+    parent_oid: Option<String>,
     app: AppHandle,
 ) -> Result<CommitDetails, AppError> {
-    with_repository_background_read(repo_id, app, move |path| git_commit_details(path, &oid)).await
+    with_repository_background_read(repo_id, app, move |path| {
+        git_commit_details(path, &oid, parent_oid.as_deref())
+    })
+    .await
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -3968,10 +3974,17 @@ async fn inspect_commit_file(
     oid: String,
     path: String,
     previous_path: Option<String>,
+    parent_oid: Option<String>,
     app: AppHandle,
 ) -> Result<CommitFileDiff, AppError> {
     with_repository_background_read(repo_id, app, move |repository| {
-        git_commit_file_diff(repository, &oid, &path, previous_path.as_deref())
+        git_commit_file_diff(
+            repository,
+            &oid,
+            &path,
+            previous_path.as_deref(),
+            parent_oid.as_deref(),
+        )
     })
     .await
 }

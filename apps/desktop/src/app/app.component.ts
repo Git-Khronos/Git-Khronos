@@ -2994,11 +2994,13 @@ export class AppComponent implements OnInit, OnDestroy {
     if (!repoId) return null;
     const comparison = source === 'comparison' ? this.git.commitComparison() : null;
     if (source === 'comparison' && !comparison || source === 'commit' && !oid) return null;
+    const parent = source === 'commit' ? this.git.mergeParentFor(oid) : null;
     const context: FileComparisonContext = comparison
       ? comparison.workingTree ? { kind: 'revisionWorktree', baseOid: comparison.baseOid }
         : { kind: 'revisions', baseOid: comparison.baseOid, targetOid: comparison.targetOid }
       : this.git.inspectedStashReference() && this.git.commitDetails()?.oid === oid
-        ? { kind: 'stash', oid, layer: 'combined' } : { kind: 'commit', oid };
+        ? { kind: 'stash', oid, layer: 'combined' }
+        : parent ? { kind: 'revisions', baseOid: parent, targetOid: oid } : { kind: 'commit', oid };
     return { repoId, request: { context, path: file.path, previousPath: file.previousPath } };
   }
 
@@ -4411,10 +4413,6 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly displayedCommitFiles = computed(() => this.workingTreeViewMode() === 'path'
     ? this.sortedCommitFiles()
     : this.commitFileTreeRows().flatMap((row) => row.file ? [row.file] : []));
-  protected readonly selectedCommitFileStats = computed(() => {
-    const details = this.git.commitDetails();
-    return summarizeFileChanges(details?.files ?? [], details?.filesTruncated);
-  });
 
   private readonly comparisonFileViews = this.revisionFileViews(() => this.git.commitComparison()?.files ?? []);
   protected readonly sortedComparisonFiles = this.comparisonFileViews.path;
@@ -4477,11 +4475,6 @@ export class AppComponent implements OnInit, OnDestroy {
       kind: 'file', key: `file:${file.path}`, label: '', path: file.path, depth: 0, file,
     })) };
   }
-
-  protected readonly comparisonFileStats = computed(() => {
-    const comparison = this.git.commitComparison();
-    return summarizeFileChanges(comparison?.files ?? [], comparison?.lineTotalsPartial);
-  });
 
   // The root owns repository state and dispatch. The deferred palette only
   // sees a read-only facade for selecting and ranking its command options.
@@ -10702,9 +10695,29 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   protected async inspectCommitFile(file: CommitFile): Promise<void> {
+    const details = this.git.commitDetails();
     this.selectedDiffLineGroups.set([]);
     await this.git.inspectCommitFile(file);
-    if (this.git.commitFileDiff()) this.openDiffViewer();
+    if (details === this.git.commitDetails() && this.git.commitFileDiff()?.path === file.path) this.openDiffViewer();
+  }
+
+  protected async inspectMergeParent(commit: CommitSummary, choice: string): Promise<void> {
+    const { oid, parents } = commit;
+    if (this.selectedCommit() !== oid || this.selectedStash() || this.changesOpen()
+      || this.git.commitComparison() || parents.length < 2 || !parents.includes(choice)) return;
+    const parent = choice === parents[0] ? null : choice;
+    if (parent === this.git.mergeParentFor(oid) && this.git.commitDetails()?.oid === oid) return;
+    const intent = this.beginHistoryNavigation();
+    const checkout = this.git.activeCheckoutScope();
+    const path = this.diffViewerOpen() ? this.git.selectedCommitFile() : null;
+    if (this.diffViewerOpen()) this.closeDiffViewer(false);
+    this.actionOverlays.close('file');
+    this.clearPanelFileSelection();
+    this.commitFilesScrollTop.set(0);
+    await this.git.inspectCommit(oid, parent);
+    if (!path || !this.ownsHistoryNavigation(intent) || checkout !== this.git.activeCheckoutScope()) return;
+    const file = this.git.commitDetails()?.files.find(file => file.path === path);
+    if (file && !this.git.selectedCommitFile()) await this.inspectCommitFile(file);
   }
 
   protected async inspectComparisonFile(file: CommitFile): Promise<void> {
@@ -11032,7 +11045,6 @@ export class AppComponent implements OnInit, OnDestroy {
     commitMessageEditing: this.commitMessageEditing,
     commitReferenceStripView: this.commitReferenceStripView,
     compareSelectedCommitWithWorkingTree: this.compareSelectedCommitWithWorkingTree.bind(this),
-    comparisonFileStats: this.comparisonFileStats,
     contextMenu: this.contextMenu,
     displayedCommitFiles: this.displayedCommitFiles,
     displayedComparisonFiles: this.displayedComparisonFiles,
@@ -11043,8 +11055,10 @@ export class AppComponent implements OnInit, OnDestroy {
     git: { busy: this.git.busy, browserPreview: this.git.browserPreview, commitComparison: this.git.commitComparison,
       commitDetails: this.git.commitDetails, choosingComparisonPatchDestination: this.git.choosingComparisonPatchDestination,
       detailsBusy: this.git.detailsBusy, inspectedStashReference: this.git.inspectedStashReference,
+      mergeParentFor: this.git.mergeParentFor.bind(this.git),
       saveComparisonPatch: this.git.saveComparisonPatch.bind(this.git) },
     handleCommitFileActionKeydown: this.handleCommitFileActionKeydown.bind(this),
+    inspectMergeParent: this.inspectMergeParent.bind(this),
     handleFileViewModeKeydown: this.handleFileViewModeKeydown.bind(this),
     initials: this.initials.bind(this),
     isCommitDirectoryCollapsed: this.isCommitDirectoryCollapsed.bind(this),
@@ -11063,7 +11077,6 @@ export class AppComponent implements OnInit, OnDestroy {
     selectedCommitChildren: this.selectedCommitChildren,
     selectedCommitCoAuthors: this.selectedCommitCoAuthors,
     selectedCommitData: this.selectedCommitData,
-    selectedCommitFileStats: this.selectedCommitFileStats,
     selectedCommitRows: this.selectedCommitRows,
     selectedStash: this.selectedStash,
     selectedStashFile: this.selectedStashFile,
@@ -11184,7 +11197,7 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
-  protected closeDiffViewer(): void {
+  protected closeDiffViewer(restoreFocus = true): void {
     this.clearStashHunkQueue();
     const generation = ++this.diffViewerGeneration;
     const repoId = this.git.activeRepositoryId();
@@ -11211,6 +11224,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.diffFileMenuOpen.set(false);
     this.diffViewerOpener = null;
     this.selectedDiffLineGroups.set([]);
+    if (!restoreFocus) return;
     setTimeout(() => {
       if (generation !== this.diffViewerGeneration || this.diffViewerOpen() || this.git.activeRepositoryId() !== repoId) return;
       if (document.activeElement !== previousFocus && document.activeElement !== document.body) return;
@@ -17564,22 +17578,6 @@ function parseCoAuthors(body: string): { body: string; authors: CoAuthor[] } {
     authors.push({ name: match[1].trim(), email });
   }
   return { body: content.join('\n').trim(), authors };
-}
-
-function summarizeFileChanges(files: CommitFile[], partial = false): FileChangeStats {
-  const totals = files.reduce((total, file) => {
-    if (file.additions === null || file.deletions === null) total.uncountedFiles += 1;
-    else {
-      total.additions += file.additions;
-      total.deletions += file.deletions;
-    }
-    return total;
-  }, { additions: 0, deletions: 0, uncountedFiles: 0 });
-  const { additions, deletions, uncountedFiles } = totals;
-  const label = `${additions} ${additions === 1 ? 'addition' : 'additions'} and ${deletions} ${deletions === 1 ? 'deletion' : 'deletions'}`
-    + (uncountedFiles ? `; ${uncountedFiles} binary or uncounted ${uncountedFiles === 1 ? 'file' : 'files'} excluded` : '')
-    + (partial ? '; partial totals' : '');
-  return { ...totals, partial, label };
 }
 
 export type GraphRowView = ReturnType<AppComponent['graphRowView']>;

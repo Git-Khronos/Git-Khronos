@@ -102,7 +102,7 @@ fn inspect(path: &Path, args: &[&str]) -> Result<Output, AppError> {
     }
     Ok(output)
 }
-fn parents(path: &Path, oid: &str) -> Result<Vec<String>, AppError> {
+pub(super) fn parents(path: &Path, oid: &str) -> Result<Vec<String>, AppError> {
     validate_commit_oid(oid)?;
     if metadata_git(path, &["cat-file", "-t", oid])? != b"commit\n" {
         return Err(refused("Choose a commit object for this comparison."));

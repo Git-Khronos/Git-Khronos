@@ -769,10 +769,17 @@ commit file list and a comparison with partial line counts retain distinct
 notices; the shared renderer does not treat uncounted comparison files as
 binary or hide their diff actions.
 
-For a selected merge, native Git compares the result tree with its first
-parent (the receiving branch before the merge). The commit file list, line
-statistics and individual patches use that same base. A merge that records
-ancestry without changing that tree legitimately has no changed files.
+For a selected merge, the default baseline is the first parent (the
+receiving branch before the merge). Choosing another parent starts a new
+inspector read; native Git validates that the full object ID is one of that
+merge's parents. The inventory, counts, individual patches and file content
+tools use the same baseline. The inspector clears the old list and patch while
+the new baseline loads, and reopens the previously visible path only if that
+path still exists and the navigation still owns the same checkout. Late file
+reads cannot publish into another details result, even for the same commit
+and path. A failed or truncated read is not an unchanged tree: a complete empty
+inventory means the result tree has no file changes relative to the selected
+parent. Switching the baseline does not change the checkout or Git history.
 
 ### Repository change notifications
 

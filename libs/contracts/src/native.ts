@@ -1027,9 +1027,9 @@ export const start_bisect: (args: { repoId: string; review: BisectStartReview })
 export const mark_bisect: (args: { repoId: string; verdict: string; candidate: BisectCandidate }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("mark_bisect");
 export const reset_bisect: (args: { repoId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("reset_bisect");
 export const move_head: (args: { repoId: string; expectedOid: string; targetOid: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("move_head");
-export const inspect_commit: (args: { repoId: string; oid: string }) => Promise<CommitDetails> = /* @__PURE__ */ __bindCommand__("inspect_commit");
+export const inspect_commit: (args: { repoId: string; oid: string; parentOid?: string | null }) => Promise<CommitDetails> = /* @__PURE__ */ __bindCommand__("inspect_commit");
 export const inspect_tag: (args: { repoId: string; name: string }) => Promise<TagDetails> = /* @__PURE__ */ __bindCommand__("inspect_tag");
-export const inspect_commit_file: (args: { repoId: string; oid: string; path: string; previousPath?: string | null }) => Promise<CommitFileDiff> = /* @__PURE__ */ __bindCommand__("inspect_commit_file");
+export const inspect_commit_file: (args: { repoId: string; oid: string; path: string; previousPath?: string | null; parentOid?: string | null }) => Promise<CommitFileDiff> = /* @__PURE__ */ __bindCommand__("inspect_commit_file");
 export const inspect_file_media: (args: { repoId: string; request: FileComparisonRequest; operationId: string }) => Promise<FileMediaComparison> = /* @__PURE__ */ __bindCommand__("inspect_file_media");
 export const parse_repository_link: (args: { rawLink: string }) => Promise<RepositoryLink> = /* @__PURE__ */ __bindCommand__("parse_repository_link");
 export const create_repository_link: (args: { remote: string; target: RepositoryLinkTarget }) => Promise<string> = /* @__PURE__ */ __bindCommand__("create_repository_link");

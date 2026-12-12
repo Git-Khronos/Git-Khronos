@@ -7886,7 +7886,41 @@ pub fn move_head_if_current(
 const COMMIT_INSPECTOR_MERGE_DIFF: &str = "--diff-merges=first-parent";
 
 pub fn commit_details(path: &Path, oid: &str) -> Result<CommitDetails, AppError> {
+    commit_details_against_parent(path, oid, None)
+}
+
+fn validate_inspected_merge_parent(
+    path: &Path,
+    oid: &str,
+    parent_oid: &str,
+) -> Result<(), AppError> {
+    validate_commit_oid(parent_oid)?;
+    let parents = file_comparison::parents(path, oid)?;
+    if parents.len() < 2
+        || !parents
+            .iter()
+            .any(|parent| parent.eq_ignore_ascii_case(parent_oid))
+    {
+        return Err(AppError::new(
+            "invalidMergeComparisonParent",
+            "That object is not a parent of the selected merge commit.",
+            Some("Reopen the commit and choose one of its listed parents."),
+        ));
+    }
+    Ok(())
+}
+
+/// Default inspections retain the current first-parent/root behavior. An
+/// explicit baseline must be an actual parent in the selected commit object.
+pub fn commit_details_against_parent(
+    path: &Path,
+    oid: &str,
+    parent_oid: Option<&str>,
+) -> Result<CommitDetails, AppError> {
     validate_commit_oid(oid)?;
+    if let Some(parent) = parent_oid {
+        validate_inspected_merge_parent(path, oid, parent)?;
+    }
     let rename_limit = format!("-l{COMMIT_RENAME_LIMIT}");
     let read_message = |format: &str| {
         run_git_with_stdout_limit(
@@ -7917,44 +7951,28 @@ pub fn commit_details(path: &Path, oid: &str) -> Result<CommitDetails, AppError>
     if !message_truncated {
         ensure_success("read that commit", &message_output)?;
     }
-    let (files_output, files_output_truncated) = run_git_with_stdout_limit(
-        path,
-        &[
+    let read_files = |format: &[&str]| {
+        let mut args = vec![
             "diff-tree",
-            "--root",
             "--no-commit-id",
-            COMMIT_INSPECTOR_MERGE_DIFF,
-            "--raw",
-            "--no-abbrev",
             "-r",
             "-z",
             "--find-renames",
             &rename_limit,
-            oid,
-            "--",
-        ],
-        MAX_COMMIT_DETAILS_BYTES,
-    )?;
+        ];
+        if parent_oid.is_none() {
+            args.extend(["--root", COMMIT_INSPECTOR_MERGE_DIFF]);
+        }
+        args.extend_from_slice(format);
+        args.extend(parent_oid);
+        args.extend([oid, "--"]);
+        run_git_with_stdout_limit(path, &args, MAX_COMMIT_DETAILS_BYTES)
+    };
+    let (files_output, files_output_truncated) = read_files(&["--raw", "--no-abbrev"])?;
     if !files_output_truncated {
         ensure_success("read the files in that commit", &files_output)?;
     }
-    let (stats_output, stats_output_truncated) = run_git_with_stdout_limit(
-        path,
-        &[
-            "diff-tree",
-            "--root",
-            "--no-commit-id",
-            COMMIT_INSPECTOR_MERGE_DIFF,
-            "--numstat",
-            "-r",
-            "-z",
-            "--find-renames",
-            &rename_limit,
-            oid,
-            "--",
-        ],
-        MAX_COMMIT_DETAILS_BYTES,
-    )?;
+    let (stats_output, stats_output_truncated) = read_files(&["--numstat"])?;
     if !stats_output_truncated {
         ensure_success("read the file statistics in that commit", &stats_output)?;
     }
@@ -8055,6 +8073,16 @@ pub fn commit_file_diff(
     file: &str,
     previous_file: Option<&str>,
 ) -> Result<CommitFileDiff, AppError> {
+    commit_file_diff_against_parent(path, oid, file, previous_file, None)
+}
+
+pub fn commit_file_diff_against_parent(
+    path: &Path,
+    oid: &str,
+    file: &str,
+    previous_file: Option<&str>,
+    parent_oid: Option<&str>,
+) -> Result<CommitFileDiff, AppError> {
     validate_commit_oid(oid)?;
     if file.is_empty() {
         return Err(AppError::new(
@@ -8063,20 +8091,22 @@ pub fn commit_file_diff(
             None,
         ));
     }
-    let mut args = vec![
-        "--literal-pathspecs",
-        "show",
-        "--format=",
-        COMMIT_INSPECTOR_MERGE_DIFF,
+    let mut args = vec!["--literal-pathspecs"];
+    if let Some(parent) = parent_oid {
+        validate_inspected_merge_parent(path, oid, parent)?;
+        args.push("diff");
+    } else {
+        args.extend(["show", "--format=", COMMIT_INSPECTOR_MERGE_DIFF]);
+    }
+    args.extend([
         "--no-ext-diff",
         "--no-textconv",
         "--no-color",
         "--find-renames",
         "--unified=3",
-        oid,
-        "--",
-        file,
-    ];
+    ]);
+    args.extend(parent_oid);
+    args.extend([oid, "--", file]);
     if let Some(previous_file) = previous_file.filter(|previous| *previous != file) {
         args.push(previous_file);
     }
