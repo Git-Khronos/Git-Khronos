@@ -157,41 +157,46 @@ fn joined(flag: &str, path: &Path) -> OsString {
     argument
 }
 
+// Windows Terminal interprets semicolons as command separators even in argv.
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn wsl_terminal_folder<'a>(repository: &'a Path, distribution: &str) -> Option<&'a str> {
+    repository
+        .to_str()
+        .filter(|folder| !folder.contains(';') && !distribution.contains(';'))
+}
+
 /// Launchers to try, most preferred first. Each one opens in `repository`.
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub(crate) fn terminal_candidates(
     repository: &Path,
     environment: &TerminalEnvironment,
 ) -> Vec<TerminalCandidate> {
-    let path = repository.as_os_str().to_owned();
     let mut candidates = Vec::new();
-    if let Some(preferred) = &environment.preferred {
+    if let Some(preferred) = &environment.preferred
+        && !(environment.wsl_distribution.is_some() && preferred == "wt.exe")
+    {
         candidates.push(TerminalCandidate::new(preferred.clone(), Vec::new()));
     }
-    // Windows Terminal separates commands with ';', so such paths are skipped.
-    if let Some(distribution) = &environment.wsl_distribution
-        && !repository.to_string_lossy().contains(';')
-    {
-        if let Some(repository) = repository.to_str() {
-            candidates.push(windows_terminal_focus_helper(&[
+    if let Some(distribution) = &environment.wsl_distribution {
+        // Use the distro's appearance as well as its shell. A failed Windows
+        // handoff must not silently launch an unrelated WSLg terminal.
+        if let Some(folder) = wsl_terminal_folder(repository, distribution) {
+            let arguments = [
+                "new-tab",
+                "--profile",
+                distribution,
                 "wsl.exe",
                 "-d",
                 distribution,
                 "--cd",
-                repository,
-            ]));
+                folder,
+            ];
+            candidates.push(windows_terminal_focus_helper(&arguments));
+            candidates.push(TerminalCandidate::new("wt.exe", arguments.map(os).into()));
         }
-        candidates.push(TerminalCandidate::new(
-            "wt.exe",
-            vec![
-                os("wsl.exe"),
-                os("-d"),
-                os(distribution),
-                os("--cd"),
-                path.clone(),
-            ],
-        ));
+        return candidates;
     }
+    let path = repository.as_os_str().to_owned();
     // Debian and Ubuntu expose the system-selected terminal under this name.
     candidates.push(TerminalCandidate::new("x-terminal-emulator", Vec::new()));
     for program in [
@@ -402,6 +407,19 @@ pub(crate) fn launch_external_terminal(
             Err(error) => last_failure = Some((executable, error)),
         }
     }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    if let Some(distribution) = &environment.wsl_distribution {
+        let unsupported = wsl_terminal_folder(repository, distribution).is_none();
+        return Err(AppError {
+            kind: "externalTerminalUnavailable".into(),
+            message: "Could not open Windows Terminal.".into(),
+            hint: Some(if unsupported {
+                "Windows Terminal needs a UTF-8 folder path and cannot accept a semicolon in the path or distribution name. Use the integrated terminal instead."
+            } else {
+                "Check that Windows Terminal is installed and that WSL can run Windows programs. To use a Linux terminal instead, set TERMINAL to its executable."
+            }.into()),
+        });
+    }
     match last_failure {
         Some((executable, error)) => Err(AppError {
             kind: "externalTerminalFailed".into(),
@@ -504,7 +522,7 @@ mod tests {
     }
 
     #[test]
-    fn candidates_prefer_terminal_variable_then_wsl_then_system_default() {
+    fn explicit_terminal_precedes_platform_specific_defaults() {
         let repository = Path::new("/work/repo");
         let plain = terminal_candidates(repository, &TerminalEnvironment::default());
         assert_eq!(names(&plain)[0], "x-terminal-emulator");
@@ -515,23 +533,30 @@ mod tests {
             wsl_distribution: Some("DEV".into()),
         };
         let candidates = terminal_candidates(repository, &environment);
-        assert_eq!(
-            names(&candidates)[..4],
-            ["my-term", "powershell.exe", "wt.exe", "x-terminal-emulator"]
-        );
+        assert_eq!(names(&candidates), ["my-term", "powershell.exe", "wt.exe"]);
         assert!(candidates[0].arguments.is_empty());
         assert!(candidates[1].reports_ready);
         assert!(!candidates[2].reports_ready);
         assert_eq!(
             candidates[2].arguments,
-            ["wsl.exe", "-d", "DEV", "--cd", "/work/repo"].map(OsString::from)
+            [
+                "new-tab",
+                "--profile",
+                "DEV",
+                "wsl.exe",
+                "-d",
+                "DEV",
+                "--cd",
+                "/work/repo"
+            ]
+            .map(OsString::from)
         );
-        let konsole = candidates.iter().find(|c| c.program == "konsole").unwrap();
+        let konsole = plain.iter().find(|c| c.program == "konsole").unwrap();
         assert_eq!(
             konsole.arguments,
             ["--workdir", "/work/repo"].map(OsString::from)
         );
-        let gnome = candidates
+        let gnome = plain
             .iter()
             .find(|c| c.program == "gnome-terminal")
             .unwrap();
@@ -550,6 +575,29 @@ mod tests {
         let candidates = terminal_candidates(Path::new("/work/a;b"), &environment);
         assert!(!names(&candidates).contains(&"wt.exe".to_owned()));
         assert!(!names(&candidates).contains(&"powershell.exe".to_owned()));
+    }
+
+    #[test]
+    fn wsl_reports_unavailable_windows_terminal_instead_of_launching_a_linux_fallback() {
+        let fixture = Fixture::new();
+        fixture.install("x-terminal-emulator");
+        fixture.install("alacritty");
+        fixture.install_script("powershell.exe", "exit 1");
+        let search = fixture.bin().into_os_string();
+        let plain = fixture.0.join("plain repo");
+        std::fs::create_dir(&plain).unwrap();
+        let environment = TerminalEnvironment {
+            preferred: Some("wt.exe".into()),
+            wsl_distribution: Some("DEV".into()),
+        };
+        let error = launch_external_terminal(&plain, &environment, Some(&search)).unwrap_err();
+        assert!(error.message.contains("Windows Terminal"));
+        assert!(error.hint.unwrap().contains("WSL"));
+        fixture.install("wt.exe");
+        let error = launch_external_terminal(&fixture.repository(), &environment, Some(&search))
+            .unwrap_err();
+        assert!(error.hint.unwrap().contains("semicolon"));
+        assert!(!fixture.record().exists());
     }
 
     #[test]
@@ -619,7 +667,21 @@ mod tests {
         fixture.install_script("powershell.exe", "echo 'not ready'; exit 1");
         let used = launch_external_terminal(&plain, &environment, Some(&search)).unwrap();
         assert_eq!(used, fixture.bin().join("wt.exe"));
-        assert_eq!(fixture.wait_for_record()[0], plain.display().to_string());
+        let record = fixture.wait_for_record();
+        assert_eq!(record[0], plain.display().to_string());
+        assert_eq!(
+            &record[2..],
+            [
+                "arg=new-tab",
+                "arg=--profile",
+                "arg=DEV",
+                "arg=wsl.exe",
+                "arg=-d",
+                "arg=DEV",
+                "arg=--cd",
+                &format!("arg={}", plain.display())
+            ]
+        );
 
         std::fs::remove_file(fixture.record()).unwrap();
         let record = fixture.record().display().to_string();

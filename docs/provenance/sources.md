@@ -2810,3 +2810,10 @@ define the node identity, permission and supported text fields. Neither
 this mutation nor the [conditional REST request guidance](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api)
 provides an expected issue revision for an atomic edit. Local examples
 exercise the read, review and acknowledgment contracts independently.
+
+## Windows Terminal profile handoff from WSL
+
+- [Microsoft: Windows Terminal command-line arguments](https://learn.microsoft.com/en-us/windows/terminal/command-line-arguments)
+
+Used for the `new-tab --profile` arguments with an explicit WSL command.
+No implementation code copied.
