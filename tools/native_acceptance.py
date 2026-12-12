@@ -1908,7 +1908,7 @@ def main():
         "smoke", "full", "environment", "performance", "large-repo-performance", "recovery", "integrity-ui", "gitlab", "gitlab-connect", "gitlab-connect-after-smoke",
         "gitlab-connect-refused", "gitlab-fork-ui", "gitlab-fork-remote", "gitlab-merge-requests", "catalogue-clone-batch", "file-tools", "configured-tools", "git-documentation", "file-manager-launch",
         "worktrees", "stale-worktree-reviews", "stale-branch-delete-reviews", "setup-keyboard", "remote-reviews", "push-reconciliation", "replay-restart", "mainline-replay", "merge-parent-inspector", "graph-filter-worktree", "combined-history-search", "sparse-changed-line-paging", "large-history-search-responsiveness", "large-history-search-cancellation", "paged-stage-feedback", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
-        "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-file-availability", "lfs-image-preview", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "workspace-restore", "editor-close", "working-file-editor", "editor-rewrite-reviews",
+        "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-file-availability", "lfs-retention-verification", "lfs-image-preview", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "workspace-restore", "editor-close", "working-file-editor", "editor-rewrite-reviews",
         "identity-scope", "workspace-batch", "workspace-overview-parallel", "workspace-clone", "workspace-clone-options", "workspace-clone-recipe", "workspace-layout", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
         "workspace-locate-nearby", "workspace-locate-metadata", "workspace-reopen", "workspace-draft-restart", "feature-rebase", "rebase-resume-comparison", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-hunk", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "nested-submodule-update", "sparse-checkout", "linked-sparse-checkout",
@@ -2204,7 +2204,7 @@ def main():
             required_tools += ("cc", "pkg-config")
         if args.suite == "signing-cancel":
             required_tools += ("gpg", "gpgconf", "pinentry-curses")
-        if args.suite in ("full", "environment", "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-file-availability", "lfs-snapshot-timeout"):
+        if args.suite in ("full", "environment", "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-file-availability", "lfs-retention-verification", "lfs-snapshot-timeout"):
             required_tools += ("git-lfs",)
         for name in required_tools:
             if not shutil.which(name):
@@ -2782,6 +2782,10 @@ def main():
                 tracked_file_search_during_merge(driver, fixtures, report)
                 progress.enter_phase("deleted-file-history")
                 repository, repo_id = deleted_file_history_from_exact_path(driver, fixtures, report)
+            elif args.suite == "lfs-retention-verification":
+                from native_lfs_retention_scenarios import lfs_retention_verification
+                repository = lfs_retention_verification(driver, fixtures, report)
+                repo_id = driver.invoke("open_repository", path=str(repository))["id"]
             elif args.suite == "lfs-image-preview":
                 from native_lfs_image_scenarios import local_lfs_image_preview
                 repository, repo_id = local_lfs_image_preview(driver, fixtures, report)

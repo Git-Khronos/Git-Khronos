@@ -951,6 +951,8 @@ Prune tests need a separate case for inaccessible retention verification and unp
 
 **Evidence:** [git-feature-parity.md · G22](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L273) · **Dependencies:** None.
 
+**Verified:** With remote verification configured, packaged Git LFS prune now reports that remote copies could not be verified and leaves every local object intact. The successful control removes only the verified historical object, preserving unpushed and current objects. See [Linux acceptance](linux-acceptance.md#git-lfs-retention-verification-unavailable).
+
 ### GK-B076
 
 **Request GitHub reviewers with explicit account and repository scope** · Enhancement · P2 · score 19 (impact 3, frequency 3, evidence 3, unblock 1; effort 2/3)

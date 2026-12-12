@@ -2723,3 +2723,12 @@ material copied.
   environment and fallback paths.
 
 Used for configuration behavior only; no external implementation reused.
+
+## Git LFS retention verification refusal
+
+- [Git LFS prune](https://github.com/git-lfs/git-lfs/blob/main/docs/man/git-lfs-prune.adoc):
+  verification and retention behavior of the advanced action.
+- [Git LFS 3.7.1 command](https://github.com/git-lfs/git-lfs/blob/v3.7.1/commands/command_prune.go):
+  checked that the observed standalone verification refusal occurs before
+  deletion. The compatibility diagnostic is recognized, but the app
+  provides its own explanation and does not reuse implementation code.

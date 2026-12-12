@@ -438,6 +438,15 @@ pub(crate) fn check_output_with_facts(
     if output.status.success() {
         return Ok(output);
     }
+    if args == ["lfs", "prune"] && output.status.code() == Some(2) && facts.lfs_prune_unverified() {
+        return Err(AppError::new(
+            "lfsPruneRemoteUnverified",
+            "Git LFS could not verify the objects on the remote. No local LFS objects were removed.",
+            Some(
+                "Check that you can access the configured LFS remote and that it has copies before retrying.",
+            ),
+        ));
+    }
     // The excerpt is not authoritative: facts were collected from the entire
     // drained stream. Keep askpass context and branch priority on this thread.
     output.stderr = facts.canonical_stderr();

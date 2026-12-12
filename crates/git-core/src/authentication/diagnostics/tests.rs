@@ -293,3 +293,47 @@ fn successful_output_is_not_rewritten_by_diagnostic_facts() {
     .unwrap();
     assert_eq!(actual, expected);
 }
+
+#[test]
+fn lfs_retention_prune_refusal_requires_the_exact_command_exit_and_complete_diagnostic() {
+    fn classify(code: i32, args: &[&str], stderr: &[u8]) -> AppError {
+        let captured = read_transport_stderr(stderr).unwrap();
+        let mut output = output(&captured.retained, b"");
+        output.status = std::process::ExitStatus::from_raw(code << 8);
+        check_output_with_facts(output, args, captured.diagnostics).unwrap_err()
+    }
+    let mut stderr = vec![b'x'; MAX_RETAINED_STDERR + 37];
+    stderr.push(b'\n');
+    stderr.extend_from_slice(b"These objects to be pruned are missing on remote:");
+    stderr.extend_from_slice(b"\r\n * owned-fixture\n");
+    let refusal = classify(2, &["lfs", "prune"], &stderr);
+    assert_eq!(refusal.kind, "lfsPruneRemoteUnverified");
+    assert!(
+        refusal
+            .message
+            .contains("No local LFS objects were removed")
+    );
+    assert!(!refusal.message.contains("owned-fixture"));
+    assert_eq!(
+        classify(1, &["lfs", "prune"], &stderr).kind,
+        "gitTransportFailure"
+    );
+    assert_eq!(
+        classify(2, &["lfs", "pull"], &stderr).kind,
+        "gitTransportFailure"
+    );
+    assert_eq!(
+        classify(2, &["lfs", "prune", "--force"], &stderr).kind,
+        "gitTransportFailure"
+    );
+    for unrelated in [
+        b"remote: These objects to be pruned are missing on remote:".as_slice(),
+        b"These objects to be pruned are missing on remote: but context follows",
+        b"generic HTTP failure",
+    ] {
+        assert_eq!(
+            classify(2, &["lfs", "prune"], unrelated).kind,
+            "gitTransportFailure"
+        );
+    }
+}

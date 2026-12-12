@@ -24,6 +24,10 @@ const PUSH_REJECTED: u16 = 1 << 7;
 const TLS: u16 = 1 << 8;
 const SCHANNEL_MARKER: u16 = 1 << 9;
 const DISCONNECTED: u16 = 1 << 10;
+const LFS_PRUNE_UNVERIFIED: u16 = 1 << 11;
+// Git LFS 3.7.1's standalone pre-deletion refusal. This is diagnostic
+// framing only, not a claim that inaccessible objects are actually absent.
+const LFS_PRUNE_REFUSAL: &[u8] = b"these objects to be pruned are missing on remote:";
 
 const CONTAINS: &[(&str, u16)] = &[
     ("host key verification failed", HOST_TRUST),
@@ -120,6 +124,10 @@ impl DiagnosticFacts {
         let mut collector = DiagnosticCollector::default();
         collector.feed(bytes);
         collector.finish()
+    }
+
+    pub(super) fn lfs_prune_unverified(self) -> bool {
+        self.0 & LFS_PRUNE_UNVERIFIED != 0
     }
 
     /// Canonical facts let the existing classifier keep its branch priority and
@@ -430,6 +438,9 @@ impl LineRoute {
     fn finish(self) -> DiagnosticFacts {
         match self {
             Self::Pending(prefix) if prefix.len == 0 => DiagnosticFacts::default(),
+            Self::Pending(prefix) if prefix.as_bytes() == LFS_PRUNE_REFUSAL => {
+                DiagnosticFacts(LFS_PRUNE_UNVERIFIED)
+            }
             Self::Pending(prefix) => Self::routed(prefix.as_bytes()).finish(),
             Self::Ignore => DiagnosticFacts::default(),
             Self::Constant(facts) => facts,

@@ -7378,3 +7378,22 @@ then applies a fresh global review. It checks the unselected repository's
 config and both tips byte-for-byte, the inheritance of the new global
 default, and preservation of an unrelated credential setting and the
 intervening edit. This does not qualify global path handling on Windows/macOS.
+
+### Git LFS retention verification unavailable
+
+Run `tools/native_acceptance.py --suite lfs-retention-verification --headless`
+against a checksum-pinned archive. The advanced prune action is distinct from
+the local, exact-object cleanup. This suite explicitly enables Git LFS remote
+verification and uses an owned HTTP batch endpoint and an owned bare Git
+remote. A denied verification must leave all local object hashes present and
+report that Git LFS could not verify the remote copies; an unavailable response
+does not prove an object is missing. In the successful control, only the
+verified old historical object is removed. An unpushed commit and the current
+checkout retain their exact cached objects in both cases. Verify no remote
+request was made by the preceding local review and that refs, index, config
+and working bytes remain unchanged.
+
+This checks the configured verification path on Linux with Git LFS 3.7.1.
+It does not enable verification by default, change retention rules, or
+qualify a private hosted LFS transfer. See the upstream
+[Git LFS prune behavior](https://github.com/git-lfs/git-lfs/blob/main/docs/man/git-lfs-prune.adoc).
