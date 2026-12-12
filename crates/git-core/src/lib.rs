@@ -98,6 +98,8 @@ mod operation_storage;
 mod rebase_split;
 pub use rebase_split::{RebaseSplitStatus, begin_rebase_split};
 mod branch_workflow;
+mod commit_cancellation;
+pub use commit_cancellation::{COMMIT_CANCELLATION_AVAILABLE, commit_with_cancellation};
 mod ci;
 mod git_cancellation;
 mod hosting;
@@ -3160,7 +3162,43 @@ pub fn commit_with_policy(
     sign: Option<bool>,
     policy: &CommitPolicy,
 ) -> Result<(), AppError> {
+    commit_with_policy_inner(
+        path,
+        message,
+        amend,
+        skip_hooks,
+        sign,
+        policy,
+        GitStop::Immediate,
+    )
+}
+
+fn commit_with_policy_inner(
+    path: &Path,
+    message: &str,
+    amend: bool,
+    skip_hooks: bool,
+    sign: Option<bool>,
+    policy: &CommitPolicy,
+    stop: GitStop,
+) -> Result<(), AppError> {
     let operations = repository_operation_state(path)?;
+    if stop == GitStop::AllowGitCleanup
+        && (amend
+            || operations.merge
+            || operations.rebase
+            || operations.rebase_split.is_some()
+            || operations.bisect
+            || operations.history.is_some()
+            || operations.mail_patch
+            || operations.history_no_commit)
+    {
+        return Err(AppError::new(
+            "commitCancellationUnavailable",
+            "Only an ordinary commit can be canceled.",
+            Some("Review the current Git operation before committing.".into()),
+        ));
+    }
     if let Some(split) = &operations.rebase_split
         && (amend || policy.allow_empty || split.preparing || split.part_count >= 500)
     {
@@ -3234,7 +3272,7 @@ pub fn commit_with_policy(
         ]);
     }
     let create_commit = || {
-        let output = run_git_with_environment(path, &args, &environment)?;
+        let output = run_git_with_environment_policy(path, &args, &environment, stop)?;
         ensure_success("create the commit", &output)
     };
     if amend
@@ -11499,6 +11537,21 @@ fn run_git_with_environment(
     args: &[&str],
     environment: &[(&str, &str)],
 ) -> Result<Output, AppError> {
+    run_git_with_environment_policy(path, args, environment, GitStop::Immediate)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GitStop {
+    Immediate,
+    AllowGitCleanup,
+}
+
+fn run_git_with_environment_policy(
+    path: &Path,
+    args: &[&str],
+    environment: &[(&str, &str)],
+    stop: GitStop,
+) -> Result<Output, AppError> {
     let mut command = git_in(path);
     command
         .args(args)
@@ -11512,7 +11565,14 @@ fn run_git_with_environment(
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         configure_process_tree(&mut command);
-        return run_cancellable_command(command, &cancellation);
+        return capture_cancellable_command_with_stop(
+            command,
+            &cancellation,
+            None,
+            StderrCapture::Complete,
+            stop,
+        )
+        .map(|capture| capture.output);
     }
     command.output().map_err(|error| {
         AppError::new(
@@ -11650,10 +11710,26 @@ struct CapturedCommand {
 }
 
 fn capture_cancellable_command(
+    command: Command,
+    cancellation: &CancellationToken,
+    stdout_limit: Option<usize>,
+    stderr_capture: StderrCapture,
+) -> Result<CapturedCommand, AppError> {
+    capture_cancellable_command_with_stop(
+        command,
+        cancellation,
+        stdout_limit,
+        stderr_capture,
+        GitStop::Immediate,
+    )
+}
+
+fn capture_cancellable_command_with_stop(
     mut command: Command,
     cancellation: &CancellationToken,
     stdout_limit: Option<usize>,
     stderr_capture: StderrCapture,
+    stop: GitStop,
 ) -> Result<CapturedCommand, AppError> {
     let scoped = git_cancellation::current();
     let deadline = git_cancellation::deadline();
@@ -11792,6 +11868,9 @@ fn capture_cancellable_command(
         }
         if cancelled() {
             stop_readers.store(true, Ordering::Release);
+            if stop == GitStop::AllowGitCleanup && parent_status.is_none() {
+                allow_owned_git_cleanup(&mut child);
+            }
             terminate_process_tree(&mut child);
             let _ = child.wait();
             let _ = stdout_reader.join();
@@ -11897,6 +11976,33 @@ fn terminate_process_tree(child: &mut std::process::Child) {
             .output();
     }
     let _ = child.kill();
+}
+
+fn allow_owned_git_cleanup(child: &mut std::process::Child) {
+    #[cfg(target_os = "linux")]
+    #[expect(unsafe_code, reason = "signal the owned Git process group for cleanup")]
+    {
+        // Git removes its own transient index lock on SIGTERM. Give its
+        // handler a bounded chance to run before the usual group kill.
+        if let Ok(owned_group) = i32::try_from(child.id()) {
+            unsafe extern "C" {
+                fn kill(pid: i32, signal: i32) -> i32;
+            }
+            const SIGTERM: i32 = 15;
+            unsafe {
+                kill(-owned_group, SIGTERM);
+            }
+            let until = std::time::Instant::now() + Duration::from_millis(250);
+            while std::time::Instant::now() < until {
+                if child.try_wait().ok().flatten().is_some() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = child;
 }
 
 fn run_git_with_stdout_limit(
@@ -12173,6 +12279,7 @@ mod tests {
     }
 
     include!("stash_overlap_tests.rs");
+    include!("commit_cancellation_tests.rs");
 
     #[test]
     fn backfill_downloads_missing_history_blobs_without_changing_checkout() {

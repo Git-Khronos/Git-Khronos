@@ -1207,6 +1207,20 @@ files or erase their conflict stages. Individual file actions and the reviewed
 merge editor remain separate. The native check is a preflight, not an index
 transaction across independent Git processes.
 
+### Canceling an ordinary commit
+
+Linux exposes Cancel only when the native host advertises it and the
+submission is an ordinary commit. Amend, fixup and sequencer commits keep
+their existing path. The native operation owns an ID and the repository
+mutation lock; cancellation targets its Git process group, gives Git a
+bounded chance to clean up its own locks, and never skips hooks. Once Git
+stops, recheck the original symbolic ref, HEAD and index lock outside the
+canceled scope. If the result cannot be verified or HEAD changed, report
+that the commit state needs review, not that retry is safe. A post-commit
+hook can still be running after publication. The app preserves the draft
+on cancellation or failure, refreshes repository state, and never resubmits
+it automatically.
+
 ### Commit draft ownership
 
 Commit completion consumes only the submitted draft. Both the live form and
@@ -2694,6 +2708,7 @@ under review to disambiguate. Test-only modules are evidence, not owners.
 | `F57` | `application_update_model`, `application_updates`, `application_updates/installer`, `application_updates/transport` | — |
 | `N20` | `update_authorization_terminal` | — |
 | `F36`, `N02` | `authentication` | `authentication`, `authentication/diagnostics`, `authentication/lfs_configuration`, `git_failure_hints` |
+| `F13`, `N02` | — | `commit_cancellation` |
 | `N11`, `F44` | `startup_window`, `display_environment`, `wsl_accessibility` | — |
 | `N13` | `renderer_recovery` | — |
 | `N15` | `repository_watcher` | — |

@@ -286,6 +286,8 @@ struct SystemInfo {
     stash_hunk_available: bool,
     hosted_suggestion_local_available: bool,
     experimental_early_status: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    commit_cancellation_available: Option<bool>,
 }
 
 #[derive(Serialize, specta::Type)]
@@ -321,6 +323,8 @@ fn system_info() -> SystemInfo {
         hosted_suggestion_local_available: cfg!(target_os = "linux"),
         experimental_early_status: std::env::var_os("GIT_KHRONOS_EXPERIMENT_EARLY_STATUS")
             .is_some_and(|value| value == "1"),
+        commit_cancellation_available: git_khronos_git_core::COMMIT_CANCELLATION_AVAILABLE
+            .then_some(true),
     }
 }
 
@@ -1551,8 +1555,35 @@ async fn commit_changes(
     sign: bool,
     policy: Option<git_khronos_git_core::CommitPolicy>,
     fixup_target: Option<git_khronos_git_core::CommitFixupTarget>,
+    operation_id: Option<String>,
     app: AppHandle,
 ) -> Result<RepositorySnapshot, AppError> {
+    if let Some(operation_id) = operation_id {
+        if amend || fixup_target.is_some() {
+            return Err(AppError {
+                kind: "commitCancellationUnavailable".into(),
+                message: "Only an ordinary commit can be canceled.".into(),
+                hint: None,
+            });
+        }
+        let (cancellation, operation) = register_active_operation(&app, operation_id)?;
+        return tauri::async_runtime::spawn_blocking(move || {
+            let _active = operation;
+            let state = app.state::<AppState>();
+            mutate_and_refresh(&repo_id, &state, move |path| {
+                git_khronos_git_core::commit_with_cancellation(
+                    path,
+                    &message,
+                    skip_hooks,
+                    Some(sign),
+                    &policy.unwrap_or_default(),
+                    &cancellation,
+                )
+            })
+        })
+        .await
+        .map_err(background_task_error)?;
+    }
     mutate_and_refresh_background(repo_id, app, move |path| {
         if let Some(target) = fixup_target {
             let policy = policy.unwrap_or_default();

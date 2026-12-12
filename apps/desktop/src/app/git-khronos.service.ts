@@ -3853,7 +3853,12 @@ export class GitKhronosService implements OnDestroy {
       const inspectionRequest = { workingTree: this.workingTreeRequest, conflict: this.conflictRequest };
       this.bumpStatusGeneration(repo.id);
       const generation = this.statusGeneration(repo.id);
-      const operationId = this.isCancelableCommand(command) ? crypto.randomUUID() : null;
+      const operation = repositoryOperationState(repo.status);
+      const cancelableCommit = command === 'commit_changes' && this.systemInfo()?.commitCancellationAvailable === true
+        && !('amend' in extra && extra.amend) && !('fixupTarget' in extra && extra.fixupTarget)
+        && !operation.mergeInProgress && !operation.historyOperation && !operation.historyNoCommit
+        && !operation.rebaseInProgress && !operation.rebaseSplit && !operation.mailPatchInProgress && !operation.bisectInProgress;
+      const operationId = (cancelableCommit || this.isCancelableCommand(command)) ? crypto.randomUUID() : null;
       const result = await this.run(pending, async report => {
         let snapshot: RepositorySnapshot;
         let checkoutOutcome: RemoteCheckoutOutcome | null = null;

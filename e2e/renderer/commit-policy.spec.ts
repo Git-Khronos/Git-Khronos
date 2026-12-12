@@ -10,7 +10,8 @@ async function setup(page: Page, staged: number): Promise<void> {
     git.repositories.update((items: any[]) => items.map(item => ({ ...item,
       status: { ...item.status, staged } })));
     const fixture = { calls: [] as any[], fail: false, invalidIdentity: false, diagnostic: null as any, hold: false, finish: null as any,
-      stageFailure: false, holdStage: false, finishStage: null as any, refreshedHead: null as string | null };
+      stageFailure: false, holdStage: false, finishStage: null as any, refreshedHead: null as string | null,
+      rejectCommit: null as any, cancellationError: null as any };
     (window as any).__commitPolicy = fixture;
     (window as any).__TAURI_INTERNALS__ = { invoke: (command: string, args: any) => {
       fixture.calls.push({ command, args });
@@ -31,12 +32,17 @@ async function setup(page: Page, staged: number): Promise<void> {
         const snapshot = { ...repository, headOid,
           branches: repository.branches.map((branch: any) => branch.current ? { ...branch, oid: headOid } : branch),
           status: { ...repository.status, staged: 0 } };
-        if (fixture.hold) return new Promise(resolve => {
+        if (fixture.hold) return new Promise((resolve, reject) => {
+          fixture.rejectCommit = reject;
           fixture.finish = (pushUrl?: string) => resolve(pushUrl ? { ...snapshot,
             remotes: snapshot.remotes.map((remote: any) => remote.name === 'origin' ? { ...remote, pushUrl } : remote),
           } : snapshot);
         });
         return Promise.resolve(snapshot);
+      }
+      if (command === 'cancel_git_operation' && fixture.cancellationError) {
+        fixture.rejectCommit(fixture.cancellationError);
+        return Promise.resolve(true);
       }
       if (command === 'refresh_repository' && fixture.refreshedHead) {
         const repository = git.repository();
@@ -53,6 +59,45 @@ async function setup(page: Page, staged: number): Promise<void> {
 
 const compoundCommands = (page: Page) => page.evaluate(() =>
   (window as any).__commitPolicy.calls.filter((call: { command: string }) => ['stage_all', 'commit_changes'].includes(call.command)));
+
+for (const outcome of ['early', 'uncertain'] as const) {
+  test(`canceling an ordinary commit (${outcome}) retains the draft and never submits a retry`, async ({ page }) => {
+    await setup(page, 1);
+    await page.evaluate(outcome => {
+      const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
+      git.systemInfo.update((info: any) => ({ ...info, commitCancellationAvailable: true }));
+      const fixture = (window as any).__commitPolicy;
+      fixture.hold = true;
+      fixture.cancellationError = outcome === 'early'
+        ? { kind: 'operationCancelled', message: 'Owned held hook canceled.' }
+        : { kind: 'commitCancellationUncertain', message: 'Inspect the current commit before retrying.' };
+      if (outcome === 'uncertain') fixture.refreshedHead = '7'.repeat(40);
+    }, outcome);
+    const summary = page.getByLabel('Commit summary', { exact: true });
+    const description = page.getByLabel('Commit description', { exact: true });
+    await summary.fill('Retain the original commit draft');
+    await description.fill('Keep the original body too.');
+    await page.locator('.commit-form button[type=submit]').click();
+    const cancel = page.getByRole('button', { name: 'Cancel Creating commit', exact: true });
+    await expect(cancel).toBeVisible();
+    await cancel.click();
+    if (outcome === 'early') {
+      await expect(page.locator('.activity-status')).toContainText('Operation canceled');
+    } else {
+      await expect(page.locator('.error-toast')).toContainText('Inspect the current commit before retrying.');
+      await expect.poll(() => page.evaluate(() =>
+        (window as any).ng.getComponent(document.querySelector('gk-app')).git.repository().headOid)).toBe('7'.repeat(40));
+    }
+    await expect(cancel).toHaveCount(0);
+    await expect(summary).toHaveValue('Retain the original commit draft');
+    await expect(description).toHaveValue('Keep the original body too.');
+    const calls = await page.evaluate(() => (window as any).__commitPolicy.calls
+      .filter((entry: any) => ['commit_changes', 'cancel_git_operation'].includes(entry.command)));
+    expect(calls.map((entry: any) => entry.command)).toEqual(['commit_changes', 'cancel_git_operation']);
+    expect(calls[0].args).toMatchObject({ skipHooks: false, operationId: expect.any(String) });
+    expect(calls[1].args.operationId).toBe(calls[0].args.operationId);
+  });
+}
 
 test('stage-and-commit refuses to commit previously staged files after staging fails', async ({ page }) => {
   await setup(page, 1);

@@ -1917,7 +1917,7 @@ def main():
         "watcher-checkout", "watcher-reftable", "watcher-worktree-reopen", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "first-status", "first-status-visits", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
         "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-clone", "hosted-fork-ui", "hosted-fork-remote", "hosted-inline-comments", "ci-runs", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history",
-        "commit-responsiveness", "history-control-responsiveness", "local-mutation-responsiveness", "ignore-responsiveness", "hard-reset-recovery", "conflict-navigation", "conflict-draft-copy", "conflict-reuse-preferences", "revision-comparison", "comparison-patch", "branch-picker-exact", "previous-branch", "tag-preview", "history-depth", "repository-file-filter", "git-command-workflows", "git-command-workflows-ui",
+        "commit-responsiveness", "commit-hook-acceptance", "history-control-responsiveness", "local-mutation-responsiveness", "ignore-responsiveness", "hard-reset-recovery", "conflict-navigation", "conflict-draft-copy", "conflict-reuse-preferences", "revision-comparison", "comparison-patch", "branch-picker-exact", "previous-branch", "tag-preview", "history-depth", "repository-file-filter", "git-command-workflows", "git-command-workflows-ui",
     )
     forced_inherited = ("environment",)
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1998,7 +1998,7 @@ def main():
         args.package and getattr(args, "expect_package_sha256", None)
     ):
         parser.error(f"{args.suite} requires a pinned package")
-    if args.suite in ("first-status-visits", "stale-branch-delete-reviews") and not args.describe_runner and (
+    if args.suite in ("first-status-visits", "stale-branch-delete-reviews", "commit-hook-acceptance") and not args.describe_runner and (
         not args.headless or not args.package or not getattr(args, "expect_package_sha256", None)
     ):
         parser.error(f"{args.suite} requires --headless and a pinned package")
@@ -2854,6 +2854,9 @@ def main():
             elif args.suite == "stash-responsiveness":
                 from native_comparison_responsiveness_scenarios import stash_responsiveness
                 repository, repo_id = stash_responsiveness(driver, fixtures, report)
+            elif args.suite == "commit-hook-acceptance":
+                from native_commit_hook_scenarios import hook_acceptance
+                repository, repo_id = hook_acceptance(driver, fixtures, report)
             elif args.suite == "commit-responsiveness":
                 from native_comparison_responsiveness_scenarios import commit_responsiveness
                 repository, repo_id = commit_responsiveness(driver, fixtures, report)
