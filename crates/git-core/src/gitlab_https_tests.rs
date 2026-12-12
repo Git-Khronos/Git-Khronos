@@ -1240,3 +1240,31 @@ fn gitlab_https_namespace_and_fork_reads_remain_closed_origin_bound_routes() {
         assert!(endpoint_url(&instance, bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn allows_exact_project_merge_request_reads_without_widening_other_routes() {
+    let instance = GitLabInstance::parse("https://gitlab.example.test").unwrap();
+    let list =
+        "projects/42/merge_requests?per_page=20&page=2&scope=all&order_by=created_at&sort=desc";
+    let details = "projects/42/merge_requests/11";
+    assert_eq!(
+        endpoint_url(&instance, list).unwrap().as_str(),
+        format!("https://gitlab.example.test/api/v4/{list}")
+    );
+    assert_eq!(
+        endpoint_url(&instance, details).unwrap().path(),
+        "/api/v4/projects/42/merge_requests/11"
+    );
+    for invalid in [
+        "projects/42/merge_requests/11?render_html=true",
+        "projects/42/merge_requests/11/notes",
+        "projects/42/merge_requests/011",
+        "projects/0042/merge_requests/11",
+        "projects/42/merge_requests?per_page=20&page=2&order_by=created_at&sort=desc",
+        "projects/42/merge_requests?per_page=20&page=2&scope=all&order_by=created_at&sort=desc&search=wrong",
+        "projects/42/merge_requests?per_page=20&page=2&scope=assigned_to_me&order_by=created_at&sort=desc",
+        "projects?per_page=20&page=2&scope=all&order_by=created_at&sort=desc",
+    ] {
+        assert!(endpoint_url(&instance, invalid).is_err(), "{invalid}");
+    }
+}

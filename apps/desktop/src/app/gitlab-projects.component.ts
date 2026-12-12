@@ -1,11 +1,11 @@
 import { afterNextRender, afterRenderEffect, ChangeDetectionStrategy, Component, computed, ElementRef, inject, input, output, signal, viewChild, type OnDestroy } from '@angular/core';
-import { ipc, type AppError, type GitLabAccount, type GitLabConnection, type GitLabProject, type GitLabProjectPage, type GitLabProjectQuery, type GitLabProjectScope } from '@git-khronos/contracts';
+import { ipc, type AppError, type GitLabAccount, type GitLabConnection, type GitLabMergeRequestDetails, type GitLabMergeRequestPage, type GitLabProject, type GitLabProjectPage, type GitLabProjectQuery, type GitLabProjectScope } from '@git-khronos/contracts';
 import { GitKhronosService } from './git-khronos.service';
 import { GitLabForkRecordsComponent } from './gitlab-fork-records.component';
 import { GitLabForksComponent } from './gitlab-forks.component';
 import { GitLabCloneComponent } from './gitlab-clone.component';
 
-type Operation = { id: string; generation: number; kind: 'connecting' | 'reading'; cancelled: boolean };
+type Operation = { id: string; generation: number; kind: 'connecting' | 'reading' | 'merge-reading'; cancelled: boolean };
 type Busy = Operation['kind'] | 'listing' | 'disconnecting' | null;
 type Filters = Pick<GitLabProjectQuery, 'scope' | 'search' | 'includeArchived'>;
 
@@ -28,6 +28,12 @@ export class GitLabProjectsComponent implements OnDestroy {
   readonly cloneTarget = signal<{ generation: number; connection: GitLabConnection; project: GitLabProject } | null>(null);
   readonly cloneViews = computed(() => this.cloneTarget() ? [this.cloneTarget()!] : []);
   readonly recordsOpen = signal(false);
+  readonly mergeTarget = signal<{ connection: GitLabConnection; project: GitLabProject } | null>(null);
+  readonly mergePage = signal<GitLabMergeRequestPage | null>(null);
+  readonly mergeDetails = signal<GitLabMergeRequestDetails | null>(null);
+  private readonly mergeHeading = viewChild<ElementRef<HTMLElement>>('mergeHeading');
+  private readonly focusMergeHeading = afterRenderEffect(() => this.mergeHeading()?.nativeElement.focus());
+
   readonly outcomeId = signal<string | null>(null);
   private readonly recordsBrowser = viewChild(GitLabForkRecordsComponent);
   readonly forkTarget = signal<{ generation: number; connection: GitLabConnection; project: GitLabProject } | null>(null);
@@ -51,7 +57,7 @@ export class GitLabProjectsComponent implements OnDestroy {
   readonly notice = signal('');
   readonly busy = signal<Busy>(null);
   readonly cancelling = signal(false);
-  readonly unavailable = computed(() => !!this.busy() || !!this.cloneTarget() || !!this.forkTarget() || this.recordsOpen() || this.git.busy() || this.git.browserPreview());
+  readonly unavailable = computed(() => !!this.busy() || !!this.cloneTarget() || !!this.forkTarget() || !!this.mergeTarget() || this.recordsOpen() || this.git.busy() || this.git.browserPreview());
   readonly validOrigin = computed(() => {
     try {
       const value = this.origin(), parsed = new URL(value);
@@ -70,7 +76,7 @@ export class GitLabProjectsComponent implements OnDestroy {
   readonly canRead = computed(() => !this.unavailable() && !this.connectionsStale() && !!this.selected()
     && !this.searchError());
   readonly canDisconnect = computed(() => !!this.selected() && !this.git.browserPreview()
-    && (this.busy() === null || this.busy() === 'reading'));
+    && (this.busy() === null || this.busy() === 'reading' || this.busy() === 'merge-reading'));
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
   private readonly errorBox = viewChild<ElementRef<HTMLElement>>('errorBox');
   private readonly focusError = afterRenderEffect(() => { if (this.error()) this.errorBox()?.nativeElement.focus({ preventScroll: true }); });
@@ -127,7 +133,7 @@ export class GitLabProjectsComponent implements OnDestroy {
     this.operation = null;
     if (this.current(operation.generation)) {
       this.busy.set(null); this.cancelling.set(false);
-      if (operation.cancelled && !this.error()) this.notice.set(operation.kind === 'connecting' ? 'Connection request cancelled.' : 'Project read cancelled. Earlier results were retained.');
+      if (operation.cancelled && !this.error()) this.notice.set(operation.kind === 'connecting' ? 'Connection request cancelled.' : 'GitLab read cancelled. Earlier results were retained.');
     }
   }
   private async retire(id: string): Promise<void> {
@@ -203,6 +209,49 @@ export class GitLabProjectsComponent implements OnDestroy {
     const connection = this.selected(); if (!connection || !this.canSelectClone(project)) return;
     this.forkTarget.set({ generation: ++this.cloneGeneration, connection, project });
   }
+  selectMergeRequests(project: GitLabProject): void {
+    const connection = this.selected();
+    if (!connection || !this.canSelectClone(project)) return;
+    this.mergeTarget.set({ connection, project });
+    this.mergePage.set(null); this.mergeDetails.set(null);
+    void this.readMergeRequests(1);
+  }
+  async readMergeRequests(page: number, iid?: string): Promise<void> {
+    const target = this.mergeTarget();
+    if (!target || this.busy() || this.selectedId() !== target.connection.connectionId) return;
+    if (iid !== undefined && !this.mergePage()?.entries.some(entry => entry.iid === iid)) return;
+    const operation = this.begin('merge-reading');
+    this.mergeDetails.set(null);
+    const scope = {
+      connectionId: target.connection.connectionId, expectedAccount: target.connection.account,
+      project: { id: target.project.id, fullPath: target.project.fullPath }, operationId: operation.id,
+    };
+    const accepted = () => this.accepted(operation) && this.mergeTarget() === target && this.selectedId() === scope.connectionId;
+    const matches = (result: GitLabMergeRequestPage | GitLabMergeRequestDetails) =>
+      result.account.origin === scope.expectedAccount.origin && result.account.id === scope.expectedAccount.id
+      && result.project.id === scope.project.id && result.project.fullPath === scope.project.fullPath;
+    try {
+      if (iid !== undefined) {
+        const details = await ipc.load_gitlab_merge_request_details({ scope, iid });
+        if (!accepted()) return;
+        if (matches(details) && details.entry.iid === iid) this.mergeDetails.set(details);
+        else this.error.set('The returned GitLab merge request does not match the selected project and request.');
+      } else {
+        const result = await ipc.load_gitlab_merge_requests({ scope, page });
+        if (!accepted()) return;
+        if (matches(result) && result.page === page) this.mergePage.set(result);
+        else this.error.set('The returned GitLab page does not match the selected account and project.');
+      }
+    } catch (reason) {
+      if (accepted()) this.error.set(this.message(reason, 'GitLab merge requests could not be read.'));
+    } finally { this.finish(operation); }
+  }
+  closeMergeRequests(): void {
+    if (this.operation?.kind === 'merge-reading') void this.cancel();
+    this.mergeTarget.set(null); this.mergeDetails.set(null); this.mergePage.set(null);
+    this.error.set(''); this.notice.set('');
+    window.setTimeout(() => { if (!this.closing && !this.destroyed && !this.mergeTarget()) this.heading()?.nativeElement.focus(); });
+  }
   openOutcomes(id: string | null = null): void {
     if (this.busy() || this.cloneTarget() || this.git.busy() || this.git.browserPreview()) return;
     this.closeForks(); this.outcomeId.set(id); this.recordsOpen.set(true);
@@ -223,6 +272,7 @@ export class GitLabProjectsComponent implements OnDestroy {
   async disconnect(): Promise<void> {
     const connection = this.selected(); if (!connection || !this.canDisconnect() || this.closing || this.destroyed) return;
     this.recordsBrowser()?.cancelInspection();
+    if (this.mergeTarget()) this.closeMergeRequests();
     if (this.cloneTarget() && !this.cloneBrowser()?.executing()) this.closeClone();
     if (this.forkTarget() && !this.forkBrowser()?.executing()) this.closeForks();
     if (this.operation) this.operation.cancelled = true;

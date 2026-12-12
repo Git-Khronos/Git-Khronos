@@ -259,6 +259,11 @@ export type GitLabForksRequest = { connectionId: string; query: GitLabForkQuery;
 export type GitLabInspectForkRequest = { connectionId: string; selection: GitLabForkSelection; operationId: string }
 export type GitLabInspectNamespaceRequest = { connectionId: string; selection: GitLabNamespaceSelection; operationId: string }
 export type GitLabInspectRequest = { connectionId: string; projectId: string; operationId: string }
+export type GitLabMergeRequestDetails = { account: GitLabAccount; project: GitLabProject; entry: GitLabMergeRequestSummary; description: string | null; descriptionTruncated: boolean }
+export type GitLabMergeRequestPage = { account: GitLabAccount; project: GitLabProject; page: number; entries: GitLabMergeRequestSummary[]; nextPage: number | null; pageLimitReached: boolean }
+export type GitLabMergeRequestProject = { id: string; fullPath: string }
+export type GitLabMergeRequestScope = { connectionId: string; expectedAccount: GitLabAccount; project: GitLabMergeRequestProject; operationId: string }
+export type GitLabMergeRequestSummary = { iid: string; title: string; state: string; draft: boolean | null; sourceBranch: string; targetBranch: string }
 export type GitLabNamespace = { id: string; name: string; fullPath: string; kind: GitLabNamespaceKind }
 export type GitLabNamespaceInspection = { account: GitLabAccount;
 /**
@@ -776,6 +781,8 @@ export const reconcile_gitlab_fork_record: (args: { request: ReconcileForkReques
 export const retire_gitlab_fork_record: (args: { request: RetireForkRequest }) => Promise<boolean> = /* @__PURE__ */ __bindCommand__("retire_gitlab_fork_record");
 export const gitlab_connections: (args?: {}) => Promise<GitLabConnection[]> = /* @__PURE__ */ __bindOptionalCommand__("gitlab_connections");
 export const load_gitlab_projects: (args: { request: GitLabProjectsRequest }) => Promise<GitLabProjectPage> = /* @__PURE__ */ __bindCommand__("load_gitlab_projects");
+export const load_gitlab_merge_requests: (args: { scope: GitLabMergeRequestScope; page: number }) => Promise<GitLabMergeRequestPage> = /* @__PURE__ */ __bindCommand__("load_gitlab_merge_requests");
+export const load_gitlab_merge_request_details: (args: { scope: GitLabMergeRequestScope; iid: string }) => Promise<GitLabMergeRequestDetails> = /* @__PURE__ */ __bindCommand__("load_gitlab_merge_request_details");
 export const disconnect_gitlab_account: (args: { connectionId: string }) => Promise<boolean> = /* @__PURE__ */ __bindCommand__("disconnect_gitlab_account");
 export const validate_tool_profile: (args: { profile: ToolProfile }) => Promise<null> = /* @__PURE__ */ __bindCommand__("validate_tool_profile");
 export const open_configured_terminal: (args: { repoId: string; profile: ToolProfile; rows: number; cols: number; requestId?: string | null }) => Promise<TerminalInfo> = /* @__PURE__ */ __bindCommand__("open_configured_terminal");
@@ -1107,6 +1114,8 @@ export type CommandMap = {
   retire_gitlab_fork_record: typeof retire_gitlab_fork_record;
   gitlab_connections: typeof gitlab_connections;
   load_gitlab_projects: typeof load_gitlab_projects;
+  load_gitlab_merge_requests: typeof load_gitlab_merge_requests;
+  load_gitlab_merge_request_details: typeof load_gitlab_merge_request_details;
   disconnect_gitlab_account: typeof disconnect_gitlab_account;
   validate_tool_profile: typeof validate_tool_profile;
   open_configured_terminal: typeof open_configured_terminal;

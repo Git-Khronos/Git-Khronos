@@ -598,6 +598,121 @@ pub async fn load_gitlab_projects(
     .map_err(background_task_error)?
 }
 
+#[derive(Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GitLabMergeRequestScope {
+    pub connection_id: String,
+    pub expected_account: core::GitLabAccount,
+    pub project: core::gitlab_merge_requests::GitLabMergeRequestProject,
+    pub operation_id: String,
+}
+
+fn merge_request_read<T>(
+    state: &GitLabAccounts,
+    scope: GitLabMergeRequestScope,
+    cancellation: &CancellationToken,
+    read: impl FnOnce(
+        &mut dyn core::GitLabReadTransport,
+        &core::GitLabInstance,
+        &core::GitLabAccount,
+        &core::gitlab_merge_requests::GitLabMergeRequestProject,
+        &CancellationToken,
+    ) -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    let session = state.get(&scope.connection_id)?;
+    if scope.expected_account.origin != session.view.account.origin
+        || scope.expected_account.id != session.view.account.id
+    {
+        return Err(error(
+            "gitlabAccountChanged",
+            "Select the GitLab account bound to this connection.",
+        ));
+    }
+    let lease = session.begin(&scope.operation_id, cancellation)?;
+    let mut transport = session.transport.try_lock().map_err(|error| match error {
+        std::sync::TryLockError::WouldBlock => busy(),
+        std::sync::TryLockError::Poisoned(error) => state_error(error),
+    })?;
+    lease.check()?;
+    let mut transport = LeasedTransport {
+        lease: &lease,
+        inner: transport.as_mut(),
+    };
+    let value = read(
+        &mut transport,
+        &session.instance,
+        &session.view.account,
+        &scope.project,
+        cancellation,
+    )?;
+    lease.check()?;
+    Ok(value)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub async fn load_gitlab_merge_requests(
+    scope: GitLabMergeRequestScope,
+    page: u32,
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<core::gitlab_merge_requests::GitLabMergeRequestPage, AppError> {
+    main_label(window.label())?;
+    let (cancellation, operation) = register_active_operation(&app, scope.operation_id.clone())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _operation = operation;
+        merge_request_read(
+            &app.state::<GitLabAccounts>(),
+            scope,
+            &cancellation,
+            |transport, instance, account, project, cancellation| {
+                core::gitlab_merge_requests::load_gitlab_merge_request_page_with(
+                    transport,
+                    instance,
+                    account,
+                    project,
+                    page,
+                    cancellation,
+                )
+            },
+        )
+    })
+    .await
+    .map_err(background_task_error)?
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub async fn load_gitlab_merge_request_details(
+    scope: GitLabMergeRequestScope,
+    iid: String,
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<core::gitlab_merge_requests::GitLabMergeRequestDetails, AppError> {
+    main_label(window.label())?;
+    let (cancellation, operation) = register_active_operation(&app, scope.operation_id.clone())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _operation = operation;
+        merge_request_read(
+            &app.state::<GitLabAccounts>(),
+            scope,
+            &cancellation,
+            |transport, instance, account, project, cancellation| {
+                core::gitlab_merge_requests::load_gitlab_merge_request_details_with(
+                    transport,
+                    instance,
+                    account,
+                    project,
+                    &iid,
+                    cancellation,
+                )
+            },
+        )
+    })
+    .await
+    .map_err(background_task_error)?
+}
+
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 pub fn disconnect_gitlab_account(

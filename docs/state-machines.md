@@ -2444,6 +2444,17 @@ three notifications cause one screen measurement, preserve the selected
 multiplier, and cannot remeasure after the listener is retired. This does
 not exercise physical monitor changes or GTK-to-webview event delivery.
 
+### GitLab merge-request read ownership
+
+The GitLab project catalogue owns the selected project, connection, page
+and optional merge-request detail. Native GETs reuse the connection's read
+lease, and recheck the account and exact project identity; detail binds its
+project-local IID as well. Cancellation, Back, disconnect, and catalogue
+closure invalidate the owning renderer operation before a late reply can
+publish. A provider refusal is not an empty page. Merge-request titles and
+descriptions are displayed as text and do not authorize any Git or provider
+mutation.
+
 ### GitLab fork destination, review and submission (F35/N08)
 
 `gitlab-fork-create.component.ts` distinguishes the namespace query in the

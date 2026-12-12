@@ -70,6 +70,16 @@ test.beforeEach(async ({ page }) => {
             url: selected.account.origin + '/team/subgroup/owned', description: 'Owned <img src="https://unrequested.invalid/image.png"> metadata',
             defaultBranch: 'main', visibility: 'private', archived: false }] : [],
           mayHaveMore: query.page === 1, nextPage: query.page === 1 ? 2 : null, warnings: [] };
+      } else if (command === 'load_gitlab_merge_requests' || command === 'load_gitlab_merge_request_details') {
+        const scope = args.scope;
+        const connection = fixture.connections.find(candidate => candidate.connectionId === scope.connectionId);
+        if (!connection) throw { kind: 'gitlabConnectionExpired', message: 'Owned connection is unavailable.' };
+        const project = { id: '9007199254740995', fullPath: 'team/subgroup/owned', name: 'Owned project',
+          url: connection.account.origin + '/team/subgroup/owned', defaultBranch: 'main', visibility: 'private', archived: false };
+        const entry = { iid: '7', title: 'Owned readable merge request', state: 'opened', draft: true, sourceBranch: 'topic', targetBranch: 'main' };
+        result = command === 'load_gitlab_merge_requests'
+          ? { account: connection.account, project, page: args.page, entries: args.page === 1 ? [entry] : [], nextPage: args.page === 1 ? 2 : null, pageLimitReached: false }
+          : { account: connection.account, project, entry, description: 'Literal <img alt="owned inert marker">', descriptionTruncated: false };
       } else if (command === 'disconnect_gitlab_account') {
         const found = fixture.connections.some(connection => connection.connectionId === args.connectionId);
         fixture.connections = fixture.connections.filter(connection => connection.connectionId !== args.connectionId);
@@ -391,4 +401,39 @@ test('a mismatched fork capability is retired without preparing or submitting an
   expect(await calls(page, 'prepare_gitlab_fork')).toHaveLength(0);
   expect(await calls(page, 'execute_gitlab_fork')).toHaveLength(0);
   await expect(panel.getByRole('combobox', { name: 'Connected account', exact: true })).toHaveValue('');
+});
+
+test('merge requests page and inspect only the selected account and project', async ({ page }) => {
+  const panel = await loaded(page);
+  expect(await calls(page, 'load_gitlab_merge_requests')).toHaveLength(0);
+  await panel.getByRole('button', { name: 'Browse merge requests for team/subgroup/owned' }).click();
+  await panel.getByRole('button', { name: 'Inspect merge request !7' }).click();
+  const details = panel.getByRole('region', { name: 'Merge request details' });
+  await expect(details).toContainText('Literal <img alt="owned inert marker">');
+  await expect(details.locator('img')).toHaveCount(0);
+  await expect(details).toContainText('opened · Draft');
+  const scope = { connectionId: FIRST, expectedAccount: { origin: 'https://gitlab.example.test', id: '9007199254740993' },
+    project: { id: '9007199254740995', fullPath: 'team/subgroup/owned' } };
+  expect((await calls(page, 'load_gitlab_merge_request_details'))[0].args).toMatchObject({ scope, iid: '7' });
+  await panel.getByRole('button', { name: 'Next merge request page' }).click();
+  await expect(panel.getByRole('list', { name: 'GitLab merge requests' })).toContainText('No merge requests');
+  expect((await calls(page, 'load_gitlab_merge_requests')).map((call: any) => call.args.page)).toEqual([1, 2]);
+  expect((await calls(page, 'load_gitlab_merge_requests'))[1].args).toMatchObject({ scope });
+  await expect(panel.getByRole('button', { name: 'Next merge request page' })).toBeDisabled();
+});
+
+test('merge request access errors remain visible and disconnect retires a late detail reply', async ({ page }) => {
+  const panel = await loaded(page);
+  await panel.getByRole('button', { name: 'Browse merge requests for team/subgroup/owned' }).click();
+  await page.evaluate(() => { (window as any).__gitlab.fail = 'load_gitlab_merge_request_details'; });
+  await panel.getByRole('button', { name: 'Inspect merge request !7' }).click();
+  await expect(panel.getByRole('alert')).toContainText('Owned GitLab request refused.');
+  await page.evaluate(() => { const fixture = (window as any).__gitlab; fixture.fail = ''; fixture.hold = 'load_gitlab_merge_request_details'; });
+  await panel.getByRole('button', { name: 'Inspect merge request !7' }).click();
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__gitlab.release)).toBe('function');
+  await panel.getByRole('button', { name: 'Disconnect owned-reader' }).click();
+  await expect(panel.getByRole('combobox', { name: 'Connected account' })).toHaveValue('');
+  await page.evaluate(() => (window as any).__gitlab.release());
+  await expect(panel.getByRole('region', { name: 'Merge request details' })).toHaveCount(0);
+  await expect(panel.getByRole('list', { name: 'GitLab merge requests' })).toHaveCount(0);
 });

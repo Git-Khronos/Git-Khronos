@@ -480,3 +480,45 @@ fn gitlab_native_scoped_read_rechecks_retirement_before_handoff() {
     assert!(result.is_err());
     assert!(cancellation.is_cancelled());
 }
+
+#[test]
+fn merge_request_reads_refuse_changed_and_disconnected_accounts_before_provider_io() {
+    let state = GitLabAccounts::default();
+    let transport = FixtureTransport::default();
+    let calls = transport.calls.clone();
+    connect(&state, FIRST, transport);
+    let cancel = CancellationToken::default();
+    let scope = |account| GitLabMergeRequestScope {
+        connection_id: FIRST.into(),
+        expected_account: account,
+        project: core::gitlab_merge_requests::GitLabMergeRequestProject {
+            id: "101".into(),
+            full_path: "team/project".into(),
+        },
+        operation_id: "read-owned-merge-requests".into(),
+    };
+    let mut wrong = account();
+    wrong.id = "42".into();
+    let err = merge_request_read(
+        &state,
+        scope(wrong),
+        &cancel,
+        |_, _, _, _, _| -> Result<(), AppError> {
+            panic!("Account mismatch must not start a provider read")
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err.kind, "gitlabAccountChanged");
+    assert!(state.disconnect(FIRST).unwrap());
+    let err = merge_request_read(
+        &state,
+        scope(account()),
+        &cancel,
+        |_, _, _, _, _| -> Result<(), AppError> {
+            panic!("Disconnected account must not start a provider read")
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err.kind, "gitlabConnectionExpired");
+    assert!(calls.lock().unwrap().is_empty());
+}

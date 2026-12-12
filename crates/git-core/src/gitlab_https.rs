@@ -145,7 +145,12 @@ fn endpoint_url(instance: &GitLabInstance, endpoint: &str) -> Result<url::Url, A
     let single = route == "user"
         || canonical_resource(route, "projects/")
         || crate::gitlab_project_locator::canonical_project_path_route(route)
-        || canonical_resource(route, "namespaces/");
+        || canonical_resource(route, "namespaces/")
+        || route
+            .split_once("/merge_requests/")
+            .is_some_and(|(project, iid)| {
+                canonical_resource(project, "projects/") && canonical_resource(iid, "")
+            });
     if single {
         if query.is_some() {
             return Err(invalid_request());
@@ -155,7 +160,10 @@ fn endpoint_url(instance: &GitLabInstance, endpoint: &str) -> Result<url::Url, A
         let forks = route
             .strip_suffix("/forks")
             .is_some_and(|route| canonical_resource(route, "projects/"));
-        if route != "projects" && !namespaces && !forks {
+        let merge_requests = route
+            .strip_suffix("/merge_requests")
+            .is_some_and(|route| canonical_resource(route, "projects/"));
+        if route != "projects" && !namespaces && !forks && !merge_requests {
             return Err(invalid_request());
         }
         let query = query.ok_or_else(invalid_request)?;
@@ -172,12 +180,17 @@ fn endpoint_url(instance: &GitLabInstance, endpoint: &str) -> Result<url::Url, A
                 "page" => value.parse::<u32>().is_ok_and(|page| {
                     (1..=1000).contains(&page) && page.to_string() == value.as_ref()
                 }),
+                "order_by" if merge_requests => value == "created_at",
+                "sort" if merge_requests => value == "desc",
+                "scope" if merge_requests => value == "all",
                 "order_by" if !namespaces => value == "id",
                 "sort" if !namespaces => value == "asc",
-                "membership" if !namespaces && !forks => value == "true",
-                "archived" if !namespaces && !forks => value == "false",
+                "membership" if !namespaces && !forks && !merge_requests => value == "true",
+                "archived" if !namespaces && !forks && !merge_requests => value == "false",
                 "owned_only" if namespaces => value == "true",
-                "search" => value.len() <= 256 && !value.chars().any(char::is_control),
+                "search" if !merge_requests => {
+                    value.len() <= 256 && !value.chars().any(char::is_control)
+                }
                 _ => false,
             };
             if !valid {
@@ -186,6 +199,8 @@ fn endpoint_url(instance: &GitLabInstance, endpoint: &str) -> Result<url::Url, A
         }
         let required: &[&str] = if namespaces {
             &["per_page", "page"]
+        } else if merge_requests {
+            &["per_page", "page", "order_by", "sort", "scope"]
         } else {
             &["per_page", "page", "order_by", "sort"]
         };

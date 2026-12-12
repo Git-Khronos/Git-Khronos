@@ -1,5 +1,42 @@
 <section aria-label="GitLab project catalogue" [attr.aria-busy]="busy() ? true : null" (keydown)="handleEnter($event)">
-  @if (recordsOpen()) {
+  @if (mergeTarget(); as target) {
+    <h3 #mergeHeading tabindex="-1">Merge requests for {{ target.project.fullPath }}</h3>
+    <p>{{ target.connection.account.login }} · {{ target.connection.account.origin }} · Read only</p>
+    <div class="actions">
+      <button type="button" (click)="closeMergeRequests()">Back to GitLab projects</button>
+      <button type="button" [disabled]="!canDisconnect()" (click)="disconnect()">Disconnect {{ target.connection.account.login }}</button>
+      @if (busy() === 'merge-reading') {
+        <button type="button" [disabled]="cancelling()" (click)="cancel()">Cancel GitLab request</button>
+        <span role="status">Reading merge requests…</span>
+      }
+    </div>
+    @if (error()) { <p #errorBox tabindex="-1" role="alert">{{ error() }}</p> }
+    @if (notice()) { <p role="status">{{ notice() }}</p> }
+    @if (mergePage(); as list) {
+      <p>Page {{ list.page }} · {{ list.entries.length }} merge requests</p>
+      <ul aria-label="GitLab merge requests">
+        @for (entry of list.entries; track entry.iid) {
+          <li><div><strong>!{{ entry.iid }} {{ entry.title }}</strong>
+            <span>{{ entry.sourceBranch }} → {{ entry.targetBranch }} · {{ entry.state }}{{ entry.draft ? ' · Draft' : '' }}</span></div>
+            <button type="button" [disabled]="!!busy()" (click)="readMergeRequests(list.page, entry.iid)">Inspect merge request !{{ entry.iid }}</button>
+          </li>
+        } @empty { <li>No merge requests were returned for this page.</li> }
+      </ul>
+      <nav aria-label="GitLab merge request pages">
+        <button type="button" [disabled]="!!busy() || list.page <= 1" (click)="readMergeRequests(list.page - 1)">Previous merge request page</button>
+        <button type="button" [disabled]="!!busy() || !list.nextPage" (click)="readMergeRequests(list.nextPage!)">Next merge request page</button>
+      </nav>
+      @if (list.pageLimitReached) { <p>The merge request browser reached its page limit.</p> }
+    } @else if (!busy()) { <button type="button" (click)="readMergeRequests(1)">Retry merge requests</button> }
+    @if (mergeDetails(); as details) {
+      <section aria-label="Merge request details">
+        <h4>!{{ details.entry.iid }} {{ details.entry.title }}</h4>
+        <p>{{ details.entry.state }}{{ details.entry.draft ? ' · Draft' : '' }}</p>
+        <p class="merge-request-description">{{ details.description || 'No description was returned.' }}</p>
+        @if (details.descriptionTruncated) { <p>The description was shortened for this preview.</p> }
+      </section>
+    }
+  } @else if (recordsOpen()) {
     @if (error()) { <p #errorBox tabindex="-1" role="alert">{{ error() }}</p> }
     @if (notice()) { <p role="status">{{ notice() }}</p> }
     @if (busy() === 'disconnecting') { <p role="status">Disconnecting the inspection account…</p> }
@@ -68,6 +105,7 @@
         <li><div><strong>{{ project.fullPath }}</strong><span>{{ project.visibility }}{{ project.archived ? ' · Archived' : '' }} · {{ project.defaultBranch ?? 'Default branch not reported' }}</span>
           @if (project.description) { <p>{{ project.description }}</p> }
         </div><div class="project-actions"><button type="button" (click)="copyPath(project.fullPath)">Copy path for {{ project.fullPath }}</button>
+          <button type="button" [disabled]="!canSelectClone(project)" (click)="selectMergeRequests(project)">Browse merge requests for {{ project.fullPath }}</button>
           <button type="button" [disabled]="!canSelectClone(project)" (click)="selectForks(project)">Browse forks of {{ project.fullPath }}</button>
           <button type="button" [disabled]="!canSelectClone(project)" (click)="selectClone(project)">Inspect and clone {{ project.fullPath }}</button></div></li>
       } @empty { <li>No projects were returned for this page and query.</li> }

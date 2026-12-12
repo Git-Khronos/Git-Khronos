@@ -247,6 +247,14 @@ open. See the [catalogue specification](../specifications/gitlab-projects.md).
 The owned CLI 1.126.0 HTTPS fixtures also inform the redirect refusal requirement;
 they contain no real account credentials or third-party implementation material.
 
+## Read-only GitLab merge requests
+
+- [GitLab merge requests API](https://docs.gitlab.com/api/merge_requests/):
+  project-scoped list and detail requests, project-local IID, target project
+  identity, and pagination and status fields.
+
+Used for protocol requirements only. No provider source was copied.
+
 ## GitLab HTTPS transport
 
 - [reqwest 0.13.5 client configuration](https://docs.rs/reqwest/0.13.5/reqwest/struct.ClientBuilder.html)

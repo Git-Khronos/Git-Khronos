@@ -1906,7 +1906,7 @@ def main():
         return 2
     suites = (
         "smoke", "full", "environment", "performance", "large-repo-performance", "recovery", "integrity-ui", "gitlab", "gitlab-connect", "gitlab-connect-after-smoke",
-        "gitlab-connect-refused", "gitlab-fork-ui", "file-tools", "configured-tools", "git-documentation", "file-manager-launch",
+        "gitlab-connect-refused", "gitlab-fork-ui", "gitlab-merge-requests", "file-tools", "configured-tools", "git-documentation", "file-manager-launch",
         "worktrees", "stale-worktree-reviews", "stale-branch-delete-reviews", "setup-keyboard", "remote-reviews", "push-reconciliation", "replay-restart", "mainline-replay", "merge-parent-inspector", "graph-filter-worktree", "combined-history-search", "sparse-changed-line-paging", "large-history-search-responsiveness", "large-history-search-cancellation", "paged-stage-feedback", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
         "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "workspace-restore", "editor-close", "working-file-editor", "editor-rewrite-reviews",
         "workspace-batch", "workspace-overview-parallel", "workspace-clone", "workspace-clone-options", "workspace-clone-recipe", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
@@ -2134,7 +2134,7 @@ def main():
         and not args.inherited_git_environment
     ):
         parser.error(f"{args.suite} requires a checksum-pinned extracted package on private Xvfb")
-    if args.suite in ("mainline-replay", "merge-parent-inspector", "graph-filter-worktree", "combined-history-search", "sparse-changed-line-paging", "large-history-search-responsiveness", "large-history-search-cancellation", "paged-stage-feedback", "workspace-locate-metadata", "offline-promised", "compact-high-zoom") and not (
+    if args.suite in ("mainline-replay", "merge-parent-inspector", "graph-filter-worktree", "combined-history-search", "sparse-changed-line-paging", "large-history-search-responsiveness", "large-history-search-cancellation", "paged-stage-feedback", "workspace-locate-metadata", "offline-promised", "compact-high-zoom", "gitlab-merge-requests") and not (
         args.headless and not args.installed and expected_package_sha256 is not None
         and not args.inherited_git_environment
     ):
@@ -2196,7 +2196,7 @@ def main():
         required_tools = ("git", "tauri-driver", "WebKitWebDriver", "dpkg-deb", "dbus-daemon", "dbus-send")
         if args.headless:
             required_tools += ("Xvfb",)
-        if args.suite in ("gitlab", "gitlab-fork-ui"):
+        if args.suite in ("gitlab", "gitlab-fork-ui", "gitlab-merge-requests"):
             required_tools += ("readelf",)
         if args.suite == "authentication-prompt":
             required_tools += ("openssl",)
@@ -2271,7 +2271,7 @@ def main():
                                     "signingUnavailableTools")
             for name in ("GPG_TTY", "GPG_AGENT_INFO"):
                 fixtures.env.pop(name, None)
-        if args.suite in ("gitlab", "gitlab-fork-ui"):
+        if args.suite in ("gitlab", "gitlab-fork-ui", "gitlab-merge-requests"):
             dependencies = run("dpkg-deb", "-f", str(package), "Depends")
             names = {alternative.strip().split()[0] for clause in dependencies.split(",")
                      for alternative in clause.split("|") if alternative.strip()}
@@ -2449,7 +2449,7 @@ def main():
             if args.suite in ("file-history", "file-history-search-copy", "tracked-file-search", "stash-review", "large-history-search-cancellation", "sparse-changed-line-paging"):
                 application_env.update(fixtures.history_environment())
             if args.suite in ("gitlab", "gitlab-connect", "gitlab-connect-after-smoke", "gitlab-connect-refused",
-                              "gitlab-fork-ui", "repository-creation-scope"):
+                              "gitlab-fork-ui", "gitlab-merge-requests", "repository-creation-scope"):
                 from native_gitlab_scenarios import start_gitlab_fixture
                 application_env.update(start_gitlab_fixture(fixtures, children, log, report))
             if args.suite == "watcher-refresh" or os.environ.get("GIT_KHRONOS_NATIVE_TRACE_WATCHER") == "1":
@@ -3040,6 +3040,11 @@ def main():
             elif args.suite == "configured-tools":
                 repository = fixtures.repository("configured-tools-home")
                 repo_id = open_ui(driver, repository)
+            elif args.suite == "gitlab-merge-requests":
+                from native_gitlab_merge_request_scenarios import qualify_merge_requests
+                repository = fixtures.repository("owned-merge-request-catalogue")
+                repo_id = open_ui(driver, repository)
+                qualify_merge_requests(driver, fixtures, repository, report)
             elif args.suite == "gitlab-fork-ui":
                 repository = fixtures.repository("gitlab-fork-ui")
                 repo_id = open_ui(driver, repository)

@@ -5620,6 +5620,8 @@ macro_rules! desktop_commands {
             gitlab_fork_recovery::retire_gitlab_fork_record,
             gitlab_commands::gitlab_connections,
             gitlab_commands::load_gitlab_projects,
+            gitlab_commands::load_gitlab_merge_requests,
+            gitlab_commands::load_gitlab_merge_request_details,
             gitlab_commands::disconnect_gitlab_account,
             terminal_profile_commands::validate_tool_profile,
             terminal_profile_commands::open_configured_terminal,

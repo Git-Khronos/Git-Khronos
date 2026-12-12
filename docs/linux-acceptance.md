@@ -6535,6 +6535,23 @@ reviewed download was the only action to retrieve the blob; stock Git
 verified the resulting patch and the unchanged checkout. The same archive
 passed the merge-parent inspector and comparison-patch regression suites.
 
+### Packaged GitLab merge-request browsing
+
+```sh
+python3 tools/native_acceptance.py --suite gitlab-merge-requests --headless \
+  --package "$PACKAGE" --expect-package-sha256 "$SHA256"
+```
+
+Debian archive SHA-256
+`6d9a21020bc0954afff43ec13b7a3e2afe7ef7553d31d43f09e082d9198e7cc1`
+passed on private Xvfb with an owned loopback HTTPS fixture. Opening a
+project's merge requests listed the exact target project and paged only on
+request. Opening one row used its project-local IID and showed the status
+and description as text. A 403 stayed visible without exposing provider
+diagnostics, and a disconnected account could no longer read.
+The fixture recorded 19 GETs, all on the verified origin, and the owned
+checkout did not change. No live GitLab instance was used.
+
 ## Installed Orca daily-driver journey
 
 For [#12](https://github.com/Git-Khronos/Git-Khronos/issues/12), the exact

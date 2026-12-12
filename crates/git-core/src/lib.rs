@@ -161,6 +161,7 @@ pub use gitlab_fork_journal::{
     GitLabForkJournal, GitLabForkJournalEntry, GitLabForkJournalInspection, GitLabForkJournalIssue,
     GitLabForkJournalIssueKind, GitLabForkJournalLease,
 };
+pub mod gitlab_merge_requests;
 mod gitlab_projects;
 pub use gitlab_projects::{
     GitLabAccount, GitLabInstance, GitLabProject, GitLabProjectPage, GitLabProjectQuery,

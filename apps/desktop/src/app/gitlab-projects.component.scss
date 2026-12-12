@@ -23,3 +23,5 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 @media (max-width: 560px) { .fields { grid-template-columns: minmax(0, 1fr); } li { flex-direction: column; align-items: flex-start; } }
 
 .project-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+.merge-request-description { white-space: pre-wrap; overflow-wrap: anywhere; }

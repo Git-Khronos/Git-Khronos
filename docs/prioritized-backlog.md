@@ -773,6 +773,8 @@ GitLab catalogue and fork support do not supply in-app merge request listing and
 
 **Evidence:** [git-feature-parity.md · H03](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L422) · **Dependencies:** None.
 
+**Qualification:** [Exact Debian archive: project-scoped GitLab merge requests](linux-acceptance.md#packaged-gitlab-merge-request-browsing).
+
 ### GK-B061
 
 **Establish signed Windows installer and native acceptance gates** · Qualification · P2 · score 20 (impact 3, frequency 3, evidence 3, unblock 2; effort 3/3)
