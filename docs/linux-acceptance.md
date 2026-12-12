@@ -6293,6 +6293,31 @@ The newer archive also passed smoke (19) and large nested discard (4)
 in parallel after the private-display startup fix in `a033692`. APT's
 host simulation showed no removals. No installation or release was made.
 
+### Sparse changed-line search across pinned pages
+
+The previous package could return the same changed-line match more than once.
+The 401-commit regression fixture has 201 distinct matches in the stock Git
+oracle; the old native engine returned 401 entries. The corrected engine
+pages the pinned candidate IDs before applying Git's changed-line filter.
+The packaged dialog now returns exactly the oracle's 201 IDs in order for
+both unscoped paths and a literal bracketed path. The first page is empty
+but incomplete; the next two pages contain 200 and 1 matches.
+
+The package from `d090f0e3` passed both scenarios under private Xvfb on WSL2
+(SHA-256 `aace8d2f066148ded21c31fd12008b0d997520caf5868c9a7b7c8229ee84948c`).
+The probe moves the searched ref between pages and verifies that the pinned
+cursor stays on the original history. It also cancels the diff subprocess
+for a continuation, confirms the old rows remain and that process exits,
+and retries the same page. The checkout, index, refs and working file are
+unchanged apart from the ref move explicitly made and restored by the fixture.
+The same archive passed the 2 combined-history and 34 file-history
+regression scenarios. All 20 focused Git-core history tests also passed.
+
+```sh
+pnpm nx run desktop:native-sparse-changed-line-paging -- \
+  --package "$archive" --expect-package-sha256 "$sha256"
+```
+
 ### Combined history filters across pinned pages
 
 Use the focused packaged profile to compare the application's results
