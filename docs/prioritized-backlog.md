@@ -905,6 +905,8 @@ Version equality does not imply byte equality; separate input changes from times
 
 **Evidence:** [build-time-benchmark.md](build-time-benchmark.md) · **Dependencies:** None.
 
+**Measured:** Two validated clean archives of the same revision differed in timestamps and executable bytes despite matching build-input fingerprints. Both executables contained their own absolute Cargo cache paths. See [the retained measured result and repeatable protocol](build-time-benchmark.md#debian-archive-reproducibility).
+
 ### GK-B072
 
 **Preview locally available LFS images without fetching** · Enhancement · P2 · score 19 (impact 3, frequency 3, evidence 3, unblock 1; effort 2/3)

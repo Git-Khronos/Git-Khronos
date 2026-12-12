@@ -108,3 +108,73 @@ output, run `pnpm nx run desktop:build` without a Debian build. Use
 `task package:deb` when validating embedded assets, the release binary or the
 archive itself. Do not weaken release compilation or skip receipt/payload
 checks to shorten the edit loop.
+
+## Debian archive reproducibility
+
+This is a byte comparison, not a build-time benchmark or a release gate. Use
+a policy-checked pnpm installation whose package manifest, workspace file and
+lockfile match the revision. Supply the actual pinned pnpm executable, not a
+launcher that downloads another version. Warm the Cargo registry archive and
+index caches first. No additional downloads, copied compiler outputs, or
+shared workspace build caches are intended in the two samples.
+
+```sh
+python3 tools/reproduce_deb_builds.py \
+  --commit "$(git rev-parse HEAD)" \
+  --dependency-workspace "$PWD" \
+  --pnpm-executable "$PINNED_PNPM_EXECUTABLE" \
+  --output target/local-review/deb-repro-new
+python3 tools/compare_deb_reproducibility_test.py
+```
+
+The samples run in sequence from two extractions of the same Git archive.
+Each has separate absolute paths, HOME, XDG storage, pnpm dependency files,
+Cargo registry and empty build target. The experiment keeps the system
+toolchain and OS package inventory fixed. The runner records source and
+dependency fingerprints, exact package receipts, archives, build logs, and
+a JSON comparison of the Debian container, tar entries and metadata, and
+ELF sections and build IDs. It removes its temporary compiler and dependency
+copies. A standalone recheck of the retained archives needs `dpkg-deb` and
+`readelf`:
+
+```sh
+python3 tools/compare_deb_reproducibility.py first.deb second.deb \
+  --output comparison-recheck.json
+```
+
+### Observed result
+
+Two clean local Debian builds of `5eec4ca0e37902768f2d656cd5d6e91f4c950a0a`
+on one Linux host, with pnpm 12.23.0, Node 26.13.1 and Rust 1.100.1, used the
+same source archive and dependency snapshots. Both passed package validation
+and matched their build receipts. The Task checksum and backend input
+fingerprint matched; the Debian archives did **not**:
+
+| Build | Debian SHA-256 | Executable ELF build ID |
+| --- | --- | --- |
+| First | `2d73aa6ddbb2636f3a333baa3cc1423085e1b5d1359cdfe2b5150be8cb845226` | `4be38c56a6e1f5a724fad332d2215f786538c046` |
+| Second | `f96abf97bb1f6ef97b07f84e032448e2e7db6cd390540c52eacd6b0a265030a4` | `6acbaab062ee3033d55517310657076dc6d2658f` |
+
+- No `SOURCE_DATE_EPOCH` was set. The container member dates and tar entry
+  mtimes differ. Tar entry order remained identical.
+- The only regular payload with changed bytes was `usr/bin/git-khronos`.
+  It grew by 640 bytes. Debian's `Installed-Size` and the executable's
+  entry in `md5sums` changed; other file hashes and listed paths matched.
+- The ELF `.rodata`, `.text`, and relocation sections differ. Each
+  executable's `.rodata` contains 667 occurrences of its own absolute
+  Cargo cache path prefix. This confirms build-path leakage independently
+  of archive mtimes. Replacing just those prefixes in extracted `.rodata`
+  did not make its bytes identical; it did not test compiler/linker path
+  remapping or establish an exhaustive list of nondeterministic inputs.
+
+The local evidence directory
+`target/local-review/debian-reproducibility-73-JPtzo7/clean-default-prepared/`
+retains both exact archives, receipts, source fingerprint and archive,
+comparison JSON, and build logs. `section-diagnostics/` has the extracted
+section fingerprints and control-file diffs. The standalone comparator's three
+tests cover identical archives, metadata versus payload changes, and malformed
+headers. Initial offline setup attempts that did not reach compilation were
+not used as samples. This is a fixed-host, two-sample result; no launch,
+installation or performance qualification was performed. A separate controlled
+pair should test a fixed epoch and compiler path remapping independently before
+claiming a reproducible build.
