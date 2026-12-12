@@ -473,6 +473,8 @@ Independent reviews can be opened from virtualized or replaced controls; cancell
 
 **Evidence:** [git-feature-parity.md · U01](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L449) · **Dependencies:** None.
 
+**Local verification:** [Packaged destructive-review focus return](linux-acceptance.md#focus-return-after-canceling-destructive-reviews). Escape resolves a replacement control or the current source region without changing the selection, scroll position, or checkout.
+
 ### GK-B033
 
 **Verify partial staging with missing final newline and CRLF** · Qualification · P2 · score 23 (impact 4, frequency 4, evidence 2, unblock 1; effort 1/3)

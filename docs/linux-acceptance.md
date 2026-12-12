@@ -6424,6 +6424,26 @@ receipt, source fingerprints, and reports are retained in
 the Linux package; it does not claim Windows, macOS, or hosted CI coverage.
 
 
+### Focus return after canceling destructive reviews
+
+The extracted Debian package from clean source
+`5a04ded0dfbaa18118c01d7e6d29b9307c17f1e8` (SHA-256
+`d094ecdce8d1a26f5847cef40a57d39863500ad814803fad3ed0225cfe034485`)
+passed all three `destructive-review-focus` scenarios in WebKitGTK on
+private Xvfb. Escape returned focus to the history region when the reviewed
+commit was outside the virtual window, and to the exact replacement controls
+after a local branch button and a file discard button unmounted and remounted.
+The tests checked the scroll offset, Git refs, index checksum, and working
+bytes before and after cancellation. No discard recovery was created.
+
+The Chromium regression first reproduced lost focus on all three surfaces,
+then verified return to a replacement or to the source region if the opener
+stays absent, with no mutation dispatched. All 79 focused Chromium checks
+passed, including the existing branch-confirmation keyboard flow. The archive,
+receipt, reports, and the final harness-only patch applied after packaging
+are retained under `target/local-review/destructive-review-focus-34-Yo7efU/candidate-n4zV6T/`.
+
+
 ### Per-repository clone scope in a workspace queue
 
 The extracted Debian archive from `4f8e4c18`
