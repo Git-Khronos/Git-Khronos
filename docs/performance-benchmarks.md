@@ -3019,3 +3019,34 @@ element or call stack. Do not hide either panel or infer a production
 speedup; the next useful split is the remaining web-process CPU by task.
 Exact package, source patch, checksums, CPU samples, reports and replay:
 `target/local-review/recap-render-31-OKOVyA/`.
+
+##### Graph-row background transitions: not retained
+
+A narrower #31 control kept both panels visible and omitted only
+`background-color` from the history rows' transition properties. Two
+untimed preflights checked the original 100 ms transitions on the
+selected commit and working-tree row and matched settled colors, row
+dimensions, opacity and filters across both conditions. During measured
+returns, computed styles matched the intended properties before and after
+the click. All 48 controls fired `transitionrun` for both backgrounds;
+none of the 48 overrides did. Every visit had one matched request and
+both exact labels. Separate unchanged-porcelain edits also passed.
+
+The same traced package and private-display setup ran 8/128/128/8, six
+ABBA blocks per launch, reversing to BAAB in the second launch per
+profile. Exclude one warmup per arm. Times are milliseconds over 24
+visits per cell, medians / nearest-rank p95 for label frame callbacks.
+
+| Edits | Background transitions | Click → exact labels | Submission → reaction median |
+| --- | --- | ---: | ---: |
+| 8 | Normal | 77 / 103 | 29.6 |
+| 8 | Omitted | 73.5 / 95 | 29.0 |
+| 128 | Normal | 111 / 228 | 48.8 |
+| 128 | Omitted | 105.5 / 176 | 47.7 |
+
+The pooled numbers mask inconsistent results. At 128 edits the median
+changed from 111 to 91 ms in one launch but from 106.5 to 116 ms in the
+other. In the first 8-edit launch p95 rose from 125 to 142 ms. The
+delivery gap remained. No reliable speedup, production change or WSLg
+result. Package, style and event records, protocol and replay:
+`target/local-review/recap-bg-31-M18Q8M/`.
