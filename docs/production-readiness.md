@@ -5301,6 +5301,35 @@ licensed alternative rather than guessing terms. Keep #8 open.
 Metadata, input hashes, link evidence and replay:
 `target/local-review/native-vendored-8-O3OjdO/faster-hex-review/`.
 
+#### Desktop ThinLTO control without the local launcher optimization
+
+An offline Linux x86-64 build used the desktop Rust workspace at
+`107df20c`, pinned Rust 1.100.1, the release profile, Tauri custom
+protocol and a frozen local renderer and icon set. Only the mapped
+launcher invocation requested the LLD report via `cargo rustc`. A
+normal `cargo build` in the same private target produced an identical
+executable (SHA-256
+`d5f5a88789ca7c5905fd35ec8a34069f9d2d52b8d61e3006f232b38b4c433429`).
+This tests the desktop link, **not** a Jammy build or signed archive.
+
+Run `node tools/report-thin-link.mjs WORKSPACE RELEASE_BIN CARGO.jsonl LLD.map`
+on trusted build outputs before pruning. Keep its absolute paths private.
+With 525 Cargo archives and 26,778 nonzero input text ranges, exact
+member matches identified both workspace libraries and 167 registry
+name/version pairs. All 167 cached sources matched the lockfile and
+occurred in the 463-entry catalog from the earlier `9f113d67…` Debian
+archive. This is a catalog comparison only; keep all 296 other entries.
+A separate exact member check matched 13 toolchain archives. Two launcher
+and two C startup objects remained outside those matches.
+
+The map includes `faster_hex::encode::hex_encode_sse41` at `0x6bb5d0`
+(size `0x245`), so the attribution question above also applies without
+the local linker optimization. This is positive evidence only, not a
+complete linked inventory or clearance for release.
+
+Inputs, digests, controls, map, reports and offline replay:
+`target/local-review/desktop-link-8-xre2C4/`.
+
 #### Supplemental notices in an exact hosted Desktop CI archive
 
 The [Jammy producer](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49013591261/job/150758504879)
