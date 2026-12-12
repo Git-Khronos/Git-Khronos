@@ -130,20 +130,15 @@ fn gitlab_native_listing_and_disconnect_return_metadata_without_provider_request
     assert_eq!(views[0].connection_id, connected.connection_id);
     assert_eq!(views[0].account, account());
     assert!(views[0].expires_at_millis.parse::<u128>().unwrap() > 0);
-    let wire = serde_json::to_value(views).unwrap();
     assert_eq!(
-        wire[0]
-            .as_object()
-            .unwrap()
-            .keys()
-            .cloned()
-            .collect::<HashSet<_>>(),
-        HashSet::from([
-            "connectionId".into(),
-            "account".into(),
-            "expiresAtMillis".into(),
-            "canCreateFork".into()
-        ])
+        serde_json::to_value(views).unwrap(),
+        json!([{
+            "connectionId": FIRST,
+            "account": account(),
+            "expiresAtMillis": connected.expires_at_millis,
+            "canCreateFork": false,
+            "canComment": false,
+        }])
     );
     assert!(state.disconnect(FIRST).unwrap());
     assert!(!state.disconnect(FIRST).unwrap());

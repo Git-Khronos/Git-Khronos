@@ -413,7 +413,7 @@ test('Apply waiting for history cannot dispatch after its checkout visit retires
     const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
     let release!: () => void;
     const loading = new Promise<void>(resolve => { release = resolve; });
-    git.historyLoadsInFlight.add(loading);
+    git.historyLoadsInFlight.set(loading, git.activeRepositoryId());
     button.click();
     (window as any).__patch.revisit();
     git.historyLoadsInFlight.delete(loading);
