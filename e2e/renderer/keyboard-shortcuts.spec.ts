@@ -302,8 +302,13 @@ test('remaps from the keyboard, refuses a conflict, survives reload and restores
   await edit.press('Enter');
   const capture = dialog.getByRole('textbox', { name: 'New shortcut for Command Palette', exact: true });
   await expect(capture).toBeFocused();
+  const save = dialog.getByRole('button', { name: 'Save shortcut' });
   await capture.press('Control+Shift+F8');
-  await dialog.getByRole('button', { name: 'Save shortcut' }).press('Enter');
+  // press() does not wait for enabled. Until the capture renders, Enter
+  // would go to the capture field as a new (unsupported) chord instead.
+  await expect(capture).toHaveValue('F8');
+  await expect(save).toBeEnabled();
+  await save.press('Enter');
   await expect(edit).toBeFocused();
   await expect(dialog.locator('dl > div').filter({ hasText: 'Command Palette' }).locator('kbd')).toHaveText(['Ctrl', 'Shift', 'F8']);
 
@@ -311,9 +316,11 @@ test('remaps from the keyboard, refuses a conflict, survives reload and restores
   const fetchCapture = dialog.getByRole('textbox', { name: 'New shortcut for Fetch all', exact: true });
   await fetchCapture.press('Control+Shift+i');
   await expect(dialog.getByRole('alert')).toContainText('reserved');
-  await expect(dialog.getByRole('button', { name: 'Save shortcut' })).toBeDisabled();
+  await expect(save).toBeDisabled();
   await fetchCapture.press('Control+Shift+F8');
-  await dialog.getByRole('button', { name: 'Save shortcut' }).press('Enter');
+  await expect(fetchCapture).toHaveValue('F8');
+  await expect(save).toBeEnabled();
+  await save.press('Enter');
   await expect(dialog.getByRole('alert')).toContainText('Conflicts with Command Palette');
   await fetchCapture.press('Escape');
   await expect(dialog).toBeVisible();
