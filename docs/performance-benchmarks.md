@@ -1232,6 +1232,47 @@ are descriptive and do not replace the p95 gates.
 Package, raw launches and phase replay:
 `target/local-review/wslg-history-fence-candidate-ykM29d/`.
 
+#### Cold qualification on 71667af7 (#3)
+
+The unchanged `--qualify-early-status-wslg` runner and harness from
+`71667af7` compared these extracted Debian archives, candidate first:
+
+- Original baseline `782de013510e12e9b3afde781d57eeb9999f2243ab11702c000414276eb52811`
+  (source `145d60d5` plus the retained source patch).
+- Candidate `b9ba8e8444ca8899f9b79b339943825589e9003fcc8201e658bd230a8fcefbce`
+  (source `71667af7`, clean).
+
+Each of 60 interleaved launches produced both cold-process receipts:
+30 per archive per size, 1,000 dirty files, 1920 × 1187 CSS px at 1.3×,
+WebKitGTK 2.52.6, owned WSLg socket `239:12` versus live `40:44`.
+No styling overrides, profiling or input probes. Independent replay
+verified the receipts, nearest-rank p95s and **exit 3**. Figures are
+rounded renderer callbacks, not compositor paint.
+
+| Commits | Graph p95 baseline → candidate | First file p95 baseline → candidate | First file limit / miss |
+| --- | ---: | ---: | ---: |
+| 20k | 1,528 → 1,343 ms (−12.1%, pass) | 1,861 → 1,613 ms (−13.3%, fail) | 1,396 / 218 ms |
+| 100k | 1,504 → 1,567 ms (+4.2%, pass) | 1,786 → 1,965 ms (+10.0%, fail) | 1,339 / 626 ms |
+
+Limits and misses were computed before rounding. The candidate had
+earlier first-file medians in 15/15 balanced blocks at 20k and 14/15
+at 100k. Those are not substitutes for the tail gate. At 100k the two
+slowest candidate file callbacks were in adjacent launches **36** and
+**37**. In those individual restores graph DOM to callback took 212 and
+242 ms. Status dispatch followed the graph callback by 51 and 60 ms;
+the app timer fired within 2 ms of the independent zero-delay timer.
+Native-ready to renderer continuation took 31 and 17 ms respectively.
+Across all 30 candidate 100k restores, native status p95 was 72 ms and
+native-ready to continuation p95 was 59 ms (max 72 ms). Do not add
+phase quantiles. The historical seconds-long wait did not recur.
+
+**Keep early status off.** This compares different revisions, not the
+isolated effect of the flag. The next comparison should use the same
+candidate bytes with the experiment off/on before changing scheduling.
+Local archives, source identities, build receipts, harness, raw reports,
+transfer checksum and independent replays:
+`target/local-review/wslg-dev-qualification-UampSS/`.
+
 #### Sampling before the first graph frame
 
 The diagnostic on `057abf8a…` verified the restored app's PID,
