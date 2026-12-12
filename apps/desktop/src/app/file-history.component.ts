@@ -2,17 +2,14 @@ import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, input, linkedSignal, output, signal, viewChild } from '@angular/core';
 import { ipc, type HistoricalFileParent } from '@git-khronos/contracts';
 import { CancellableOperation } from './cancellable-operation';
+import type { FileContentDialogRequest } from './file-content-dialog.component';
 import { GitKhronosService } from './git-khronos.service';
 import { HistorySearchService } from './history-search.service';
 
 export interface HistoricalParentOpen {
-  oid: string;
-  path: string;
-  repoId: string;
-  scope: string;
   viewerRevision: string;
   viewerPath: string;
-  returnFocus: HTMLElement;
+  request: FileContentDialogRequest;
 }
 
 interface ParentLookup {
@@ -241,8 +238,13 @@ export class FileHistoryComponent {
     if (lookup && this.ownsParentLookup(lookup) && this.parentResults()?.includes(parent)
       && parent.state.kind === 'present') {
       this.parentOpen.emit({
-        oid: parent.oid, path: parent.state.path, repoId: lookup.repoId, scope: lookup.scope,
-        viewerRevision: this.revision(), viewerPath: this.path(), returnFocus,
+        viewerRevision: this.revision(), viewerPath: this.path(),
+        request: {
+          selection: { repoId: lookup.repoId, request: {
+            context: { kind: 'revision', oid: parent.oid }, path: parent.state.path, previousPath: null,
+          } },
+          returnFocus, editing: signal(false), readOnly: true, historyScope: lookup.scope,
+        },
       });
     }
   }

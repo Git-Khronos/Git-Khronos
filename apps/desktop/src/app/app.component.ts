@@ -11406,20 +11406,12 @@ export class AppComponent implements OnInit, OnDestroy {
     if (current()) this.diffInsightMode.set('diff');
   }
 
-  private openHistoricalParent(target: HistoricalParentOpen): void {
+  private openHistoricalParent({ request, viewerRevision, viewerPath }: HistoricalParentOpen): void {
     if (!this.diffViewerOpen() || this.diffInsightMode() !== 'history' || this.fileContentDialog()
-      || target.scope !== this.git.activeRepositoryReadScope() || target.repoId !== this.git.activeRepositoryId()
-      || target.viewerRevision !== this.activeDiffRevision() || target.viewerPath !== this.activeDiff()?.path) return;
+      || request.historyScope !== this.git.activeRepositoryReadScope()
+      || viewerRevision !== this.activeDiffRevision() || viewerPath !== this.activeDiff()?.path) return;
     this.beginHistoryNavigation();
-    this.fileContentDialog.set({
-      selection: { repoId: target.repoId, request: {
-        context: { kind: 'revision', oid: target.oid }, path: target.path, previousPath: null,
-      } },
-      returnFocus: target.returnFocus,
-      editing: signal(false),
-      readOnly: true,
-      historyScope: target.scope,
-    });
+    this.fileContentDialog.set(request);
   }
 
   protected async navigateBlame(oid: string, path: string, parent: boolean): Promise<void> {
