@@ -6503,6 +6503,25 @@ patch and change indices. Package, receipt and both reports:
 `target/local-review/diff-layout-selection-37-wt6yMd/`.
 
 
+### Range comparison after continuing a reviewed rebase
+
+The extracted Debian archive from `eb5d2f382b483819483fccfc607f98815dfb541a`
+(SHA-256 `f8dc844f07212c61d855802482cf8bd80ed7288022e388cb2ab0c37c66b71b20`)
+passed `rebase-resume-comparison` in WebKitGTK on private Xvfb. The app
+started a reviewed linear rebase, stopped at Edit, restarted without mutating
+the paused checkout, and then continued. Only the completed continuation
+offered a comparison. The on-demand report exactly matched stock Git on the
+captured before and after ranges, with no further changes to the checkout.
+The prior archive completed the same reviewed rebase but offered no comparison.
+
+The same archive passed the `feature-rebase` and `autosquash-amend` suites
+(five more cases). The 92 focused Git-core tests cover repeated stops, distinct
+bases after conflict resolution, and no reuse of an externally aborted
+review. The 24 focused Chromium checks include explicit unavailable
+comparison feedback. Package, receipt and reports:
+`target/local-review/rebase-resume-comparison-38-vcUBpZ/`.
+
+
 ### Per-repository clone scope in a workspace queue
 
 The extracted Debian archive from `4f8e4c18`

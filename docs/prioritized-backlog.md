@@ -521,6 +521,8 @@ Activity comparison currently excludes operations that finish after a Git stop.
 
 **Evidence:** [git-feature-parity.md](git-feature-parity.md#git-command-coverage-and-runtime-limits) · **Dependencies:** None.
 
+**Local verification:** [Packaged resumed rebase comparison](linux-acceptance.md#range-comparison-after-continuing-a-reviewed-rebase). After restarting at an Edit stop, only the completed continuation offered the exact Git range diff. Missing or unsupported evidence does not block Continue or advertise a comparison.
+
 ### GK-B037
 
 **Qualify mail-patch recovery across a restart** · Qualification · P2 · score 22 (impact 5, frequency 2, evidence 2, unblock 1; effort 2/3)
