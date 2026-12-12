@@ -946,7 +946,11 @@ workspace opens the same checkout. Retirement cancels outstanding reads on a
 best-effort basis; their replies remain invalid if cancellation fails.
 Ordinary snapshot updates within the same view do not reset pinned results.
 The scope is checked after cancellation and native replies, not only when the
-renderer next runs its reset effect. `history-search-lifecycle.spec.ts`
+renderer next runs its reset effect. For changed-line searches, the native cursor
+advances over the pinned traversal candidates before diff filtering. The
+read of candidate IDs and their diff check are one cancellable page with
+one deadline. An empty intermediate page still owns a continuation;
+it does not clear a prior result or become a completed empty search. `history-search-lifecycle.spec.ts`
 exercises same-checkout workspace switches and in-place snapshot refreshes.
 Repository history search keeps focus on its Search or Continue/Retry action
 while a page is pending. The actions ignore activation while unavailable.

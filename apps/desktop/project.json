@@ -152,6 +152,11 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite large-history-search-cancellation --headless" }
     },
+    "native-sparse-changed-line-paging": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite sparse-changed-line-paging --headless" }
+    },
     "native-combined-history-search": {
       "executor": "nx:run-commands",
       "cache": false,

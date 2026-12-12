@@ -548,7 +548,87 @@ const CHANGED_LINE_DIFF_ARGS: &[&str] = &[
     "--submodule=short",
 ];
 
+const SEARCH_PAGE_SIZE: usize = 200;
+const NO_LAZY_FETCH: &[(&str, &str)] = &[("GIT_NO_LAZY_FETCH", "1")];
+
+struct HistoryCandidatePage {
+    commits: Vec<String>,
+    complete: bool,
+}
+
+fn history_candidate_page(
+    path: &Path,
+    revisions: &[String],
+    path_filter: &str,
+    offset: usize,
+    token: &CancellationToken,
+) -> Result<HistoryCandidatePage, AppError> {
+    // Git skips traversal candidates before applying pickaxe filtering. Read
+    // this page's immutable IDs without -G so the cursor counts the same
+    // population on every page, even when none of the candidates match.
+    let mut args = vec![
+        "--literal-pathspecs".into(),
+        "log".into(),
+        "--date-order".into(),
+        "--format=%H".into(),
+        "--no-decorate".into(),
+        "--no-color".into(),
+        "--no-notes".into(),
+        "--no-show-signature".into(),
+        "--no-follow".into(),
+        "--no-patch".into(),
+        format!("--max-count={}", SEARCH_PAGE_SIZE + 1),
+        format!("--skip={offset}"),
+    ];
+    args.extend_from_slice(revisions);
+    args.push("--".into());
+    if !path_filter.is_empty() {
+        args.push(path_filter.into());
+    }
+    // A hexadecimal SHA-256 object ID plus newline is the widest record.
+    let output = bounded_git_with_env(
+        path,
+        &args,
+        token,
+        (SEARCH_PAGE_SIZE + 1) * 65,
+        NO_LAZY_FETCH,
+    )?;
+    let invalid = || {
+        AppError::new(
+            "invalidHistoryOutput",
+            "Git returned invalid history candidates.",
+            None,
+        )
+    };
+    let mut commits = std::str::from_utf8(&output.stdout)
+        .map_err(|_| invalid())?
+        .lines()
+        .map(|oid| {
+            validate_commit_oid(oid).map_err(|_| invalid())?;
+            Ok(oid.to_owned())
+        })
+        .collect::<Result<Vec<_>, AppError>>()?;
+    if commits.len() > SEARCH_PAGE_SIZE + 1 {
+        return Err(invalid());
+    }
+    let complete = commits.len() <= SEARCH_PAGE_SIZE;
+    commits.truncate(SEARCH_PAGE_SIZE);
+    Ok(HistoryCandidatePage { commits, complete })
+}
+
 pub fn search_history(
+    path: &Path,
+    query: HistoryQuery,
+    cursor: Option<HistoryCursor>,
+    token: &CancellationToken,
+) -> Result<HistorySearchPage, AppError> {
+    // A changed-line page uses two Git reads but shares one operation deadline.
+    git_cancellation::inspect_within(TIME_LIMIT, || {
+        search_history_page(path, query, cursor, token)
+    })
+}
+
+fn search_history_page(
     path: &Path,
     mut query: HistoryQuery,
     cursor: Option<HistoryCursor>,
@@ -649,10 +729,23 @@ pub fn search_history(
             scanned: 0,
         });
     }
+    let diff_filter = query.diff_text.as_deref().map(escape_ere_literal);
+    let scoped_diff =
+        (diff_filter.is_some() && !query.path.is_empty()).then(|| normalize_diff_path(&query.path));
+    let candidates = if diff_filter.is_some() {
+        Some(history_candidate_page(
+            path,
+            &revisions,
+            &query.path,
+            offset,
+            token,
+        )?)
+    } else {
+        None
+    };
     let mut args = vec![
         "--literal-pathspecs".into(),
         "log".into(),
-        "--date-order".into(),
         "--encoding=UTF-8".into(),
         "--no-notes".into(),
         "--no-show-signature".into(),
@@ -660,39 +753,39 @@ pub fn search_history(
         "--no-decorate".into(),
         "--format=%H%x00%an%x00%ae%x00%aI%x00%s%x00%B%x00".into(),
         "-z".into(),
-        "--max-count=201".into(),
-        format!("--skip={offset}"),
     ];
-    // Merge commits are never diffed, so they never match diffText.
-    let diff_filter = query.diff_text.as_deref().map(escape_ere_literal);
-    let scoped_diff =
-        (diff_filter.is_some() && !query.path.is_empty()).then(|| normalize_diff_path(&query.path));
     if let Some(pattern) = &diff_filter {
+        // Evaluate each candidate once in traversal order without walking any
+        // new ancestry. Keep Git's rename-aware pickaxe semantics.
+        args.push("--no-walk=unsorted".into());
         args.extend(CHANGED_LINE_DIFF_ARGS.iter().map(|arg| (*arg).to_owned()));
         args.push(format!("-G{pattern}"));
+    } else {
+        args.extend([
+            "--date-order".into(),
+            format!("--max-count={}", SEARCH_PAGE_SIZE + 1),
+            format!("--skip={offset}"),
+        ]);
     }
     if scoped_diff.is_some() {
-        // Keep path-limited traversal, but pair renames before filtering the
-        // paths of file pairs selected by -G. Either rename endpoint is in scope.
+        // Pair renames before validating the paths of file pairs selected by
+        // -G. Either rename endpoint is in scope.
         args.extend(["--no-follow".into(), "--full-diff".into(), "--raw".into()]);
     } else {
         args.push("--no-patch".into());
     }
-    args.extend(revisions.iter().cloned());
+    let inputs = candidates.as_ref().map_or(&revisions, |page| &page.commits);
+    args.extend_from_slice(inputs);
     args.push("--".into());
     if !query.path.is_empty() {
         args.push(query.path.clone());
     }
-    let output = if diff_filter.is_some() {
-        bounded_git_with_env(
-            path,
-            &args,
-            token,
-            OUTPUT_LIMIT,
-            &[("GIT_NO_LAZY_FETCH", "1")],
-        )?
+    let stdout = if inputs.is_empty() {
+        Vec::new()
+    } else if diff_filter.is_some() {
+        bounded_git_with_env(path, &args, token, OUTPUT_LIMIT, NO_LAZY_FETCH)?.stdout
     } else {
-        bounded_git(path, &args, token)?
+        bounded_git(path, &args, token)?.stdout
     };
     let invalid = || {
         AppError::new(
@@ -701,12 +794,13 @@ pub fn search_history(
             None,
         )
     };
-    if !output.stdout.is_empty() && output.stdout.last() != Some(&0) {
+    if !stdout.is_empty() && stdout.last() != Some(&0) {
         return Err(invalid());
     }
-    let mut fields = output.stdout.split(|b| *b == 0).peekable();
+    let mut fields = stdout.split(|b| *b == 0).peekable();
     let mut entries = Vec::new();
     let mut records = 0;
+    let mut remaining_candidates = candidates.as_ref().map(|page| page.commits.iter());
     let (oid_prefix, message_filter, author_filter) = (
         query.oid.to_ascii_lowercase(),
         query.message.to_lowercase(),
@@ -726,13 +820,18 @@ pub fn search_history(
         let [oid, author, email, authored_at, subject, message] =
             record.map(String::from_utf8_lossy);
         validate_commit_oid(&oid).map_err(|_| invalid())?;
+        if let Some(remaining) = &mut remaining_candidates
+            && !remaining.any(|candidate| candidate == oid.as_ref())
+        {
+            return Err(invalid());
+        }
         let matches_path = match scoped_diff.as_deref() {
             Some(filter) => matching_diff_paths(&mut fields, filter)?,
             None => true,
         };
         records += 1;
         let date = authored_at.get(..10).unwrap_or("");
-        if records <= 200
+        if records <= SEARCH_PAGE_SIZE
             && matches_path
             && oid.starts_with(&oid_prefix)
             && message.to_lowercase().contains(&message_filter)
@@ -751,8 +850,10 @@ pub fn search_history(
             });
         }
     }
-    let complete = records <= 200;
-    let scanned = records.min(200);
+    let (complete, scanned) = candidates.as_ref().map_or(
+        (records <= SEARCH_PAGE_SIZE, records.min(SEARCH_PAGE_SIZE)),
+        |page| (page.complete, page.commits.len()),
+    );
     Ok(HistorySearchPage {
         entries,
         scanned,
@@ -1906,6 +2007,74 @@ mod tests {
             "staleHistoryCursor"
         );
         assert!(!marker.exists());
+    }
+
+    #[test]
+    fn sparse_changed_line_pages_return_each_match_once() {
+        let repo = Fixture::new();
+        let path = "a[1].txt";
+        for i in 0..401 {
+            let text = if i < 200 { "needle" } else { "decoy" };
+            repo.commit(path, &format!("{text} {i}\n"), &format!("c{i}"));
+        }
+        let stock = repo.run(&[
+            "--literal-pathspecs",
+            "log",
+            "--topo-order",
+            "--format=%H",
+            "--no-patch",
+            "-Gneedle",
+            "HEAD",
+            "--",
+            path,
+        ]);
+        let expected = stock.lines().map(str::to_owned).collect::<Vec<_>>();
+        assert_eq!(expected.len(), 201);
+        let tip = repo.run(&["rev-parse", "HEAD"]);
+        let token = CancellationToken::default();
+        for path_filter in ["", path] {
+            repo.run(&["branch", "-f", "search-tip", &tip]);
+            let query = HistoryQuery {
+                scope: "search-tip".into(),
+                path: path_filter.into(),
+                diff_text: Some("needle".into()),
+                ..Default::default()
+            };
+            let mut observed = Vec::new();
+            let mut cursor = None;
+            let mut complete = false;
+            let mut scanned = Vec::new();
+            for page_index in 0..5 {
+                let page = search_history(&repo.0, query.clone(), cursor, &token).unwrap();
+                scanned.push(page.scanned);
+                observed.extend(page.entries.into_iter().map(|entry| entry.oid));
+                if page_index == 0 {
+                    assert!(observed.is_empty() && !page.complete);
+                    repo.run(&["branch", "-f", "search-tip", expected.last().unwrap()]);
+                }
+                if page.complete {
+                    complete = true;
+                    break;
+                }
+                cursor = page.cursor;
+                assert!(cursor.is_some());
+            }
+            assert!(complete);
+            assert_eq!(scanned, [200, 200, 1]);
+            let distinct = observed
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len();
+            assert_eq!(
+                observed.len(),
+                distinct,
+                "duplicate matches for path {path_filter:?}"
+            );
+            assert_eq!(
+                observed, expected,
+                "ordered matches for path {path_filter:?}"
+            );
+        }
     }
 
     #[test]

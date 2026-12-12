@@ -46,7 +46,10 @@ a user-visible ref remain part of ordinary history.
 
 Each search continuation examines at most 200 history records and returns
 matching commits. **Continue searching older history** advances the pinned
-query, even when the current page has no matches. Only a completed search can
+query, even when the current page has no matches. Changed-line search first
+takes a page of commit IDs from the pinned scope (and literal path, if set),
+then checks just those commits' diffs. The cursor advances by commits
+examined, not by matches. The two Git reads share the same page deadline. Only a completed search can
 report no matches; timeout, cancellation, and output-limit failures are
 explicitly incomplete. Returned results and the last successful cursor survive
 a failure so that retry does not lose or duplicate a page.
