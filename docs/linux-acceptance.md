@@ -6374,6 +6374,26 @@ checks. This is local Git transport and packaged WebKitGTK evidence, not
 private hosted authentication qualification. Package, baseline and
 receipts: `target/local-review/push-reconciliation-19-ZR3Xjt/`.
 
+## Stale remote tag rename and deletion
+
+For [#43](https://github.com/Git-Khronos/Git-Khronos/issues/43), the owned bare
+remote replaced the reviewed tag with a different annotation on the same
+commit after **Check remote tag**, before confirmation. Git refused the
+baseline rename and left all refs intact, but the dialog kept the old object
+and still allowed confirmation. The updated dialog sends the reviewed
+object once and requires a fresh check for another attempt.
+
+The extracted archive from `0bf7a5d1` (SHA-256
+`c64dda2eb7963a5561562e6ca6cd7471555c67155f793db3e1d05c6b45a3e6e1`)
+passed all 41 `remote-reviews` scenarios on private Xvfb. Both stale actions
+preserved the exact local and remote ref inventories, checkout, index,
+configuration, and staged and untracked bytes. Rename succeeded on a fresh
+check after the fixture restored agreement between local and remote tags.
+Deletion succeeded only after reviewing the new remote tag object; the
+local tag and unrelated remote refs stayed intact. No hosted remote was used.
+The baseline report, exact candidate archive, source/build receipts, and
+test logs are retained under `target/local-review/stale-remote-tags-43-Xe4cAC/`.
+
 ## Stale worktree move, remove and repair reviews
 
 For [#21](https://github.com/Git-Khronos/Git-Khronos/issues/21), the extracted

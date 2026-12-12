@@ -575,7 +575,7 @@ Packaged happy paths do not establish what happens if a reviewed remote tag OID 
 
 **Acceptance:** Move the remote tag between preview and dispatch in an owned fixture; verify pinned-scope refusal, no unrelated ref changes, and a fresh review for retry.
 
-**Evidence:** [git-feature-parity.md · G19](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L270) · **Dependencies:** None.
+**Evidence:** [Packaged stale remote tag reviews](linux-acceptance.md#stale-remote-tag-rename-and-deletion) · **Dependencies:** None.
 
 ### GK-B042
 
