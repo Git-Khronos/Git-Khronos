@@ -783,6 +783,8 @@ Windows is a distinct product surface; Windows-pinned WSLg and Linux coverage do
 
 **Evidence:** [ROADMAP.md](../ROADMAP.md#stable-multiplatform-release) · **Dependencies:** None.
 
+**Gate draft:** [Windows installer qualification](windows-installer-qualification.md). No signed installer has been qualified.
+
 ### GK-B062
 
 **Distinguish revealing present files from opening historical file content** · Enhancement · P2 · score 19 (impact 3, frequency 3, evidence 3, unblock 1; effort 1/3)

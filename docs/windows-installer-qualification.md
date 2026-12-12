@@ -1,0 +1,69 @@
+# Windows installer release gate
+
+Status: **not qualified**. [Issue #63](https://github.com/Git-Khronos/Git-Khronos/issues/63)
+remains open. The existing Windows CI job tests Git core behavior, not a
+Windows installer. Linux, WSLg and renderer preview runs cannot satisfy this
+gate.
+
+## Proposed first support matrix
+
+Qualify the native x64 installer on fully patched Windows 11 Pro 25H2 and
+26H2, with a standard user and the production WebView2 runtime. Record the
+edition, build and revision, architecture, WebView2 version, and Git for
+Windows version in every receipt. Treat this as a proposed qualification
+matrix, not a statement of current support. Recheck
+[Microsoft's Windows release information](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information)
+before publishing. Windows 10, ARM64, Server, and untested editions or
+installer formats are outside this first qualification.
+
+Prefer one installer format for the first gate, the release-configured x64
+NSIS bundle, and test the same WebView2 provisioning mode advertised to users.
+The [Tauri Windows installer guide](https://v2.tauri.app/distribute/windows-installer/)
+describes the bundle and WebView2 options. Do not silently substitute a
+developer installation, another bundle, or an already configured desktop.
+
+## Identity and signing
+
+1. Build on a pinned Windows runner from a reviewed commit and locked
+   dependencies. Retain the source identity, target, toolchain, installer
+   version, and payload manifest.
+2. Sign in a protected publisher environment, separate from ordinary CI.
+   Record the approved publisher identity and certificate policy through an
+   independent release record. Never take the expected signer from the
+   installer itself.
+3. Before executing the installer, check its SHA-256 against the authenticated
+   release record. Verify its timestamped Authenticode signature with the
+   Windows SDK (for example, `signtool verify /pa /all /v /tw <installer>`).
+   Treat warnings, missing timestamps, unexpected signers, and trust
+   failures as a closed gate. Use the same policy for installed executables
+   expected to carry signatures. See [Microsoft SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool).
+4. Record the installed executable hashes and compare them to the signed
+   payload manifest. A matching version number or a valid signature from an
+   unapproved signer is not an identity check.
+
+## Owned native install journey
+
+Restore a clean, licensed and owned Windows VM snapshot for each matrix
+entry. Retain its image provenance and updates. Do not install on a user's
+desktop. Keep the fixture repository outside the installation directory.
+
+1. Install the exact signed archive as a standard user using the advertised
+   installation flow. Record the install result, installed launcher, payload
+   path and hashes, and the WebView2 version. A runtime prerequisite that
+   cannot be supplied by the documented flow fails the gate.
+2. Launch from the installed Start menu entry. Open an owned local repository
+   through the native picker, verify its exact checkout and graph, then
+   stage a single modified tracked file via the visible native control.
+3. Use stock Git to verify the exact staged path and blob, unchanged HEAD,
+   unchanged working files, and untouched control file. Quit the app normally.
+4. Uninstall using the registered Windows entry. Independently check removal
+   of the app executable and launcher, no app process left running, and the
+   original repository, working files and staging still intact. Document
+   any intentionally retained preferences. Do not remove the shared WebView2
+   runtime as part of this test.
+5. Retain the signed archive and its checksum, signer and timestamp
+   verification, installed hashes, VM and tooling versions, native journey
+   evidence, and uninstall result. Publish only the already-qualified bytes.
+
+No signing credential, signed Windows archive, or owned Windows VM result
+was used to draft this gate.
