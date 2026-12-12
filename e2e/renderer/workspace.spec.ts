@@ -7407,7 +7407,7 @@ test('searches local and remote branches from the repository breadcrumb', { tag:
   await expect(createBranch).toContainText('Create branch');
   await expect(createBranch).toContainText('From current HEAD');
   await expect(createBranch).toHaveAttribute('aria-keyshortcuts', 'Control+B Meta+B');
-  await expect(createBranch.locator('kbd')).toHaveText('Ctrl B');
+  await expect(createBranch.locator('kbd')).toHaveText('Ctrl+B');
 
   await search.fill('feature/partial');
   await expect(picker.getByRole('button', { name: /feature\/partial-staging/ })).toBeVisible();
