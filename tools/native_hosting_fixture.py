@@ -37,6 +37,8 @@ def response(endpoint, config, state=None):
     parsed = urlsplit(endpoint)
     prefix = "repos/" + config["repository"]
     source_prefix = "repos/" + config.get("sourceRepository", config["repository"])
+    if not parsed.query and parsed.path in config.get("templateResponses", {}):
+        return config["templateResponses"][parsed.path]
     if config.get("allowForks"):
         if parsed.path == "users/" + config.get("forkOwner", config.get("actor", "owned-author")):
             return {"login": parsed.path.removeprefix("users/"), "id": config.get("forkOwnerId", 501),

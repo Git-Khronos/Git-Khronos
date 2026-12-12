@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { ipc, type HostedCommentLine, type HostedMergeMethod, type HostedReviewEvent, type HostedWriteRequest, type PreparedHostedWrite, type HostedWriteReceipt } from '@git-khronos/contracts';
 import { GitKhronosService } from './git-khronos.service';
+import { HostedPullTemplatePickerComponent } from './hosted-pull-template-picker.component';
 
 export type HostedWriteIntent = { number: number; headOid: string } & (
   { kind: 'createPull' | 'review' | 'merge' }
@@ -11,6 +12,7 @@ export type HostedWriteIntent = { number: number; headOid: string } & (
 
 @Component({
   selector: 'gk-hosted-write-panel',
+  imports: [HostedPullTemplatePickerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section aria-label="Hosted submission">
@@ -126,6 +128,11 @@ export type HostedWriteIntent = { number: number; headOid: string } & (
                 [required]="intent().kind === 'reply' || intent().kind === 'fileComment' || (intent().kind === 'review' && event() !== 'approve')"
                 [value]="body()" (input)="body.set($any($event.target).value)"></textarea></label>
             }
+            @if (intent().kind === 'createPull' && !busy() && !uncertain() && !git.browserPreview()) {
+              @if (git.activeRepositoryId(); as repoId) {
+                <gk-hosted-pull-template-picker [repositoryId]="repoId" [remote]="remote()" [owner]="context()" (append)="appendTemplate($event)" />
+              }
+            }
             <button type="submit" [disabled]="!valid()">Prepare submission preview</button>
           </fieldset>
         </form>
@@ -181,7 +188,7 @@ export class HostedWritePanelComponent implements OnDestroy {
   private operation: { id: string; cancelled: boolean } | null = null;
   private destroyed = false;
   readonly remotes = computed(() => (this.git.repository()?.remotes ?? []).filter(remote => /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)/.test(remote.fetchUrl)));
-  private readonly context = computed(() => JSON.stringify([
+  protected readonly context = computed(() => JSON.stringify([
     this.intent().kind === 'reply' || this.intent().kind === 'fileComment' || this.intent().kind === 'threadState' ? this.git.activeCheckoutScope() : this.git.activeRepositoryReadScope(),
     this.remote(), this.remotes().map(remote => [remote.name, remote.fetchUrl]), this.intent(),
   ]));
@@ -261,6 +268,10 @@ export class HostedWritePanelComponent implements OnDestroy {
   }
   private previewRepository: string | null = null;
   private previewContext: string | null = null;
+  protected appendTemplate(template: string): void {
+    if (this.intent().kind !== 'createPull' || this.busy() || this.git.busy() || this.prepared() || this.uncertain()) return;
+    this.body.update(body => body ? body + (body.endsWith('\n\n') ? '' : body.endsWith('\n') ? '\n' : '\n\n') + template : template);
+  }
   chooseLine(value: string): void {
     const line = Number(value);
     this.selectedEndLine.set(null);

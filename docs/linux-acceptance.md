@@ -2241,6 +2241,25 @@ selection, review and clone without contacting GitHub. The suite checks that
 the selected directories are present, an excluded blob remains missing, and
 a remote refusing the partial clone leaves the new repository without checkout.
 
+## GitHub pull-request templates in creation review
+
+The extracted Debian package from `a7cbd07c` plus the retained tested overlay
+(SHA-256 `5437a0dcac4c958c55b67ee4660d1b9ee40fbc1af7a7520fb2e3eda87e51bfba`) passed `hosted-pull-templates` on
+private Xvfb with packaged WebKitGTK. The private GitHub CLI fixture verified
+that a draft from a fork and targeting a non-default base still discovers its
+template in the destination repository at the published default-branch
+commit. The picker previewed literal HTML-looking text, appended it only on an
+explicit action, preserved the existing draft, and produced exactly one
+owned-fixture submission with the exact reviewed body. No live GitHub write
+was attempted, and the local checkout footprint stayed unchanged.
+
+The first package run used the wrong custom-element tag in a test selector.
+The passing rerun used the same archive with only the harness corrected.
+Package, source overlay, checksum, receipt and provider-request logs are
+retained under `target/local-review/pr-templates-65-LnzXWa/`. The workspace startup
+asset budget passed at 1,399,780 bytes (limit 1,400,000); this was not WSLg
+startup qualification.
+
 ## Focused GitHub inline comments
 
 Run `--suite hosted-inline-comments --headless` with the package and its

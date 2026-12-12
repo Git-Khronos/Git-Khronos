@@ -5899,6 +5899,7 @@ macro_rules! desktop_commands {
             hosted_repository_commands::prepare_hosted_clone,
             hosted_repository_commands::execute_hosted_clone,
             hosted_repository_commands::discard_hosted_clone_plan,
+            hosting_commands::load_hosted_pull_templates,
             hosting_commands::prepare_hosted_write,
             fork_commands::load_hosted_forks,
             fork_commands::inspect_hosted_fork,

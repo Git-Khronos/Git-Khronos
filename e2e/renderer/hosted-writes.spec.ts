@@ -48,7 +48,8 @@ test.beforeEach(async ({ page }) => {
     ] })));
     const fixture = { calls: [] as any[], plans: {} as Record<string, any>, actor: 'owned-author', head: 'a'.repeat(40),
       next: 1, applied: 0, uncertain: false, holdPrepare: false, holdSubmit: false, cancelAck: true,
-      finishPrepare: null as (() => void) | null, finishSubmit: null as (() => void) | null };
+      finishPrepare: null as (() => void) | null, finishSubmit: null as (() => void) | null,
+      holdTemplate: false, finishTemplate: null as (() => void) | null, submittedBody: null as string | null };
     const conversation = { id: 'PRRT_owned', path: 'file.ts', line: 7, resolved: false,
       outdated: false, canChangeState: true, author: 'another-author', url: 'https://github.com/team/repo/pull/12#discussion_r31' };
     (window as any).__writes = fixture;
@@ -77,6 +78,13 @@ test.beforeEach(async ({ page }) => {
       }
       if (command === 'load_hosted_threads') return { account: fixture.actor, accountId: 'U_owned',
         nextCursor: args.query.cursor ? null : 'owned-next', threads: [{ ...conversation }] };
+      if (command === 'load_hosted_pull_templates') {
+        const source = { repository: 'team/repo', repositoryId: '44', accountId: '501', branch: 'release/default', revision: 'd'.repeat(40) };
+        if (args.query.kind === 'list') return { kind: 'list', source, paths: ['.github/pull_request_template.md', 'docs/PULL_REQUEST_TEMPLATE/bug.md'] };
+        const preview = { kind: 'preview', source, path: args.query.path, body: args.query.path.startsWith('docs/') ? '## Bug\n<img src="invalid">' : '## General' };
+        if (fixture.holdTemplate) return new Promise(resolve => fixture.finishTemplate = () => resolve(preview));
+        return preview;
+      }
       if (command === 'prepare_hosted_write') {
         if (args.request.expectedHeadOid && args.request.expectedHeadOid !== fixture.head) throw { kind: 'hostingWriteRefused', message: 'The pull request changed. Reload hosted records.', hint: null };
         const preview = { token: `owned-${fixture.next++}`, plan: { repository: 'team/repo', actor: fixture.actor, actorId: '501',
@@ -97,6 +105,7 @@ test.beforeEach(async ({ page }) => {
         if (!preview) throw { kind: 'staleHostedWritePlan', message: 'That preview was already used.', hint: null };
         if (preview.plan.actor !== fixture.actor || preview.plan.headOid !== fixture.head) throw { kind: 'hostingWriteRefused', message: 'The account or head changed. Reload hosted records.', hint: null };
         fixture.applied++;
+        fixture.submittedBody = preview.plan.request.body ?? null;
         const result = { repository: 'team/repo', number: 12, url: 'https://github.com/team/repo/pull/12', actor: fixture.actor,
           commitOid: preview.plan.request.kind === 'merge' ? 'c'.repeat(40) : fixture.head, notice: null };
         const error = { kind: 'hostingWriteUncertain', message: 'The write could not be confirmed. It may already have been applied.', hint: 'Inspect the provider before preparing another submission.' };
@@ -512,3 +521,69 @@ for (const [field, length] of [['Optional commit title', 257], ['Description', 6
     expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(0);
   });
 }
+
+test('repository templates are inert and append only by choice; submission sends the reviewed text', async ({ page }) => {
+  const { form } = await create(page);
+  const description = form.getByLabel('Description', { exact: true });
+  const original = '<script>Original text</script>\nSecond line';
+  const picker = form.getByRole('group', { name: 'Repository pull-request templates' });
+  await expect.poll(() => page.evaluate(() => (window as any).__writes.calls
+    .filter((call: any) => call.command === 'load_hosted_pull_templates').length)).toBe(0);
+  await picker.getByRole('button', { name: 'Find repository templates' }).click();
+  await expect(picker).toContainText('team/repo');
+  await expect(picker).toContainText('release/default');
+  const template = picker.getByLabel('Pull-request template');
+  const preview = picker.locator('[data-template-preview]');
+  await template.selectOption('.github/pull_request_template.md');
+  await expect(preview).toHaveText('## General');
+  await description.fill(original + '\nManual edit');
+  await template.selectOption('docs/PULL_REQUEST_TEMPLATE/bug.md');
+  await expect(preview).toContainText('<img src="invalid">');
+  await expect(preview.locator('img')).toHaveCount(0);
+  await template.selectOption('');
+  await expect(preview).toHaveCount(0);
+  await expect(description).toHaveValue(original + '\nManual edit');
+  await template.selectOption('docs/PULL_REQUEST_TEMPLATE/bug.md');
+  await picker.getByRole('button', { name: 'Append template to description' }).click();
+  const exact = original + '\nManual edit\n\n## Bug\n<img src="invalid">';
+  await expect(description).toHaveValue(exact);
+  await form.getByRole('button', { name: 'Prepare submission preview' }).click();
+  await expect(form.locator('[data-write-preview] pre')).toHaveJSProperty('textContent', exact);
+  const before = await page.evaluate(() => ({
+    applied: (window as any).__writes.applied,
+    reads: (window as any).__writes.calls.filter((call: any) => call.command === 'load_hosted_pull_templates').map((call: any) => call.args.remote),
+    prepare: (window as any).__writes.calls.find((call: any) => call.command === 'prepare_hosted_write').args.request,
+  }));
+  expect(before).toMatchObject({ applied: 0, reads: ['origin', 'origin', 'origin', 'origin'], prepare: { headRemote: 'fork', baseBranch: 'main', body: exact } });
+  await form.getByRole('button', { name: 'Create draft pull request', exact: true }).click();
+  await expect(form.locator('[data-write-receipt]')).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__writes.submittedBody)).toBe(exact);
+});
+
+test('obsolete or retired template reads cannot replace the draft or enter its reviewed body', async ({ page }) => {
+  const { form } = await create(page);
+  const picker = form.getByRole('group', { name: 'Repository pull-request templates' });
+  const description = form.getByLabel('Description', { exact: true });
+  await description.fill('My draft survives');
+  await picker.getByRole('button', { name: 'Find repository templates' }).click();
+  const selector = picker.getByLabel('Pull-request template');
+  await page.evaluate(() => { (window as any).__writes.holdTemplate = true; });
+  await selector.selectOption('.github/pull_request_template.md');
+  await expect(picker.getByRole('button', { name: 'Cancel template read' })).toBeVisible();
+  await page.evaluate(() => { (window as any).__writes.holdTemplate = false; });
+  await selector.selectOption('docs/PULL_REQUEST_TEMPLATE/bug.md');
+  await expect(picker.locator('[data-template-preview]')).toContainText('## Bug');
+  await page.evaluate(() => (window as any).__writes.finishTemplate());
+  await expect(picker.locator('[data-template-preview]')).toContainText('## Bug');
+  await expect(description).toHaveValue('My draft survives');
+  await page.evaluate(() => { const fixture = (window as any).__writes; fixture.holdTemplate = true; fixture.finishTemplate = null; });
+  await selector.selectOption('.github/pull_request_template.md');
+  await expect(picker.getByRole('button', { name: 'Cancel template read' })).toBeVisible();
+  await form.getByRole('button', { name: 'Prepare submission preview' }).click();
+  await expect(form.locator('[data-write-preview] pre')).toHaveText('My draft survives');
+  await page.evaluate(() => (window as any).__writes.finishTemplate());
+  await expect(form.locator('[data-write-preview] pre')).toHaveText('My draft survives');
+  await form.getByRole('button', { name: 'Edit request' }).click();
+  await expect(description).toHaveValue('My draft survives');
+  await expect(picker.locator('[data-template-preview]')).toHaveCount(0);
+});

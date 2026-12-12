@@ -2666,3 +2666,12 @@ define the Windows shell operation. The Windows bindings use an existing
 locked version of [windows-sys (MIT OR Apache-2.0)](https://github.com/microsoft/windows-rs).
 The application independently validates the checkout and path before invoking
 those interfaces; no source code or assets were copied.
+## GitHub repository pull-request templates
+
+[GitHub's template placement documentation](https://docs.github.com/en/communities/using-templates-to-encourage-useful-issues-and-pull-requests/creating-a-pull-request-template-for-your-repository)
+defines the supported repository locations and the default-branch source. The
+official REST [branch](https://docs.github.com/en/rest/branches/branches#get-a-branch),
+[tree](https://docs.github.com/en/rest/git/trees#get-a-tree) and
+[blob](https://docs.github.com/en/rest/git/blobs#get-a-blob) contracts inform the
+bounded repository-scoped read. Preview and edit ownership were implemented
+independently; no provider code or templates were copied.

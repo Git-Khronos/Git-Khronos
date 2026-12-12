@@ -43,6 +43,31 @@ fn take_plan(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
+pub async fn load_hosted_pull_templates(
+    repo_id: String,
+    remote: String,
+    query: git_khronos_git_core::HostedPullTemplateQuery,
+    operation_id: String,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::HostedPullTemplateResult, AppError> {
+    let (cancellation, _operation) = register_active_operation(&app, operation_id)?;
+    let completed = cancellation.clone();
+    let result = with_repository_background_read(repo_id, app, move |path| {
+        git_khronos_git_core::load_hosted_pull_templates(path, &remote, query, &cancellation)
+    })
+    .await?;
+    if completed.is_cancelled() {
+        return Err(AppError {
+            kind: "operationCancelled".into(),
+            message: "Repository template inspection was cancelled.".into(),
+            hint: None,
+        });
+    }
+    Ok(result)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
 pub async fn prepare_hosted_write(
     repo_id: String,
     remote: String,
