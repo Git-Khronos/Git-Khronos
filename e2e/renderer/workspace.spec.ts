@@ -435,6 +435,9 @@ test('jumps between shortcut categories in compact windows', async ({ page }) =>
   await close.press('Tab');
   await expect(search).toBeFocused();
   await search.press('Tab');
+  const customize = dialog.getByRole('button', { name: 'Customize shortcuts' });
+  await expect(customize).toBeFocused();
+  await customize.press('Tab');
   await expect(dialog.getByRole('button', { name: 'Repository' })).toBeFocused();
 
   await dialog.getByRole('button', { name: 'Tabs and view' }).click();
@@ -7245,6 +7248,8 @@ test('exposes consistent remote branch actions wherever a reference appears', as
   await expect(menu.getByRole('menuitem', { name: 'Copy remote branch name' })).toBeVisible();
   await expect(menu.getByRole('menuitem')).toHaveText([
     'Fetch and check out local branch',
+    'Hide in graph',
+    'Solo branch',
     'Fetch this branch only…',
     'Share repository context…',
     'Copy remote branch name',
