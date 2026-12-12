@@ -4542,6 +4542,35 @@ private key, passphrase and terminal transcript were not retained.
 Evidence and receipts:
 `target/local-review/canceled-signing-46-xxt2oU/`.
 
+### Unavailable OpenPGP and X.509 identities
+
+```sh
+pnpm exec nx run desktop:native-signing-unavailable --skipNxCache -- \
+  --package "$PACKAGE" --expect-package-sha256 "$SHA256" --output "$EVIDENCE"
+```
+
+For [#50](https://github.com/Git-Khronos/Git-Khronos/issues/50), the same
+explicit review was submitted first with an absent identity and then, after
+restoring the intended signer, with another user action. The extracted
+`55aad8d7` Debian archive (SHA-256
+`f021e91c951c4f7c7a4bb641ad617da1d84e8e784bc9e0221623a1957c4199aa`)
+passed all eight packaged WebKitGTK scenarios on private Xvfb:
+
+- Both signers reported an invalid signer for the exact missing selector on
+  commit and annotated tag. The original forms, signing choices, refs,
+  raw index, staged and unstaged data, and config remained intact. Git can
+  leave a tag message in its internal `TAG_EDITMSG`; the app created no tag.
+- Both explicit retries created one signed commit with exactly the original
+  staged tree and one signed annotated tag at its reviewed target. Stock Git
+  verified the intended fingerprint on every resulting object. Neither flow
+  fell back to an unsigned operation.
+
+The scenario used disposable credentials and shut down the fixture agent.
+The exact package and original build receipt are under
+`target/local-review/nested-submodule-48-9EZ5y3/candidate-rID18M/`;
+the signing reports are under `target/local-review/unavailable-signing-50-TQpsEl/`.
+No production behavior was changed.
+
 ### Merge-parent cherry-pick and revert
 
 For [#47](https://github.com/Git-Khronos/Git-Khronos/issues/47),

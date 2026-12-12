@@ -645,7 +645,7 @@ Signing success and unavailable SSH key already have evidence; equivalent non-SS
 
 **Acceptance:** Reject or cancel using unavailable OpenPGP/X.509 credentials; preserve refs, commit draft and staged state, and require explicit retry with the intended signer.
 
-**Evidence:** [git-feature-parity.md · G11](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L262) · **Dependencies:** None.
+**Evidence:** [Packaged unavailable OpenPGP and X.509 identities](linux-acceptance.md#unavailable-openpgp-and-x509-identities) · **Dependencies:** None.
 
 ### GK-B049
 

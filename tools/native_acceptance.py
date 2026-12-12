@@ -1913,7 +1913,7 @@ def main():
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
         "workspace-locate-nearby", "workspace-reopen", "workspace-draft-restart", "feature-rebase", "rebase-resume-comparison", "merge-rebase-review", "discard-subset", "discard-busy", "discard-deletion", "discard-hunk", "discard-stale-review", "discard-large", "discard-large-compact", "discard-limit", "submodule-initialize", "submodule-update", "nested-submodule-update", "sparse-checkout",
         "stash-review", "stash-restore", "stash-selection", "stash-hunk-batch", "stash-clear", "autosquash-amend", "signed-tag", "signed-commit", "empty-commit", "lfs-lock-actions", "patch-export", "kernel-submission", "mail-patch-restart", "bundle-incremental-export", "commit-source-zip", "tracked-file-search", "diff-line-selection", "diff-rendering", "windowed-diff-keyboard", "large-diff-performance",
-        "commit-preview-performance", "commit-diff-first-input", "graph-filter-wheel", "wrapped-diff-performance", "cold-start-performance", "virtual-frame-calibration", "signing-cancel",
+        "commit-preview-performance", "commit-diff-first-input", "graph-filter-wheel", "wrapped-diff-performance", "cold-start-performance", "virtual-frame-calibration", "signing-cancel", "signing-unavailable",
         "watcher-checkout", "watcher-reftable", "watcher-worktree-reopen", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "destructive-review-focus", "first-status", "first-status-visits", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
         "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-clone", "hosted-fork-ui", "hosted-fork-remote", "hosted-inline-comments", "ci-runs", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history",
@@ -2129,11 +2129,11 @@ def main():
         and expected_package_sha256 is not None and not args.inherited_git_environment
     ):
         parser.error("virtual-frame-calibration requires a checksum-pinned extracted package on private Xvfb")
-    if args.suite == "signing-cancel" and not (
+    if args.suite in ("signing-cancel", "signing-unavailable") and not (
         args.headless and not args.installed and expected_package_sha256 is not None
         and not args.inherited_git_environment
     ):
-        parser.error("signing-cancel requires a checksum-pinned extracted package on private Xvfb")
+        parser.error(f"{args.suite} requires a checksum-pinned extracted package on private Xvfb")
     if args.suite == "mainline-replay" and not (
         args.headless and not args.installed and expected_package_sha256 is not None
         and not args.inherited_git_environment
@@ -2266,6 +2266,11 @@ def main():
             probe_signed_tag_toolchain(fixtures, report)
         if args.suite == "signed-commit":
             probe_signed_commit_toolchain(fixtures, report)
+        if args.suite == "signing-unavailable":
+            probe_signing_toolchain(fixtures, report, ("gpg", "gpgsm", "gpgconf"),
+                                    "signingUnavailableTools")
+            for name in ("GPG_TTY", "GPG_AGENT_INFO"):
+                fixtures.env.pop(name, None)
         if args.suite in ("gitlab", "gitlab-fork-ui"):
             dependencies = run("dpkg-deb", "-f", str(package), "Depends")
             names = {alternative.strip().split()[0] for clause in dependencies.split(",")
@@ -2694,6 +2699,13 @@ def main():
             elif args.suite == "signing-cancel":
                 from native_signing_cancel_scenarios import signed_commit_prompt_cancellation
                 repository, repo_id = signed_commit_prompt_cancellation(driver, fixtures, report)
+            elif args.suite == "signing-unavailable":
+                from native_signing_unavailable_scenarios import unavailable_signing_identities
+                try:
+                    repository, repo_id = unavailable_signing_identities(driver, fixtures, report)
+                finally:
+                    run("gpgconf", "--homedir", fixtures.env["GNUPGHOME"],
+                        "--kill", "gpg-agent", env=fixtures.env)
             elif args.suite == "signed-commit":
                 from native_commit_signing_scenarios import signed_commit_creation
                 repository, repo_id = signed_commit_creation(driver, fixtures, report)
