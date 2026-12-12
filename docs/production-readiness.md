@@ -5283,3 +5283,49 @@ used the identity reconciliation function, not a reconstructed build
 receipt. It does not qualify a publisher archive or resolve #8. Exact
 archive, producer identity, digest checks and offline replay:
 `target/local-review/notice-inventory-8-5g9E3c/hosted/`.
+
+#### Public source checks for the full Rust catalog and emitted npm identities
+
+For #8, a second replay compared the signed 0.2.0 Debian archive
+(`a821c7bc…`) with the hosted Jammy build (`cd6b3558…`). Each catalog
+was read from its pinned archive. The two Cargo lockfiles differ, but
+all **463** registry name/version pairs in the catalogs select the same
+source URLs and SHA-256 values in both lockfiles. The earlier mapped
+and supplemental checks covered 172 distinct sources. Anonymous
+downloads of the other 291 from crates.io matched every remaining
+digest. The replay matched each local archive to its public digest
+before comparing notice bytes.
+
+| Notice origin | Published | Hosted Jammy |
+| --- | ---: | ---: |
+| Matching file in the exact crate archive | 802 | 817 |
+| Pinned upstream license file omitted from the crate | 17 | 17 |
+| Project-authored selectors source notice | 1 | 1 |
+| Total package-scoped notices | 820 | 835 |
+
+The 17 upstream records resolved to 16 distinct revision-specific
+license URLs. Each downloaded file matched the retained notice's
+SHA-256 and reviewed Git blob ID. The selectors record was checked
+against the source archive and the identified source file, not counted
+as an upstream license. These results cover the catalog including build
+tools, not every possible origin of code within a crate.
+
+Separately, all **24** npm archives named in the newer versioned
+frontend catalog matched the pnpm lockfile's SHA-512 integrity values.
+Each generated package block matched its archive's license declaration
+and a root license file after trimming surrounding whitespace. This
+includes the dialog plugin's SPDX file; the full reviewed terms remain
+a separate supplement. The corresponding 24 blocks in the older signed
+archive have the same content, not proof of the same bundled versions.
+
+The Angular core archive contains an additional MIT notice under
+`third_party/webmcp-types` alongside two TypeScript declaration files.
+The earlier retained renderer build metadata listed no input from this
+subtree. The deployed Tauri API helper did match the file and digest
+recorded in the newer catalog. Keep these observations scoped to their
+respective builds. Public retrieval does not resolve the faster-hex
+attribution question or replace independent distribution review.
+
+Offline replays and per-file records:
+`target/local-review/closure-source-8-gXQOax/` and
+`target/local-review/emitted-notices-8-8tjloa/`.
