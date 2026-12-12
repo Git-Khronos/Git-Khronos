@@ -4,6 +4,7 @@ import shlex
 import time
 from pathlib import Path
 
+from native_process_identity import process_identity
 from native_worktree_scenarios import checkout_footprint
 
 
@@ -241,13 +242,15 @@ def deferred_review_workflows(driver, fixtures, report, *, history_only=False):
         assert visits.exists(), 'No upload-pack process observed for deepen'
         selected, pid = visits.read_text().split()
         assert selected == 'origin'
+        started = process_identity(pid)
+        assert started is not None, 'Selected upload-pack exited before cancellation'
         driver.click_scrolled_text(fetch_modal + ' button', 'Cancel operation', wait_for_ready=True)
         driver.wait("return document.querySelector('gk-fetch-options-dialog')?.textContent.includes('Fetch was cancelled')")
         driver.wait(review)
         deadline = time.monotonic() + 3
-        while Path('/proc', pid).exists() and time.monotonic() < deadline:
+        while process_identity(pid) == started and time.monotonic() < deadline:
             time.sleep(0.02)
-        assert not Path('/proc', pid).exists(), 'Held upload-pack survived cancellation'
+        assert process_identity(pid) != started, 'Held upload-pack survived cancellation'
         assert shallow_file.read_bytes() == boundary_bytes and not shallow_file.with_suffix('.lock').exists()
         assert checkout_footprint(fixtures, shallow, ('fixture.txt', 'untracked-note.txt')) == shallow_before
         assert fixtures.git(shallow, 'rev-list', '--count', 'HEAD') == '1'

@@ -34,6 +34,21 @@ from native_acceptance import (
 )
 
 
+@unittest.skipUnless(sys.platform == 'linux', 'Linux process identity')
+class FixtureProcessTests(unittest.TestCase):
+    def test_exited_but_unreaped_helper_is_not_running(self):
+        from native_process_identity import process_identity
+
+        with subprocess.Popen([sys.executable, '-c', 'import sys; sys.stdin.read()'], stdin=subprocess.PIPE) as child:
+            started = process_identity(child.pid)
+            self.assertIsNotNone(started)
+            self.assertEqual(process_identity(child.pid), started)
+            child.stdin.close()
+            os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
+            self.assertTrue(Path('/proc', str(child.pid)).exists())
+            self.assertIsNone(process_identity(child.pid))
+
+
 class ScreenshotPolicyTests(unittest.TestCase):
     def test_interactive_keyboard_diff_does_not_wait_for_a_compositor_snapshot(self):
         self.assertFalse(captures_native_screenshots("windowed-diff-keyboard", headless=False))

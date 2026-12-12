@@ -5,6 +5,7 @@ from pathlib import Path
 import shlex
 import time
 
+from native_process_identity import process_identity
 from native_worktree_scenarios import checkout_footprint
 
 
@@ -21,15 +22,6 @@ def wait_owned_file(path, timeout=10):
             return content
         time.sleep(.025)
     raise TimeoutError(f"Owned commit hook did not signal {path.name}")
-
-
-def process_identity(pid):
-    try:
-        # Fields following the command begin at field 3 (state).
-        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
-    except (FileNotFoundError, ProcessLookupError):
-        return None
-    return None if fields[0] == "Z" else fields[19]
 
 
 def hook_acceptance(driver, fixtures, report):
