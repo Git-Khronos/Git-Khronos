@@ -533,6 +533,8 @@ Git am Continue, Skip and Abort exist; the durable restart workflow needs separa
 
 **Evidence:** [git-feature-parity.md · G26](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L277) · **Dependencies:** None.
 
+**Local verification:** [Packaged mail-patch restart recovery](linux-acceptance.md#mail-patch-recovery-after-a-process-restart). Continue, Skip, and Abort each matched stock Git after a real restart; the original tip, paused state, and checkout scope were preserved.
+
 ### GK-B038
 
 **Verify published update feed from the exact published archive** · Qualification · P2 · score 22 (impact 4, frequency 3, evidence 2, unblock 2; effort 2/3)

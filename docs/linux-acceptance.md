@@ -6522,6 +6522,24 @@ comparison feedback. Package, receipt and reports:
 `target/local-review/rebase-resume-comparison-38-vcUBpZ/`.
 
 
+### Mail-patch recovery after a process restart
+
+The same extracted Debian archive used for the resumed-rebase check
+(SHA-256 `f8dc844f07212c61d855802482cf8bd80ed7288022e388cb2ab0c37c66b71b20`)
+passed all three `mail-patch-restart` scenarios in WebKitGTK on private Xvfb.
+Each run applied a reviewed two-patch mail series, stopped on the first
+patch, and restarted the app. The original tip and recovery ref, branch,
+index checksum, working bytes, and sequencer files survived the restart.
+The resume controls were present only in the paused checkout; switching
+through a second dirty checkout did not change it.
+
+Continue applied the reviewed resolution and the second patch, Skip
+applied only the second patch, and Abort restored the original tip. Final
+trees and commit subjects matched independent stock Git fixtures. No
+shipping code changed. Reports and the source receipt are retained under
+`target/local-review/mail-patch-restart-39-mK5nxf/`.
+
+
 ### Per-repository clone scope in a workspace queue
 
 The extracted Debian archive from `4f8e4c18`
