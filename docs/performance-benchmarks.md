@@ -1406,6 +1406,54 @@ Local package, source patch, checksums, receipts, strict rejections and
 block analysis: `target/local-review/wslg-mount-kIjSli/` and
 `target/local-review/wslg-mount-repeat-i2hg9A/`.
 
+#### Overlapping system info with workspace construction (#3)
+
+In the original 71667af7 qualification, launch to activation at 100k was
+757 ms median / 1,045 ms p95 on the candidate. Repository open accounted
+for 34 / 53 ms from dispatch to continuation. No single pre-activation
+interval, even removed entirely from each receipt with later work held
+fixed, would have met the first-file limit. These are separate quantiles.
+
+A diagnostic build from 71667af7 plus a retained patch dispatched the
+same read-only system-info request either at service initialization or
+during workspace module evaluation. Only the service consumed the reply.
+Listener registration, both policy and inbox reads, restoration order
+and guarded status scheduling were unchanged. Both arms used archive
+`e79a8924ecda3d44d9f568fe4047ecc7ec289bfb8ab0bf4910c485ad0fe14c6a`
+on isolated WSLg (242:12 versus live 40:44). Six balanced four-launch
+blocks produced 12 cold restores per arm per size. All 48 verified one
+dispatch and resolution mark and the checkout-bracketed status Trace2.
+
+| Median ms, normal → early | 20k | 100k |
+| --- | ---: | ---: |
+| Service consumption start → system ready | 45.5 → 24 | 45 → 26 |
+| Workspace import start → activation | 270 → 260.5 | 263 → 265.5 |
+| Launch → activation | 675 → 721 | 693 → 714 |
+
+At 100k the reply resolved before the service requested it in all 12
+early restores. The service wait shortened in all six blocks but did not
+vanish: even awaiting an already resolved promise requires a continuation.
+Import to activation improved in five blocks at 100k and four at 20k.
+The pooled activation medians did not improve. Two restores per size
+observed highlighting at a later graph or file callback. This is not a
+clean end-to-end win or a reason to start IPC as a module side effect.
+
+The last block also exposed two distinct slow paths. In launch 23 (100k,
+normal), graph DOM to frame was 796 ms. Status dispatched 644 ms after
+that frame, within 2 ms of the independent zero-delay timer. Native status
+took 90 ms and delivery 4 ms. In launch 24 (20k, early), the window already
+took 996 ms to map. The first process sample 18 ms later recorded 758 ms
+of native main-thread CPU since process start. Between activation and the
+graph callback the WebKit main thread used about 1,533 ms CPU over a
+1,555 ms sample interval, with about 4 ms of run-queue wait. These counters
+do not identify the expensive code. The longest status delivery in the
+cohort was 219 ms. Keep early status off; isolate the cost before map
+separately from renderer CPU in future captures.
+
+Activation replay: `target/local-review/wslg-activation-UwCIsv/`.
+Archive, receipt, source patch, raw reports and CPU audit:
+`target/local-review/wslg-info-wCPXqC/`.
+
 #### Sampling before the first graph frame
 
 The diagnostic on `057abf8a…` verified the restored app's PID,
