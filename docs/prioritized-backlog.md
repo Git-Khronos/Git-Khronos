@@ -545,6 +545,8 @@ A staging feed check does not prove published release bytes and installer eligib
 
 **Evidence:** [ROADMAP.md](../ROADMAP.md#near-term-priorities) · **Dependencies:** None.
 
+**Local verification:** [Published v0.2.0 feed qualification](specifications/application-updates.md#verify-automatic-updates-after-the-first-signed-release). The release signature, tag manifest, live feed download and installed executable matched the exact published archive. Isolated older and same-version clients verified the expected offer and no-offer paths.
+
 ### GK-B039
 
 **Verify updater behavior on stale metadata and interrupted download** · Qualification · P2 · score 22 (impact 4, frequency 3, evidence 2, unblock 2; effort 2/3)

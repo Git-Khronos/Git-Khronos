@@ -530,6 +530,27 @@ GIT_KHRONOS_NATIVE_CHECK_PUBLIC_BASELINE=1 GIT_KHRONOS_NATIVE_EXPECT_UPDATE_TRUS
 This version override is restricted to the extracted application-updates suite.
 Other qualification suites still require the checkout's package version.
 
+**Published feed qualification ([#40](https://github.com/Git-Khronos/Git-Khronos/issues/40)).**
+The [v0.2.0 release](https://github.com/Git-Khronos/Git-Khronos/releases/tag/v0.2.0)
+at `6bf54407d8d463118763c16e141b0471dec37fbd` was verified against the
+tracked publisher key. The live feed matched the tag's manifest before
+and after the client runs. Its version, URL, and signature matched the
+published assets, and downloading from that URL returned the same archive
+(SHA-256 `a821c7bc502501005eaddb8b2cb0aa56d2fc563665504be483490258c9ab433c`).
+The detached signature and the release inventory/checksum verification
+both passed.
+
+On disposable Ubuntu 24.04 with private Xvfb and no `pkexec`, the retained,
+signature-verified 0.1.11 client automatically downloaded and verified the
+8,322,690-byte 0.2.0 offer. It could not invoke an installer.
+Separately, APT installed the exact verified 0.2.0 archive in that container.
+The installed executable and desktop entry matched the archive; the
+running app reported 0.2.0 and offered no downgrade or reinstallation
+from the live feed. Both profiles were isolated and the container was
+removed. This is not a new app-driven installation or interruption test.
+The archive, manifests, signature check, tagged harnesses and container
+reports are retained under `target/local-review/published-update-feed-40-f40Bmf/`.
+
 After a newer signed release is published, you can separately check whether
 the older app sees the exact offer without installing anything. Run the same
 command against the older archive, replacing
