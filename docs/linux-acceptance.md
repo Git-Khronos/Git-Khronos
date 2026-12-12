@@ -4062,7 +4062,13 @@ from those distribution files, not from the package under review.
 For private Linux link evidence, also review the pinned sysroot archive
 digests against the corresponding compiler distribution. The link report
 attributes matching archive members by map line, separately from Cargo
-origins. Unattributed text ranges are not evidence of absence.
+origins. For Jammy, also review the two distribution startup objects
+(`Scrt1.o` and `crtbeginS.o`) under `link.startupOrigins`. The collector
+resolves the actual map paths, checks local drift against dpkg's manifest,
+and records the object SHA-256 and installed binary and source package
+versions. Match these against the distribution's source archives and
+notices independently; local package ownership alone does not establish
+source availability. Unattributed text ranges are not evidence of absence.
 
 For the renderer, `tools/frontend-notice-pins.json` identifies the
 reviewed production package set. A dependency or bundling change that

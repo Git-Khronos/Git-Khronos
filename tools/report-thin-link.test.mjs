@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { linkRanges, reportThinLink, toolchainOrigins } from './report-thin-link.mjs';
+import { debianStartupOrigins, linkRanges, reportThinLink, toolchainOrigins } from './report-thin-link.mjs';
 
 const archives = ['one', 'two'].map(packageId => ({ packageId, members: ['same-' + packageId + '.rcgu.o'] }));
 const map = ` VMA LMA Size Align Out In Symbol
@@ -21,6 +21,15 @@ const parse = (input, entries = archives) => linkRanges(input, entries, { start:
 test('distinguishes same-name crates by exact member and keeps unattributed text visible', () => {
   assert.deepEqual(parse(map).map(row => [row.line, row.packageId, row.size]),
     [[3, 'one', 4], [5, 'two', 3], [7, null, 1]]);
+});
+
+test('preserves the distribution object path and rejects ambiguous or relative startup inputs', () => {
+  const name = '/build/out/app.unknown.rcgu.o.rcgu.o';
+  const rows = parse(map.replace(name, '/usr/lib/gcc/arch/11/../../../arch/Scrt1.o'));
+  assert.equal(rows.at(-1).startupPath, '/usr/lib/arch/Scrt1.o');
+  assert.throws(() => debianStartupOrigins([...rows, { ...rows.at(-1), startupPath: '/usr/lib/Scrt1.o' }]),
+    /ambiguous Debian/);
+  assert.throws(() => debianStartupOrigins(parse(map.replace(name, 'Scrt1.o'))), /ambiguous Debian/);
 });
 
 test('rejects ambiguous members, malformed maps, overlapping ranges and different ELF bounds', () => {

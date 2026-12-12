@@ -233,13 +233,20 @@ test('reads exact archive members and rejects a substituted archive or stale not
     const linkPath = join(root, 'report.json');
     outputs.executable = digest(unbundled);
     writeFileSync(receipt, JSON.stringify({ version: 1, outputs }));
+    const startup = [
+      { name: 'Scrt1.o', binary: 'libc6-dev', source: 'glibc', version: '2.35-1', sourceVersion: '2.35-1',
+        sha256: sha256('entry'), lines: [5] },
+      { name: 'crtbeginS.o', binary: 'libgcc-11-dev', source: 'gcc-11', version: '11.4-1~22.04.1',
+        sourceVersion: '11.4-1~22.04.1', sha256: sha256('startup'), lines: [6] },
+    ];
     const linked = (id = 'sample@1.0.0+build', hash = outputs.executable.sha256,
-      library = { name: 'libstd-abc.rlib', sha256: sha256('library archive'), lines: [3] }) => {
+      library = { name: 'libstd-abc.rlib', sha256: sha256('library archive'), lines: [3] }, origins = startup) => {
       writeFileSync(linkPath, JSON.stringify({
         executableSha256: hash, mapSha256: 'a'.repeat(64), messagesSha256: 'b'.repeat(64),
-        toolchain: [library],
+        toolchain: [library], startup: origins,
         ranges: [{ packageId: 'path+file:///private/project#app@1.0.0' },
           { line: 3, packageId: null }, { line: 4, packageId: null },
+          { line: 5, object: 'Scrt1.o', packageId: null }, { line: 6, object: 'crtbeginS.o', packageId: null },
           ...Array(2).fill({ packageId: 'registry+https://github.com/rust-lang/crates.io-index#' + id })],
       }));
       return checkDebianNoticeInventory(deb, receipt, inventory, pins, linkPath);
@@ -248,8 +255,17 @@ test('reads exact archive members and rejects a substituted archive or stale not
     assert.equal(coverage.link.installedSha256, sha256(bundled));
     assert.deepEqual(coverage.link.positiveRegistryOrigins, ['sample@1.0.0+build']);
     assert.equal(coverage.link.unattributedRanges, 1);
+    assert.deepEqual(coverage.link.startupOrigins.map(item => item.source), ['glibc', 'gcc-11']);
+    const checkStartup = rows => linked(undefined, undefined, undefined, rows);
+    await assert.rejects(checkStartup([]), /Incomplete Debian/);
+    await assert.rejects(checkStartup([...startup, startup[0]]), /Unexpected Debian/);
+    for (const change of [{ binary: 'libgcc-12-dev' }, { sourceVersion: '' }, { sha256: 'bad' },
+      { source: 'unknown' }, { lines: [4] }, { lines: [6, 6] }]) {
+      await assert.rejects(checkStartup([startup[0], { ...startup[1], ...change }]), /Debian startup/);
+    }
     const origin = coverage.link.toolchainOrigins[0];
     assert.equal(origin.textRanges, 1);
+    await assert.rejects(linked(undefined, undefined, { ...origin, lines: [5] }), /Conflicting link range/);
     await assert.rejects(linked(undefined, undefined, { ...origin, lines: [3, 3] }), /Conflicting link range/);
     await assert.rejects(linked(undefined, undefined, { ...origin, lines: [3], sha256: sha256('changed') }), /Unreviewed/);
     assert.ok(!JSON.stringify(coverage).includes('/private'));

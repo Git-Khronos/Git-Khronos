@@ -195,9 +195,15 @@ function reconcileLink(report, executable, bundled, rust, toolchainPins) {
   const catalog = new Set(rust.packages.map(row => row.name + '@' + row.version));
   const prefix = 'registry+https://github.com/rust-lang/crates.io-index#';
   const registry = new Set();
-  const remaining = new Set();
-  for (const { line, packageId } of report.ranges) {
-    if (packageId === null) { remaining.add(line); continue; }
+  const remaining = new Map();
+  const startupNames = new Set(['Scrt1.o', 'crtbeginS.o']);
+  for (const { line, object, packageId } of report.ranges) {
+    if (startupNames.has(object) && packageId !== null) throw new Error('Conflicting Debian startup range');
+    if (packageId === null) {
+      if (!Number.isSafeInteger(line) || line < 1 || remaining.has(line)) throw new Error('Invalid link range');
+      remaining.set(line, object);
+      continue;
+    }
     if (packageId.startsWith('path+file:')) continue;
     const id = packageId.slice(prefix.length);
     if (!packageId.startsWith(prefix) || !catalog.has(id)) {
@@ -213,13 +219,38 @@ function reconcileLink(report, executable, bundled, rust, toolchainPins) {
       throw new Error('Unreviewed Rust toolchain link origin');
     }
     for (const line of lines) {
-      if (!Number.isSafeInteger(line) || !remaining.delete(line)) throw new Error('Conflicting link range');
+      if (!Number.isSafeInteger(line) || startupNames.has(remaining.get(line)) || !remaining.delete(line)) {
+        throw new Error('Conflicting link range');
+      }
     }
     toolchainOrigins.push({ name, sha256, textRanges: lines.length });
   }
+  const startupOrigins = [];
+  const expected = new Set(startupNames);
+  for (const { name, binary, version, source, sourceVersion, sha256, lines } of report.startup ?? []) {
+    const major = typeof source === 'string' && /^gcc-([0-9]+)$/.exec(source)?.[1];
+    const matches = name === 'Scrt1.o'
+      ? binary === 'libc6-dev' && source === 'glibc'
+      : major && binary === 'libgcc-' + major + '-dev';
+    if (!matches || !expected.delete(name)
+        || ![version, sourceVersion].every(v => typeof v === 'string' && /^[0-9][a-zA-Z0-9.+:~-]*$/.test(v))
+        || typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256) || !Array.isArray(lines) || !lines.length) {
+      throw new Error('Unexpected Debian startup origin');
+    }
+    for (const line of lines) {
+      if (remaining.get(line) !== name) {
+        throw new Error('Conflicting Debian startup range');
+      }
+      remaining.delete(line);
+    }
+    startupOrigins.push({ name, binary, version, source, sourceVersion, sha256, textRanges: lines.length });
+  }
+  if (expected.size || [...remaining.values()].some(name => startupNames.has(name))) {
+    throw new Error('Incomplete Debian startup origins');
+  }
   return { installedSha256, executableSha256, mapSha256: report.mapSha256,
     messagesSha256: report.messagesSha256, textRanges: report.ranges.length,
-    toolchainOrigins, unattributedRanges: remaining.size, positiveRegistryOrigins: [...registry].sort() };
+    toolchainOrigins, startupOrigins, unattributedRanges: remaining.size, positiveRegistryOrigins: [...registry].sort() };
 }
 
 export async function checkDebianNoticeInventory(archive, receiptPath, sourcePath, pins = releasePins, linkPath) {

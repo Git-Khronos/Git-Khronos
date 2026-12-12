@@ -98,7 +98,9 @@ export function linkRanges(map, archives, section, launcher) {
     const object = basename(match[1]);
     const member = launcherMember(object, launcher);
     const owner = owners.get(member);
-    ranges.push({ line: i + 1, start, size, object, packageId: owner?.packageId ?? null });
+    const startupPath = ['Scrt1.o', 'crtbeginS.o'].includes(object) && match[1].startsWith('/')
+      ? resolve(match[1]) : undefined;
+    ranges.push({ line: i + 1, start, size, object, startupPath, packageId: owner?.packageId ?? null });
   }
   if (!ranges.some(range => range.packageId)) throw new Error('No positive Cargo text attribution');
   return ranges;
@@ -129,6 +131,35 @@ export function toolchainOrigins(ranges, launcher, libraries) {
   }
   if (!origins.size) throw new Error('No positive Rust toolchain attribution');
   return [...origins.values()];
+}
+
+// The Jammy linker also takes startup objects directly from distribution
+// packages. Keep their source identities distinct from Cargo and rustc.
+export function debianStartupOrigins(ranges) {
+  const query = (...args) => execFileSync('dpkg-query', args, { encoding: 'utf8' }).trimEnd();
+  return ['Scrt1.o', 'crtbeginS.o'].map(name => {
+    const rows = ranges.filter(row => row.object === name);
+    const file = rows[0]?.startupPath;
+    if (!file || !/^\/usr\/lib\/[a-zA-Z0-9_./+-]+$/.test(file) || basename(file) !== name
+        || rows.some(row => row.startupPath !== file || row.packageId !== null)) {
+      throw new Error('Missing or ambiguous Debian startup object: ' + name);
+    }
+    const owner = query('-S', file);
+    const id = owner.split(': ')[0];
+    if (!/^[a-z0-9.+-]+(?::amd64)?$/.test(id) || owner !== id + ': ' + file) {
+      throw new Error('Ambiguous Debian startup package: ' + name);
+    }
+    const fields = query('-W', '-f=${db:Status-Status}\t${Package}\t${Architecture}\t${Version}\t${source:Package}\t${source:Version}', id);
+    const [status, binary, architecture, version, source, sourceVersion] = fields.split('\t');
+    const bytes = read(file);
+    // Compare with dpkg's local drift check, not as a publisher trust pin.
+    const expected = createHash('md5').update(bytes).digest('hex') + '  ' + file.slice(1);
+    if (status !== 'installed' || architecture !== 'amd64'
+        || !query('--control-show', id, 'md5sums').split('\n').includes(expected)) {
+      throw new Error('Debian startup object disagrees with installed package: ' + name);
+    }
+    return { name, binary, version, source, sourceVersion, sha256: sha(bytes), lines: rows.map(row => row.line) };
+  });
 }
 
 function compilerLibraries(workspace) {
@@ -169,5 +200,7 @@ export function reportThinLink(workspace, executable, messages, mapPath) {
 
 if (isCliEntry(import.meta)) {
   if (process.argv.length !== 6) throw new Error('Expected WORKSPACE RELEASE_BIN CARGO.jsonl LLD.map');
-  console.log(JSON.stringify(reportThinLink(...process.argv.slice(2).map(file => resolve(file)))));
+  const report = reportThinLink(...process.argv.slice(2).map(file => resolve(file)));
+  report.startup = debianStartupOrigins(report.ranges);
+  console.log(JSON.stringify(report));
 }

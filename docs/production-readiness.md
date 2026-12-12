@@ -5353,6 +5353,18 @@ Cargo archive. All 167 identified registry origins were covered by the
 outstanding attribution questions, nor qualify any publisher build.
 Evidence: `target/local-review/tauri-link8-WUbiuk/`.
 
+A later replay checked the retained map digest and reproduced every
+range before matching against the local toolchain and dpkg records.
+Of the 1,025, **908** matched members of 13 pinned Rust archives. Two
+more mapped to distribution startup files from glibc 2.43-2ubuntu2.8
+and gcc-15 15.2.0-16ubuntu1. These were local files at replay time,
+not a new link. The remaining 115 ranges name two launcher objects;
+names alone do not prove source ownership under thin LTO. The collector
+also resolved glibc and gcc-11 on an isolated Ubuntu 22.04.5 builder.
+That check used compiler-selected paths, not a publisher link. Fresh
+candidate builds must collect their own records before pruning.
+Evidence: `target/local-review/startup-8-In6ZN2/`.
+
 #### Supplemental notices in an exact hosted Desktop CI archive
 
 The [Jammy producer](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49013591261/job/150758504879)
