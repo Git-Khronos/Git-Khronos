@@ -32,7 +32,7 @@ import { applicationUpdateShortcut } from './application-update-shortcut';
 import { isTabKey } from './tab-key';
 import type { EditorDraftOpenRequest } from './editor-draft-recovery';
 import type { FileMediaSelection } from './file-media.component';
-import type { HistoricalParentOpen } from './file-history.component';
+import type { HistoricalVersionOpen } from './file-history.component';
 import { DiffWorkspaceComponent } from './diff-workspace.component';
 import { RevisionInspectorComponent } from './revision-inspector.component';
 import { BackgroundOperationWarningsComponent } from './background-operation-warnings.component';
@@ -11135,7 +11135,7 @@ export class AppComponent implements OnInit, OnDestroy {
     navigateDiffFile: this.navigateDiffFile.bind(this),
     navigateDiffHunk: this.navigateDiffHunk.bind(this),
     openHistoricalFile: this.openHistoricalFile.bind(this),
-    openHistoricalParent: this.openHistoricalParent.bind(this),
+    openHistoricalVersion: this.openHistoricalVersion.bind(this),
     panelWidth: this.panelWidth.bind(this),
     reloadWorkingTreeDiff: this.reloadWorkingTreeDiff.bind(this),
     requestDiscardHunk: this.requestDiscardHunk.bind(this),
@@ -11423,7 +11423,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if (current()) this.diffInsightMode.set('diff');
   }
 
-  private openHistoricalParent({ request, viewerRevision, viewerPath }: HistoricalParentOpen): void {
+  private openHistoricalVersion({ request, viewerRevision, viewerPath }: HistoricalVersionOpen): void {
     if (!this.diffViewerOpen() || this.diffInsightMode() !== 'history' || this.fileContentDialog()
       || request.historyScope !== this.git.activeRepositoryReadScope()
       || viewerRevision !== this.activeDiffRevision() || viewerPath !== this.activeDiff()?.path) return;

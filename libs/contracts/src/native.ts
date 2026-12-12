@@ -834,6 +834,7 @@ export const load_reflog: (args: { repoId: string }) => Promise<ReflogPage> = /*
 export const inspect_previous_local_branch: (args: { repoId: string }) => Promise<string | null> = /* @__PURE__ */ __bindCommand__("inspect_previous_local_branch");
 export const load_more_changes: (args: { repoId: string }) => Promise<RepositoryStatus> = /* @__PURE__ */ __bindCommand__("load_more_changes");
 export const open_repository_in_file_manager: (args: { repoId: string }) => Promise<null> = /* @__PURE__ */ __bindCommand__("open_repository_in_file_manager");
+export const reveal_working_file: (args: { repoId: string; path: string }) => Promise<null> = /* @__PURE__ */ __bindCommand__("reveal_working_file");
 export const open_external_terminal: (args: { repoId: string }) => Promise<null> = /* @__PURE__ */ __bindCommand__("open_external_terminal");
 export const open_external_url: (args: { url: string }) => Promise<null> = /* @__PURE__ */ __bindCommand__("open_external_url");
 export const toggle_fullscreen: (args?: {}) => Promise<boolean> = /* @__PURE__ */ __bindOptionalCommand__("toggle_fullscreen");
@@ -1167,6 +1168,7 @@ export type CommandMap = {
   inspect_previous_local_branch: typeof inspect_previous_local_branch;
   load_more_changes: typeof load_more_changes;
   open_repository_in_file_manager: typeof open_repository_in_file_manager;
+  reveal_working_file: typeof reveal_working_file;
   open_external_terminal: typeof open_external_terminal;
   open_external_url: typeof open_external_url;
   toggle_fullscreen: typeof toggle_fullscreen;

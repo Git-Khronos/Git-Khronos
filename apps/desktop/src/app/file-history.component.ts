@@ -1,12 +1,12 @@
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, effect, inject, input, linkedSignal, output, signal, viewChild } from '@angular/core';
-import { ipc, type HistoricalFileParent } from '@git-khronos/contracts';
+import { ipc, type HistoricalFileParent, type HistoricalFileEntry } from '@git-khronos/contracts';
 import { CancellableOperation } from './cancellable-operation';
 import type { FileContentDialogRequest } from './file-content-dialog.component';
 import { GitKhronosService } from './git-khronos.service';
 import { HistorySearchService } from './history-search.service';
 
-export interface HistoricalParentOpen {
+export interface HistoricalVersionOpen {
   viewerRevision: string;
   viewerPath: string;
   request: FileContentDialogRequest;
@@ -32,6 +32,11 @@ interface ParentLookup {
       <div class="history-feedback">
         <div class="history-search-actions">
           <button class="copy-history-search-path" type="button" (click)="copySearchPath()">Copy searched path</button>
+          @if (workingFile() && !git.browserPreview()) {
+            <button type="button" [disabled]="!owned() || revealBusy()"
+              (click)="revealWorkingFile()">Reveal working file in file manager</button>
+          }
+
         </div>
         <details class="history-start">
           <summary [title]="startingPoint() ?? ''">Starting point: {{ alternateStart() ? startingPoint() : 'Diff revision' }}</summary>
@@ -54,6 +59,7 @@ interface ParentLookup {
         }
         @if (owned() && history.fileError()) { <p role="alert">{{ history.fileError() }}</p> }
         <div class="copy-feedback" role="status" aria-atomic="true">{{ copyAnnouncement() }}</div>
+        @if (revealError()) { <p role="alert">{{ revealError() }}</p> }
       </div>
       <div class="history-list" tabindex="0" aria-label="File history commits">
         @if (navigationOwner() && !hasDiffRevisionRow()) {
@@ -73,6 +79,12 @@ interface ParentLookup {
                 <button class="copy-history-previous-path" type="button" [attr.aria-label]="'Copy previous path: ' + entry.previousPath"
                   [title]="'Copy previous path: ' + entry.previousPath"
                   (click)="copyEntryValue(entry.oid, entry.previousPath, 'previous path')">Previous path: {{ entry.previousPath }}</button>
+              }
+              @if (entry.status !== 'D') {
+                <button #revisionAction class="history-version" type="button" (click)="openVersion(entry, revisionAction)"
+                  [title]="'Open read-only ' + entry.oid + ':' + entry.path">Open historical version</button>
+              } @else {
+                <small>Absent at this revision. To read earlier contents, choose a parent version.</small>
               }
               <ng-container *ngTemplateOutlet="parentControl; context: { oid: entry.oid, path: entry.path }" />
             </div>
@@ -144,6 +156,7 @@ interface ParentLookup {
     .history-entry button:hover { color: var(--accent); }
     .history-entry :is(.history-subject, .copy-history-previous-path) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .history-entry .copy-history-previous-path { min-height: 24px; color: var(--muted); font-size: var(--font-size-caption); }
+    .history-entry .history-version { min-height: 28px; }
     .history-entry .copy-history-previous-path:hover { color: var(--accent); }
     .history-entry :is(.copy-history-path, .copy-history-commit) { min-height: 28px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 3px; background: var(--surface); color: var(--text); font-size: var(--font-size-caption); white-space: nowrap; }
     .history-entry :is(.copy-history-path, .copy-history-commit):hover { background: var(--surface-hover); }
@@ -163,13 +176,14 @@ interface ParentLookup {
 })
 export class FileHistoryComponent {
   readonly history = inject(HistorySearchService);
-  private readonly git = inject(GitKhronosService);
+  readonly git = inject(GitKhronosService);
   readonly path = input.required<string>();
+  readonly workingFile = input(false);
   readonly revision = input.required<string>();
   readonly authorColor = input.required<(name: string, email: string) => string>();
   readonly initials = input.required<(name: string) => string>();
   readonly navigate = output<{ oid: string; path: string; previousPath?: string | null; status?: string | null }>();
-  readonly parentOpen = output<HistoricalParentOpen>();
+  readonly versionOpen = output<HistoricalVersionOpen>();
   readonly navigationOwner = computed(() => this.history.fileNavigationOwner(this.revision(), this.path()));
   readonly owned = computed(() => this.navigationOwner() !== null);
   readonly entries = computed(() => this.owned() ? this.history.files() : []);
@@ -186,6 +200,8 @@ export class FileHistoryComponent {
   private readonly copyContext = computed(() => ({
     revision: this.revision(), path: this.path(), start: this.startingPoint(),
   }));
+  readonly revealBusy = linkedSignal({ source: this.copyContext, computation: () => false });
+  readonly revealError = linkedSignal({ source: this.copyContext, computation: () => '' });
   readonly copyAnnouncement = linkedSignal({ source: this.copyContext, computation: (): string => '' });
   readonly draft = linkedSignal({ source: () => [this.revision(), this.path()], computation: (): string => '' });
   private readonly injector = inject(Injector);
@@ -194,6 +210,22 @@ export class FileHistoryComponent {
   private readonly cancelButton = viewChild<ElementRef<HTMLButtonElement>>('cancelButton');
   private wasBusy = false;
   private copyGeneration = 0;
+
+  async revealWorkingFile(): Promise<void> {
+    const owner = this.navigationOwner(), repoId = this.git.activeRepositoryId(), path = this.path();
+    if (!this.workingFile() || !owner || !repoId || this.git.browserPreview() || this.revealBusy()) return;
+    const scope = this.git.activeRepositoryReadScope();
+    const current = () => this.navigationOwner() === owner && this.path() === path
+      && this.git.activeRepositoryReadScope() === scope;
+    this.revealBusy.set(true); this.revealError.set('');
+    try {
+      await ipc.reveal_working_file({ repoId, path });
+    } catch (error) {
+      if (current()) this.revealError.set(this.git.formatError(error));
+    } finally {
+      if (current()) this.revealBusy.set(false);
+    }
+  }
 
   private ownsParentLookup(lookup: ParentLookup): boolean {
     return lookup === this.parentLookup() && lookup.owner === this.navigationOwner()
@@ -237,16 +269,24 @@ export class FileHistoryComponent {
     const lookup = this.parentLookup();
     if (lookup && this.ownsParentLookup(lookup) && this.parentResults()?.includes(parent)
       && parent.state.kind === 'present') {
-      this.parentOpen.emit({
-        viewerRevision: this.revision(), viewerPath: this.path(),
-        request: {
-          selection: { repoId: lookup.repoId, request: {
-            context: { kind: 'revision', oid: parent.oid }, path: parent.state.path, previousPath: null,
-          } },
-          returnFocus, editing: signal(false), readOnly: true, historyScope: lookup.scope,
-        },
-      });
+      this.emitVersion(lookup.repoId, lookup.scope, parent.oid, parent.state.path, returnFocus);
     }
+  }
+
+  openVersion(entry: HistoricalFileEntry, returnFocus: HTMLElement): void {
+    const repoId = this.git.activeRepositoryId();
+    if (!repoId || !this.navigationOwner() || !this.entries().includes(entry) || entry.status === 'D') return;
+    this.emitVersion(repoId, this.git.activeRepositoryReadScope(), entry.oid, entry.path, returnFocus);
+  }
+
+  private emitVersion(repoId: string, scope: string, oid: string, path: string, returnFocus: HTMLElement): void {
+    this.versionOpen.emit({
+      viewerRevision: this.revision(), viewerPath: this.path(),
+      request: {
+        selection: { repoId, request: { context: { kind: 'revision', oid }, path, previousPath: null } },
+        returnFocus, editing: signal(false), readOnly: true, historyScope: scope,
+      },
+    });
   }
 
   // Keep the active control focusable while a read is pending. A disabled

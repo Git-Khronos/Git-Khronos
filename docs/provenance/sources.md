@@ -2656,3 +2656,13 @@ The [Git history manual](https://git-scm.com/docs/git-history) defines
 dry-run and ref-update modes. The [Scalar manual](https://git-scm.com/docs/scalar)
 describes the local enlistment list. A disposable global Git config and
 `scalar list` verified registration lookup behavior. No upstream code copied.
+## Working-file selection
+
+The [freedesktop.org File Manager interface](https://wiki.freedesktop.org/Specifications/file-manager-interface/)
+defines `ShowItems` for selecting an exact file on Linux. Microsoft's
+[`SHParseDisplayName`](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shparsedisplayname)
+and [`SHOpenFolderAndSelectItems`](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shopenfolderandselectitems)
+define the Windows shell operation. The Windows bindings use an existing
+locked version of [windows-sys (MIT OR Apache-2.0)](https://github.com/microsoft/windows-rs).
+The application independently validates the checkout and path before invoking
+those interfaces; no source code or assets were copied.

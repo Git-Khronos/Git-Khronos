@@ -4703,6 +4703,28 @@ a scrolled list and focusing the list if the original row disappeared.
 The exact packaged receipts are under
 `target/local-review/dev-changed-file-history-return.iW0REP`.
 
+### Working-file reveal and historical preview
+
+The extracted Debian archive from `24f115b9` plus the retained tested overlay
+(SHA-256 `9ad33d8ae1126bf7aac7321fe9f06c275b6d80be5aa323974e32afd0e2f91bdc`) passed one
+`file-history-reveal` scenario and all five `working-file-history` scenarios
+on private Xvfb with packaged WebKitGTK. Keyboard input opened the active
+working diff and asked a private FileManager1 service to select exactly one
+eligible file with brackets, a comma, and non-ASCII text in its name.
+The history row opened its exact Git revision and literal path read-only,
+even though an unrelated working file reused the old name. Symlinks and
+absent paths sent no file-manager request. Closing the preview restored
+focus, and Git refs, index, config, and tested working bytes stayed unchanged.
+The initial harness run used the wrong accessible label for the working-diff
+button; both passing suites used the same archive after a test-only fix.
+
+The base commit, overlay hashes, package receipt, archive and both runs are
+retained under `target/local-review/file-history-reveal-64-3RvPd7/native-AEPbII/`.
+The original failed run and the harness-only correction are retained separately.
+The startup renderer budget passed (300,164 initial bytes; 1,399,687 workspace
+bytes against the 1,400,000-byte limit). This was not a WSLg startup
+qualification. macOS Finder and Windows Explorer behavior was not verified.
+
 ### Exact parent versions in File History
 
 The extracted Debian archive from `4e9c14dd` (SHA-256

@@ -1026,6 +1026,140 @@ async fn open_repository_in_file_manager(
     open_path_in_file_manager(&session.path).await
 }
 
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn reveal_working_file(
+    repo_id: String,
+    path: String,
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+) -> Result<(), AppError> {
+    if window.label() != "main" {
+        return Err(AppError {
+            kind: "fileRevealWindowUnavailable".into(),
+            message: "Working file selection is available in the main window.".into(),
+            hint: None,
+        });
+    }
+    let path = with_repository_background_read(repo_id, app, move |root| {
+        git_khronos_git_core::resolve_working_file_for_reveal(root, &path)
+    })
+    .await?;
+    reveal_in_file_manager(&path).await
+}
+
+async fn reveal_in_file_manager(path: &Path) -> Result<(), AppError> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        let unavailable = || AppError {
+            kind: "fileRevealUnavailable".into(),
+            message: "The system file manager could not select the working file.".into(),
+            hint: Some(
+                "Check that the file manager supports selecting files and try again.".into(),
+            ),
+        };
+        #[cfg(target_os = "linux")]
+        let mut command = {
+            let uri = tauri::Url::from_file_path(path).map_err(|_| unavailable())?;
+            // dbus-send uses commas as array separators. Quote embedded
+            // commas as URI data, so a literal name remains one item.
+            let item = format!("array:string:{}", uri.as_str().replace(',', "%2C"));
+            let mut command = tokio::process::Command::new("dbus-send");
+            command.args([
+                "--session",
+                "--type=method_call",
+                "--print-reply",
+                "--reply-timeout=2000",
+                "--dest=org.freedesktop.FileManager1",
+                "/org/freedesktop/FileManager1",
+                "org.freedesktop.FileManager1.ShowItems",
+                &item,
+                "string:",
+            ]);
+            command
+        };
+        #[cfg(target_os = "macos")]
+        let mut command = {
+            let mut command = tokio::process::Command::new("/usr/bin/open");
+            command.arg("-R").arg(path);
+            command
+        };
+        command
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true);
+        // Do not turn an unknown or failed selection into a successful
+        // directory open. The user asked for this exact file.
+        match tokio::time::timeout(std::time::Duration::from_secs(3), command.status()).await {
+            Ok(Ok(status)) if status.success() => Ok(()),
+            _ => Err(unavailable()),
+        }
+    }
+    #[cfg(windows)]
+    {
+        let path = path.to_owned();
+        tauri::async_runtime::spawn_blocking(move || select_in_windows_explorer(&path))
+            .await
+            .map_err(background_task_error)?
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    {
+        let _ = path;
+        Err(AppError {
+            kind: "fileRevealUnsupported".into(),
+            message: "Selecting working files in the system file manager is not supported on this platform.".into(),
+            hint: None,
+        })
+    }
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn select_in_windows_explorer(path: &Path) -> Result<(), AppError> {
+    use std::{os::windows::ffi::OsStrExt, ptr};
+    use windows_sys::Win32::{
+        System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize},
+        UI::Shell::{SHOpenFolderAndSelectItems, SHParseDisplayName},
+    };
+    let unavailable = || AppError {
+        kind: "fileRevealUnavailable".into(),
+        message: "Windows Explorer could not select the working file.".into(),
+        hint: None,
+    };
+    let mut name: Vec<u16> = path.as_os_str().encode_wide().collect();
+    if name.contains(&0) {
+        return Err(unavailable());
+    }
+    name.push(0);
+    // SAFETY: This synchronous call runs on a blocking worker, uses a
+    // null reserved argument, and balances successful COM initialization.
+    if unsafe { CoInitializeEx(ptr::null(), COINIT_APARTMENTTHREADED as u32) } < 0 {
+        return Err(unavailable());
+    }
+    let mut item = ptr::null_mut();
+    // SAFETY: The zero-terminated path and output pointer are live. We
+    // select the returned absolute item ID (count zero), never execute it.
+    let result = unsafe {
+        let parsed = SHParseDisplayName(
+            name.as_ptr(),
+            ptr::null_mut(),
+            &mut item,
+            0,
+            ptr::null_mut(),
+        );
+        let selected = parsed >= 0
+            && !item.is_null()
+            && SHOpenFolderAndSelectItems(item, 0, ptr::null(), 0) >= 0;
+        if !item.is_null() {
+            CoTaskMemFree(item.cast());
+        }
+        CoUninitialize();
+        selected
+    };
+    if result { Ok(()) } else { Err(unavailable()) }
+}
+
 #[tauri::command]
 #[specta::specta]
 async fn open_external_url(url: String) -> Result<(), AppError> {
@@ -5673,6 +5807,7 @@ macro_rules! desktop_commands {
             inspect_previous_local_branch,
             load_more_changes,
             open_repository_in_file_manager,
+            reveal_working_file,
             external_terminal::open_external_terminal,
             open_external_url,
             toggle_fullscreen,

@@ -987,6 +987,17 @@ absent path is not a missing parent object. A present result opens a read-only
 preview of that parent and path; it does not select a different graph row or
 read the working copy. A pinned diff-revision action remains available when
 rename-following traversal omits that revision.
+A history row can also open a read-only preview of its own immutable
+revision and literal path. It does not substitute the previous rename path or
+look in the working copy. A deleted row has no version at that revision;
+Parent versions is the explicit way to inspect its predecessors.
+
+Working-file reveal is separate from historical navigation. The live working
+diff offers it only for its current non-deleted path. Native code checks the
+exact path in the current checkout and refuses missing, ineligible or
+redirected paths before asking the file manager to select the file. Failure
+does not fall back to opening a directory, historical version, or another
+file. Only the owning diff and checkout visit can report a result.
 
 ### Reviewed shallow-history fetch
 

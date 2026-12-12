@@ -75,6 +75,7 @@ pub use file_comparison::{
 };
 pub use file_content::{
     FileContent, FileContentKind, FileContentLocation, MAX_FILE_CONTENT_BYTES, read_file_content,
+    resolve_working_file_for_reveal,
 };
 pub use file_media::{
     FileLfsPointer, FileMediaComparison, FileMediaSide, FileMediaState, MAX_PREVIEW_DIMENSION,

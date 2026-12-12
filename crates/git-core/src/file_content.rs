@@ -271,6 +271,27 @@ pub fn read_file_content(
     })
 }
 
+/// Resolve an existing, literal regular working file for selection by a system
+/// file manager. This returns a path, not authorization to open or execute it.
+/// The checkout root must be the canonical path recorded when registering it.
+pub fn resolve_working_file_for_reveal(path: &Path, file: &str) -> Result<PathBuf, AppError> {
+    validate_file(file)?;
+    #[cfg(windows)]
+    if Path::new(file)
+        .components()
+        .any(|part| repository_files::unsafe_windows_component(part.as_os_str()))
+    {
+        return Err(refused("Choose a literal regular file in this checkout."));
+    }
+    let root = worktree_root(path)?;
+    if root != path {
+        return Err(refused(
+            "The open checkout no longer resolves to its recorded path.",
+        ));
+    }
+    worktree::reveal_path(&root, Path::new(file))
+}
+
 /// The caller resolved this checkout with `worktree_root`, once per batch.
 pub(super) fn read_working_at_root(
     root: &Path,
@@ -437,6 +458,29 @@ pub(crate) mod worktree {
             stat.st_ctime_nsec as i128,
         ]
     }
+    pub(super) fn reveal_path(root_path: &Path, relative: &Path) -> Result<PathBuf, AppError> {
+        let root = absolute(root_path)?;
+        let parent = relative.parent().unwrap_or(Path::new(""));
+        let directory = descend_worktree(&root, parent).map_err(parent_error)?;
+        let name = relative
+            .file_name()
+            .ok_or_else(|| refused("Choose a file name."))?;
+        let stat = statat(&directory, name, AtFlags::SYMLINK_NOFOLLOW)
+            .map_err(|_| refused("The selected file is no longer available in this checkout."))?;
+        if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+            return Err(refused("Only a regular working file can be revealed."));
+        }
+        let current_root = absolute(root_path)?;
+        let current_parent = descend_worktree(&current_root, parent).map_err(parent_error)?;
+        let current = statat(&current_parent, name, AtFlags::SYMLINK_NOFOLLOW).map_err(io_error)?;
+        if link_identity(&current) != link_identity(&stat) {
+            return Err(refused(
+                "The selected working file changed before it could be revealed.",
+            ));
+        }
+        Ok(root_path.join(relative))
+    }
+
     pub(super) fn read(
         path: &Path,
         file: &str,
@@ -572,6 +616,26 @@ mod worktree {
         }
     }
 
+    pub(super) fn reveal_path(root: &Path, relative: &Path) -> Result<PathBuf, AppError> {
+        let (parent, _guards) = repository_files::locked_windows_parent_if_present(root, relative)
+            .map_err(|error| refused(&error.message))?;
+        let parent = parent
+            .ok_or_else(|| refused("The selected file is no longer available in this checkout."))?;
+        let name = relative
+            .file_name()
+            .ok_or_else(|| refused("Choose a file name."))?;
+        let path = parent.join(name);
+        let input = open_file(&path)?
+            .ok_or_else(|| refused("The selected file is no longer available in this checkout."))?;
+        let metadata = input.metadata().map_err(io_error)?;
+        if !metadata.is_file() || repository_files::is_link_or_reparse_point(&metadata) {
+            return Err(refused("Only a regular working file can be revealed."));
+        }
+        repository_files::validate_windows_resolved_path(root, &path)
+            .map_err(|error| refused(&error.message))?;
+        Ok(path)
+    }
+
     pub(super) fn read(
         path: &Path,
         file: &str,
@@ -629,6 +693,12 @@ mod worktree {
 #[cfg(not(any(unix, windows)))]
 mod worktree {
     use super::*;
+    pub(super) fn reveal_path(_: &Path, _: &Path) -> Result<PathBuf, AppError> {
+        Err(refused(
+            "Working-file reveal is not supported on this platform.",
+        ))
+    }
+
     pub(super) fn read(_: &Path, _: &str, _: &CancellationToken) -> Result<FileContent, AppError> {
         Err(refused(
             "Working-file content inspection needs a repository-contained file reader on this platform.",

@@ -621,3 +621,61 @@ fn a_git_metadata_directory_cannot_be_reinterpreted_as_working_content() {
     .unwrap();
     assert_eq!(historical.bytes.unwrap(), b"owned historical bytes");
 }
+
+#[test]
+#[cfg(unix)]
+fn working_file_reveal_returns_only_the_exact_regular_path_in_the_checkout() {
+    let repo = Repository::new("sha1");
+    let file = "folder/exact [literal] β.txt";
+    fs::create_dir(repo.0.join("folder")).unwrap();
+    fs::write(repo.0.join(file), "owned literal file").unwrap();
+    fs::write(repo.0.join("folder/exact l β.txt"), "not selected").unwrap();
+    let expected = repo.0.canonicalize().unwrap().join(file);
+    assert_eq!(
+        resolve_working_file_for_reveal(&repo.0, file).unwrap(),
+        expected
+    );
+    assert!(resolve_working_file_for_reveal(&repo.0, "folder").is_err());
+    assert!(
+        resolve_working_file_for_reveal(&repo.0, "folder/../folder/exact [literal] β.txt").is_err()
+    );
+    assert!(resolve_working_file_for_reveal(&repo.0, ".git/config").is_err());
+    fs::remove_file(repo.0.join(file)).unwrap();
+    assert!(resolve_working_file_for_reveal(&repo.0, file).is_err());
+    assert_eq!(
+        fs::read_to_string(repo.0.join("folder/exact l β.txt")).unwrap(),
+        "not selected"
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn working_file_reveal_refuses_links_and_nested_worktrees() {
+    use std::os::unix::fs::symlink;
+    let repo = Repository::new("sha1");
+    let outside = Repository::new("sha1");
+    fs::write(outside.0.join("child"), "outside").unwrap();
+    symlink(outside.0.join("child"), repo.0.join("linked-file")).unwrap();
+    symlink(&outside.0, repo.0.join("linked-parent")).unwrap();
+    assert!(resolve_working_file_for_reveal(&repo.0, "linked-file").is_err());
+    assert!(resolve_working_file_for_reveal(&repo.0, "linked-parent/child").is_err());
+    repo.git(&["init", "-q", "nested"]);
+    fs::write(repo.0.join("nested/child"), "nested").unwrap();
+    assert!(resolve_working_file_for_reveal(&repo.0, "nested/child").is_err());
+}
+
+#[test]
+#[cfg(unix)]
+fn working_file_reveal_does_not_follow_a_replaced_checkout_root() {
+    use std::os::unix::fs::symlink;
+    let repo = Repository::new("sha1");
+    let other = Repository::new("sha1");
+    fs::write(other.0.join("same-name"), "other checkout").unwrap();
+    let old_name = repo.0.with_extension("temporary-owned-checkout");
+    fs::rename(&repo.0, &old_name).unwrap();
+    symlink(&other.0, &repo.0).unwrap();
+    let result = resolve_working_file_for_reveal(&repo.0, "same-name");
+    fs::remove_file(&repo.0).unwrap();
+    fs::rename(&old_name, &repo.0).unwrap();
+    assert!(result.unwrap_err().message.contains("recorded path"));
+}
