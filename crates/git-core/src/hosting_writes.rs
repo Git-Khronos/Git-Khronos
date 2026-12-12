@@ -951,12 +951,14 @@ fn prepare_with(
                 }
                 hosting_reviewers::check_selected(
                     transport,
-                    &repository,
+                    hosting_reviewers::ReviewerTarget {
+                        repository: &repository,
+                        repository_id: expected_repository_id,
+                        number: *number,
+                        head: &head,
+                    },
                     &actor_id,
-                    *number,
-                    &head,
                     &pull,
-                    expected_repository_id,
                     selection,
                 )?;
             }

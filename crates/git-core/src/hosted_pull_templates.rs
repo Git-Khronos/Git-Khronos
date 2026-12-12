@@ -312,7 +312,6 @@ fn preview(
         || gix::objs::compute_hash(gix::hash::Kind::Sha1, gix::objs::Kind::Blob, &bytes)
             .map_err(|_| unavailable())?
             .to_hex()
-            .to_string()
             != hash
         || bytes.contains(&0)
     {

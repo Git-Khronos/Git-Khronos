@@ -2652,6 +2652,8 @@ async fn load_ci_run_details(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
+// Keep named IPC fields stable; Tauri injects the additional AppHandle.
+#[allow(clippy::too_many_arguments)]
 async fn load_ci_job_log(
     repo_id: String,
     remote: String,

@@ -328,16 +328,26 @@ fn load_page_with(
     })
 }
 
+pub(super) struct ReviewerTarget<'a> {
+    pub repository: &'a str,
+    pub repository_id: &'a str,
+    pub number: u32,
+    pub head: &'a str,
+}
+
 pub(super) fn check_selected(
     transport: &mut impl Transport,
-    repository: &str,
+    target: ReviewerTarget<'_>,
     actor: &str,
-    number: u32,
-    head: &str,
     pull: &Value,
-    repository_id: &str,
     selection: &[HostedReviewerSelection],
 ) -> Result<(), AppError> {
+    let ReviewerTarget {
+        repository,
+        repository_id,
+        number,
+        head,
+    } = target;
     let author = validate_pull(pull, repository, number, head)?;
     if provider_id(&pull["base"]["repo"]).as_deref() != Some(repository_id) {
         return Err(listing_changed());
@@ -560,12 +570,14 @@ mod tests {
         assert!(
             check_selected(
                 &mut transport,
-                REPO,
+                ReviewerTarget {
+                    repository: REPO,
+                    repository_id: "191",
+                    number: 9,
+                    head: HEAD,
+                },
                 "11",
-                9,
-                HEAD,
                 &pull(),
-                "191",
                 &[team()]
             )
             .is_err()
@@ -585,12 +597,14 @@ mod tests {
         assert!(
             check_selected(
                 &mut transport,
-                REPO,
+                ReviewerTarget {
+                    repository: REPO,
+                    repository_id: "191",
+                    number: 9,
+                    head: HEAD,
+                },
                 "11",
-                9,
-                HEAD,
                 &pull(),
-                "191",
                 &[team()]
             )
             .is_err()
