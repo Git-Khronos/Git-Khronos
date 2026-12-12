@@ -81,6 +81,42 @@ fn bytes(side: &FileComparisonSide) -> &[u8] {
 }
 
 #[test]
+fn single_revision_preview_opens_exact_blob_without_comparing_or_reading_the_checkout() {
+    let repo = Repository::new("sha256");
+    let path = "old [literal].txt";
+    repo.write(path, b"recorded parent content\n");
+    let parent = repo.commit("Parent content");
+    repo.write(path, b"new checkout content\n");
+    let head = repo.commit("Changed content");
+    let index = fs::read(repo.0.join(".git/index")).unwrap();
+    let context = FileComparisonContext::Revision {
+        oid: parent.clone(),
+    };
+    let content = repo.compare(context.clone(), path, None);
+    assert_eq!(content.before.location, None);
+    assert_eq!(available(&content.before).kind, FileContentKind::Absent);
+    assert_eq!(
+        content.after.location,
+        Some(FileContentLocation::Revision(parent))
+    );
+    assert_eq!(bytes(&content.after), b"recorded parent content\n");
+    assert!(
+        read_file_comparison(
+            &repo.0,
+            &repo.request(context, path, Some("other.txt")),
+            &CancellationToken::default(),
+        )
+        .is_err()
+    );
+    assert_eq!(repo.oid("HEAD"), head);
+    assert_eq!(fs::read(repo.0.join(".git/index")).unwrap(), index);
+    assert_eq!(
+        fs::read(repo.0.join(path)).unwrap(),
+        b"new checkout content\n"
+    );
+}
+
+#[test]
 fn root_and_parent_commit_sides_use_actual_header_parents_not_message_text() {
     for format in ["sha1", "sha256"] {
         let repo = Repository::new(format);

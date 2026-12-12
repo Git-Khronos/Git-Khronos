@@ -20,12 +20,12 @@ interface MediaOperation {
   template: `
     <section aria-label="Selected file content" [attr.aria-busy]="busy()">
       <header>
-        <div><h3>Content comparison</h3><p>Original file bytes · read only</p></div>
+        <div><h3>{{ singleRevision() ? 'Revision content' : 'Content comparison' }}</h3><p>Original file bytes · read only</p></div>
         <button type="button" (click)="requestReload()" [disabled]="busy() || !selection()">Reload content</button>
       </header>
       @if (busy()) {
         <div class="notice" role="status">
-          {{ cancellationRequested() ? 'Waiting for the content read to stop.' : 'Reading selected sides…' }}
+          {{ cancellationRequested() ? 'Waiting for the content read to stop.' : singleRevision() ? 'Reading revision content…' : 'Reading selected sides…' }}
           <button #cancelControl type="button" (click)="cancel()" [attr.aria-disabled]="cancelling() || cancellationAccepted() ? 'true' : null">
             {{ cancelling() ? 'Requesting cancellation…' : cancellationAccepted() ? 'Cancellation requested' : cancellationRequested() ? 'Retry cancellation' : 'Cancel content load' }}
           </button>
@@ -34,11 +34,11 @@ interface MediaOperation {
       @if (error()) { <div class="notice error" role="alert">{{ error() }} @if (!busy()) { <button #retryControl type="button" (click)="requestReload()">Retry content load</button> }</div> }
       @if (content(); as comparison) {
         <div class="controls">
-          <div role="group" aria-label="Content sides">
+          @if (!singleRevision()) { <div role="group" aria-label="Content sides">
             @for (option of views; track option.value) {
               <button type="button" [attr.aria-pressed]="view() === option.value" (click)="preferredView.set(option.value)">{{ option.label }}</button>
             }
-          </div>
+          </div> }
           @if (hasImage()) {
             <div role="group" aria-label="Image scale">
               <button type="button" [attr.aria-pressed]="zoom() === null" (click)="zoom.set(null)">Fit images</button>
@@ -95,7 +95,7 @@ interface MediaOperation {
                   <gk-markdown-preview [text]="entry.side.markdownText" [label]="entry.position + ' Markdown preview'" scope="Rendered from the selected file content." />
                 }
                 @if (entry.side.jsonText == null) {
-                  <p class="notice">{{ showWorkingText() && entry.position === 'After' ? 'Working text is shown above when available.' : 'Text content is available in the Diff view.' }}</p>
+                  <p class="notice">{{ singleRevision() ? 'Revision text is shown above when available.' : showWorkingText() && entry.position === 'After' ? 'Working text is shown above when available.' : 'Text content is available in the Diff view.' }}</p>
                 }
               } @else if (entry.side.state === 'binary') {
                 <p class="notice">Binary content. No image preview is available for this format.</p>
@@ -142,6 +142,7 @@ export class FileMediaComponent {
   private readonly cancelControl = viewChild<ElementRef<HTMLButtonElement>>('cancelControl');
   private readonly retryControl = viewChild<ElementRef<HTMLButtonElement>>('retryControl');
   readonly selection = input<FileMediaSelection | null>(null);
+  readonly singleRevision = computed(() => this.selection()?.request.context.kind === 'revision');
   readonly showWorkingText = input(false);
   readonly reloadRequested = output<void>();
   readonly content = signal<FileMediaComparison | null>(null);
@@ -152,6 +153,7 @@ export class FileMediaComponent {
   readonly error = signal('');
   readonly preferredView = signal<'both' | 'before' | 'after' | null>(null);
   readonly view = computed(() => {
+    if (this.singleRevision()) return 'after';
     const preference = this.preferredView(), data = this.content();
     if (preference || this.selection()?.request.context.kind !== 'commit' || !data) return preference ?? 'both';
     if (data.after.jsonText != null && (data.before.jsonText != null || data.before.state === 'absent')) return 'after';

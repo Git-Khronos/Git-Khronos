@@ -4175,6 +4175,23 @@ async fn inspect_file_history_page(
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
+async fn inspect_file_history_parents(
+    repo_id: String,
+    oid: String,
+    path: String,
+    operation_id: String,
+    app: AppHandle,
+) -> Result<Vec<git_khronos_git_core::history_search::HistoricalFileParent>, AppError> {
+    let (token, guard) = register_active_operation(&app, operation_id)?;
+    with_repository_background_read(repo_id, app, move |repository| {
+        let _guard = guard;
+        git_khronos_git_core::history_search::file_history_parents(repository, &oid, &path, &token)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
 async fn inspect_blame_navigation(
     repo_id: String,
     oid: String,
@@ -5870,6 +5887,7 @@ macro_rules! desktop_commands {
             search_repository_history,
             locate_history_diff_match,
             inspect_file_history_page,
+            inspect_file_history_parents,
             inspect_blame_navigation,
             inspect_history_commit,
             compare_history_revisions,

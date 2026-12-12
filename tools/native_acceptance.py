@@ -2667,8 +2667,11 @@ def main():
                 repository, repo_id = deleted_file_history_from_exact_path(
                     driver, fixtures, report, verify_search_copy=True)
             elif args.suite == "working-file-history":
-                from native_working_file_history_scenarios import working_file_menu_reads_committed_rename
-                repository, repo_id = working_file_menu_reads_committed_rename(driver, fixtures, report)
+                from native_working_file_history_scenarios import (
+                    file_history_parent_versions, working_file_menu_reads_committed_rename,
+                )
+                working_file_menu_reads_committed_rename(driver, fixtures, report)
+                repository, repo_id = file_history_parent_versions(driver, fixtures, report)
             elif args.suite == "file-history":
                 from native_scenarios import (
                     blame_parent_follows_rename, blame_read_acceptance, bounded_file_history_reads,
@@ -2677,11 +2680,15 @@ def main():
                 from native_tracked_file_search_scenarios import (
                     deleted_file_history_from_exact_path, tracked_file_search_during_merge,
                 )
-                from native_working_file_history_scenarios import working_file_menu_reads_committed_rename
+                from native_working_file_history_scenarios import (
+                    file_history_parent_versions, working_file_menu_reads_committed_rename,
+                )
                 progress.enter_phase("commit-preview-output")
                 repository, repo_id = commit_preview_output(driver, fixtures, report)
                 progress.enter_phase("file-history-renames")
                 file_history_tracks_renames(driver, fixtures, report)
+                progress.enter_phase("file-history-parent-versions")
+                file_history_parent_versions(driver, fixtures, report)
                 progress.enter_phase("changed-line-search-jump")
                 changed_line_search_jumps_by_keyboard(driver, fixtures, report)
                 progress.enter_phase("working-file-menu-history")

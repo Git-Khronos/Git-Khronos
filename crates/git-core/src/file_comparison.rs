@@ -19,6 +19,9 @@ pub enum StashContentLayer {
     deny_unknown_fields
 )]
 pub enum FileComparisonContext {
+    Revision {
+        oid: String,
+    },
     Commit {
         oid: String,
     },
@@ -112,13 +115,16 @@ fn parents(path: &Path, oid: &str) -> Result<Vec<String>, AppError> {
         ));
     }
     ensure_success("read selected commit parent identities", &output)?;
-    let end = output
-        .stdout
+    parse_commit_parents(&output.stdout, oid)
+}
+
+pub(super) fn parse_commit_parents(bytes: &[u8], oid: &str) -> Result<Vec<String>, AppError> {
+    let end = bytes
         .windows(2)
         .position(|pair| pair == b"\n\n")
         .ok_or_else(|| refused("The selected commit has an incomplete header."))?;
     let mut parents = Vec::new();
-    for line in output.stdout[..end].split(|byte| *byte == b'\n') {
+    for line in bytes[..end].split(|byte| *byte == b'\n') {
         if let Some(value) = line.strip_prefix(b"parent ") {
             let value = std::str::from_utf8(value)
                 .map_err(|_| refused("The selected commit has an invalid parent identity."))?;
@@ -257,6 +263,18 @@ fn resolve(path: &Path, request: &FileComparisonRequest) -> Result<Sides, AppErr
     let after = request.path.as_str();
     let before = request.previous_path.as_deref().unwrap_or(after);
     let (before, after) = match &request.context {
+        FileComparisonContext::Revision { oid } => {
+            if request.previous_path.is_some() {
+                return Err(refused(
+                    "A single revision does not have a comparison path.",
+                ));
+            }
+            parents(path, oid)?;
+            (
+                revision("No comparison", None, after),
+                revision("Revision", Some(oid.clone()), after),
+            )
+        }
         FileComparisonContext::Commit { oid } => {
             let previous = parents(path, oid)?.into_iter().next();
             (

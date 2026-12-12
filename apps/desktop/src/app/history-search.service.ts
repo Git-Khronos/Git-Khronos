@@ -261,7 +261,12 @@ export class HistorySearchService {
   }
 
   matchesFile(revision: string, path: string): boolean {
-    return this.ownsFile(this.fileTarget(), revision, path);
+    return this.fileNavigationOwner(revision, path) !== null;
+  }
+
+  fileNavigationOwner(revision: string, path: string): FileHistoryTarget | null {
+    const target = this.fileTarget();
+    return this.ownsFile(target, revision, path) ? target : null;
   }
 
   fileStartingPoint(revision: string, path: string): string | null {

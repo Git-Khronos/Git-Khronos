@@ -944,6 +944,14 @@ read scope. A closed or replaced viewer or a newer navigation retires the
 older request before it can select a commit, open a different file, or surface
 its error in the current view. Tests hold the native blame lookup across these
 transitions without weakening ordinary Parent navigation.
+File History's Parent versions lookup retains the exact row commit and
+literal path, originating checkout visit, and history read owner. Replacing
+or closing it invalidates its reply and requests cancellation. Git resolves
+the path separately against each recorded parent, without fetching. An
+absent path is not a missing parent object. A present result opens a read-only
+preview of that parent and path; it does not select a different graph row or
+read the working copy. A pinned diff-revision action remains available when
+rename-following traversal omits that revision.
 
 ### Reviewed shallow-history fetch
 

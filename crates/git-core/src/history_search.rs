@@ -2,6 +2,9 @@
 use super::*;
 use std::time::Instant;
 
+mod file_parents;
+pub use file_parents::{HistoricalFileParent, HistoricalFileParentState, file_history_parents};
+
 const OUTPUT_LIMIT: usize = 16 * 1024 * 1024;
 const TIME_LIMIT: Duration = Duration::from_secs(15);
 
@@ -192,6 +195,11 @@ fn run_bounded_git(
     if token.is_cancelled() {
         return Err(cancelled_history());
     }
+    let deadline = Instant::now() + TIME_LIMIT;
+    let deadline = git_cancellation::deadline().map_or(deadline, |outer| deadline.min(outer));
+    if Instant::now() >= deadline {
+        return Err(history_timeout());
+    }
     let mut command = crate::git_in(path);
     command
         .args(args)
@@ -256,18 +264,13 @@ fn run_bounded_git(
             None,
         )
     };
-    let started = Instant::now();
     let result = loop {
         let failure = if token.is_cancelled() {
             Some(cancelled_history())
         } else if overflow.load(Ordering::Acquire) {
             Some(limit_error())
-        } else if started.elapsed() >= TIME_LIMIT {
-            Some(AppError::new(
-                "historyTimeout",
-                "History query exceeded 15 seconds. Narrow the scope or path and retry.",
-                None,
-            ))
+        } else if Instant::now() >= deadline {
+            Some(history_timeout())
         } else {
             None
         };
@@ -307,6 +310,14 @@ fn run_bounded_git(
         stdout,
         stderr,
     })
+}
+
+fn history_timeout() -> AppError {
+    AppError::new(
+        "historyTimeout",
+        "History query exhausted its time budget. Narrow the scope or path and retry.",
+        None,
+    )
 }
 
 fn git(path: &Path, args: &[&str], token: &CancellationToken) -> Result<Output, AppError> {
@@ -1307,6 +1318,106 @@ mod tests {
     }
 
     #[test]
+    fn file_history_parents_resolve_each_literal_name_and_unavailable_side() {
+        let repo = Fixture::new();
+        let source = "old [literal].txt";
+        let left_path = "left [literal].txt";
+        let right_path = "right [literal].txt";
+        let merged_path = "resolved [literal].txt";
+        let common = "stable unchanged material repeated for rename matching\n".repeat(16);
+        let root = repo.commit(source, &common, "base");
+        repo.run(&["branch", "other"]);
+        repo.run(&["mv", "--", source, left_path]);
+        let left = repo.commit(left_path, &format!("{common}left bytes\n"), "left rename");
+        repo.run(&["switch", "other"]);
+        repo.run(&["mv", "--", source, right_path]);
+        let right = repo.commit(
+            right_path,
+            &format!("{common}right bytes\n"),
+            "right rename",
+        );
+        repo.run(&["mv", "--", right_path, merged_path]);
+        let tree = repo.run(&["write-tree"]);
+        let merged = repo.run(&[
+            "commit-tree",
+            &tree,
+            "-p",
+            &left,
+            "-p",
+            &right,
+            "-m",
+            "merge rename",
+        ]);
+        repo.run(&["branch", "merged", &merged]);
+        let index = fs::read(repo.0.join(".git/index")).unwrap();
+        let token = CancellationToken::default();
+        let present = |oid: &str, path: &str| HistoricalFileParent {
+            oid: oid.into(),
+            state: HistoricalFileParentState::Present { path: path.into() },
+        };
+        assert_eq!(
+            file_history_parents(&repo.0, &left, left_path, &token).unwrap(),
+            vec![present(&root, source)],
+        );
+        let parents = file_history_parents(&repo.0, &merged, merged_path, &token).unwrap();
+        assert_eq!(
+            parents,
+            vec![present(&left, left_path), present(&right, right_path)]
+        );
+        assert!(
+            file_history_parents(&repo.0, &root, source, &token)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            repo.run(&["show", &format!("{left}:{left_path}")]),
+            format!("{common}left bytes")
+        );
+        assert_eq!(
+            repo.run(&["show", &format!("{right}:{right_path}")]),
+            format!("{common}right bytes")
+        );
+        assert_eq!(repo.run(&["rev-parse", "HEAD"]), right);
+        assert_eq!(fs::read(repo.0.join(".git/index")).unwrap(), index);
+        assert!(file_history_parents(&repo.0, "merged", merged_path, &token).is_err());
+
+        // A path that existed in only one parent must not be offered for the other.
+        let deleted_from_merge = file_history_parents(&repo.0, &merged, left_path, &token).unwrap();
+        assert_eq!(
+            deleted_from_merge,
+            vec![
+                present(&left, left_path),
+                HistoricalFileParent {
+                    oid: right.clone(),
+                    state: HistoricalFileParentState::Absent
+                },
+            ]
+        );
+        let shallow = repo.0.join("shallow");
+        repo.run(&[
+            "clone",
+            "-q",
+            "--depth",
+            "1",
+            "--no-local",
+            "-b",
+            "merged",
+            ".",
+            shallow.to_str().unwrap(),
+        ]);
+        assert_eq!(
+            file_history_parents(&shallow, &merged, merged_path, &token).unwrap(),
+            [left, right]
+                .into_iter()
+                .map(|oid| HistoricalFileParent {
+                    oid,
+                    state: HistoricalFileParentState::Unavailable,
+                })
+                .collect::<Vec<_>>(),
+        );
+    }
+
+    #[test]
     fn deleted_file_history_preserves_marker_like_names_and_opens_the_removal() {
         let repo = Fixture::new();
         repo.run(&["config", "user.name", "GC_HISTORY"]);
@@ -1329,6 +1440,15 @@ mod tests {
         assert_eq!(removal.commit.oid, deleted);
         assert_eq!(removal.path, name);
         assert_eq!(removal.status.as_deref(), Some("D"));
+        let versions =
+            file_history_parents(&repo.0, &deleted, name, &CancellationToken::default()).unwrap();
+        assert_eq!(
+            versions,
+            vec![HistoricalFileParent {
+                oid: rename.commit.oid.clone(),
+                state: HistoricalFileParentState::Present { path: name.into() },
+            }]
+        );
         let diff = commit_file_diff(&repo.0, &removal.commit.oid, &removal.path, None).unwrap();
         assert!(diff.patch.contains("-the last contents"));
         assert_eq!(rename.previous_path.as_deref(), Some("GC_HISTORY"));

@@ -175,6 +175,7 @@ pub(super) fn delete_reviewed_untracked(
 pub(crate) async fn read_repository_file_text(
     repo_id: String,
     path: String,
+    oid: Option<String>,
     operation_id: String,
     app: AppHandle,
 ) -> Result<Option<String>, AppError> {
@@ -185,7 +186,10 @@ pub(crate) async fn read_repository_file_text(
         session.with_read_policy(|| {
             let content = read_file_content(
                 &session.path,
-                &FileContentLocation::WorkingTree,
+                &oid.map_or(
+                    FileContentLocation::WorkingTree,
+                    FileContentLocation::Revision,
+                ),
                 &path,
                 &token,
             )?;

@@ -30,6 +30,7 @@ import { applicationUpdateShortcut } from './application-update-shortcut';
 import { isTabKey } from './tab-key';
 import type { EditorDraftOpenRequest } from './editor-draft-recovery';
 import type { FileMediaSelection } from './file-media.component';
+import type { HistoricalParentOpen } from './file-history.component';
 import { DiffWorkspaceComponent } from './diff-workspace.component';
 import { RevisionInspectorComponent } from './revision-inspector.component';
 import { BackgroundOperationWarningsComponent } from './background-operation-warnings.component';
@@ -2646,7 +2647,9 @@ export class AppComponent implements OnInit, OnDestroy {
     });
     effect(() => {
       const request = this.fileContentDialog();
-      if (request && !request.editing() && request.selection.repoId !== this.git.activeRepositoryId()) {
+      if (request && !request.editing() && (request.selection.repoId !== this.git.activeRepositoryId()
+        || (request.historyScope !== undefined && (request.historyScope !== this.git.activeRepositoryReadScope()
+          || !this.diffViewerOpen() || this.diffInsightMode() !== 'history')))) {
         untracked(() => this.fileContentDialog.set(null));
       }
     });
@@ -11122,6 +11125,7 @@ export class AppComponent implements OnInit, OnDestroy {
     navigateDiffFile: this.navigateDiffFile.bind(this),
     navigateDiffHunk: this.navigateDiffHunk.bind(this),
     openHistoricalFile: this.openHistoricalFile.bind(this),
+    openHistoricalParent: this.openHistoricalParent.bind(this),
     panelWidth: this.panelWidth.bind(this),
     reloadWorkingTreeDiff: this.reloadWorkingTreeDiff.bind(this),
     requestDiscardHunk: this.requestDiscardHunk.bind(this),
@@ -11400,6 +11404,22 @@ export class AppComponent implements OnInit, OnDestroy {
     if (!current()) return;
     await this.git.inspectCommitFile({ path, previousPath, status: change ?? (previousPath ? 'R' : 'M'), additions: null, deletions: null });
     if (current()) this.diffInsightMode.set('diff');
+  }
+
+  private openHistoricalParent(target: HistoricalParentOpen): void {
+    if (!this.diffViewerOpen() || this.diffInsightMode() !== 'history' || this.fileContentDialog()
+      || target.scope !== this.git.activeRepositoryReadScope() || target.repoId !== this.git.activeRepositoryId()
+      || target.viewerRevision !== this.activeDiffRevision() || target.viewerPath !== this.activeDiff()?.path) return;
+    this.beginHistoryNavigation();
+    this.fileContentDialog.set({
+      selection: { repoId: target.repoId, request: {
+        context: { kind: 'revision', oid: target.oid }, path: target.path, previousPath: null,
+      } },
+      returnFocus: target.returnFocus,
+      editing: signal(false),
+      readOnly: true,
+      historyScope: target.scope,
+    });
   }
 
   protected async navigateBlame(oid: string, path: string, parent: boolean): Promise<void> {
@@ -14523,7 +14543,9 @@ export class AppComponent implements OnInit, OnDestroy {
     this.fileContentDialog.set(null);
     if (request?.selection.repoId === this.git.activeRepositoryId()) {
       setTimeout(() => {
-        if (!this.fileContentDialog() && request.selection.repoId === this.git.activeRepositoryId() && request.returnFocus?.isConnected) {
+        if (!this.fileContentDialog() && request.selection.repoId === this.git.activeRepositoryId()
+          && (request.historyScope === undefined || request.historyScope === this.git.activeRepositoryReadScope())
+          && request.returnFocus?.isConnected) {
           request.returnFocus.focus({ preventScroll: true });
         }
       });

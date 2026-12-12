@@ -162,7 +162,7 @@ export type FetchHistory = { mode: "deepen"; commits: number } | { mode: "comple
 export type FetchOptions = { remote: string | null; prune: boolean; branch?: string | null; history?: FetchHistory | null }
 export type FileBlameLine = { lineNumber: number; oid: string; authorName: string; authorEmail: string; authoredAt: number; summary: string; text: string; path: string | null }
 export type FileBlamePage = { lines: FileBlameLine[]; nextLine: number | null }
-export type FileComparisonContext = { kind: "commit"; oid: string } | { kind: "revisions"; baseOid: string; targetOid: string } | { kind: "revisionWorktree"; baseOid: string } | { kind: "workingTree"; staged: boolean } | { kind: "stash"; oid: string; layer?: StashContentLayer }
+export type FileComparisonContext = { kind: "revision"; oid: string } | { kind: "commit"; oid: string } | { kind: "revisions"; baseOid: string; targetOid: string } | { kind: "revisionWorktree"; baseOid: string } | { kind: "workingTree"; staged: boolean } | { kind: "stash"; oid: string; layer?: StashContentLayer }
 export type FileComparisonRequest = { context: FileComparisonContext; path: string;
 /**
  * Original path from the selected native changed-file row when renamed.
@@ -282,6 +282,8 @@ export type GitLabProjectQuery = { page: number; expectedAccount: GitLabAccount 
 export type GitLabProjectScope = "membership" | "accessible"
 export type GitLabProjectsRequest = { connectionId: string; query: GitLabProjectQuery; operationId: string }
 export type HistoricalFileEntry = ({ oid: string; authorName: string; authorEmail: string; authoredAt: string; subject: string }) & { path: string; previousPath: string | null; status?: string | null }
+export type HistoricalFileParent = { oid: string; state: HistoricalFileParentState }
+export type HistoricalFileParentState = { kind: "present"; path: string } | { kind: "absent" } | { kind: "unavailable" }
 export type HistoryCursor = { query: HistoryQuery; revisions: string[]; offset: number }
 /**
  * First added or removed line of one commit that contains a literal text.
@@ -820,7 +822,7 @@ export const move_repository_file: (args: { repoId: string; review: FileMoveRevi
 export const create_repository_file: (args: { repoId: string; path: string }) => Promise<RepositoryFileMutation> = /* @__PURE__ */ __bindCommand__("create_repository_file");
 export const delete_repository_file: (args: { repoId: string; path: string; expectedHeadOid: string; expectedBranch?: string | null }) => Promise<RepositoryFileMutation> = /* @__PURE__ */ __bindCommand__("delete_repository_file");
 export const delete_untracked_repository_file: (args: { repoId: string; path: string; token: string }) => Promise<RepositoryFileMutation> = /* @__PURE__ */ __bindCommand__("delete_untracked_repository_file");
-export const read_repository_file_text: (args: { repoId: string; path: string; operationId: string }) => Promise<string | null> = /* @__PURE__ */ __bindCommand__("read_repository_file_text");
+export const read_repository_file_text: (args: { repoId: string; path: string; oid?: string | null; operationId: string }) => Promise<string | null> = /* @__PURE__ */ __bindCommand__("read_repository_file_text");
 export const load_reflog: (args: { repoId: string }) => Promise<ReflogPage> = /* @__PURE__ */ __bindCommand__("load_reflog");
 export const inspect_previous_local_branch: (args: { repoId: string }) => Promise<string | null> = /* @__PURE__ */ __bindCommand__("inspect_previous_local_branch");
 export const load_more_changes: (args: { repoId: string }) => Promise<RepositoryStatus> = /* @__PURE__ */ __bindCommand__("load_more_changes");
@@ -1054,6 +1056,7 @@ export const inspect_file_history: (args: { repoId: string; revision: string; pa
 export const search_repository_history: (args: { repoId: string; query: HistoryQuery; cursor?: HistoryCursor | null; operationId: string }) => Promise<HistorySearchPage> = /* @__PURE__ */ __bindCommand__("search_repository_history");
 export const locate_history_diff_match: (args: { repoId: string; oid: string; path?: string | null; diffText: string; operationId: string }) => Promise<HistoryDiffLocation | null> = /* @__PURE__ */ __bindCommand__("locate_history_diff_match");
 export const inspect_file_history_page: (args: { repoId: string; revision: string; path: string; cursor?: FileHistoryCursor | null; operationId: string }) => Promise<FileHistoryPage> = /* @__PURE__ */ __bindCommand__("inspect_file_history_page");
+export const inspect_file_history_parents: (args: { repoId: string; oid: string; path: string; operationId: string }) => Promise<HistoricalFileParent[]> = /* @__PURE__ */ __bindCommand__("inspect_file_history_parents");
 export const inspect_blame_navigation: (args: { repoId: string; oid: string; path: string }) => Promise<BlameNavigation> = /* @__PURE__ */ __bindCommand__("inspect_blame_navigation");
 export const inspect_history_commit: (args: { repoId: string; oid: string }) => Promise<CommitSummary> = /* @__PURE__ */ __bindCommand__("inspect_history_commit");
 export const compare_history_revisions: (args: { repoId: string; base: string; target: string; mode: string }) => Promise<CommitComparison> = /* @__PURE__ */ __bindCommand__("compare_history_revisions");
@@ -1384,6 +1387,7 @@ export type CommandMap = {
   search_repository_history: typeof search_repository_history;
   locate_history_diff_match: typeof locate_history_diff_match;
   inspect_file_history_page: typeof inspect_file_history_page;
+  inspect_file_history_parents: typeof inspect_file_history_parents;
   inspect_blame_navigation: typeof inspect_blame_navigation;
   inspect_history_commit: typeof inspect_history_commit;
   compare_history_revisions: typeof compare_history_revisions;

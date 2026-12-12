@@ -120,7 +120,9 @@
       }
       <div [style.display]="view.diffInsightMode() === 'history' ? 'contents' : 'none'">
         @defer (when view.diffInsightMode() === 'history') {
-          <gk-file-history [path]="diff.path" [revision]="view.activeDiffRevision()!" [authorColor]="view.authorColor" [initials]="view.initials" (navigate)="view.openHistoricalFile($event.oid, $event.path, $event.previousPath, $event.status)" />
+          <gk-file-history [path]="diff.path" [revision]="view.activeDiffRevision()!" [authorColor]="view.authorColor" [initials]="view.initials"
+            (navigate)="view.openHistoricalFile($event.oid, $event.path, $event.previousPath, $event.status)"
+            (parentOpen)="view.openHistoricalParent($event)" />
         }
       </div>
       <div [style.display]="view.diffInsightMode() === 'blame' ? 'contents' : 'none'">

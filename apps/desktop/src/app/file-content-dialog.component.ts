@@ -16,6 +16,7 @@ export interface FileContentDialogRequest {
   editing: WritableSignal<boolean>;
   recovery?: EditorDraftReference;
   readOnly?: boolean;
+  historyScope?: string;
   match?: { line: number; query: string };
   showWorkingText?: boolean;
 }
@@ -37,19 +38,22 @@ export interface FileContentDialogRequest {
         <header>
           <div><p>File content · {{ contextLabel() }}</p><h2 id="standalone-content-title" [title]="request().selection.request.path">{{ request().selection.request.path }}</h2></div>
           @if (request().match; as match) { <p>Search result · line {{ match.line }} · read-only</p> }
+          @else if (revisionFile()) { <p>Historical version · read-only</p> }
           @else if (request().readOnly) { <p>Ignored file · read-only</p> }
           @else {
             <button type="button" [disabled]="preparingEditor()" (click)="editWorkingCopy()">{{ preparingEditor() ? 'Preparing editor…' : 'Edit working copy' }}</button>
             <button type="button" [disabled]="git.browserPreview() || git.busy()" (click)="reviewExternalEditor({ repoId: request().selection.repoId, path: request().selection.request.path, line: 1 })">Review external editor for working file</button>
           }
-          <button type="button" [disabled]="git.browserPreview() || git.busy()" (click)="reviewExternalComparison()">Compare with external program</button>
+          @if (!revisionFile()) {
+            <button type="button" [disabled]="git.browserPreview() || git.busy()" (click)="reviewExternalComparison()">Compare with external program</button>
+          }
           <button #closeButton type="button" aria-label="Close file content" (click)="requestClose()">Close</button>
           @if (closeProtectionError()) { <p role="alert" style="flex-basis:100%">{{ closeProtectionError() }}</p> }
         </header>
         <div class="content">
           @if (showWorkingText()) {
-            <section class="readonly-text" aria-label="Read-only working text">
-              <h3>Working text</h3>
+            <section class="readonly-text" [attr.aria-label]="revisionFile() ? 'Read-only revision text' : 'Read-only working text'">
+              <h3>{{ revisionFile() ? 'Revision text' : 'Working text' }}</h3>
               @if (textLoading()) { <p role="status">Reading text…</p> }
               @else if (textError()) { <p role="alert">{{ textError() }}</p><button type="button" (click)="loadReadOnlyText()">Retry text preview</button> }
               @else if (textUnavailable()) {
@@ -118,6 +122,7 @@ export class FileContentDialogComponent implements OnDestroy {
   private destroyed = false;
   private readonly injector = inject(Injector);
   readonly request = input.required<FileContentDialogRequest>();
+  readonly revisionFile = computed(() => this.request().selection.request.context.kind === 'revision');
   readonly closed = output<void>();
   readonly changed = output<string>();
   readonly toolRequest = signal<FileToolsDialogRequest | null>(null);
@@ -127,7 +132,8 @@ export class FileContentDialogComponent implements OnDestroy {
     this.openTool({ kind: 'editor', path: request.path, line: request.line }, request.returnFocus);
   }
   reviewExternalComparison(): void {
-    if (this.destroyed || this.git.browserPreview() || this.git.busy() || this.request().selection.repoId !== this.git.activeRepositoryId()) return;
+    if (this.destroyed || this.revisionFile() || this.git.browserPreview() || this.git.busy()
+      || this.request().selection.repoId !== this.git.activeRepositoryId()) return;
     this.openTool({ kind: 'comparison', request: this.request().selection.request });
   }
   private openTool(action: NonNullable<FileToolsDialogRequest['action']>,
@@ -188,9 +194,11 @@ export class FileContentDialogComponent implements OnDestroy {
     this.textError.set('');
     this.textUnavailable.set(false);
     try {
+      const context = request.selection.request.context;
       const text = await ipc.read_repository_file_text({
         repoId: request.selection.repoId,
         path: request.selection.request.path,
+        ...(context.kind === 'revision' ? { oid: context.oid } : {}),
         operationId: operation.id,
       });
       if (this.destroyed || this.textOperation !== operation || this.request() !== request) return;
@@ -230,6 +238,7 @@ export class FileContentDialogComponent implements OnDestroy {
   contextLabel(): string {
     const context = this.request().selection.request.context;
     switch (context.kind) {
+      case 'revision': return `Revision ${context.oid.slice(0, 12)}`;
       case 'commit': return `Commit ${context.oid.slice(0, 12)}`;
       case 'revisions': return `${context.baseOid.slice(0, 12)} → ${context.targetOid.slice(0, 12)}`;
       case 'revisionWorktree': return `${context.baseOid.slice(0, 12)} → working copy`;
