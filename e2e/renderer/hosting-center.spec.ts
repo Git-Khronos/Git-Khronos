@@ -18,14 +18,23 @@ test.beforeEach(async ({ page }) => {
     const git = app.git;
     git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer test' }));
     git.repositories.update((items: any[]) => items.map(repo => ({ ...repo, remotes: [{ name: 'origin', fetchUrl: 'git@github.com:team/repo.git', pushUrl: 'git@github.com:fork/repo.git' }] })));
-    const fixture = { calls: [] as any[], hold: false, jobsHold: false, inlineHold: false, inlineSuggestion: false, threadsHold: false, jobsFail: false, fail: false, partial: false, emptyIssuesFirst: false, changedFilterAccount: false, finish: null as (() => void) | null };
+    const fixture = { issueAccount: 'U_reader', issueBody: 'Original issue text', issueLost: false, calls: [] as any[], hold: false, jobsHold: false, inlineHold: false, inlineSuggestion: false, threadsHold: false, jobsFail: false, fail: false, partial: false, emptyIssuesFirst: false, changedFilterAccount: false, finish: null as (() => void) | null };
     (window as any).__hosting = fixture;
     (window as any).__TAURI_INTERNALS__ = { invoke: async (command: string, args: any) => {
       fixture.calls.push({ command, args });
+      if (command === 'load_hosted_issue') return { ...args.query, accountId: fixture.issueAccount, account: 'fixture-reader',
+        repositoryId: 'R_owned', title: 'Original title', body: fixture.issueBody, updatedAt: '2026-01-02T03:04:05Z' };
+      if (command === 'prepare_issue_edit') return { token: 'owned-token', edit: args.edit };
+      if (command === 'discard_issue_edit') return true;
+      if (command === 'submit_issue_edit') {
+        if (fixture.issueLost) throw { kind: 'hostingIssueUncertain' };
+        const { edit } = fixture.calls.find(call => call.command === 'prepare_issue_edit').args;
+        return { ...edit.original, title: edit.title, body: edit.body };
+      }
       if (command === 'load_hosting_page') {
         if (fixture.fail) throw { kind: 'hostingUnavailable', message: 'GitHub data could not be loaded.', hint: 'Check gh authentication.' };
         const index = args.query?.page ?? 1;
-        const page = { repository: 'team/repo', page: index, nextPage: index < 3 ? index + 1 : null, mayHaveMore: index < 3, entries: fixture.emptyIssuesFirst && args.section === 'issues' && index === 1 ? [] : [{ number: String(11 + index), title: '<script>literal title</script>', state: `${args.query?.state ?? 'open'} · draft`, author: 'reviewer', url: `https://github.com/team/repo/${args.section === "issues" ? "issues" : "pull"}/${11 + index}`, branch: 'feature', commitOid: 'a'.repeat(40), body: 'Original pull description', runAttempt: 2 }] };
+        const page = { repository: 'team/repo', page: index, nextPage: index < 3 ? index + 1 : null, mayHaveMore: index < 3, entries: fixture.emptyIssuesFirst && args.section === 'issues' && index === 1 ? [] : [{ issueId: args.section === "issues" ? "I_12" : undefined, number: String(11 + index), title: '<script>literal title</script>', state: `${args.query?.state ?? 'open'} · draft`, author: 'reviewer', url: `https://github.com/team/repo/${args.section === "issues" ? "issues" : "pull"}/${11 + index}`, branch: 'feature', commitOid: 'a'.repeat(40), body: 'Original pull description', runAttempt: 2 }] };
         if (fixture.hold) return new Promise(resolve => fixture.finish = () => resolve(page));
         return page;
       }
@@ -790,3 +799,71 @@ test('pages the inspected PR commits, opens the exact OID, and removes stale rev
   await expect(panel.getByRole('alert')).toContainText('The pull request head changed');
   await expect(panel.getByRole('listitem')).toHaveCount(0);
 });
+
+async function openIssueDraft(page: Page) {
+  const dialog = await open(page);
+  await dialog.getByLabel('Hosted section').selectOption('issues');
+  await dialog.getByRole('button', { name: 'Load from GitHub' }).click();
+  await dialog.getByRole('button', { name: 'Edit issue #12…' }).click();
+  const panel = dialog.locator('gk-hosted-issue-editor');
+  await expect(panel.getByLabel('Issue title')).toHaveValue('Original title');
+  return panel;
+}
+
+test('issue draft retains local edits across account mismatch and concurrent text changes', async ({ page }) => {
+  const panel = await openIssueDraft(page);
+  await panel.getByLabel('Issue title').fill('Revised title');
+  const review = panel.getByRole('button', { name: 'Review issue changes' });
+  await page.evaluate(() => (window as any).__hosting.issueAccount = 'different');
+  await review.click();
+  await expect(panel).toContainText('Your draft was not transferred');
+  await page.evaluate(() => Object.assign((window as any).__hosting, { issueAccount: 'U_reader', issueBody: 'Concurrent text' }));
+  await review.click();
+  await expect(panel).toContainText('Concurrent text');
+  await expect(panel.getByLabel('Issue title')).toHaveValue('Revised title');
+  await expect(review).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Resolve manually on GitHub' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Compare draft against latest version' }).click();
+  await expect(panel.getByLabel('Issue title')).toHaveValue('Revised title');
+  await expect(panel.getByLabel('Issue description')).toHaveValue('Concurrent text');
+  await review.click();
+  await expect(panel).toContainText('New title');
+  await expect(panel).not.toContainText('New description');
+  await expect(panel).toContainText('another edit to the same field');
+  expect(await page.evaluate(() => (window as any).__hosting.calls.some((c: any) => c.command === 'submit_issue_edit'))).toBe(false);
+});
+
+test('issue draft keeps overlapping local edits visible against the latest description', async ({ page }) => {
+  const panel = await openIssueDraft(page);
+  await panel.getByLabel('Issue description').fill('My draft');
+  await page.evaluate(() => (window as any).__hosting.issueBody = 'Other edit');
+  const review = panel.getByRole('button', { name: 'Review issue changes' });
+  await review.click();
+  await expect(review).toBeDisabled();
+  await panel.getByRole('button', { name: 'Compare draft against latest version' }).click();
+  await expect(panel.getByLabel('Issue description')).toHaveValue('My draft');
+  await review.click();
+  await expect(panel.locator('pre')).toHaveText(['Other edit', 'My draft']);
+  expect(await page.evaluate(() => (window as any).__hosting.calls.some((c: any) => c.command === 'submit_issue_edit'))).toBe(false);
+});
+
+for (const lost of [false, true]) {
+  test('issue draft only submits its reviewed token once: ' + (lost ? 'uncertain' : 'confirmed'), async ({ page }) => {
+    const panel = await openIssueDraft(page);
+    const text = '<em>New description</em>\nNext line';
+    await panel.getByLabel('Issue description').fill(text);
+    await panel.getByRole('button', { name: 'Review issue changes' }).click();
+    await expect(panel).toContainText('another edit to the same field');
+    await expect(panel).toContainText('Original issue text');
+    await expect(panel).toContainText(text);
+    await expect(panel.locator('em')).toHaveCount(0);
+    await page.evaluate(value => (window as any).__hosting.issueLost = value, lost);
+    const submit = panel.getByRole('button', { name: 'Save reviewed changes to #12' });
+    await submit.click();
+    await expect(panel).toContainText(lost ? 'Nothing was retried' : 'GitHub confirmed');
+    await expect(submit).toHaveCount(0);
+    const sent = await page.evaluate(() => (window as any).__hosting.calls.filter((c: any) => c.command === 'submit_issue_edit'));
+    expect(sent).toHaveLength(1);
+    expect(sent[0].args).toEqual({ token: 'owned-token', operationId: expect.any(String), repoId: expect.any(String) });
+  });
+}

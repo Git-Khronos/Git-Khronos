@@ -7450,6 +7450,17 @@ is independent of the GitHub CLI account. The lease protects the object ID,
 not a deletion and recreation at the same ID. Local checks do not lock out
 external Git configuration changes or override server rules.
 
+### Reviewed GitHub issue edits
+
+Run `tools/native_acceptance.py --suite hosted-issue-edit --headless` with
+`--package` and `--expect-package-sha256`. The owned offline CLI changes the
+description after title review. The first submission must produce no mutation.
+Review the conflict, explicitly adopt the new comparison, and verify a single
+title-only update preserves the other edit. A lost acknowledgment after a
+body-only update must leave the title intact and must not offer replay.
+Check the recorded mutation inputs and unchanged local checkout. This
+does not qualify live GitHub access or an atomic compare-and-set.
+
 ### GitHub reviewer requests
 
 Run `tools/native_acceptance.py --suite hosted-reviewers --headless` against

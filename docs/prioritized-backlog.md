@@ -1209,7 +1209,7 @@ Windows working-file editing is unsupported; preview coverage alone is insuffici
 
 **Review and edit a GitHub issue title or body in-app** · Enhancement · P3 · score 14 (impact 2, frequency 2, evidence 3, unblock 1; effort 1/3)
 
-In-app listing is read-only and does not expose a reviewed issue edit.
+See [reviewed issue editing](linux-acceptance.md#reviewed-github-issue-edits) for conflict handling and the remaining non-atomic provider window.
 
 **Acceptance:** Bind a draft to the exact repo, issue and account; handle concurrent changes without overwriting unreviewed content or switching targets.
 

@@ -158,6 +158,12 @@ struct AppState {
     discard_recoveries: Mutex<HashMap<String, DiscardRecovery>>,
     discard_plans: Mutex<HashMap<String, (String, DiscardPlan)>>,
     reset_plans: Mutex<HashMap<String, (String, git_khronos_git_core::ResetPlan)>>,
+    issue_edit_plans: Mutex<
+        HashMap<
+            String,
+            hosting_commands::CachedPlan<git_khronos_git_core::hosting_issue::HostedIssueEdit>,
+        >,
+    >,
     hosted_write_plans: Mutex<HashMap<String, hosting_commands::CachedPlan>>,
     hosted_suggestion_plans: Mutex<HashMap<String, hosting_commands::CachedSuggestion>>,
     hosted_fork_reviews: Mutex<HashMap<String, fork_commands::CachedReview>>,
@@ -2528,6 +2534,23 @@ async fn load_hosted_reviewer_page(
     let (cancellation, _operation) = register_active_operation(&app, operation_id)?;
     with_repository_background_read(repo_id, app, move |path| {
         git_khronos_git_core::load_hosted_reviewer_page(path, &remote, query, &cancellation)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+async fn load_hosted_issue(
+    repo_id: String,
+    remote: String,
+    query: git_khronos_git_core::hosting_issue::HostedIssueTarget,
+    operation_id: String,
+    app: AppHandle,
+) -> Result<git_khronos_git_core::hosting_issue::HostedIssueSnapshot, AppError> {
+    let (cancellation, lease) = register_active_operation(&app, operation_id)?;
+    with_repository_background_read(repo_id, app, move |path| {
+        let _lease = lease;
+        git_khronos_git_core::hosting_issue::load_hosted_issue(path, &remote, &query, &cancellation)
     })
     .await
 }
@@ -6063,6 +6086,10 @@ macro_rules! desktop_commands {
             load_hosted_inline_comments,
             load_hosted_threads,
             load_hosted_reviewer_page,
+            load_hosted_issue,
+            hosting_commands::prepare_issue_edit,
+            hosting_commands::submit_issue_edit,
+            hosting_commands::discard_issue_edit,
             load_hosted_pull_commits,
             list_ci_providers,
             load_ci_runs,

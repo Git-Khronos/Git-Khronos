@@ -2793,3 +2793,11 @@ defines the top-level comment endpoint, note identity and body parameter.
 The write flow rejects slash commands and treats non-note results as
 unconfirmed. Independent implementation and owned HTTPS fixtures; no
 upstream code copied.
+
+## GitHub issue editing
+
+[Issue fields and update inputs](https://docs.github.com/en/graphql/reference/issues#updateissueinput)
+define the node identity, permission and supported text fields. Neither
+this mutation nor the [conditional REST request guidance](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api)
+provides an expected issue revision for an atomic edit. Local examples
+exercise the read, review and acknowledgment contracts independently.

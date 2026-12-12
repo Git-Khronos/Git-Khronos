@@ -25,6 +25,10 @@ const deferredHosting = new Set([
   'workspace_gitlab_reviews',
   'load_hosted_pull_templates',
   'load_hosted_pull_commits',
+  'load_hosted_issue',
+  'prepare_issue_edit',
+  'submit_issue_edit',
+  'discard_issue_edit',
   'prepare_gitlab_fork_remote',
 ]);
 

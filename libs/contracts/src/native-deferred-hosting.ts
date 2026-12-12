@@ -20,6 +20,10 @@ export const workspace_github_review_account: DeferredHostingCommandMap["workspa
 export const workspace_github_reviews: DeferredHostingCommandMap["workspace_github_reviews"] = /* @__PURE__ */ __bindCommand__("workspace_github_reviews");
 export const load_gitlab_merge_request_details: DeferredHostingCommandMap["load_gitlab_merge_request_details"] = /* @__PURE__ */ __bindCommand__("load_gitlab_merge_request_details");
 export const load_hosted_reviewer_page: DeferredHostingCommandMap["load_hosted_reviewer_page"] = /* @__PURE__ */ __bindCommand__("load_hosted_reviewer_page");
+export const load_hosted_issue: DeferredHostingCommandMap["load_hosted_issue"] = /* @__PURE__ */ __bindCommand__("load_hosted_issue");
+export const prepare_issue_edit: DeferredHostingCommandMap["prepare_issue_edit"] = /* @__PURE__ */ __bindCommand__("prepare_issue_edit");
+export const submit_issue_edit: DeferredHostingCommandMap["submit_issue_edit"] = /* @__PURE__ */ __bindCommand__("submit_issue_edit");
+export const discard_issue_edit: DeferredHostingCommandMap["discard_issue_edit"] = /* @__PURE__ */ __bindCommand__("discard_issue_edit");
 export const load_hosted_pull_commits: DeferredHostingCommandMap["load_hosted_pull_commits"] = /* @__PURE__ */ __bindCommand__("load_hosted_pull_commits");
 export const load_ci_job_log: DeferredHostingCommandMap["load_ci_job_log"] = /* @__PURE__ */ __bindCommand__("load_ci_job_log");
 export const load_hosted_filtered_pull_page: DeferredHostingCommandMap["load_hosted_filtered_pull_page"] = /* @__PURE__ */ __bindCommand__("load_hosted_filtered_pull_page");

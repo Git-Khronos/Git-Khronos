@@ -87,6 +87,8 @@ pub struct HostedReviewSections {
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HostedEntry {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub issue_id: Option<String>,
     pub number: String,
     pub title: String,
     pub state: String,
@@ -1084,6 +1086,14 @@ pub(crate) fn parse_page(
         let conclusion = text(item, "conclusion");
         let draft = item.get("draft").and_then(Value::as_bool).unwrap_or(false);
         entries.push(HostedEntry {
+            issue_id: if matches!(section, RecordSection::Issues) {
+                item["node_id"]
+                    .as_str()
+                    .filter(|id| hosting_threads::valid_node_id(id))
+                    .map(str::to_owned)
+            } else {
+                None
+            },
             url: format!("https://github.com/{repository}/{route}/{number}"),
             number,
             title,

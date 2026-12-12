@@ -116,6 +116,9 @@ def response(endpoint, config, state=None):
         return [{"id": 810, "slug": "owned-team", "permission": "push"}]
     if config.get("allowReviewerRequests") and route == "/pulls/1/requested_reviewers" and not query:
         return (state or {}).get("requestedReviewers", {"users": [], "teams": []})
+    if route == "/issues" and config.get("issueEdit"):
+        return [{"number": 1, "node_id": "I_owned", "title": "Original title", "state": "open",
+                 "body": "List excerpt", "user": {"login": "owned-author"}}]
     if route in ("/pulls", "/issues"):
         requested = query.get("state", ["open"])[0]
         if config.get("allowPullState") and requested != (state or {}).get("pullState", "open"):
@@ -392,7 +395,7 @@ def main(argv):
     config = json.loads((gate / "config.json").read_text())
     if argv == ["auth", "token", "--hostname", "github.com"]:
         if not (config.get("allowWrites") or config.get("allowDiscovery") or config.get("allowForks")
-                or config.get("allowThreads") or config.get("incomingSuggestion") or config.get("allowPullCommitLists")):
+                or config.get("allowThreads") or config.get("incomingSuggestion") or config.get("allowPullCommitLists") or config.get("issueEdit")):
             raise ValueError("Fixture authentication is disabled")
         print("owned-token-" + config.get("actor", "owned-author"))
         return
@@ -403,7 +406,7 @@ def main(argv):
         raise ValueError("Only an explicit owned API request is allowed")
     method, endpoint = argv[4], argv[7]
     with_input = len(argv) == 10 and argv[8:] == ["--input", "-"]
-    graphql = method == "POST" and endpoint == "graphql" and with_input and (config.get("allowThreads") or config.get("allowPullCommitLists"))
+    graphql = method == "POST" and endpoint == "graphql" and with_input and (config.get("allowThreads") or config.get("allowPullCommitLists") or config.get("issueEdit"))
     writing = (method in ("POST", "PUT") or (method == "PATCH" and config.get("allowPullState"))) and endpoint != "graphql" and with_input and (config.get("allowWrites") or config.get("allowForks"))
     if not (writing or graphql) and (method != "GET" or len(argv) != 8):
         raise ValueError("Unowned write request")
@@ -431,7 +434,24 @@ def main(argv):
     if graphql:
         state_path = gate / "write-state.json"
         state = json.loads(state_path.read_text()) if state_path.exists() else {}
-        if config.get("allowPullCommitLists") and payload["query"].lstrip().startswith("query KhronosPullCommits("):
+        if config.get("issueEdit"):
+            issue = {"title": "Original title", "body": "Full description", "viewerCanUpdate": True,
+                     "id": "I_owned", "number": 1, "updatedAt": "2026-01-02T03:04:05Z",
+                     "repository": {"id": "R_owned", "nameWithOwner": config["repository"]}} | state
+            if payload["query"].lstrip().startswith("query KhronosIssueDraft(") and payload["variables"] == {"id": "I_owned"}:
+                result = {"data": {"viewer": {"id": "U_owned", "login": acting_account(config)}, "node": issue}}
+            elif payload["query"].lstrip().startswith("mutation KhronosEditIssue("):
+                fields = payload["variables"]["input"]
+                if fields.get("id") != "I_owned" or set(fields) not in ({"id", "title"}, {"id", "body"}):
+                    raise ValueError("Only a reviewed one-field edit is expected")
+                issue.update(fields)
+                state_path.write_text(json.dumps(issue))
+                if config.get("loseIssueReply"):
+                    raise OSError("Owned acknowledgment lost after issue edit")
+                result = {"data": {"updateIssue": {"issue": issue}}}
+            else:
+                raise ValueError("Unexpected issue operation")
+        elif config.get("allowPullCommitLists") and payload["query"].lstrip().startswith("query KhronosPullCommits("):
             result = pull_commits(payload, config)
         elif payload["query"].lstrip().startswith("mutation "):
             if not config.get("allowThreadWrites"):

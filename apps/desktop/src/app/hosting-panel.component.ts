@@ -1,3 +1,4 @@
+import { HostedIssueEditorComponent, type IssueEditContext } from './hosted-issue-editor.component';
 import { HostedPullCommitsComponent } from './hosted-pull-commits.component';
 import { HostedPagerComponent } from './hosted-pager.component';
 import { HostedIssueBranchComponent, type HostedIssueBranchContext } from './hosted-issue-branch.component';
@@ -20,7 +21,7 @@ type PullPageScope = { scope: HostedPullFilterScope; account: string };
 
 @Component({
   selector: 'gk-hosting-panel',
-  imports: [HostedPullCommitsComponent, HostedPagerComponent, HostedWritePanelComponent, HostedInlineCommentsComponent, HostedReviewThreadsComponent, HostedIssueBranchComponent],
+  imports: [HostedIssueEditorComponent, HostedPullCommitsComponent, HostedPagerComponent, HostedWritePanelComponent, HostedInlineCommentsComponent, HostedReviewThreadsComponent, HostedIssueBranchComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h3>Reviews and checks</h3>
@@ -71,9 +72,18 @@ type PullPageScope = { scope: HostedPullFilterScope; account: string };
           @if (entry.body) { <details><summary>Description</summary><pre>{{ entry.body }}</pre></details> }
           <div class="tools"><button type="button" [disabled]="git.busy()" (click)="open(entry)">Open #{{ entry.number }} on GitHub</button>
           @if (section() === 'pullRequests') { <button type="button" [disabled]="busy() || git.busy()" (click)="inspect(entry)">Inspect #{{ entry.number }}</button> }
-          @else { <button type="button" [disabled]="busy() || git.busy() || !issueBranchAvailable()" (click)="openIssueBranch(entry)">Review local branch for issue #{{ entry.number }}</button> }</div>
+          @else {
+            @if (entry.issueId) {
+              <button type="button" [disabled]="busy() || git.busy() || git.browserPreview() || !!issueEdit()" (click)="openIssueEdit(entry)">Edit issue #{{ entry.number }}…</button>
+            }
+            <button type="button" [disabled]="busy() || git.busy() || !issueBranchAvailable()" (click)="openIssueBranch(entry)">Review local branch for issue #{{ entry.number }}</button> }</div>
         </article>
       } @empty { <p>{{ visiblePullScope() ? 'No pull requests match on this page.' : page.entries.length ? 'No records match this filter.' : 'No records on this API page.' }}</p> }
+    }
+    @if (issueEdit(); as context) {
+      @if (context.checkoutScope === git.activeCheckoutScope() && context.remote === remote() && section() === 'issues') {
+        <gk-hosted-issue-editor [context]="context" (dismiss)="issueEdit.set(null)" />
+      }
     }
     @if (visibleIssueBranch(); as selected) {
       @for (context of [selected]; track context) {
@@ -188,6 +198,7 @@ export class HostingPanelComponent implements OnDestroy {
   readonly review = signal<{ key: string; value: HostedReview } | null>(null);
   readonly reviewNumber = signal('');
   readonly writeIntent = signal<HostedWriteIntent | null>(null);
+  protected readonly issueEdit = signal<IssueEditContext | null>(null);
   protected readonly issueBranch = signal<HostedIssueBranchContext | null>(null);
   private readonly submission = viewChild(HostedWritePanelComponent);
   private writeOpener: HTMLElement | null = null;
@@ -225,6 +236,7 @@ export class HostingPanelComponent implements OnDestroy {
       const scope = this.git.activeCheckoutScope();
       untracked(() => {
         this.retireTargetedWrite();
+        if (this.issueEdit()?.checkoutScope !== scope) this.issueEdit.set(null);
         if (this.issueBranch()?.checkoutScope !== scope) this.issueBranch.set(null);
       });
     });
@@ -276,7 +288,7 @@ export class HostingPanelComponent implements OnDestroy {
     this.selectedReview = null;
     const state = this.state(), filters = this.filters();
     const key = this.readKey(), remote = this.remote(), section = this.section();
-    this.page.set(null); this.review.set(null); this.issueBranch.set(null); this.query.set('');
+    this.page.set(null); this.review.set(null); this.issueEdit.set(null); this.issueBranch.set(null); this.query.set('');
     await this.run(async (repoId, id) => {
       let value: HostingPage;
       let pullScope: PullPageScope | null = null;
@@ -372,7 +384,7 @@ export class HostingPanelComponent implements OnDestroy {
     const opener = this.writeOpener;
     setTimeout(() => { if (!this.destroyed) { if (opener?.isConnected) opener.focus(); else this.host.nativeElement.querySelector<HTMLElement>('.tools button')?.focus(); } });
   }
-  invalidateHostedSnapshot(): void { this.page.set(null); this.review.set(null); this.issueBranch.set(null); this.selectedReview = null; }
+  invalidateHostedSnapshot(): void { this.page.set(null); this.review.set(null); this.issueEdit.set(null); this.issueBranch.set(null); this.selectedReview = null; }
   private focusResult(selector: string, key: string): void {
     setTimeout(() => { if (!this.destroyed && this.readKey() === key) this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus(); });
   }
@@ -385,6 +397,13 @@ export class HostingPanelComponent implements OnDestroy {
       if (!acknowledged && !this.destroyed) this.error.set('Cancellation is not yet acknowledged; the result will be discarded.');
     }
     catch { if (!this.destroyed) { this.error.set('Cancellation could not be confirmed. Close this panel or wait for the request.'); this.cancelling.set(false); } }
+  }
+  protected openIssueEdit(issue: HostedEntry): void {
+    const page = this.visiblePage(), repoId = this.git.activeRepositoryId(), number = Number(issue.number);
+    if (!page?.entries.includes(issue) || !repoId || this.section() !== 'issues' || this.issueEdit() || !issue.issueId
+      || !Number.isSafeInteger(number) || number < 1 || this.git.browserPreview() || this.busy() || this.git.busy()) return;
+    this.issueEdit.set({ repoId, remote: this.remote(), checkoutScope: this.git.activeCheckoutScope(),
+      target: { repository: page.repository, number, issueId: issue.issueId } });
   }
   protected openIssueBranch(issue: HostedEntry): void {
     const page = this.visiblePage(), repo = this.git.repository(), number = Number(issue.number);

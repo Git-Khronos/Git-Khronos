@@ -66,11 +66,11 @@ tests, run `node tools/state-machine-index.mjs --command open_repository`.
 | `N21` | `reveal_working_file` |
 | `F24` | `inspect_gitlink_range` |
 | `F09` | `inspect_file_history_parents` |
-| `F28` | `load_hosting_page`, `load_hosted_review`, `load_hosted_inline_comments`, `load_hosted_threads` |
+| `F28` | `load_hosting_page`, `load_hosted_issue`, `load_hosted_review`, `load_hosted_inline_comments`, `load_hosted_threads` |
 | `F28a` | `list_ci_providers`, `load_ci_runs`, `load_ci_run_details` |
 | `F20`, `N05` | `load_branch_workflow`, `prepare_branch_workflow`, `execute_branch_workflow`, `discard_branch_workflow_plan`, `control_branch_workflow_finish` |
 | `F30` | `load_hosted_repositories`, `inspect_hosted_repository`, `prepare_hosted_clone`, `execute_hosted_clone`, `discard_hosted_clone_plan` |
-| `F29` | `prepare_hosted_write`, `execute_hosted_write`, `discard_hosted_write_plan` |
+| `F29` | `prepare_hosted_write`, `execute_hosted_write`, `discard_hosted_write_plan`, `prepare_issue_edit`, `submit_issue_edit`, `discard_issue_edit` |
 | `F29a` | `prepare_local_hosted_suggestion`, `apply_local_hosted_suggestion`, `discard_local_hosted_suggestion` |
 | `F31`, `N07` | `load_hosted_forks`, `inspect_hosted_fork`, `prepare_hosted_fork`, `execute_hosted_fork`, `list_hosted_fork_requests`, `load_hosted_fork_request`, `reconcile_hosted_fork`, `prepare_hosted_fork_acknowledgement`, `execute_hosted_fork_acknowledgement`, `discard_hosted_fork_review` |
 | `F32` | `prepare_hosted_fork_remote`, `execute_hosted_fork_remote`, `discard_hosted_fork_remote` |

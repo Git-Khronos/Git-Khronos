@@ -7,10 +7,10 @@ use std::time::{Duration, Instant};
 
 const PLAN_LIFETIME: Duration = Duration::from_secs(15 * 60);
 
-pub(super) struct CachedPlan {
+pub(super) struct CachedPlan<T = HostedWritePlan> {
     repo_id: String,
     remote: String,
-    plan: HostedWritePlan,
+    plan: T,
     created: Instant,
 }
 
@@ -21,11 +21,11 @@ pub struct PreparedHostedWrite {
     plan: HostedWritePlan,
 }
 
-fn take_plan(
-    plans: &mut HashMap<String, CachedPlan>,
+fn take_plan<T>(
+    plans: &mut HashMap<String, CachedPlan<T>>,
     repo_id: &str,
     token: &str,
-) -> Result<CachedPlan, AppError> {
+) -> Result<CachedPlan<T>, AppError> {
     if !plans
         .get(token)
         .is_some_and(|plan| plan.repo_id == repo_id && plan.created.elapsed() < PLAN_LIFETIME)
@@ -185,6 +185,77 @@ pub fn discard_hosted_write_plan(
     } else {
         Ok(false)
     }
+}
+
+use git_khronos_git_core::hosting_issue::{HostedIssueEdit, HostedIssueSnapshot};
+
+#[derive(Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PreparedIssueEdit {
+    token: String,
+    edit: HostedIssueEdit,
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub async fn prepare_issue_edit(
+    repo_id: String,
+    remote: String,
+    edit: HostedIssueEdit,
+    operation_id: String,
+    app: AppHandle,
+) -> Result<PreparedIssueEdit, AppError> {
+    let (cancellation, _operation) = register_active_operation(&app, operation_id)?;
+    let checked = with_repository_background_read(repo_id.clone(), app.clone(), move |path| {
+        edit.prepare(path, &remote, &cancellation)?;
+        Ok(CachedPlan {
+            repo_id,
+            remote,
+            plan: edit,
+            created: Instant::now(),
+        })
+    })
+    .await?;
+    let state = app.state::<AppState>();
+    let token = format!("issue-{}", state.next_id.fetch_add(1, Ordering::Relaxed));
+    let mut plans = state.issue_edit_plans.lock().map_err(state_error)?;
+    plans.retain(|_, cached| {
+        cached.repo_id != checked.repo_id && cached.created.elapsed() < PLAN_LIFETIME
+    });
+    let edit = checked.plan.clone();
+    plans.insert(token.clone(), checked);
+    Ok(PreparedIssueEdit { token, edit })
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub async fn submit_issue_edit(
+    repo_id: String,
+    token: String,
+    operation_id: String,
+    app: AppHandle,
+) -> Result<HostedIssueSnapshot, AppError> {
+    let (cancellation, _operation) = register_active_operation(&app, operation_id)?;
+    let cached = {
+        let state = app.state::<AppState>();
+        let mut plans = state.issue_edit_plans.lock().map_err(state_error)?;
+        take_plan(&mut plans, &repo_id, &token)?
+    };
+    with_repository_background_read(repo_id, app, move |path| {
+        cached.plan.submit(path, &cached.remote, &cancellation)
+    })
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+pub fn discard_issue_edit(
+    repo_id: String,
+    token: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<bool, AppError> {
+    let mut plans = state.issue_edit_plans.lock().map_err(state_error)?;
+    Ok(take_plan(&mut plans, &repo_id, &token).is_ok())
 }
 
 pub(super) struct CachedSuggestion {

@@ -219,6 +219,7 @@ pub use hosted_repositories::{
 };
 mod hosted_suggestion_apply;
 mod hosting_cleanup;
+pub mod hosting_issue;
 mod hosting_pr_commits;
 mod hosting_reviewers;
 mod hosting_threads;

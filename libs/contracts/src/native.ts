@@ -332,7 +332,7 @@ export type HostedCommentAnchor = { line: number; side: HostedCommentSide; start
 export type HostedCommentLine = { line: number; side: HostedCommentSide; rangeStart: number; excerpt: string }
 export type HostedCommentSide = "LEFT" | "RIGHT"
 export type HostedCommitRevision = { repository: string; repositoryNodeId: string; pullNodeId: string; number: number; baseOid: string; headOid: string }
-export type HostedEntry = { number: string; title: string; state: string; author: string; url: string; branch: string; commitOid: string; body: string;
+export type HostedEntry = { issueId?: string | null; number: string; title: string; state: string; author: string; url: string; branch: string; commitOid: string; body: string;
 /**
  * Workflow rows only: GitHub's positive attempt number, when reported.
  */
@@ -357,6 +357,9 @@ export type HostedInlineComment = { id: string; author: string; path: string; bo
 export type HostedInlineCommentPage = { account: string; accountId: string; comments: HostedInlineComment[]; page: number; mayHaveMore: boolean }
 export type HostedInlineCommentQuery = { pullNumber: number; headOid: string; page: number; expectedAccountId: string | null }
 export type HostedInlineSuggestion = { startLine: number; endLine: number; replacement: string; url: string }
+export type HostedIssueEdit = { original: HostedIssueSnapshot; title: string; body: string }
+export type HostedIssueSnapshot = { repository: string; repositoryId: string; issueId: string; number: number; accountId: string; account: string; updatedAt: string; title: string; body: string }
+export type HostedIssueTarget = { repository: string; number: number; issueId: string }
 export type HostedMergeMethod = "merge" | "squash" | "rebase"
 export type HostedPullCommit = { oid: string; headline: string; author: string | null; committedAt: string; url: string }
 export type HostedPullCommitPage = { revision: HostedCommitRevision; account: string; accountId: string; commits: HostedPullCommit[]; total: number; nextCursor: string | null }
@@ -527,6 +530,7 @@ export type PreparedHostedClone = { token: string; plan: HostedClonePlan }
 export type PreparedHostedFork = { token: string; plan: HostedForkPlan }
 export type PreparedHostedForkRemote = { token: string; plan: HostedForkRemotePlan }
 export type PreparedHostedWrite = { token: string; plan: HostedWritePlan }
+export type PreparedIssueEdit = { token: string; edit: HostedIssueEdit }
 export type PreparedLocalHostedSuggestion = { token: string; review: HostedSuggestionReview }
 export type PreparedReset = ({ headOid: string; headReference: string | null; targetOid: string; mode: string; paths: string[] }) & { token: string }
 export type PullCheckout = { headOid: string | null; branch: string | null }
@@ -1156,6 +1160,10 @@ export type DeferredHostingCommandMap = {
   workspace_github_reviews: (args: { repoId: string; remote: WorkspaceReviewRemote; expectedAccount: HostedAccount; operationId: string }) => Promise<WorkspaceReviewSummary>;
   load_gitlab_merge_request_details: (args: { scope: GitLabMergeRequestScope; iid: string }) => Promise<GitLabMergeRequestDetails>;
   load_hosted_reviewer_page: (args: { repoId: string; remote: string; query: HostedReviewerQuery; operationId: string }) => Promise<HostedReviewerPage>;
+  load_hosted_issue: (args: { repoId: string; remote: string; query: HostedIssueTarget; operationId: string }) => Promise<HostedIssueSnapshot>;
+  prepare_issue_edit: (args: { repoId: string; remote: string; edit: HostedIssueEdit; operationId: string }) => Promise<PreparedIssueEdit>;
+  submit_issue_edit: (args: { repoId: string; token: string; operationId: string }) => Promise<HostedIssueSnapshot>;
+  discard_issue_edit: (args: { repoId: string; token: string }) => Promise<boolean>;
   load_hosted_pull_commits: (args: { repoId: string; remote: string; query: HostedPullCommitQuery; operationId: string }) => Promise<HostedPullCommitPage>;
   load_ci_job_log: (args: { repoId: string; remote: string; provider: CiProviderId; selection: CiRunSelection; page: number; job: string; operationId: string }) => Promise<CiJobLogPreview>;
   load_hosted_filtered_pull_page: (args: { repoId: string; remote: string; query: HostedPullFilterQuery; operationId: string }) => Promise<HostedFilteredPullPage>;

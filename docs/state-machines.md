@@ -110,6 +110,7 @@ The dash marks presentation-only files with no lifecycle to trace on their own.
 | `inline-review-text` | F28, F29 |
 | `workspace-hosted-reviews` | F27, F28, F33 |
 | `workspace-layout` | F27b |
+| `hosted-issue-editor` | F29 |
 | `incoming-links-dialog`, `repository-link-dialog` | F45 |
 | `integrity-panel` | F26 |
 | `interactive-rebase-editor` | F15 |
@@ -2474,6 +2475,26 @@ three notifications cause one screen measurement, preserve the selected
 multiplier, and cannot remeasure after the listener is retired. This does
 not exercise physical monitor changes or GTK-to-webview event delivery.
 
+### GitHub issue edit ownership (F28/F29)
+
+The REST list supplies a node ID, not editable text. Opening an editor
+fetches the full issue and viewer together. The checkout visit, remote,
+repository ID and name, issue ID and number, viewer ID and login, permission,
+timestamp and original fields bind review. Never retarget an existing draft.
+Retire its preview on navigation or edit. A conflicting read retains the
+draft, shows the latest text and requires explicit comparison or manual
+resolution. Explicit comparison adopts the latest values for untouched
+fields and retains edited values for review. An account mismatch never
+adopts the new account.
+
+The native preview expires after 15 minutes. Confirmation consumes it
+before rechecking the target and dispatching a single update by node ID.
+Send only changed fields. GitHub has no conditional update for this operation:
+a same-field write can still race the last check, so disclose this before
+confirmation. Require both the mutation response and read-back to match;
+lack of confirmation is not permission to replay. See `hosting_issue.rs`,
+`hosted-issue-editor.component.ts` and the `hosted-issue-edit` suite.
+
 ### GitLab merge-request read ownership
 
 The GitLab project catalogue owns the selected project, connection, page
@@ -2961,7 +2982,7 @@ under review to disambiguate. Test-only modules are evidence, not owners.
 | `F07` | — | `file_comparison`, `file_statistics`, `commit_file_moves` |
 | `F41` | — | `file_content`, `file_media` |
 | `F13` | — | `commit_template` |
-| `F28`, `F29`, `F29a`, `F28a` | `hosting_commands` | `hosting`, `hosting_threads`, `hosting_writes`, `hosted_suggestion_apply`, `ci` |
+| `F28`, `F29`, `F29a`, `F28a` | `hosting_commands` | `hosting`, `hosting_issue`, `hosting_threads`, `hosting_writes`, `hosted_suggestion_apply`, `ci` |
 | `F30` | `hosted_repository_commands` | `hosted_repositories`, `hosted_clone` |
 | `F31`, `N07` | `fork_commands` | `hosted_forks`, `hosted_fork_request` |
 | `F32` | `fork_remote_commands` | `hosted_fork_remote` |

@@ -1916,7 +1916,7 @@ def main():
         "commit-preview-performance", "commit-diff-first-input", "graph-filter-wheel", "wrapped-diff-performance", "cold-start-performance", "virtual-frame-calibration", "signing-cancel", "signing-unavailable",
         "watcher-checkout", "watcher-reftable", "watcher-worktree-reopen", "watcher-shallow-history", "commit-rewrite", "file-review-scope", "destructive-review-focus", "first-status", "first-status-visits", "repository-creation-scope",
         "repository-open-scope", "detached-checkout", "merge-abort", "bisect-start", "bisect-voting", "working-tree-recaps", "checkout-snapshot", "checkout-responsiveness", "worktree-reservation",
-        "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-clone", "hosted-fork-ui", "hosted-fork-remote", "hosted-inline-comments", "hosted-pull-templates", "hosted-pull-filters", "hosted-reviewers", "hosted-pull-commits", "hosted-pull-state", "hosted-cleanup", "workspace-hosted-reviews", "ci-runs", "issue-branch", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history", "file-history-reveal",
+        "comparison-line-budget", "commit-coauthors", "branch-workflow-ui", "branch-workflow-recovery", "hosted-clone", "hosted-fork-ui", "hosted-fork-remote", "hosted-inline-comments", "hosted-pull-templates", "hosted-pull-filters", "hosted-reviewers", "hosted-pull-commits", "hosted-pull-state", "hosted-cleanup", "hosted-issue-edit", "workspace-hosted-reviews", "ci-runs", "issue-branch", "comparison-responsiveness", "stash-responsiveness", "file-history", "file-history-search-copy", "file-menu-copy", "working-file-history", "file-history-reveal",
         "commit-responsiveness", "commit-hook-acceptance", "history-control-responsiveness", "local-mutation-responsiveness", "ignore-responsiveness", "hard-reset-recovery", "conflict-navigation", "conflict-draft-copy", "conflict-reuse-preferences", "revision-comparison", "comparison-patch", "branch-picker-exact", "previous-branch", "tag-preview", "history-depth", "repository-file-filter", "offline-promised", "compact-high-zoom", "git-command-workflows", "git-command-workflows-ui",
     )
     forced_inherited = ("environment",)
@@ -2440,7 +2440,7 @@ def main():
             if args.suite in ("full", "environment"):
                 application_env.update(fixtures.terminal_environment())
                 application_env.update(fixtures.history_environment())
-            if args.suite in ("full", "environment", "hosted-clone", "hosted-fork-ui", "hosted-fork-remote", "hosted-inline-comments", "hosted-pull-templates", "hosted-pull-filters", "hosted-reviewers", "hosted-pull-commits", "hosted-pull-state", "hosted-cleanup", "workspace-hosted-reviews", "catalogue-clone-batch", "ci-runs", "issue-branch"):
+            if args.suite in ("full", "environment", "hosted-clone", "hosted-fork-ui", "hosted-fork-remote", "hosted-inline-comments", "hosted-pull-templates", "hosted-pull-filters", "hosted-reviewers", "hosted-pull-commits", "hosted-pull-state", "hosted-cleanup", "hosted-issue-edit", "workspace-hosted-reviews", "catalogue-clone-batch", "ci-runs", "issue-branch"):
                 application_env.update(fixtures.hosting_environment(application_env.get("PATH")))
             if args.suite in ("repository-open-scope", "checkout-snapshot", "checkout-responsiveness", "comparison-responsiveness", "merge-rebase-review",
                               "stash-responsiveness", "commit-responsiveness", "history-control-responsiveness",
@@ -2615,6 +2615,9 @@ def main():
             elif args.suite == "workspace-hosted-reviews":
                 from native_workspace_hosted_review_scenarios import workspace_hosted_reviews
                 repository, repo_id = workspace_hosted_reviews(driver, fixtures, report, output)
+            elif args.suite == "hosted-issue-edit":
+                from native_hosted_issue_edit_scenarios import qualify_issue_edit
+                repository, repo_id = qualify_issue_edit(driver, fixtures, report, output)
             elif args.suite == "hosted-cleanup":
                 from native_hosted_cleanup_scenarios import qualify_cleanup
                 repository, repo_id = qualify_cleanup(driver, fixtures, report, output)
