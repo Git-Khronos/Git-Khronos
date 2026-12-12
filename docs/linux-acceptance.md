@@ -6483,6 +6483,26 @@ source fingerprints and reports are retained under
 `target/local-review/workspace-draft-restart-36-d1391n/`.
 
 
+### Selection survives diff layout and whitespace display changes
+
+The extracted Debian archive from `c2feca1d44647a6543ac5a4e54175cff0914f097`
+(SHA-256 `72b8db3bf176b558285f086157708483e0a8d3ea0d5f97554a56a221eeda1134`)
+passed 15 `diff-line-selection` and 5 `diff-rendering` scenarios in
+WebKitGTK on private Xvfb. The case selected two replacements within one
+hunk (one whitespace-only), changed wrapping and tab width, and moved
+through inline, hunk and split. Before staging, both sides of exactly those
+two lines had visible selection markers. Git confirmed that only the two
+selected edits reached the index; the unselected change, working file,
+HEAD, and refs were untouched.
+
+The prior archive staged the identical blob but did not show the selection
+in split view. The fix adds the visual marks without changing the Git
+request. Tab width is a display setting; it does not ignore or normalize
+whitespace. All 82 focused Chromium checks passed, including the exact IPC
+patch and change indices. Package, receipt and both reports:
+`target/local-review/diff-layout-selection-37-wt6yMd/`.
+
+
 ### Per-repository clone scope in a workspace queue
 
 The extracted Debian archive from `4f8e4c18`

@@ -509,6 +509,8 @@ Displayed comparison options and selected-line mutation can disagree if visual r
 
 **Evidence:** [git-feature-parity.md · G08](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L259) · **Dependencies:** None.
 
+**Local verification:** [Packaged diff selection across layouts](linux-acceptance.md#selection-survives-diff-layout-and-whitespace-display-changes). Wrap, tab width, inline, hunk and split preserve the reviewed patch and change indices. Split visibly marks both sides, and only the selected lines are staged.
+
 ### GK-B036
 
 **Attach a range comparison after an interactive rebase resumes** · Enhancement · P2 · score 22 (impact 4, frequency 3, evidence 3, unblock 1; effort 2/3)
