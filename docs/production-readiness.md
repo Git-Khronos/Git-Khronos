@@ -5257,3 +5257,29 @@ licensed alternative rather than guessing terms. Keep #8 open.
 
 Metadata, input hashes, link evidence and replay:
 `target/local-review/native-vendored-8-O3OjdO/faster-hex-review/`.
+
+#### Supplemental notices in an exact hosted Desktop CI archive
+
+The [Jammy producer](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49013591261/job/150758504879)
+at `b8c243f8` completed before the overall run was cancelled. Artifact
+`16633912220` matched the service's ZIP digest; its source and archive
+manifest matched the producer log. The Debian SHA-256 was
+`cd6b35587e2b07f227e6a85207764db2a9e6c9263e15eeddcac74cfd6228d420`.
+The actual executable matched the ABI report and the bundled project
+notices matched that commit, including the btoi attribution.
+
+The compressed Rust notice catalog was byte-identical to independent
+offline generation from the matching inputs: 463 packages, **835**
+package notices including all 15 supplements, and 13 toolchain records.
+The frontend gzip differed from the earlier toolchain candidate. All
+24 individual generated notice blocks matched after sorting whole blocks;
+the supplement and versioned inventory suffix matched without sorting.
+The archived 0.2.0 source scan covered all versioned Cargo and npm
+identities in these catalogs.
+
+Desktop CI is not the publisher workflow: its artifact carries the ABI
+report, not the package build receipt or a fresh source scan. This check
+used the identity reconciliation function, not a reconstructed build
+receipt. It does not qualify a publisher archive or resolve #8. Exact
+archive, producer identity, digest checks and offline replay:
+`target/local-review/notice-inventory-8-5g9E3c/hosted/`.
