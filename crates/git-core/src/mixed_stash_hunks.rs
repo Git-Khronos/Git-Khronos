@@ -47,6 +47,14 @@ impl MixedStashHunkPlan {
 
     /// Re-evaluate the exact native selection and both checkout directories.
     pub fn verify_current(&self, path: &Path) -> Result<(), AppError> {
+        let root = self.boundary.root_path();
+        for file in &self.files {
+            if index_entry(&root, &file.path)? != file.original_index_entry
+                || read_guarded_file(&self.boundary.root, &file.path)? != file.original_worktree
+            {
+                return Err(stale());
+            }
+        }
         let current =
             prepare_mixed_stash_hunks(path, &self.selections, &self.head, self.branch.as_deref())?;
         if self.files != current.files
@@ -356,5 +364,369 @@ fn prepare(
         branch: branch.map(str::to_owned),
         selections: selections.to_vec(),
         files,
+    })
+}
+
+const INDEX_LIMIT: u64 = 128 * 1024 * 1024;
+
+fn read_index(path: &Path) -> Result<(Vec<u8>, u32), AppError> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags((rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32)
+        .open(path)
+        .map_err(io_error)?;
+    let metadata = file.metadata().map_err(io_error)?;
+    if !metadata.is_file() || metadata.len() > INDEX_LIMIT {
+        return Err(unsupported());
+    }
+    let mut bytes = Vec::new();
+    file.take(INDEX_LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(io_error)?;
+    if bytes.len() as u64 != metadata.len() {
+        return Err(stale());
+    }
+    Ok((bytes, metadata.permissions().mode() & 0o777))
+}
+
+struct ScratchGit<'a> {
+    root: &'a Path,
+    git_dir: &'a Path,
+    index: &'a Path,
+}
+
+impl ScratchGit<'_> {
+    fn run(&self, args: &[&str], input: &[u8]) -> Result<Vec<u8>, AppError> {
+        let mut command = vec![
+            "--no-replace-objects",
+            "-c",
+            "core.splitIndex=false",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "core.sparseCheckout=false",
+            "-c",
+            "index.sparse=false",
+        ];
+        command.extend_from_slice(args);
+        let result = run_git_with_input_environment(
+            self.root,
+            &command,
+            input,
+            &[
+                ("GIT_DIR", self.git_dir.as_os_str()),
+                ("GIT_WORK_TREE", self.root.as_os_str()),
+                ("GIT_INDEX_FILE", self.index.as_os_str()),
+            ],
+        )?;
+        ensure_success("prepare or publish the reviewed mixed stash", &result)?;
+        Ok(result.stdout)
+    }
+
+    fn oid(&self, args: &[&str], input: &[u8]) -> Result<String, AppError> {
+        let output = self.run(args, input)?;
+        let oid = std::str::from_utf8(&output)
+            .map_err(|_| unsupported())?
+            .strip_suffix('\n')
+            .ok_or_else(unsupported)?;
+        validate_commit_oid(oid)?;
+        Ok(oid.to_owned())
+    }
+
+    fn write_entries<'a>(
+        &self,
+        files: impl IntoIterator<Item = &'a MixedStashHunkFile>,
+        image: impl Fn(&MixedStashHunkFile) -> Result<Vec<u8>, AppError>,
+    ) -> Result<(), AppError> {
+        let mut entries = Vec::new();
+        for file in files {
+            let oid = self.oid(
+                &["hash-object", "-w", "--stdin", "--no-filters"],
+                &image(file)?,
+            )?;
+            let git_mode = if file.mode & 0o100 == 0 {
+                "100644"
+            } else {
+                "100755"
+            };
+            write!(entries, "{git_mode} {oid}\t{}\0", file.path).map_err(io_error)?;
+        }
+        self.run(&["update-index", "-z", "--index-info"], &entries)?;
+        Ok(())
+    }
+
+    fn tree(
+        &self,
+        head: &str,
+        files: &[MixedStashHunkFile],
+        image: impl Fn(&MixedStashHunkFile) -> Result<Vec<u8>, AppError>,
+    ) -> Result<String, AppError> {
+        self.run(&["read-tree", head], &[])?;
+        self.write_entries(files, image)?;
+        self.oid(&["write-tree"], &[])
+    }
+}
+
+/// Publish a normal two-parent stash and remove its reviewed hunks. An
+/// unconfirmed publication or cleanup is never retried or rolled back here.
+pub fn stash_prepared_mixed_hunks(path: &Path, plan: &MixedStashHunkPlan) -> Result<(), AppError> {
+    without_lazy_fetch(|| execute(path, plan, |_| {}))
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum MixedStashStep {
+    BeforePublication,
+    AfterPublication,
+}
+
+pub(super) fn execute(
+    path: &Path,
+    plan: &MixedStashHunkPlan,
+    mut hook: impl FnMut(MixedStashStep),
+) -> Result<(), AppError> {
+    use std::os::unix::fs::PermissionsExt;
+
+    if !cfg!(target_arch = "x86_64") && plan.files.iter().any(|file| !guarded_leaf(&file.path)) {
+        return Err(unsupported());
+    }
+    plan.verify_current(path)?;
+    let root = plan.boundary.root_path();
+    let git_dir = descriptor_path(&plan.boundary.git_directory);
+    let live_index = git_dir.join("index");
+    let mut lock = gix::lock::File::acquire_to_update_resource(
+        &live_index,
+        gix::lock::acquire::Fail::Immediately,
+        None,
+        0,
+    )
+    .map_err(|_| {
+        AppError::new(
+            "mixedStashIndexLocked",
+            "The Git index is locked.",
+            Some("Wait for the other Git operation, then review the hunks again."),
+        )
+    })?;
+    let original_index = read_index(&live_index)?;
+    plan.verify_current(path)?;
+
+    let scratch = isolated_git::IsolatedGit::new("mixed-stash").map_err(io_error)?;
+    let tree_index = scratch.path().join("tree-index");
+    let git = ScratchGit {
+        root: &root,
+        git_dir: &git_dir,
+        index: &tree_index,
+    };
+    let files = plan.files();
+    let stash_index = git.tree(&plan.head, files, |file| Ok(file.stash_index.clone()))?;
+    let stash_worktree = git.tree(&plan.head, files, |file| Ok(file.stash_worktree.clone()))?;
+    let work_before = git.tree(&plan.head, files, |file| {
+        let GuardedFile::Regular { data, .. } = &file.original_worktree else {
+            return Err(unsupported());
+        };
+        BASE64.decode(data).map_err(|_| unsupported())
+    })?;
+    let work_after = git.tree(&plan.head, files, |file| Ok(file.cleanup_worktree.clone()))?;
+    if work_before == work_after {
+        return Err(unsupported());
+    }
+    let patch = git.run(
+        &[
+            "diff",
+            "--binary",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            &work_after,
+            &work_before,
+            "--",
+        ],
+        &[],
+    )?;
+    let changes = files
+        .iter()
+        .filter_map(|file| {
+            let before = file.original_worktree.clone();
+            let after = GuardedFile::Regular {
+                data: BASE64.encode(&file.cleanup_worktree),
+                mode: file.mode,
+            };
+            (before != after).then(|| GuardedChange {
+                path: file.path.clone(),
+                before,
+                after,
+            })
+        })
+        .collect::<Vec<_>>();
+
+    let index_commit = git.oid(
+        &[
+            "commit-tree",
+            &stash_index,
+            "--no-gpg-sign",
+            "-p",
+            &plan.head,
+            "-m",
+            "Reviewed staged hunks",
+        ],
+        &[],
+    )?;
+    let message = "Stash reviewed staged and working hunks";
+    let stash = git.oid(
+        &[
+            "commit-tree",
+            &stash_worktree,
+            "--no-gpg-sign",
+            "-p",
+            &plan.head,
+            "-p",
+            &index_commit,
+            "-m",
+            message,
+        ],
+        &[],
+    )?;
+
+    // Start from the complete live index under the conventional lock. Git
+    // edits only the selected entries in a private copy. Avoid rewriting the
+    // real index at all for an unstaged-only cleanup.
+    let mut cleanup = Vec::new();
+    for file in files {
+        let current_oid = file
+            .original_index_entry
+            .split(|&byte| byte == b' ')
+            .nth(1)
+            .ok_or_else(unsupported)?;
+        let oid = git.oid(
+            &["hash-object", "--stdin", "--no-filters"],
+            &file.cleanup_index,
+        )?;
+        if current_oid != oid.as_bytes() {
+            cleanup.push(file);
+        }
+    }
+    let index_changed = !cleanup.is_empty();
+    if index_changed {
+        let cleanup_index = scratch.path().join("cleanup-index");
+        fs::write(&cleanup_index, &original_index.0).map_err(io_error)?;
+        let editor = ScratchGit {
+            root: &root,
+            git_dir: &git_dir,
+            index: &cleanup_index,
+        };
+        // Same-file independence means updating any unchanged selected entry
+        // is unnecessary, but preserve all unselected index bytes and flags.
+        editor.write_entries(cleanup, |file| Ok(file.cleanup_index.clone()))?;
+        let (bytes, _) = read_index(&cleanup_index)?;
+        lock.with_mut(|destination| {
+            destination.set_permissions(fs::Permissions::from_mode(original_index.1))?;
+            destination.write_all(&bytes)?;
+            destination.flush()?;
+            destination.sync_all()
+        })
+        .map_err(io_error)?;
+    }
+
+    hook(MixedStashStep::BeforePublication);
+    plan.verify_current(path)?;
+    if read_index(&live_index)? != original_index {
+        return Err(stale());
+    }
+    let recovery_bytes = encode_guarded_capture(&changes, &patch)?;
+    let fingerprint = capture_bytes_fingerprint(&recovery_bytes)?;
+    let (recovery_fd, recovery_dir) = plan.boundary.recovery_directory(true)?;
+    let id = next_discard_capture_id()?;
+    let capture = save_discard_capture(
+        &recovery_dir,
+        &id,
+        |file| file.write_all(&recovery_bytes).map_err(io_error),
+        |_| {},
+    )?;
+    let mut snapshot = RecoverySnapshot::capture(&capture, None)?;
+    verify_capture_fingerprint(&snapshot, Some(&fingerprint))?;
+    let changes = guarded_capture(&root, &mut snapshot)?;
+    apply_guarded_changes(
+        &plan.boundary,
+        &recovery_fd,
+        &id,
+        &changes,
+        true,
+        true,
+        |_| {},
+    )?;
+    plan.verify_current(path)?;
+    if read_index(&live_index)? != original_index {
+        return Err(stale());
+    }
+    require_capture_fingerprint(&capture, &fingerprint)?;
+    git.run(&["stash", "store", "-m", message, &stash], &[])
+        .map_err(|error| {
+            AppError::new(
+                "mixedStashPublicationUnconfirmed",
+                format!("Git did not confirm the stash: {}", error.message),
+                Some("No cleanup was started. Inspect Stashes before retrying."),
+            )
+        })?;
+    hook(MixedStashStep::AfterPublication);
+
+    (|| {
+        plan.verify_current(path)?;
+        if read_index(&live_index)? != original_index {
+            return Err(stale());
+        }
+        require_capture_fingerprint(&capture, &fingerprint)?;
+        apply_guarded_changes(
+            &plan.boundary,
+            &recovery_fd,
+            &id,
+            &changes,
+            true,
+            false,
+            |_| {},
+        )?;
+        let current = DiscardBoundary::open(path)?;
+        if !layout::same_directory(&plan.boundary.root, &current.root)?
+            || !layout::same_directory(&plan.boundary.git_directory, &current.git_directory)?
+            || discard_checkout(&root)?
+                != (
+                    plan.branch.as_ref().map_or_else(Vec::new, |branch| {
+                        format!("refs/heads/{branch}\n").into_bytes()
+                    }),
+                    format!("{}\n", plan.head).into_bytes(),
+                )
+            || read_index(&live_index)? != original_index
+        {
+            return Err(stale());
+        }
+        for change in &changes {
+            if read_guarded_file(&plan.boundary.root, &change.path)? != change.after {
+                return Err(stale());
+            }
+        }
+        for file in files {
+            require_no_filter(&root, &file.path)?;
+        }
+        require_capture_fingerprint(&capture, &fingerprint)?;
+        if index_changed {
+            lock.commit().map_err(|error| {
+                unsafe_discard(&format!("Could not confirm index publication: {error}"))
+            })?;
+        }
+        Ok(())
+    })()
+    .map_err(|error| {
+        AppError::new(
+            "stashHunkSavedWithWarning",
+            format!(
+                "The stash was saved, but cleanup could not be confirmed: {}",
+                error.message
+            ),
+            Some(
+                "Inspect the index, working files, and discarded-change recovery before retrying.",
+            ),
+        )
     })
 }

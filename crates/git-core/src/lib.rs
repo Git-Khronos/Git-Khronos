@@ -378,7 +378,7 @@ pub use discard::{
 #[cfg(target_os = "linux")]
 pub use discard::{
     MixedStashHunkFile, MixedStashHunkPlan, MixedStashHunkSelection, MixedStashHunkSide,
-    prepare_mixed_stash_hunks,
+    prepare_mixed_stash_hunks, stash_prepared_mixed_hunks,
 };
 
 pub const MINIMUM_GIT_VERSION: &str = "2.39.0";

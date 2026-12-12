@@ -461,7 +461,7 @@ The app does not offer mixed staged and unstaged hunk selection; overlapping hun
 
 **Evidence:** [git-feature-parity.md · G18](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L269) · **Dependencies:** [GK-B020](#gk-b020).
 
-**Native planning checkpoint:** `prepare_mixed_stash_hunks` now builds a read-only plan from the exact selected Git diffs and checked-out bytes. Core fixtures cover shifted same-file diffs, staged-only selection, stale input, overlap, and preservation of an external sibling stage. The independent Git oracle at `target/local-review/mixed-stash-33-S6nWec/` also verifies the two-parent stash shape and separate restores. Publication, guarded cleanup, and a checkout-scoped renderer review are still open.
+**Native publication checkpoint:** `prepare_mixed_stash_hunks` binds both exact native diffs and computes the two stash and cleanup images. `stash_prepared_mixed_hunks` stores a two-parent stash, retains working-file recovery, and uses Git's conventional index lock to publish only the reviewed cleanup. Core tests cover separate restores with stock Git, preservation of a sibling stage, held index lock, and drift before and after stash publication. Evidence is retained at `target/local-review/mixed-stash-33-S6nWec/`. Desktop IPC, checkout-scoped renderer review, and packaged acceptance are still open.
 
 ### GK-B032
 

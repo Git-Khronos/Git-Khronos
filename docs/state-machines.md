@@ -706,8 +706,14 @@ the reviewed checkout and both exact native diffs, independently projects
 the two stash trees and the two cleanup images, and refuses edits that
 depend on lines from the other side. Verification repeats the selected
 file reads and checks the checkout and metadata directories. Unrelated
-index entries do not retire a plan. The planner is not wired to
-publication, cleanup, or a renderer action yet.
+index entries do not retire a plan. The native writer locks the current
+index and prepares changes to only the selected entries in a private copy.
+It saves a working-file recovery capture before storing the two-parent stash,
+then verifies and cleans the selected working bytes before publishing the
+private index. If Git cannot confirm the stash, no cleanup starts. If
+cleanup cannot be confirmed after publication, keep the stash and recovery
+and report both outcomes; never replay the write. This native path is not yet
+connected to the renderer or exposed through desktop IPC.
 
 ### Remote branch rename and deletion
 

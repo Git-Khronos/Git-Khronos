@@ -44,7 +44,7 @@ mod mixed_stash_hunks;
 #[cfg(target_os = "linux")]
 pub use mixed_stash_hunks::{
     MixedStashHunkFile, MixedStashHunkPlan, MixedStashHunkSelection, MixedStashHunkSide,
-    prepare_mixed_stash_hunks,
+    prepare_mixed_stash_hunks, stash_prepared_mixed_hunks,
 };
 
 #[cfg(target_os = "linux")]
@@ -93,8 +93,12 @@ pub struct DiscardRecoveryInfo {
 }
 
 pub fn discard_plan_fingerprint(plan: &DiscardPlan) -> Result<String, AppError> {
+    capture_bytes_fingerprint(&plan.mutation_patch)
+}
+
+fn capture_bytes_fingerprint(bytes: &[u8]) -> Result<String, AppError> {
     let mut hasher = gix::hash::hasher(gix::hash::Kind::Sha256);
-    hasher.update(&plan.mutation_patch);
+    hasher.update(bytes);
     hasher
         .try_finalize()
         .map(|hash| hash.to_string())
@@ -6461,6 +6465,219 @@ mod tests {
             "external sibling stage\n"
         );
         assert!(git_stdout(&repo.0, &["stash", "list"]).unwrap().is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn mixed_stash_publishes_separate_scopes_and_preserves_a_sibling_stage() {
+        let repo = Repository::new();
+        let file = "mixed.txt";
+        let base: String = (1..=64).map(|row| format!("line {row:02}\n")).collect();
+        repo.write(file, base.as_bytes());
+        repo.write("sibling.txt", b"before\n");
+        stage_all(&repo.0).unwrap();
+        commit(&repo.0, "Base").unwrap();
+        let head = git_stdout(&repo.0, &["rev-parse", "HEAD"]).unwrap();
+        let index = base.replace("line 08\n", "selected stage\n");
+        let stash_worktree = index.replace("line 32\n", "selected work\n");
+        let remaining = base.replace("line 60\n", "keep working edit\n");
+        repo.write(file, index.as_bytes());
+        stage_path(&repo.0, file).unwrap();
+        repo.write(
+            file,
+            stash_worktree
+                .replace("line 60\n", "keep working edit\n")
+                .as_bytes(),
+        );
+        let plan = prepare_mixed_stash_hunks(
+            &repo.0,
+            &[MixedStashHunkSelection {
+                file: file.into(),
+                staged: Some(MixedStashHunkSide {
+                    patch: working_tree_file_diff(&repo.0, file, true).unwrap().patch,
+                    hunks: vec![0],
+                }),
+                unstaged: Some(MixedStashHunkSide {
+                    patch: working_tree_file_diff(&repo.0, file, false).unwrap().patch,
+                    hunks: vec![0],
+                }),
+            }],
+            head.trim(),
+            Some("main"),
+        )
+        .unwrap();
+        repo.write("sibling.txt", b"external sibling stage\n");
+        stage_path(&repo.0, "sibling.txt").unwrap();
+        repo.write("sibling.txt", b"unrelated working\n");
+        stash_prepared_mixed_hunks(&repo.0, &plan).unwrap();
+        assert_eq!(git_stdout(&repo.0, &["rev-parse", "HEAD"]).unwrap(), head);
+        assert_eq!(git_stdout(&repo.0, &["show", ":mixed.txt"]).unwrap(), base);
+        assert_eq!(fs::read(repo.0.join(file)).unwrap(), remaining.as_bytes());
+        assert_eq!(
+            git_stdout(&repo.0, &["show", ":sibling.txt"]).unwrap(),
+            "external sibling stage\n"
+        );
+        assert_eq!(
+            fs::read(repo.0.join("sibling.txt")).unwrap(),
+            b"unrelated working\n"
+        );
+        assert_eq!(
+            git_stdout(&repo.0, &["show", "stash@{0}^2:mixed.txt"]).unwrap(),
+            index
+        );
+        assert_eq!(
+            git_stdout(&repo.0, &["show", "stash@{0}:mixed.txt"]).unwrap(),
+            stash_worktree
+        );
+        assert_eq!(
+            git_stdout(&repo.0, &["show", "stash@{0}:sibling.txt"]).unwrap(),
+            "before\n"
+        );
+        assert_eq!(
+            git_stdout(&repo.0, &["stash", "list"])
+                .unwrap()
+                .lines()
+                .count(),
+            1
+        );
+        assert!(!repo.0.join(".git/index.lock").exists());
+        let recoveries = discarded_change_recoveries(&repo.0).unwrap();
+        assert_eq!(recoveries.len(), 1);
+        assert_eq!(recoveries[0].paths, [file]);
+        let stash = git_stdout(&repo.0, &["rev-parse", "refs/stash"]).unwrap();
+        let peer = Repository::new();
+        ensure_success(
+            "clone an owned disposable restore peer",
+            &run_git(
+                &peer.0,
+                &[
+                    "clone",
+                    "--shared",
+                    "--",
+                    repo.0.to_str().unwrap(),
+                    "restore-peer",
+                ],
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let peer = peer.0.join("restore-peer");
+        ensure_success(
+            "restore both scopes with stock Git",
+            &run_git(&peer, &["stash", "apply", "--index", stash.trim()]).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(git_stdout(&peer, &["show", ":mixed.txt"]).unwrap(), index);
+        assert_eq!(
+            fs::read(peer.join(file)).unwrap(),
+            stash_worktree.as_bytes()
+        );
+        for (start, end, staged) in [
+            ("stash@{0}^1", "stash@{0}^2", true),
+            ("stash@{0}^2", "stash@{0}", false),
+        ] {
+            ensure_success(
+                "reset the owned restore peer",
+                &run_git(&peer, &["reset", "--hard", head.trim()]).unwrap(),
+            )
+            .unwrap();
+            let patch = run_git(&repo.0, &["diff", "--binary", start, end, "--", file]).unwrap();
+            ensure_success("read one saved scope", &patch).unwrap();
+            let args = if staged {
+                vec!["apply", "--cached", "-"]
+            } else {
+                vec!["apply", "-"]
+            };
+            ensure_success(
+                "apply only one saved scope",
+                &run_git_with_input_environment(&peer, &args, &patch.stdout, &[]).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(
+                git_stdout(&peer, &["show", ":mixed.txt"]).unwrap(),
+                if staged {
+                    index.as_str()
+                } else {
+                    base.as_str()
+                }
+            );
+            let worktree = if staged {
+                base.clone()
+            } else {
+                base.replace("line 32\n", "selected work\n")
+            };
+            assert_eq!(fs::read(peer.join(file)).unwrap(), worktree.as_bytes());
+            assert_eq!(fs::read(peer.join("sibling.txt")).unwrap(), b"before\n");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn mixed_stash_refuses_drift_before_store_and_preserves_stash_after_store() {
+        use super::mixed_stash_hunks::{MixedStashStep, execute};
+        for after in [false, true] {
+            let repo = Repository::new();
+            let file = "target.txt";
+            repo.write(file, b"before\n");
+            stage_all(&repo.0).unwrap();
+            commit(&repo.0, "Base").unwrap();
+            let head = git_stdout(&repo.0, &["rev-parse", "HEAD"]).unwrap();
+            repo.write(file, b"reviewed stage\n");
+            stage_path(&repo.0, file).unwrap();
+            let plan = prepare_mixed_stash_hunks(
+                &repo.0,
+                &[MixedStashHunkSelection {
+                    file: file.into(),
+                    staged: Some(MixedStashHunkSide {
+                        patch: working_tree_file_diff(&repo.0, file, true).unwrap().patch,
+                        hunks: vec![0],
+                    }),
+                    unstaged: None,
+                }],
+                head.trim(),
+                Some("main"),
+            )
+            .unwrap();
+            let original_index = fs::read(repo.0.join(".git/index")).unwrap();
+            let index_lock = repo.0.join(".git/index.lock");
+            fs::write(&index_lock, b"external Git lock").unwrap();
+            assert_eq!(
+                stash_prepared_mixed_hunks(&repo.0, &plan).unwrap_err().kind,
+                "mixedStashIndexLocked"
+            );
+            assert_eq!(fs::read(&index_lock).unwrap(), b"external Git lock");
+            fs::remove_file(index_lock).unwrap();
+            let step = if after {
+                MixedStashStep::AfterPublication
+            } else {
+                MixedStashStep::BeforePublication
+            };
+            let error = execute(&repo.0, &plan, |current| {
+                if current == step {
+                    repo.write(file, b"external rewrite\n");
+                }
+            })
+            .unwrap_err();
+            let count = git_stdout(&repo.0, &["stash", "list"])
+                .unwrap()
+                .lines()
+                .count();
+            if after {
+                assert_eq!(error.kind, "stashHunkSavedWithWarning");
+                assert_eq!(count, 1);
+                assert_eq!(discarded_change_recoveries(&repo.0).unwrap().len(), 1);
+                assert_eq!(
+                    git_stdout(&repo.0, &["show", "stash@{0}^2:target.txt"]).unwrap(),
+                    "reviewed stage\n"
+                );
+            } else {
+                assert_eq!(error.kind, "staleMixedStashHunks");
+                assert_eq!(count, 0);
+            }
+            assert_eq!(fs::read(repo.0.join(file)).unwrap(), b"external rewrite\n");
+            assert_eq!(fs::read(repo.0.join(".git/index")).unwrap(), original_index);
+            assert!(!repo.0.join(".git/index.lock").exists());
+        }
     }
 
     #[cfg(target_os = "linux")]
