@@ -7260,9 +7260,25 @@ scenarios on private Xvfb and produced a bounded diagnostic bundle. Unit
 tests also cover wrong commits, missing pins, extra archives, symlink
 files and the main summary's failure/verification distinction. Local gate,
 workflow lint, suite logs and staged diagnostics:
-`target/local-review/desktop-ci-identity-27-Nm9k44/`. The hosted candidate
-run and artifact uploads still need confirmation; this is not promotion
-evidence.
+`target/local-review/desktop-ci-identity-27-Nm9k44/`.
+
+[Desktop CI 49003856909](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49003856909)
+verified commit `4b52def7276dce613f1dd4afd65a1c35dcb783e6`, Debian archive
+SHA-256 `82580f2dfa25a0e9582d3e5fa2bed637076ab1ed5fc9df98da625997155526a7`.
+The [primary job](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49003856909/job/150728651584)
+recorded the producer and verified digest. Its downloaded report matched
+both hashes and passed 124 scenarios; the diagnostic receipt recorded
+262,985 of 33,554,432 allowed bytes. All seven Jammy lanes passed verification,
+acceptance and diagnostic upload. Replaying the run's jobs through the
+[summary job](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49003856909/job/150729790181)
+formatter reported a successful Jammy native gate. The **overall workflow
+failed** elsewhere, including installed-package checks. This is not a
+release qualification.
+
+A local replay of that commit's identity script accepted the downloaded
+archive and rejected a same-name copy with one byte appended and a recomputed
+manifest. The independent job digest was unchanged; no package environment
+was exported on rejection.
 
 
 ### Stale local branch deletion after ref or checkout changes

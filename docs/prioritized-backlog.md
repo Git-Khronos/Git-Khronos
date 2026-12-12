@@ -387,7 +387,7 @@ Renderer-only success or a matching version string must not be interpreted as ex
 
 **Evidence:** [ROADMAP.md](../ROADMAP.md#near-term-priorities) · **Dependencies:** None.
 
-**Local verification:** [Desktop CI package identity and bounded diagnostics](linux-acceptance.md#desktop-ci-package-identity-and-bounded-diagnostics). Hosted candidate run pending.
+**Verification:** [Hosted Jammy native gate and local substitution replay](linux-acceptance.md#desktop-ci-package-identity-and-bounded-diagnostics). Separate installed checks failed; this is not release acceptance.
 
 ### GK-B026
 
