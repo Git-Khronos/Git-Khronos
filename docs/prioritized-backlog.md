@@ -423,7 +423,7 @@ Save and Stage Saved are separate; an external writer can retire the reviewed co
 
 **Evidence:** [git-feature-parity.md · G29](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L280) · **Dependencies:** None.
 
-**Baseline failure reproduced:** [Editor staging race diagnostic](linux-acceptance.md#editor-staging-races-baseline-diagnostic). Guarded publication remains to be implemented and verified.
+**Local verification:** [Packaged guarded editor staging](linux-acceptance.md#guarded-editor-staging), implementation `430a6ff1` and `c8a51f60`. Both previously reproduced overwrite races now refuse without publishing a replacement index.
 
 ### GK-B029
 

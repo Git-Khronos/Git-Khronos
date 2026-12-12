@@ -6539,6 +6539,30 @@ the selected index entry was overwritten by the reviewed saved text.
 The diagnostics held only the selected Git boundary and compared the
 resulting stage-0 blobs and unrelated bytes with independent Git reads.
 
-These are open failures, not validated behavior. No editor change was made
-in this diagnostic. The exact probe, receipt and two reports are retained
+These were baseline failures. No editor change was made in this diagnostic.
+The exact probe, receipt and two reports are retained
 in `target/local-review/editor-rewrite-30-zlkF64/`.
+
+### Guarded editor staging
+
+The extracted Linux archive built from `c8a51f608633cbaecc545beeb8bbf526d1a1dc00`
+(SHA-256 `f044231c10bdc99d096db7ffce52b35969ceee886e67cf3bb045596dd86638e1`)
+passed 6 `editor-rewrite-reviews`, 6 `working-file-editor`, and 3
+`editor-close` scenarios in private Xvfb with packaged WebKitGTK.
+
+- An external file rewrite before Save or Stage Saved was refused. A
+  rewrite while the private Git add was held was also refused without
+  publishing the private index.
+- An externally staged replacement for the selected file was kept.
+  Reloading the editor captured a fresh review and allowed the explicit
+  stage. An external stage of an unrelated file survived staging the
+  selected file.
+- Save-only still leaves the index alone. When saving succeeds but
+  staging later fails, the editor reports both outcomes and preserves the
+  successful disk save. Window-close draft, save and discard behavior
+  also passed.
+
+The checksum, build receipt, unchanged source snapshots and reports are
+retained at
+`target/local-review/editor-rewrite-30-zlkF64/candidate-verified-HrBxfI/`.
+This verifies the Linux editor, not write support on another platform.
