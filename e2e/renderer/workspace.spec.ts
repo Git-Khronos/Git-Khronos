@@ -6310,14 +6310,21 @@ test('finds and safely preserves commits from recovery history', async ({ page }
   await expect(dialog.locator('.recovery-entry')).toHaveCount(1);
   await expect(dialog.locator('.recovery-entry')).toContainText('HEAD@{1}');
 
-  await dialog.getByRole('button', { name: 'Create branch' }).click();
+  const create = dialog.getByRole('button', { name: 'Create branch', exact: true });
+  await create.click();
   const branchName = dialog.getByLabel('New branch name');
   await expect(branchName).toBeFocused();
   await expect(branchName).toHaveValue(/^recovery\/[0-9a-f]{8}$/);
   await expect(dialog.getByRole('button', { name: /Create at/ })).toBeEnabled();
 
   await page.keyboard.press('Escape');
+  await expect(branchName).toHaveCount(0);
+  await expect(create).toBeFocused();
+  await expect(search).toHaveValue('HEAD@{1}');
+
+  await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Main menu', exact: true })).toBeFocused();
 });
 
 test('keeps the graph header in place while the author filter is open', async ({ page }) => {
