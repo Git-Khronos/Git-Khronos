@@ -468,6 +468,30 @@ fn trace_startup_native_open_phase(phase: &str) {
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
+async fn resolve_workspace_layout_path(
+    path: String,
+    operation_id: String,
+    app: AppHandle,
+) -> Result<String, AppError> {
+    let (cancellation, lease) = register_active_operation(&app, operation_id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _lease = lease;
+        let root = git_khronos_git_core::resolve_workspace_layout_checkout(
+            Path::new(&path),
+            &cancellation,
+        )?;
+        root.into_os_string().into_string().map_err(|_| AppError {
+            kind: "workspaceLayoutFolder".into(),
+            message: "The local checkout path cannot be represented in the workspace.".into(),
+            hint: None,
+        })
+    })
+    .await
+    .map_err(background_task_error)?
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
 async fn inspect_saved_checkout_status(
     path: String,
     operation_id: String,
@@ -5791,6 +5815,7 @@ macro_rules! desktop_commands {
             cancel_git_operation,
             open_repository,
             inspect_saved_checkout_status,
+            resolve_workspace_layout_path,
             clone_repository,
             initialize_repository,
             refresh_repository,

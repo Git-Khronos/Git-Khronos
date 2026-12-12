@@ -1208,6 +1208,39 @@ pub fn resolve_repository(path: &Path) -> Result<PathBuf, AppError> {
         })
 }
 
+/// Resolve an explicitly chosen checkout without opening it, reading status,
+/// or treating a subdirectory as consent to map its containing checkout.
+pub fn resolve_workspace_layout_checkout(
+    path: &Path,
+    cancellation: &CancellationToken,
+) -> Result<PathBuf, AppError> {
+    let invalid = || {
+        AppError::new(
+            "workspaceLayoutFolder",
+            "Choose the root folder of an existing local Git checkout.",
+            None,
+        )
+    };
+    if !path.is_absolute() || path.as_os_str().len() > 16 * 1024 {
+        return Err(invalid());
+    }
+    without_lazy_fetch_cancellable(cancellation, || {
+        git_cancellation::inspect_within(Duration::from_secs(3), || {
+            git_cancellation::inspection_checkpoint()?;
+            let chosen = path.canonicalize().map_err(|_| invalid())?;
+            if !chosen.is_dir() {
+                return Err(invalid());
+            }
+            let root = resolve_repository(&chosen)?;
+            git_cancellation::inspection_checkpoint()?;
+            if root != chosen {
+                return Err(invalid());
+            }
+            Ok(root)
+        })
+    })
+}
+
 /// Git writes one raw pathname followed by a line terminator. Whitespace in
 /// the pathname itself is filesystem data, even if it ends in a line break.
 fn git_absolute_path(stdout: &[u8]) -> Result<&Path, AppError> {
@@ -12439,6 +12472,40 @@ mod tests {
             repository.git(&["config", "user.email", "khronos@example.test"]);
             repository
         }
+    }
+
+    #[test]
+    fn portable_workspace_layout_checkout_is_canonical_and_refuses_subfolders() {
+        let fixture = TestRepository::new();
+        let cancellation = CancellationToken::default();
+        let root = fixture.path.canonicalize().unwrap();
+        let head = fs::read(root.join(".git/HEAD")).unwrap();
+        let config = fs::read(root.join(".git/config")).unwrap();
+        assert_eq!(
+            resolve_workspace_layout_checkout(&root, &cancellation).unwrap(),
+            root
+        );
+        assert!(resolve_workspace_layout_checkout(Path::new("."), &cancellation).is_err());
+        let child = root.join("child");
+        fs::create_dir(&child).unwrap();
+        assert_eq!(
+            resolve_workspace_layout_checkout(&child, &cancellation)
+                .unwrap_err()
+                .kind,
+            "workspaceLayoutFolder"
+        );
+        #[cfg(unix)]
+        {
+            let alias = child.join("alias");
+            std::os::unix::fs::symlink(&root, &alias).unwrap();
+            assert_eq!(
+                resolve_workspace_layout_checkout(&alias, &cancellation).unwrap(),
+                root
+            );
+        }
+        assert_eq!(fs::read(root.join(".git/HEAD")).unwrap(), head);
+        assert_eq!(fs::read(root.join(".git/config")).unwrap(), config);
+        assert!(!root.join(".git/index").exists());
     }
 
     include!("stash_overlap_tests.rs");

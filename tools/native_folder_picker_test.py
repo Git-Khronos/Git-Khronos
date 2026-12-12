@@ -49,6 +49,26 @@ class OwnedFolderPickerTests(unittest.TestCase):
         self.keyboard.focus_picker.assert_called_once_with(456)
         self.keyboard.key.assert_not_called()
 
+    def test_two_folder_picker_accepts_only_the_expected_owned_fixture_targets(self):
+        with (TemporaryDirectory() as root,
+              patch('native_pointer.os.getpgid', return_value=123),
+              patch('native_folder_picker._PickerKeyboard', return_value=self.keyboard),
+              patch('native_folder_picker.time.sleep')):
+            home = Path(root) / 'home'
+            home.mkdir()
+            first, second = home / 'first', home / 'second'
+            first.mkdir()
+            second.mkdir()
+            respond_to_owned_picker(self.display, self.owner, self.title, root, second, visible_folders=(second, first))
+            self.assertEqual(self.keyboard.key.call_args_list, [
+                call(456, 'Home', 'Alt_L'), call(456, 'Home'), call(456, 'Down'), call(456, 'o', 'Alt_L'),
+            ])
+            self.keyboard.key.reset_mock()
+            (home / 'unexpected').mkdir()
+            with self.assertRaisesRegex(RuntimeError, 'exactly two known owned'):
+                respond_to_owned_picker(self.display, self.owner, self.title, root, second, visible_folders=(first, second))
+            self.keyboard.key.assert_not_called()
+
     def test_selects_owned_path_once_then_cancels_separate_picker(self):
         with (TemporaryDirectory() as root, patch('native_pointer.os.getpgid', return_value=123),
               patch('native_folder_picker._PickerKeyboard', return_value=self.keyboard),

@@ -824,6 +824,7 @@ export const dismiss_incoming_repository_link_overflow: (args?: {}) => Promise<I
 export const cancel_git_operation: (args: { operationId: string }) => Promise<boolean> = /* @__PURE__ */ __bindCommand__("cancel_git_operation");
 export const open_repository: (args: { path: string; deferLfsAvailability?: boolean | null; deferForHistoryRepoIds?: string[] | null }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("open_repository");
 export const inspect_saved_checkout_status: (args: { path: string; operationId: string }) => Promise<SavedCheckoutStatus> = /* @__PURE__ */ __bindCommand__("inspect_saved_checkout_status");
+export const resolve_workspace_layout_path: (args: { path: string; operationId: string }) => Promise<string> = /* @__PURE__ */ __bindCommand__("resolve_workspace_layout_path");
 export const clone_repository: (args: { remote: string; parentPath: string; folder: string; branch?: string | null; depth?: number | null; recurseSubmodules?: boolean | null; sparseDirectories?: string[] | null; deferBlobs?: boolean | null; operationId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("clone_repository");
 export const initialize_repository: (args: { parentPath: string; folder: string; initialBranch: string; createReadme: boolean }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("initialize_repository");
 export const refresh_repository: (args: { repoId: string; includeInitialFileStatus?: boolean | null; startupCheckout?: StartupCheckout | null }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("refresh_repository");
@@ -1165,6 +1166,7 @@ export type CommandMap = DeferredHostingCommandMap & {
   cancel_git_operation: typeof cancel_git_operation;
   open_repository: typeof open_repository;
   inspect_saved_checkout_status: typeof inspect_saved_checkout_status;
+  resolve_workspace_layout_path: typeof resolve_workspace_layout_path;
   clone_repository: typeof clone_repository;
   initialize_repository: typeof initialize_repository;
   refresh_repository: typeof refresh_repository;

@@ -1,4 +1,5 @@
 """Open or cancel one named GTK folder picker on the private acceptance display."""
+import re
 import ctypes as c
 import time
 from pathlib import Path
@@ -116,6 +117,22 @@ def _require_only_visible_folder(fixture_root, folder, from_initial_location):
         raise RuntimeError('Expected the requested folder to be the only visible entry in the owned fixture directory')
 
 
+def _owned_visible_folder_index(fixture_root, folder, from_initial_location, visible_folders):
+    if visible_folders is None:
+        _require_only_visible_folder(fixture_root, folder, from_initial_location)
+        return 0
+    directory = Path(fixture_root).resolve(strict=True) / 'home'
+    expected = sorted(map(Path, visible_folders), key=lambda path: path.name)
+    if (from_initial_location or len(expected) != 2 or folder not in expected
+        or directory.is_symlink() or not directory.is_dir()
+        or any(path.parent != directory or path.is_symlink() or not path.is_dir()
+               or re.fullmatch(r'[a-z][a-z0-9-]*', path.name) is None for path in expected)
+        or sorted((path for path in directory.iterdir() if not path.name.startswith('.')),
+                  key=lambda path: path.name) != expected):
+        raise RuntimeError('Expected exactly two known owned fixture home folders')
+    return expected.index(folder)
+
+
 def _require_unused_home_destination(fixture_root, destination):
     home = Path(fixture_root).resolve(strict=True) / 'home'
     if (home.is_symlink() or not home.is_dir() or destination.parent != home
@@ -124,8 +141,10 @@ def _require_unused_home_destination(fixture_root, destination):
 
 
 def respond_to_owned_picker(owned_display, resolve_owner, title, fixture_root, folder=None, *,
-                            from_initial_location=False, save_home_default=None):
+                            from_initial_location=False, save_home_default=None, visible_folders=None):
     display, server = require_owned_xvfb(owned_display, 'picker')
+    if visible_folders is not None and (folder is None or save_home_default is not None):
+        raise ValueError('Expected a two-folder picker selection')
     if save_home_default is not None:
         if folder is not None or from_initial_location:
             raise ValueError('A save cannot also select a folder')
@@ -133,7 +152,7 @@ def respond_to_owned_picker(owned_display, resolve_owner, title, fixture_root, f
         _require_unused_home_destination(fixture_root, save_home_default)
     if folder is not None:
         folder = Path(folder)
-        _require_only_visible_folder(fixture_root, folder, from_initial_location)
+        row = _owned_visible_folder_index(fixture_root, folder, from_initial_location, visible_folders)
     pid = resolve_owner()
     keyboard = _PickerKeyboard(display)
     try:
@@ -165,14 +184,17 @@ def respond_to_owned_picker(owned_display, resolve_owner, title, fixture_root, f
         elif folder is None:
             keyboard.key(target, 'Escape')
         else:
-            # Select the file list's only visible row, without location autocomplete.
+            # Select one known visible fixture row, without location autocomplete.
             # The initial-location test deliberately never navigates to another directory.
             if not from_initial_location:
                 keyboard.key(target, 'Home', 'Alt_L')
             time.sleep(.3)  # GTK enumerates locations asynchronously.
             keyboard.key(target, 'Home')
+            for _ in range(row):
+                keyboard.key(target, 'Down')
             time.sleep(.2)
-            _require_only_visible_folder(fixture_root, folder, from_initial_location)
+            if _owned_visible_folder_index(fixture_root, folder, from_initial_location, visible_folders) != row:
+                raise RuntimeError('Owned picker fixture ordering changed before confirmation')
             if server.poll() is not None or resolve_owner() != pid or keyboard.picker(title, pid) != target:
                 raise RuntimeError('Owned folder picker changed before confirmation')
             keyboard.key(target, 'o', 'Alt_L')  # The English GTK Open mnemonic.

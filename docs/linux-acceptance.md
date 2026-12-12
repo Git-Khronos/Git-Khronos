@@ -4355,6 +4355,20 @@ python3 tools/native_acceptance.py --suite lfs-file-availability --headless \
   --package "$archive" --expect-package-sha256 "$sha256"
 ```
 
+### Portable workspace layout
+
+The private `workspace-layout` suite verifies the exact export preview with
+only selected portable IDs and labels. It drives two owned folder choosers
+to map imported entries to different local checkouts, reviews the preferred
+tab, checks that active tabs and repository data are unchanged, then
+restarts to verify the inactive layout remains saved. It does not qualify
+hosted workspace sync or the folder chooser on another platform.
+
+```sh
+python3 tools/native_acceptance.py --suite workspace-layout --headless \
+  --package "$archive" --expect-package-sha256 "$sha256"
+```
+
 The opt-in `desktop:native-workspace-overview-parallel` profile holds
 three owned checkout reads. It verifies two start together, a third stays
 queued until a slot is free, and publishing the local counts leaves refs,

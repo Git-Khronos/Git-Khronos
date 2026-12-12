@@ -881,6 +881,8 @@ Saved local workspaces exist; sharing a layout without leaking absolute user pat
 
 **Evidence:** [git-feature-parity.md · W01](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L438) · **Dependencies:** None.
 
+**Packaged verification:** [Portable workspace layout](linux-acceptance.md#portable-workspace-layout).
+
 ### GK-B070
 
 **Inspect bounded GitHub Actions job logs in the app** · Enhancement · P2 · score 19 (impact 3, frequency 3, evidence 3, unblock 1; effort 2/3)

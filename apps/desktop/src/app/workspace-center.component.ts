@@ -12,6 +12,7 @@ import { runRepositoryFileAction, type RepositoryFileDeletion } from './reposito
 import { BackgroundOperationWarningsComponent } from './background-operation-warnings.component';
 import { CancellableOperation } from './cancellable-operation';
 import { WorkspaceCloneComponent } from './workspace-clone.component';
+import { WorkspaceLayoutComponent } from './workspace-layout.component';
 
 const SAVED_STATUS_LIMIT = 32;
 type SavedStatusResult = { status: SavedCheckoutStatus; at: number } | { error: string };
@@ -26,7 +27,7 @@ interface WorkspaceActionResult { id: string; path: string; action: 'fetch' | 'p
 
 @Component({
   selector: 'gk-workspace-center',
-  imports: [BackgroundOperationWarningsComponent, DatePipe, CiPanelComponent, HostingPanelComponent, WorkspaceCloneComponent],
+  imports: [BackgroundOperationWarningsComponent, DatePipe, CiPanelComponent, HostingPanelComponent, WorkspaceCloneComponent, WorkspaceLayoutComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="backdrop" [inert]="suspended()" (click)="close()"><section #dialog role="dialog" aria-modal="true" aria-label="Workspace center" (click)="$event.stopPropagation()" (keydown)="handleKey($event)">
@@ -78,6 +79,7 @@ interface WorkspaceActionResult { id: string; path: string; action: 'fetch' | 'p
         }
         @for (visit of [request()]; track visit) {
           <gk-workspace-clone [owner]="cloneOwner" [disabled]="overviewBusy()" />
+          <gk-workspace-layout [disabled]="overviewBusy()" />
         }
         <p id="workspace-pull-strategy">Pull uses each repository’s configured upstream. Default strategy: {{ pullStrategyLabel() }}.</p>
         <p role="status">{{ rows().length }} of {{ git.repositories().length }} open repositories shown{{ refreshing() ? ' · reading local repositories' : '' }}</p>

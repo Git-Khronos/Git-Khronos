@@ -435,7 +435,7 @@ implemented in-app capability.
 
 | ID | Required behavior | Current assessment / evidence needed |
 | --- | --- | --- |
-| W01 | Persist and switch workspace repository sets, including shared/remote workspace capabilities documented by the reference product | Partial: local sets only; shared workspace equivalent needs specification and implementation |
+| W01 | Persist and switch workspace repository sets, including shared/remote workspace capabilities documented by the reference product | Partial: saved local sets can be exported as a reviewed portable layout and imported with explicit local folder mapping, without activating the result. Shared hosted sync remains unimplemented |
 | W02 | Show multi-repository changes, divergence, active operations, review/CI/issue context and actionable overview filters | Partial: open-local-repository overview and on-demand unopened local status; hosted aggregation missing |
 | W03 | Save/switch identities, accounts, preferences and tab sets; explicitly choose local/global identity sync without silent Git or credential changes | Partial: named commit identity templates only |
 | W04 | Provide local and shared team/repository collaboration views and discovery | Discovery and implementation required |
