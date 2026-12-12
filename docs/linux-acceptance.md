@@ -1582,6 +1582,56 @@ distribution requirements separately from the runtime's MIT notice.
 The Tauri launcher mirror and a pinned build remain open.
 Evidence: `target/local-review/appimage-runtime-audit.PEdvsX6b/`.
 
+### AppImage non-ELF notice inventory and minimal runtime checks (#94)
+
+A fresh extraction of the **0.1.6** Jammy experiment (SHA-256
+`77ece1e770e9ad910ad5868c629fd6b323fb3a7da2d47284bef17fdc9945689b`)
+reproduced the 174 audited library/helper build IDs. The new CycloneDX
+1.7 file inventory covers all 376 regular payload files plus the outer
+runtime (inventory SHA-256
+`d24dae34a2d050b97c43d9bf46e62baea7929ad8f58253289b7d48e557461daa`).
+All 33 symlinks resolve inside the payload and are listed
+separately. Schema validation (without format checks) passed. Comparing
+the inventory to the extracted files rejected a missing entry, a
+duplicate entry and a substituted digest. This is not a complete
+dependency SBOM.
+
+The **non-ELF** check found an additional notice gap. All 40 typelibs
+and 36 schema inputs matched files from 19 Ubuntu 22.04 packages
+downloaded without installation and verified against APT metadata.
+For 21 assets the corresponding package copyright text matched an
+embedded Ubuntu notice. For the other 55, nine packages supplied eight
+distinct copyright texts not found as complete texts in the bundled
+documentation, even after normalizing whitespace and decompressing
+the two notice catalogs:
+
+- `gsettings-desktop-schemas` (31 files);
+- `gir1.2-freedesktop` (12) and `gir1.2-glib-2.0` (5), sharing a text;
+- `gir1.2-polkit-1.0` (2), and one each from
+  `gir1.2-ayatanaappindicator3-0.1`, `gir1.2-ayatanaido3-0.4`,
+  `gir1.2-dazzle-1.0`, `gir1.2-dbusmenu-glib-0.4` and `gir1.2-json-1.0`.
+
+These are byte matches, not proof of unique historic source versions
+or a legal assessment. Reconcile notices against the actual files
+included in the next build; don't assume the same package set.
+
+The outer ELF's signature and key sections were all zero and no
+detached signature accompanied the retained artifact. A signature on
+the upstream runtime is not a signature on this archive. In offline
+minimal Ubuntu 22.04/24.04/26.04 and Debian 12/13 slim images, the
+dynamic loader's `--list` check on the extracted executable with
+the payload's `usr/lib` stopped at missing `libfontconfig.so.1`;
+Git was also absent. These are negative controls, not desktop launch
+tests or a complete prerequisite list. No new AppImage was built or
+installed. Keep distribution experimental pending current-artifact
+checks, including signatures, launcher provenance, notices, actual
+desktop launches and repository/file workflows.
+
+Evidence: `target/local-review/appimage-review-94-Nw7tfU/` (inventory,
+checksums, versioned package/notice comparison, image IDs and loader logs).
+
+### Installed commit co-authors
+
 Use `--suite commit-coauthors` to add a suggested and a manual co-author
 through the installed composer. The scenario verifies that editing the
 draft makes no Git changes, then reads both exact trailers from the single
