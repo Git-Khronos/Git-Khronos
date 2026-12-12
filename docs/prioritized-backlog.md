@@ -625,7 +625,7 @@ Normal submodule management does not cover nested dirty and conflicted states; n
 
 **Acceptance:** Exercise explicit updates with nested edits, detached HEAD and conflicts; refuse unsafe scope, identify the affected checkout, and preserve nested bytes and index.
 
-**Evidence:** [git-feature-parity.md · G21](https://github.com/Git-Khronos/Git-Khronos/blob/9408d04f69b6a0e2bb35598da32cad5000993d73/docs/git-feature-parity.md#L272) · **Dependencies:** None.
+**Evidence:** [Packaged nested explicit submodule updates](linux-acceptance.md#nested-explicit-submodule-updates) · **Dependencies:** None.
 
 ### GK-B047
 

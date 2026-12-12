@@ -4189,7 +4189,39 @@ The same archive passed all 332 full extracted-package native scenarios
 full Chromium suite, so its 970.3-second elapsed time is not comparable to
 the standalone native checkpoint.
 
-The same archive was then installed inside a disposable, network-isolated
+### Nested explicit submodule updates
+
+Run the isolated, checksum-pinned suite on an extracted archive:
+
+```sh
+pnpm exec nx run desktop:native-nested-submodule-update --skipNxCache -- \
+  --package "$archive" --expect-package-sha256 "$sha256" --output "$evidence"
+```
+
+In the original packaged run, the native guard already refused a staged
+edit in a detached nested checkout without changing fixture state, but the
+dialog named only the parent. The `55aad8d7` candidate (Debian archive SHA-256
+`f021e91c951c4f7c7a4bb641ad617da1d84e8e784bc9e0221623a1957c4199aa`)
+passed three packaged WebKitGTK scenarios on Ubuntu 26.04 under private Xvfb:
+
+- A staged edit introduced after opening the review and a real unresolved
+  Git merge in the leaf both refused the explicit update and named
+  `middle/leaf`. The app preserved all three checkouts' HEADs, refs, raw indexes,
+  configuration, and fixture bytes; the child remote-tracking refs did not move.
+- After restoring the clean fixture, explicit update advanced both detached
+  children to the expected local upstream commits without staging new root
+  gitlinks.
+
+The same archive passed all four existing submodule update scenarios.
+The focused Rust run also covered nested untracked-file refusal for the
+single and bulk entry points (27 submodule tests); 22 renderer submodule
+tests passed. The archive, checksum, build receipt, source identities and
+reports are retained under `target/local-review/nested-submodule-48-9EZ5y3/`.
+This was functional acceptance, not WSLg startup qualification.
+
+### Installed submodule and discard checks
+
+The earlier `c76209d` archive was also installed inside a disposable, network-isolated
 Ubuntu 26.04 container. The installed executable and desktop entry passed
 smoke (19 scenarios), submodule initialization (2), submodule update (4),
 and discard-limit (4). The four reports in
