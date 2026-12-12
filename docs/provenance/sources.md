@@ -2768,3 +2768,11 @@ summary and local fixtures. No implementation code was copied.
 
 Used for status and response-header semantics and controlled fixture
 expectations. No provider implementation or response body was copied.
+
+## GitHub pull request state transitions
+
+The documented [update pull request operation](https://docs.github.com/en/rest/pulls/pulls#update-a-pull-request)
+defines the REST path, state parameter and response. Close and reopen
+submit only the requested state. The API does not expose a conditional
+head parameter for this change. Local fixtures exercise the contract
+without contacting a provider or reproducing upstream code.

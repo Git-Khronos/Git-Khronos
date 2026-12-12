@@ -115,7 +115,10 @@ def response(endpoint, config, state=None):
     if config.get("allowReviewerRequests") and route == "/pulls/1/requested_reviewers" and not query:
         return (state or {}).get("requestedReviewers", {"users": [], "teams": []})
     if route in ("/pulls", "/issues"):
-        state = query.get("state", ["open"])[0]
+        requested = query.get("state", ["open"])[0]
+        if config.get("allowPullState") and requested != (state or {}).get("pullState", "open"):
+            return []
+        state = requested
         return [{"number": page, "title": f"Owned hosted page {page}", "state": state,
                  "head": {"sha": oid, "ref": "feature"}, "user": {"login": "owned-author"}}]
     if route == "/actions/runs":
@@ -128,7 +131,9 @@ def response(endpoint, config, state=None):
         return workflow_attempt(config, route, query, page)
     if route == "/pulls/1":
         record = pull_record(config, 1)
-        if config.get("allowPullCommitLists"):
+        if config.get("allowPullState"):
+            record["state"] = (state or {}).get("pullState", "open")
+        if config.get("allowPullCommitLists") or config.get("allowPullState"):
             record["node_id"] = "PR_owned"
             record["base"]["repo"]["node_id"] = "R_owned"
         return record
@@ -231,6 +236,12 @@ def write_response(method, endpoint, payload, config, state):
     if config.get("denyBeforeWrite"):
         raise PermissionError("Owned private provider refusal before write")
     prefix = "repos/" + config["repository"] + "/pulls"
+    if method == "PATCH" and endpoint == prefix + "/1" and config.get("allowPullState"):
+        desired = "closed" if state.get("pullState", "open") == "open" else "open"
+        if payload != {"state": desired}:
+            raise ValueError("Unexpected pull state change")
+        state["pullState"] = desired
+        return response(endpoint, config, state)
     if method == "POST" and endpoint == prefix + "/1/requested_reviewers" and config.get("allowReviewerRequests"):
         if payload != {"reviewers": ["owned-reviewer"], "team_reviewers": ["owned-team"]}:
             raise ValueError("Only the reviewed fixture user and team are authorized")
@@ -388,7 +399,7 @@ def main(argv):
     method, endpoint = argv[4], argv[7]
     with_input = len(argv) == 10 and argv[8:] == ["--input", "-"]
     graphql = method == "POST" and endpoint == "graphql" and with_input and (config.get("allowThreads") or config.get("allowPullCommitLists"))
-    writing = method in ("POST", "PUT") and endpoint != "graphql" and with_input and (config.get("allowWrites") or config.get("allowForks"))
+    writing = (method in ("POST", "PUT") or (method == "PATCH" and config.get("allowPullState"))) and endpoint != "graphql" and with_input and (config.get("allowWrites") or config.get("allowForks"))
     if not (writing or graphql) and (method != "GET" or len(argv) != 8):
         raise ValueError("Unowned write request")
     payload = None

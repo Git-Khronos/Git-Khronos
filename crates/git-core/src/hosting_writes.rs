@@ -119,6 +119,10 @@ pub enum HostedWriteRequest {
         suggestion: bool,
         body: String,
     },
+    PullState {
+        revision: HostedCommitRevision,
+        action: hosting::HostedPullStateAction,
+    },
     Merge {
         number: u32,
         #[serde(rename = "expectedHeadOid")]
@@ -363,6 +367,16 @@ fn validate(path: &Path, request: &HostedWriteRequest) -> Result<(), AppError> {
                 return Err(refused("Select a valid GitHub conversation."));
             }
             validate_commit_oid(expected_head_oid)?;
+        }
+        HostedWriteRequest::PullState { revision, .. } => {
+            if revision.number == 0
+                || !hosting_threads::valid_node_id(&revision.repository_node_id)
+                || !hosting_threads::valid_node_id(&revision.pull_node_id)
+            {
+                return Err(stale());
+            }
+            validate_commit_oid(&revision.base_oid)?;
+            validate_commit_oid(&revision.head_oid)?;
         }
         HostedWriteRequest::Merge {
             number,
@@ -689,6 +703,29 @@ fn prepare_with(
             let base = branch_oid(transport, &repository, base_branch)?;
             (Some(source), head, base, base_branch.clone())
         }
+        HostedWriteRequest::PullState { revision, action } => {
+            if repository != revision.repository {
+                return Err(stale());
+            }
+            let pull = transport.get(&format!("repos/{repository}/pulls/{}", revision.number))?;
+            let base_branch = text(&pull["base"], "ref");
+            if hosting_pr_commits::capture_revision(&repository, revision.number, &pull).as_ref()
+                != Some(revision)
+                || hosting::pull_action(&pull) != Some(*action)
+                || base_branch.is_empty()
+                || base_branch.chars().any(char::is_control)
+            {
+                return Err(refused(
+                    "The pull request, revision or state changed. Reload before preparing a new action.",
+                ));
+            }
+            (
+                None,
+                revision.head_oid.clone(),
+                revision.base_oid.clone(),
+                base_branch,
+            )
+        }
         HostedWriteRequest::ThreadState {
             number,
             expected_head_oid,
@@ -1012,8 +1049,51 @@ fn execute_with(
         });
     }
     let prefix = format!("repos/{}/pulls", plan.repository);
+    if let HostedWriteRequest::PullState { revision, action } = &plan.request {
+        use hosting::HostedPullStateAction::{Close, Reopen};
+        let endpoint = format!("{prefix}/{}", revision.number);
+        let (desired, next_action) = match action {
+            Close => ("closed", Reopen),
+            Reopen => ("open", Close),
+        };
+        let confirms = |pull: &Value| {
+            hosting_pr_commits::capture_revision(&plan.repository, revision.number, pull).as_ref()
+                == Some(revision)
+                && hosting::pull_action(pull) == Some(next_action)
+                && text(&pull["base"], "ref") == plan.base_branch
+        };
+        verify_local_bindings(path, remote, plan)?;
+        let reply = transport.write("PATCH", &endpoint, &json!({"state":desired}));
+        // PATCH has no expected-head condition. Require the exact response
+        // and a fresh observation. A matching GET alone cannot prove who acted.
+        let confirmed = match reply {
+            Ok(pull) => confirms(&pull),
+            Err(error) if error.kind == "hostingWriteUncertain" => false,
+            Err(error) => return Err(error),
+        };
+        let observed = transport.get(&endpoint).map_err(|_| uncertain())?;
+        if !confirmed || !confirms(&observed) {
+            return Err(uncertain());
+        }
+        return Ok(HostedWriteReceipt {
+            repository: plan.repository.clone(),
+            number: revision.number,
+            url: format!(
+                "https://github.com/{}/pull/{}",
+                plan.repository, revision.number
+            ),
+            actor: plan.actor.clone(),
+            commit_oid: plan.head_oid.clone(),
+            notice: Some(format!(
+                "GitHub confirmed the pull request is {desired}. No branch was deleted."
+            )),
+            reviewer_outcome: None,
+        });
+    }
     let (method, endpoint, payload, number) = match &plan.request {
-        HostedWriteRequest::RequestReviewers { .. } => unreachable!("reconciled above"),
+        HostedWriteRequest::RequestReviewers { .. } | HostedWriteRequest::PullState { .. } => {
+            unreachable!("reconciled above")
+        }
         HostedWriteRequest::CreatePull {
             head_branch,
             base_branch,
@@ -1127,7 +1207,9 @@ fn execute_with(
     let mut notice = None;
     let mut anchor = String::new();
     let (actor, actor_id, commit_oid) = match &plan.request {
-        HostedWriteRequest::RequestReviewers { .. } => unreachable!("reconciled above"),
+        HostedWriteRequest::RequestReviewers { .. } | HostedWriteRequest::PullState { .. } => {
+            unreachable!("reconciled above")
+        }
         HostedWriteRequest::CreatePull {
             head_branch,
             base_branch,
@@ -1440,7 +1522,7 @@ mod tests {
                     Ok(json!({"name":"main","commit":{"sha":self.base}}))
                 }
                 "repos/team/upstream/pulls/7" => Ok(
-                    json!({"state":self.state,"merged":false,"draft":self.draft,"mergeable":self.mergeable,"head":{"sha":self.head},"base":{"sha":self.base,"ref":"main","repo":{"full_name":"team/upstream"}}}),
+                    json!({"number":7,"node_id":"PR_owned","state":self.state,"merged":false,"draft":self.draft,"mergeable":self.mergeable,"head":{"sha":self.head},"base":{"sha":self.base,"ref":"main","repo":{"full_name":"team/upstream","node_id":"R_owned"}}}),
                 ),
                 "repos/team/upstream/pulls/comments/31" => Ok(self.comment.clone()),
                 "repos/team/upstream/pulls/7/files?per_page=50&page=2" => {
@@ -1460,9 +1542,75 @@ mod tests {
         ) -> Result<Value, AppError> {
             self.writes
                 .push((method.into(), endpoint.into(), payload.clone()));
+            if method == "PATCH" {
+                assert_eq!(endpoint, "repos/team/upstream/pulls/7");
+                self.state = payload["state"].as_str().unwrap().into();
+                if self.response.is_null() {
+                    return Err(uncertain());
+                }
+                return self.get(endpoint);
+            }
             Ok(self.response.clone())
         }
     }
+    #[test]
+    fn reviewed_pull_state_checks_identity_and_reconciles_without_replaying() {
+        use hosting::HostedPullStateAction::{Close, Reopen};
+        let fixture = Fixture::new();
+        let before = fixture.state();
+        let mut provider = fixture.transport();
+        let endpoint = "repos/team/upstream/pulls/7";
+        let revision = hosting_pr_commits::capture_revision(
+            "team/upstream",
+            7,
+            &provider.get(endpoint).unwrap(),
+        )
+        .unwrap();
+        for (action, state) in [(Close, "closed"), (Reopen, "open")] {
+            let request = HostedWriteRequest::PullState {
+                revision: revision.clone(),
+                action,
+            };
+            let plan = prepare_with(&fixture.0, "origin", request.clone(), &mut provider).unwrap();
+            let writes = provider.writes.len();
+            provider.actor_id += 1;
+            assert!(execute_with(&fixture.0, "origin", &plan, &mut provider).is_err());
+            provider.actor_id -= 1;
+            let original = std::mem::replace(&mut provider.head, "c".repeat(40));
+            assert!(execute_with(&fixture.0, "origin", &plan, &mut provider).is_err());
+            provider.head = original;
+            assert_eq!(provider.writes.len(), writes);
+            let receipt = execute_with(&fixture.0, "origin", &plan, &mut provider).unwrap();
+            assert!(receipt.notice.unwrap().contains(state));
+            assert_eq!(
+                provider.writes[writes],
+                ("PATCH".into(), endpoint.into(), json!({"state":state}))
+            );
+            assert!(prepare_with(&fixture.0, "origin", request, &mut provider).is_err());
+        }
+        let plan = prepare_with(
+            &fixture.0,
+            "origin",
+            HostedWriteRequest::PullState {
+                revision,
+                action: Close,
+            },
+            &mut provider,
+        )
+        .unwrap();
+        provider.response = Value::Null;
+        assert_eq!(
+            execute_with(&fixture.0, "origin", &plan, &mut provider)
+                .unwrap_err()
+                .kind,
+            "hostingWriteUncertain"
+        );
+        assert_eq!(provider.state, "closed");
+        assert_eq!(provider.reads.last().unwrap(), endpoint);
+        assert_eq!(provider.writes.len(), 3);
+        assert_eq!(fixture.state(), before);
+    }
+
     fn create() -> HostedWriteRequest {
         HostedWriteRequest::CreatePull {
             head_remote: "fork".into(),

@@ -7398,6 +7398,17 @@ It does not enable verification by default, change retention rules, or
 qualify a private hosted LFS transfer. See the upstream
 [Git LFS prune behavior](https://github.com/git-lfs/git-lfs/blob/main/docs/man/git-lfs-prune.adoc).
 
+### GitHub pull request close and reopen
+
+Run `tools/native_acceptance.py --suite hosted-pull-state --headless` with
+`--package` and `--expect-package-sha256`. The offline GitHub CLI fixture
+checks that preview sends no write and each explicit confirmation sends
+one state-only PATCH to the inspected PR. Close and reopen require matching
+acknowledgment and read-back. Denial before a change and a lost acknowledgment
+after a change must not produce a success receipt or allow immediate replay.
+Check the recorded provider state and unchanged local checkout in both cases.
+This does not qualify a live account or guarantee atomic head validation.
+
 ### GitHub reviewer requests
 
 Run `tools/native_acceptance.py --suite hosted-reviewers --headless` against

@@ -47,7 +47,7 @@ test.beforeEach(async ({ page }) => {
       { name: 'fork', fetchUrl: 'git@github.com:person/fork.git', pushUrl: 'git@github.com:person/fork.git' },
     ] })));
     const fixture = { calls: [] as any[], plans: {} as Record<string, any>, actor: 'owned-author', head: 'a'.repeat(40),
-      next: 1, applied: 0, uncertain: false, holdPrepare: false, holdSubmit: false, cancelAck: true,
+      pullAction: null as string | null, next: 1, applied: 0, uncertain: false, holdPrepare: false, holdSubmit: false, cancelAck: true,
       finishPrepare: null as (() => void) | null, finishSubmit: null as (() => void) | null,
       holdTemplate: false, finishTemplate: null as (() => void) | null, submittedBody: null as string | null };
     const conversation = { id: 'PRRT_owned', path: 'file.ts', line: 7, resolved: false,
@@ -58,6 +58,7 @@ test.beforeEach(async ({ page }) => {
       if (command === 'load_hosting_page') return { repository: 'team/repo', page: 1, nextPage: null, mayHaveMore: false,
         entries: [{ number: '12', title: 'Owned request', state: 'open', author: 'another-author', url: 'https://github.com/team/repo/pull/12', branch: 'feature', commitOid: fixture.head, body: 'Original change' }] };
       if (command === 'load_hosted_review') return { headOid: fixture.head, headBranch: 'feature', baseBranch: 'main',
+        stateAction: fixture.pullAction, commitRevision: fixture.pullAction ? { repository: 'team/repo', number: 12, repositoryNodeId: 'R_owned', pullNodeId: 'PR_owned', baseOid: 'b'.repeat(40), headOid: fixture.head } : undefined,
         query: args.query,
         sections: { files: true, reviews: true, checks: true, statuses: true }, warnings: [], reviews: [], currentReviews: [], checks: [],
         files: args.query.filesPage === 1 ? [
@@ -632,4 +633,47 @@ test('reviews exact GitHub user and team requests and reconciles a partial outco
   await expect(receipt).toContainText('GitHub did not acknowledge the submission');
   await expect(submit).toHaveCount(0);
   expect(await calls('execute_hosted_write')).toHaveLength(1);
+});
+
+for (const action of ['close', 'reopen'] as const) {
+  test(`pull state ${action} requires explicit reviewed consent and retires stale identity`, async ({ page }) => {
+    await page.evaluate(value => (window as any).__writes.pullAction = value, action);
+    const dialog = await inspect(page);
+    const verb = action === 'close' ? 'Close' : 'Reopen';
+    await dialog.getByRole('button', { name: verb + ' pull request…', exact: true }).click();
+    const form = dialog.getByRole('region', { name: 'Hosted submission' });
+    await expect(form.getByRole('heading', { name: verb + ' pull request #12' })).toBeFocused();
+    await expect(form.locator('textarea')).toHaveCount(0);
+    await form.getByRole('button', { name: 'Prepare submission preview' }).click();
+    await expect(form.locator('[data-write-preview]')).toBeFocused();
+    await expect(form).toContainText('owned-author');
+    await expect(form).toContainText(action === 'close' ? 'Open → Closed' : 'Closed → Open');
+    expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(0);
+    const submit = form.getByRole('button', { name: verb + ' pull request #12', exact: true });
+    if (action === 'close') {
+      await page.evaluate(() => (window as any).__writes.actor = 'other');
+      await submit.click();
+      await expect(form).toContainText('The account or head changed');
+      expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(0);
+    } else {
+      await page.evaluate(() => (window as any).__writes.uncertain = true);
+      await submit.click();
+      await expect(form).toContainText('Its preview cannot be reused');
+      expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(1);
+    }
+    await expect(submit).toHaveCount(0);
+    await expect(form.locator('[data-write-receipt]')).toHaveCount(0);
+  });
+}
+
+test('pull state review retires on a new inspection', async ({ page }) => {
+  await page.evaluate(() => (window as any).__writes.pullAction = 'close');
+  const dialog = await inspect(page);
+  await expect(dialog.getByRole('button', { name: 'Review source branch deletion…' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Close pull request…', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Prepare submission preview' }).click();
+  await expect(dialog.locator('[data-write-preview]')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Inspect #12', exact: true }).click();
+  await expect(dialog.getByRole('region', { name: 'Hosted submission' })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(0);
 });

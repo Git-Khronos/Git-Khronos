@@ -1149,7 +1149,7 @@ A local RPM build is not installed release acceptance.
 
 **Close and reopen a GitHub pull request after explicit review** · Enhancement · P3 · score 17 (impact 3, frequency 2, evidence 3, unblock 1; effort 2/3)
 
-Reviewed merge is implemented; close and reopen are separate lifecycle writes.
+GitHub close and reopen use separate one-shot reviews. See [offline packaged coverage](linux-acceptance.md#github-pull-request-close-and-reopen).
 
 **Acceptance:** Pin the account, PR and reviewed state, require an explicit action, and reconcile denied or uncertain results without assuming success.
 

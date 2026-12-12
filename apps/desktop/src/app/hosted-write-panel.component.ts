@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { ipc, type HostedCommentLine, type HostedMergeMethod, type HostedReviewEvent, type HostedReviewerKind, type HostedReviewerPage, type HostedReviewerSelection, type HostedWriteRequest, type PreparedHostedWrite, type HostedWriteReceipt } from '@git-khronos/contracts';
+import { ipc, type HostedCommentLine, type HostedMergeMethod, type HostedCommitRevision, type HostedPullStateAction, type HostedReviewEvent, type HostedReviewerKind, type HostedReviewerPage, type HostedReviewerSelection, type HostedWriteRequest, type PreparedHostedWrite, type HostedWriteReceipt } from '@git-khronos/contracts';
 import { load_hosted_reviewer_page } from '@git-khronos/contracts/deferred-hosting';
 import { CancellableOperation } from './cancellable-operation';
 import { GitKhronosService } from './git-khronos.service';
@@ -7,6 +7,7 @@ import { HostedPullTemplatePickerComponent } from './hosted-pull-template-picker
 
 export type HostedWriteIntent = { number: number; headOid: string } & (
   { kind: 'createPull' | 'review' | 'merge' }
+  | { kind: 'pullState'; action: HostedPullStateAction; revision: HostedCommitRevision }
   | { kind: 'requestReviewers'; repository: string }
   | { kind: 'reply'; commentId: string; accountId: string }
   | { kind: 'threadState'; threadId: string; viewerId: string; resolve: boolean }
@@ -88,6 +89,10 @@ export type HostedWriteIntent = { number: number; headOid: string } & (
           @if (previewTitle()) { <h4>{{ previewTitle() }}</h4> }
           @if (previewBody()) { <pre>{{ previewBody() }}</pre> }
           @if (intent().kind === 'createPull') { <p>The provider creates a request from the current remote branch. Any source movement reported in its reply is disclosed.</p> }
+          @if (preview.plan.request.kind === 'pullState') {
+            <p>{{ preview.plan.request.action === 'close' ? 'Open → Closed' : 'Closed → Open' }} · #{{ preview.plan.request.revision.number }}</p>
+            <p>GitHub does not lock the head during the state change. This does not merge or delete branches.</p>
+          }
           @if (intent().kind === 'merge') { <p>The provider checks the expected head and its current branch rules. The destination may advance after preparation.</p> }
           @if (!uncertain()) { <div class="actions"><button type="button" [disabled]="busy() || git.busy()" (click)="edit()">Edit request</button><button class="submit" type="button" [disabled]="busy() || git.busy()" (click)="submit()">{{ submissionLabel() }}</button></div> }
         </div>
@@ -123,6 +128,8 @@ export type HostedWriteIntent = { number: number; headOid: string } & (
               }
             } @else if (intent().kind === 'reply') {
               <p>Reply to the selected review comment. Review the current comment and submitting account before sending.</p>
+            } @else if (intent().kind === 'pullState') {
+              <p>Prepare to check the current account and pull request. No branch or commit will change.</p>
             } @else if (intent().kind === 'threadState') {
               <p>Preview the current conversation and submitting account. This changes only the conversation state on GitHub.</p>
             } @else if (lineOptions(); as options) {
@@ -162,7 +169,7 @@ export type HostedWriteIntent = { number: number; headOid: string } & (
             @if (intent().kind === 'merge') { <label for="hosted-merge-method">Merge method<select id="hosted-merge-method" [value]="method()" (change)="method.set($any($event.target).value)"><option value="merge">Merge commit</option><option value="squash">Squash</option><option value="rebase">Rebase</option></select></label>
               @if (method() !== 'rebase') { <label for="hosted-write-title">Optional commit title<input id="hosted-write-title" [value]="title()" (input)="title.set($any($event.target).value)" /></label> }
             }
-            @if (intent().kind !== 'threadState' && intent().kind !== 'requestReviewers' && (intent().kind !== 'merge' || method() !== 'rebase')) {
+            @if (intent().kind !== 'pullState' && intent().kind !== 'threadState' && intent().kind !== 'requestReviewers' && (intent().kind !== 'merge' || method() !== 'rebase')) {
               @if (suggestion()) {
                 <p id="hosted-suggestion-help">Enter replacement code as plain text without surrounding Markdown fences. Indentation is preserved.</p>
               }
@@ -239,11 +246,12 @@ export class HostedWritePanelComponent implements OnDestroy {
   private destroyed = false;
   readonly remotes = computed(() => (this.git.repository()?.remotes ?? []).filter(remote => /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)/.test(remote.fetchUrl)));
   protected readonly context = computed(() => JSON.stringify([
-    this.intent().kind === 'reply' || this.intent().kind === 'fileComment' || this.intent().kind === 'threadState' || this.intent().kind === 'requestReviewers' ? this.git.activeCheckoutScope() : this.git.activeRepositoryReadScope(),
+    this.intent().kind === 'pullState' || this.intent().kind === 'reply' || this.intent().kind === 'fileComment' || this.intent().kind === 'threadState' || this.intent().kind === 'requestReviewers' ? this.git.activeCheckoutScope() : this.git.activeRepositoryReadScope(),
     this.remote(), this.remotes().map(remote => [remote.name, remote.fetchUrl]), this.intent(),
   ]));
   readonly heading = computed(() => {
     const intent = this.intent();
+    if (intent.kind === 'pullState') return `${intent.action === 'close' ? 'Close' : 'Reopen'} pull request #${intent.number}`;
     if (intent.kind === 'requestReviewers') return `Request reviewers for pull request #${intent.number}`;
     if (intent.kind === 'reply') return `Reply to comment #${intent.commentId}`;
     if (intent.kind === 'threadState') return `${intent.resolve ? 'Resolve' : 'Reopen'} a conversation on #${intent.number}`;
@@ -263,6 +271,7 @@ export class HostedWritePanelComponent implements OnDestroy {
   });
   readonly valid = computed(() => {
     const request = this.request();
+    if (request.kind === 'pullState') return request.revision.number > 0;
     if (request.kind === 'requestReviewers') return !!request.expectedAccountId && !!request.selection.length && !this.reviewerRead();
     if (request.kind === 'threadState') return request.number > 0 && !!request.threadId && !!request.viewerId;
     if (Array.from(request.body).length > 65536 || ('title' in request && Array.from(request.title).length > 256)) return false;
@@ -275,6 +284,7 @@ export class HostedWritePanelComponent implements OnDestroy {
   readonly previewBody = computed(() => { const request = this.prepared()?.plan.request; return request && 'body' in request ? request.body : ''; });
   readonly submissionLabel = computed(() => {
     const request = this.prepared()?.plan.request ?? this.request();
+    if (request.kind === 'pullState') return this.heading();
     if (request.kind === 'createPull') return request.draft ? 'Create draft pull request' : 'Create pull request';
     if (request.kind === 'merge') return `${request.method === 'squash' ? 'Squash and merge' : request.method === 'rebase' ? 'Rebase and merge' : 'Merge pull request'} #${request.number}`;
     if (request.kind === 'reply') return `Send reply to comment #${request.commentId}`;
@@ -305,6 +315,7 @@ export class HostedWritePanelComponent implements OnDestroy {
       expectedAccountId: this.reviewerPage()?.accountId ?? '', expectedRepository: intent.repository,
       expectedRepositoryId: this.reviewerPage()?.repositoryId ?? '', selection: this.reviewerSelection(),
     };
+    if (intent.kind === 'pullState') return { kind: 'pullState', revision: intent.revision, action: intent.action };
     if (intent.kind === 'review') return { kind: 'review', number: intent.number, expectedHeadOid: intent.headOid, event: this.event(), body: this.body() };
     if (intent.kind === 'reply') return { kind: 'reply', number: intent.number, expectedHeadOid: intent.headOid,
       expectedAccountId: intent.accountId, commentId: intent.commentId, body: this.body() };

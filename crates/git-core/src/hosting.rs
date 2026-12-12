@@ -180,6 +180,9 @@ pub struct HostedReviewStatus {
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct HostedReview {
+    /// Only stable, explicitly unmerged reviews offer a state transition.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state_action: Option<HostedPullStateAction>,
     pub head_oid: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub commit_revision: Option<HostedCommitRevision>,
@@ -671,6 +674,24 @@ fn review_history(
     Ok((selected, current.into_values().collect()))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum HostedPullStateAction {
+    Close,
+    Reopen,
+}
+
+pub(super) fn pull_action(pull: &Value) -> Option<HostedPullStateAction> {
+    if pull["merged"].as_bool() != Some(false) {
+        return None;
+    }
+    match pull["state"].as_str()? {
+        "open" => Some(HostedPullStateAction::Close),
+        "closed" => Some(HostedPullStateAction::Reopen),
+        _ => None,
+    }
+}
+
 fn load_review_from(
     repository: &str,
     pull_number: u32,
@@ -745,6 +766,7 @@ fn load_review_from(
         .unwrap_or_default();
     let revision = hosting_pr_commits::capture_revision(repository, pull_number, &pull);
     let mut result = HostedReview {
+        state_action: None,
         commit_revision: None,
         head_oid: head_oid.clone(),
         head_branch: text(head, "ref"),
@@ -840,6 +862,9 @@ fn load_review_from(
     let final_revision = hosting_pr_commits::capture_revision(repository, pull_number, &latest);
     if revision.is_some() && revision == final_revision {
         result.commit_revision = revision;
+        if pull_action(&pull) == pull_action(&latest) {
+            result.state_action = pull_action(&pull);
+        }
     }
     Ok(result)
 }
