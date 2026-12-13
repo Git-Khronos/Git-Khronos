@@ -1305,6 +1305,39 @@ These forced layout reads were **not** part of qualification.
 Evidence under `target/local-review/`: `wip-space-GYZ9YR/` for geometry
 and `wslg-stable-qual-SuRiDi/` for archives, receipts, comparison and replay.
 
+#### Which intervals could cover the file deficit alone? (#3)
+
+Replay of both qualifications reproduced all graph and file p95s from
+240 restores. For each candidate restore, divide its signed file delay
+above the cohort limit by the duration of one interval. The 29th
+smallest of those 30 ratios is the uniform fractional saving needed
+in that interval alone, holding everything else fixed. Over 100% means
+even deleting the interval would not suffice. **Sensitivity only**:
+timer ordering and overlapping work could change in a real build.
+
+| Candidate | Commits | Launch → repository active | Active → graph callback | Graph → file callback |
+|---|---:|---:|---:|---:|
+| 71667af7 | 20k | 23.6% | 54.2% | 75.4% |
+| 71667af7 | 100k | 54.4% | 112.5% | 157.2% |
+| 51f2a657 | 20k | 27.1% | 48.9% | 104.9% |
+| 51f2a657 | 100k | 0.4% | 1.2% | 1.5% |
+
+For example, the latest 20k launches 56 and 57 had similar file times
+(1,395 and 1,388 ms) but reached activation at 821 and 680 ms. From
+activation to graph DOM they took 193 and 332 ms. The graph module
+was ready at least 64 ms before activation in all 120 candidates;
+there is no observed missing-module wait at activation to fix by
+preloading it. That does not exclude contention earlier.
+
+As an exploratory check, take the median file time of same-size baseline
+launches within two launch numbers of each candidate. At 100k the median
+of these local values for the five slowest candidate files versus the
+other 25 was 1,615.5 vs 1,422.2 ms on 71667af7 and 1,400.2 vs 1,270.7 ms on
+51f2a657. But on 51f2a657 at 20k it was 1,255.5 vs 1,252 ms. Neighborhoods
+overlap. Do not assign a common cause, subtract host drift or exclude
+launches. Separate pre-activation and graph-construction CPU in future
+diagnostics. Local replay: `target/local-review/wslg-startup-budget-uiDBjp/`.
+
 #### Same-package early status off/on on 71667af7 (#3)
 
 The follow-up used the same extracted Debian archive in both arms
