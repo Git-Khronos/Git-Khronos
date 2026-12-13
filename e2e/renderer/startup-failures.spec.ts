@@ -6,6 +6,11 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('.commit-row').first()).toBeVisible();
 });
 
+test.afterEach(async ({ page }) => {
+  // A visible row does not imply that other deferred chunk reads have finished.
+  await page.unrouteAll({ behavior: 'wait' });
+});
+
 test('reports native startup failures without presenting sample data', { tag: '@daily-driver-smoke' }, async ({ page }) => {
   const result = await page.evaluate(async () => {
     const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
