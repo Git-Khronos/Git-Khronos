@@ -5365,6 +5365,29 @@ That check used compiler-selected paths, not a publisher link. Fresh
 candidate builds must collect their own records before pruning.
 Evidence: `target/local-review/startup-8-In6ZN2/`.
 
+The candidate check now reports byte counts in addition to range counts.
+It rejects overlapping, out-of-order, empty or out-of-section ranges.
+Replaying the same local `c4335985…` archive and checking every address
+and size against the original map reproduced the prior coverage fields.
+The 22,683,078 bytes in `.text` break down as follows:
+
+| Linker input | Bytes |
+|---|---:|
+| Cargo registry | 4,958,739 |
+| Workspace | 16,790,567 |
+| Rust toolchain | 418,745 |
+| Distribution startup | 223 |
+| 115 ranges without established origin | 321,644 |
+| Outside recorded input ranges | 193,160 |
+
+One 267,429-byte range accounts for most of the unattributed input
+bytes. The symbol at the same address and size names a launcher closure
+with Tauri runtime types. That label does not resolve inlined origins.
+The other 193,160 bytes span 24,503 gaps of at most 15 bytes; they
+are not counted as attributed code or presumed padding. Review these
+categories independently on the publisher build. The local comparison
+is not publisher acceptance. Replay: `target/local-review/bytes8-UTXxhn/`.
+
 #### Supplemental notices in an exact hosted Desktop CI archive
 
 The [Jammy producer](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49013591261/job/150758504879)

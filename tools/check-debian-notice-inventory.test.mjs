@@ -240,14 +240,17 @@ test('reads exact archive members and rejects a substituted archive or stale not
         sourceVersion: '11.4-1~22.04.1', sha256: sha256('startup'), lines: [6] },
     ];
     const linked = (id = 'sample@1.0.0+build', hash = outputs.executable.sha256,
-      library = { name: 'libstd-abc.rlib', sha256: sha256('library archive'), lines: [3] }, origins = startup) => {
+      library = { name: 'libstd-abc.rlib', sha256: sha256('library archive'), lines: [3] }, origins = startup,
+      section = { start: 100, size: 32 }, last = {}) => {
       writeFileSync(linkPath, JSON.stringify({
         executableSha256: hash, mapSha256: 'a'.repeat(64), messagesSha256: 'b'.repeat(64),
-        toolchain: [library], startup: origins,
+        toolchain: [library], startup: origins, section,
         ranges: [{ packageId: 'path+file:///private/project#app@1.0.0' },
           { line: 3, packageId: null }, { line: 4, packageId: null },
           { line: 5, object: 'Scrt1.o', packageId: null }, { line: 6, object: 'crtbeginS.o', packageId: null },
-          ...Array(2).fill({ packageId: 'registry+https://github.com/rust-lang/crates.io-index#' + id })],
+          ...Array(2).fill({ packageId: 'registry+https://github.com/rust-lang/crates.io-index#' + id })]
+          .map((range, i) => ({ line: i + 2, start: [101, 102, 104, 107, 111, 116, 124][i],
+            size: i + 1, ...range, ...(i === 6 ? last : {}) })),
       }));
       return checkDebianNoticeInventory(deb, receipt, inventory, pins, linkPath);
     };
@@ -255,6 +258,16 @@ test('reads exact archive members and rejects a substituted archive or stale not
     assert.equal(coverage.link.installedSha256, sha256(bundled));
     assert.deepEqual(coverage.link.positiveRegistryOrigins, ['sample@1.0.0+build']);
     assert.equal(coverage.link.unattributedRanges, 1);
+    // One byte before, two between and one after the recorded inputs.
+    assert.deepEqual(coverage.link.textBytes, { total: 32, registry: 13, workspace: 1,
+      toolchain: 2, startup: 9, unattributed: 3, gaps: 4 });
+    for (const last of [{ line: 7 }, { start: 121 }, { start: 126 }, { size: 0 }, { size: 0.5 }]) {
+      await assert.rejects(linked(undefined, undefined, undefined, startup, undefined, last), /link text range/);
+    }
+    for (const section of [null, { start: -1, size: 32 }, { start: 100, size: bundled.length + 1 },
+      { start: Number.MAX_SAFE_INTEGER, size: 32 }]) {
+      await assert.rejects(linked(undefined, undefined, undefined, startup, section), /link text section/);
+    }
     assert.deepEqual(coverage.link.startupOrigins.map(item => item.source), ['glibc', 'gcc-11']);
     const checkStartup = rows => linked(undefined, undefined, undefined, rows);
     await assert.rejects(checkStartup([]), /Incomplete Debian/);

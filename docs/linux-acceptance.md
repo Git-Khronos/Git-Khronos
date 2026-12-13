@@ -4070,6 +4070,14 @@ versions. Match these against the distribution's source archives and
 notices independently; local package ownership alone does not establish
 source availability. Unattributed text ranges are not evidence of absence.
 
+Review `link.textBytes` alongside the range counts. The registry,
+workspace, toolchain, startup and unattributed input sizes plus `gaps`
+must sum to the reported ELF `.text` size. Investigate both unidentified
+inputs and bytes outside the recorded inputs using the private map.
+Do not assume gaps are padding, or treat a workspace input as proof
+that all inlined code was authored locally. Keep object paths and symbol
+names out of the uploaded coverage report.
+
 For the renderer, `tools/frontend-notice-pins.json` identifies the
 reviewed production package set. A dependency or bundling change that
 adds, removes or changes an emitted package requires a fresh review:

@@ -174,6 +174,36 @@ async function checkArchive(path, record) {
   return digest;
 }
 
+// Count linker inputs, not authorship: ThinLTO can inline across these
+// boundaries. Bytes outside the recorded inputs need separate review.
+function textCoverage({ section, ranges, toolchain, startup }, executableSize) {
+  const { start: base, size: total } = section ?? {};
+  if (!Number.isSafeInteger(base) || base < 0 || !Number.isSafeInteger(total)
+      || total <= 0 || total > executableSize || !Number.isSafeInteger(base + total)) {
+    throw new Error('Invalid link text section');
+  }
+  const bytes = { total, registry: 0, workspace: 0, toolchain: 0, startup: 0, unattributed: 0, gaps: 0 };
+  const libraries = new Set(toolchain.flatMap(record => record.lines));
+  const entries = new Set(startup.flatMap(record => record.lines));
+  let end = base;
+  let previousLine = 0;
+  for (const { line, start, size, packageId } of ranges) {
+    if (!Number.isSafeInteger(line) || line <= previousLine || !Number.isSafeInteger(start)
+        || start < end || !Number.isSafeInteger(size) || size <= 0 || start + size > base + total) {
+      throw new Error('Invalid link text range');
+    }
+    bytes.gaps += start - end;
+    end = start + size;
+    previousLine = line;
+    if (packageId !== null) bytes[packageId.startsWith('path+file:') ? 'workspace' : 'registry'] += size;
+    else if (libraries.has(line)) bytes.toolchain += size;
+    else if (entries.has(line)) bytes.startup += size;
+    else bytes.unattributed += size;
+  }
+  bytes.gaps += base + total - end;
+  return bytes;
+}
+
 // The private report is generated inside the trusted build, not accepted
 // from a downloaded candidate. Emit only hashes, counts and registry names.
 function reconcileLink(report, executable, bundled, rust, toolchainPins) {
@@ -250,6 +280,7 @@ function reconcileLink(report, executable, bundled, rust, toolchainPins) {
   }
   return { installedSha256, executableSha256, mapSha256: report.mapSha256,
     messagesSha256: report.messagesSha256, textRanges: report.ranges.length,
+    textBytes: textCoverage(report, bundled.length),
     toolchainOrigins, startupOrigins, unattributedRanges: remaining.size, positiveRegistryOrigins: [...registry].sort() };
 }
 
