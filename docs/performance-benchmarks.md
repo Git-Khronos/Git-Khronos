@@ -1834,6 +1834,91 @@ Local package, source patch, checksums, receipts, strict rejections and
 block analysis: `target/local-review/wslg-mount-kIjSli/` and
 `target/local-review/wslg-mount-repeat-i2hg9A/`.
 
+#### Delaying the last eight offscreen commits (#3)
+
+An isolated diagnostic from `f4b408e0` plus a retained patch varied
+whether to populate all available slots at scroll top zero. The slot
+capacity and scroll extent were unchanged. On the benchmark viewport
+the smaller arm kept 32 rather than 40 rows, expanding on movement.
+Both arms used extracted Debian archive
+`7dbb942fa6981266f5fb80e7d187b11f001bebfbbb9cb5caa94bf3f522827da0`.
+Separate second-microtask and original-timer runs each used four
+alternating ABBA/BAAB blocks with early status on, eight restores per
+arm per size on isolated WSLg (92:12, live 40:12). All 64 verified
+Trace2 reads. At the file callback the 25 intersecting rows had
+identical IDs and rectangles per size. The list remained 1,303 × 1,042
+with scroll height 1,644. No highlight or dimming was observed at
+either callback.
+
+| Dispatch | Commits | Median graph callback (ms) | Median first file callback (ms) |
+|---|---:|---:|---:|
+| Second microtask | 20k | 1,071 → 1,062 | 1,184 → 1,184 |
+| Second microtask | 100k | 1,103 → 1,088 | 1,214 → 1,189 |
+| Original timer | 20k | 1,136 → 1,114 | 1,334 → 1,273 |
+| Original timer | 100k | 1,132 → 1,302 | 1,272 → 1,494 |
+
+With microtask dispatch, activation to file and sampled WebKit main
+thread CPU within that interval fell in all blocks at both sizes. With
+the original timer, the 100k reduced arm was already later at activation
+in all blocks. Launch 2 took 479 ms from activation to graph DOM, 516 ms
+to the graph callback from there and another 272 ms until dispatch.
+Native-ready to renderer delivery took only 3 ms. Keep that run; this
+is not evidence that the extra time came from the buffer change.
+
+Eight separate 100k trusted wheel bursts on private Xvfb checked real
+page growth, row selection and return navigation. No sampled frame
+exposed a gap, but median first wheel to observed movement went from
+57.5 to 69.5 ms, later in both blocks. The probes read geometry, not
+paint. Reject expanding the buffer on first movement.
+Evidence under `target/local-review/`: `wslg-graph-buffer-NXhaCl/`,
+`wslg-graph-timer-syPnIT/` and `graph-first-wheel-FYBpaY/`.
+
+#### Keeping a smaller graph buffer during scrolling (#3)
+
+A separate diagnostic kept eight extra rows on each side instead of
+requesting a full viewport (minimum twelve). Both arms used the same
+extracted archive, SHA-256
+`493d3eacf69bebd0b3a5308ecd0be936cd522aecec76fd82f2130aed50029bf7`,
+from `f4b408e0` plus a retained patch. A startup mark selected the
+smaller window. On isolated WSLg with the original timer and early
+status enabled, the measured window mounted 35 rather than 40 rows.
+The same 25 commits intersected the viewport at the same positions.
+
+Across four alternating blocks (eight cold restores per arm per size),
+20k median graph/file callbacks changed from 1,020/1,192 to 1,030/1,183 ms;
+100k from 1,052/1,245 to 1,014/1,191 ms. The third block included a
+highlighted launch in each size, in opposite arms. These figures retain
+both launches. At 100k, median activation to file actually increased
+from 467 to 475 ms. Block directions varied. **No reliable startup
+gain** or new qualification result.
+
+Separately, on private Xvfb with 100k commits, two balanced blocks per
+condition (four bursts per arm) measured trusted wheel input. Each
+sampled frame checked for uncovered history by reading row rectangles.
+None was observed. The ordinary bursts used 20 notches spaced 22 ms
+apart; rapid bursts used 64 at 5 ms. The filtered case combined author
+and hidden-ref filters on a smaller display; compare only within rows.
+
+| Condition | Median first wheel to sampled movement (ms) | Median largest frame gap during burst (ms) |
+|---|---:|---:|
+| Plain | 47.5 → 38.5 | 41.5 → 37 |
+| Filtered | 38.5 → 30 | 35 → 27.5 |
+| Rapid, plain | 73.5 → 77 | 111.5 → 70.5 |
+
+Reading fewer rectangles can itself favor the smaller window. A repeat
+of the ordinary plain case without the extra geometry and offset probes
+used four balanced blocks (eight bursts per arm). The standard metric
+is the first frame after page growth, not first movement. It coincided
+with sampled movement in the earlier plain trials. Its median now went
+from 43 to 41 ms; median largest frame gap went from 42.5 to 44 ms,
+improving in only two blocks. These are frame callbacks, not paint.
+Keep the existing buffer: the small paging difference does not establish
+smoother scrolling or justify reducing coverage during large jumps.
+
+Evidence under `target/local-review/`: `wslg-continuous-buffer-zOZv4t/`,
+`graph-steady-wheel-4JUgBo/`, `graph-steady-filtered-IfF0T3/`,
+`graph-steady-fast-tkM4Ns/` and `graph-steady-light-M1F162/`.
+
 #### Overlapping system info with workspace construction (#3)
 
 In the original 71667af7 qualification, launch to activation at 100k was
