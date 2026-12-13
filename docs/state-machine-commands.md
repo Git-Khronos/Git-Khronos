@@ -94,4 +94,4 @@ tests, run `node tools/state-machine-index.mjs --command open_repository`.
 | `F09` | `inspect_file_history`, `inspect_file_history_page`, `inspect_blame_navigation`, `inspect_file_blame`, `inspect_file_blame_page` |
 | `F08` | `search_repository_history`, `locate_history_diff_match`, `inspect_history_commit`, `compare_history_revisions` |
 | `F16` | `inspect_conflict`, `inspect_conflict_reuse_settings`, `review_conflict_reuse_change`, `apply_conflict_reuse_change`, `resolve_conflict` |
-| `F37`, `N03` | `open_terminal`, `write_terminal`, `resize_terminal`, `close_terminal` |
+| `F37`, `N03` | `open_terminal`, `terminal_working_directory`, `write_terminal`, `resize_terminal`, `close_terminal` |

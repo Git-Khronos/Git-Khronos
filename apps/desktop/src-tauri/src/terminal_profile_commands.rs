@@ -1,7 +1,7 @@
 //! Explicit configured PTY launches reuse the existing terminal owner/lifecycle.
-use crate::{AppError, AppState, TerminalInfo, TerminalLaunch, open_terminal_program};
+use crate::{AppError, TerminalInfo, TerminalLaunch, open_terminal_program};
 use git_khronos_git_core::ToolProfile;
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::{AppHandle, WebviewWindow};
 
 fn main_window(window: &WebviewWindow) -> Result<(), AppError> {
     if window.label() == "main" {
@@ -24,26 +24,30 @@ pub fn validate_tool_profile(profile: ToolProfile, window: WebviewWindow) -> Res
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 #[allow(clippy::too_many_arguments)]
-pub fn open_configured_terminal(
+pub async fn open_configured_terminal(
     repo_id: String,
     profile: ToolProfile,
     rows: u16,
     cols: u16,
     request_id: Option<String>,
+    cwd: Option<String>,
     window: WebviewWindow,
     app: AppHandle,
-    state: State<'_, AppState>,
 ) -> Result<TerminalInfo, AppError> {
     main_window(&window)?;
-    open_terminal_program(
-        repo_id,
-        rows,
-        cols,
-        request_id,
-        TerminalLaunch::Configured(profile),
-        app,
-        state,
-    )
+    tauri::async_runtime::spawn_blocking(move || {
+        open_terminal_program(
+            repo_id,
+            rows,
+            cols,
+            request_id,
+            cwd,
+            TerminalLaunch::Configured(profile),
+            app,
+        )
+    })
+    .await
+    .map_err(crate::background_task_error)?
 }
 
 #[cfg(all(test, target_os = "linux"))]

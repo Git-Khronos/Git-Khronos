@@ -16,6 +16,7 @@ def terminal_profile_restart(driver, fixtures, report):
     recorder.write_text("""import json, os, sys
 with open(sys.argv[1], 'a') as output:
     print(json.dumps([sys.argv[2:], os.getcwd(), os.isatty(0), os.isatty(1)]), file=output)
+if os.path.isdir('nested folder'): os.chdir('nested folder')
 print('Owned terminal ready', flush=True)
 for line in sys.stdin:
     if line.strip() == 'exit': break
@@ -74,8 +75,8 @@ for line in sys.stdin:
     assert not launches()
     expected = []
 
-    def verify_next_launch(repo):
-        expected.append([[names[1], str(repo)], str(repo), True, True])
+    def verify_next_launch(repo, directory=None):
+        expected.append([[names[1], str(repo)], str(directory or repo), True, True])
         deadline = time.monotonic() + 8
         while len(launches()) < len(expected) and time.monotonic() < deadline:
             time.sleep(.025)
@@ -104,6 +105,8 @@ for line in sys.stdin:
         "return document.querySelector('gk-terminal-panel .terminal-error span').innerText")
     assert names[1] in report["missingTerminalMessage"] and "ENOENT" in report["missingTerminalMessage"]
     # Restoring only the executable must let the original profile retry in place.
+    nested = repos[0] / "nested folder"
+    nested.mkdir()
     program.symlink_to(sys.executable)
     driver.activate_visible_by_key("gk-terminal-panel .terminal-error button", "Try again")
     driver.wait("""return [...document.querySelectorAll('gk-terminal-panel [role=tab]')].some(
@@ -112,6 +115,8 @@ for line in sys.stdin:
     report["scenarios"].append("missing-default-after-restart-does-not-open-a-fallback-terminal")
     driver.click_visible("gk-terminal-panel .terminal-pin")
     driver.wait("return !!document.querySelector('.terminal-pin.pinned')")
+    driver.wait("return JSON.parse(localStorage.getItem('git-khronos.terminal.pins.v1:' + "
+                + json.dumps(str(repos[0])) + "))?.tabs[0]?.cwd === " + json.dumps(str(nested)))
     driver.click_visible("gk-terminal-panel .new-terminal")
     driver.wait(f"return document.querySelectorAll('{tabs}').length === 2")
     verify_next_launch(repos[0])
@@ -126,7 +131,19 @@ for line in sys.stdin:
     assert launches() == expected
     driver.click_visible(".terminal-saved button", "Start new shell")
     driver.wait("return !!document.querySelector('gk-terminal-panel .xterm-screen')")
+    verify_next_launch(repos[0], nested)
+    report["profileRestarts"].append(driver.restart_application())
+    verify_workspace(repos[0])
+    driver.wait("return !!document.querySelector('.terminal-saved button')")
+    nested.rmdir()
+    driver.click_visible(".terminal-saved button", "Start new shell")
+    driver.wait("return document.querySelector('.terminal-error')?.innerText.includes('saved folder')")
+    assert launches() == expected
+    driver.click_visible(".terminal-error button", "Dismiss")
+    driver.click_visible(".terminal-saved button:last-child", "Start at repository root")
+    driver.wait("return !!document.querySelector('gk-terminal-panel .xterm-screen')")
     verify_next_launch(repos[0])
+    report["scenarios"].append("saved-subdirectory-restore-and-explicit-root-recovery")
     assert driver.script(f"return document.querySelectorAll('{tabs}').length === 1")
     report["terminalProfileLaunches"] = launches()
     driver.click_visible("gk-terminal-panel .terminal-tab-close")

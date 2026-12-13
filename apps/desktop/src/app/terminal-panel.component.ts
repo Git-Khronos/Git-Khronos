@@ -141,8 +141,11 @@ interface TerminalTab extends TerminalInfo, TabMetadata {
                   <span>Profile unavailable. Choose a new terminal profile or close this tab.</span>
                 } @else {
                   @if (savedProfile(tab); as profile) { <span>{{ profile.name }} · {{ profile.executable }}</span> }
-                  <span>Start in {{ repositoryPath() }}</span>
+                  <span>Start in {{ tab.cwd }}</span>
                   <button type="button" [disabled]="opening() || !!failedStartup()" (click)="startSaved(tab)">{{ opening() ? 'Starting…' : 'Start new shell' }}</button>
+                  @if (tab.cwd !== repositoryPath()) {
+                    <button type="button" [disabled]="opening() || !!failedStartup()" (click)="startSaved(tab, true)">Start at repository root</button>
+                  }
                 }
               </div>
             }
@@ -290,17 +293,56 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     const prior = this.tabs();
     this.tabs.set(prior.map(t => t.id === tab.id ? { ...t, pinId: t.pinId ? null : crypto.randomUUID() } : t));
     if (!this.persistPins()) this.tabs.set(prior);
+    else if (!tab.dormant && !tab.pinId) this.scheduleDirectory(tab.id);
+  }
+
+  private readonly directoryChecks = new Map<string, { timer: number; again: boolean }>();
+
+  // Coalesce output from a busy terminal. Only one request may be outstanding
+  // per pinned tab; a late response must not update a different pin.
+  private scheduleDirectory(id: string): void {
+    const pending = this.directoryChecks.get(id);
+    if (pending) { pending.again = true; return; }
+    const check = { timer: 0, again: false };
+    this.directoryChecks.set(id, check);
+    check.timer = window.setTimeout(async () => {
+      check.again = false;
+      const tab = this.tabs().find(item => item.id === id);
+      try {
+        if (!tab?.pinId || tab.dormant || tab.ended) return;
+        const cwd = await ipc.terminal_working_directory({
+          repoId: this.repositoryId(), sessionId: id,
+        }).catch(() => null);
+        if (!cwd || this.destroyed || cwd === tab.cwd) return;
+        const current = this.tabs().find(item => item.id === id);
+        if (!current || current.pinId !== tab.pinId || current.ended) return;
+        this.tabs.update(tabs => tabs.map(item => item === current ? { ...item, cwd } : item));
+        if (!this.repositoryActive()) {
+          // A repository switch must not persist the temporarily hidden panel.
+          const path = this.repositoryPath();
+          const layout = readTerminalPins(path);
+          const pin = layout?.tabs.find(item => item.id === tab.pinId);
+          if (!layout || !pin) return;
+          pin.cwd = cwd;
+          if (writeTerminalPins(path, layout)) this.lastSavedLayout = JSON.stringify(layout);
+          else this.pinError.set(true);
+        }
+      } finally {
+        this.directoryChecks.delete(id);
+        if (!this.destroyed && check.again) this.scheduleDirectory(id);
+      }
+    }, 350);
   }
 
   protected savedProfile(tab: SavedTab): ToolProfile | undefined {
     return this.terminalProfiles().find(profile => profile.id === tab.profileId);
   }
 
-  protected startSaved(tab: SavedTab): void {
+  protected startSaved(tab: SavedTab, atRoot = false): void {
     if (!this.tabs().includes(tab) || !this.visible() || !this.repositoryActive()) return;
     const profile = this.savedProfile(tab);
     if (tab.profileId && !profile) return;
-    void this.openTab(profile ?? null, tab);
+    void this.openTab(profile ?? null, tab, atRoot);
   }
 
   async ngAfterViewInit(): Promise<void> {
@@ -328,7 +370,10 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
       if (pending) pending.push(new Uint8Array(payload.data));
       else {
         const tab = this.tabs().find((candidate) => candidate.id === payload.sessionId);
-        if (tab && !tab.dormant) tab.terminal.write(new Uint8Array(payload.data));
+        if (tab && !tab.dormant) {
+          tab.terminal.write(new Uint8Array(payload.data));
+          if (tab.pinId) this.scheduleDirectory(tab.id);
+        }
         else if (this.pendingRequestId && payload.requestId === this.pendingRequestId) {
           this.pendingOutput.set(payload.sessionId, [new Uint8Array(payload.data)]);
         }
@@ -359,6 +404,8 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
 
   ngOnDestroy(): void {
     this.destroyed = true;
+    for (const check of this.directoryChecks.values()) clearTimeout(check.timer);
+    this.directoryChecks.clear();
     this.finishPendingRender?.();
     this.finishPendingRender = undefined;
     this.finishResize();
@@ -419,7 +466,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     void this.openTab(profile);
   }
 
-  protected async openTab(profile: ToolProfile | null = this.tools.defaultTerminal(), saved?: SavedTab): Promise<void> {
+  protected async openTab(profile: ToolProfile | null = this.tools.defaultTerminal(), saved?: SavedTab, atRoot = false): Promise<void> {
     if (this.destroyed) return;
     if (!this.nativeAvailable()) {
       this.error.set('Terminal sessions are available in the desktop app.');
@@ -441,7 +488,10 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
       await this.ensureListeners();
       if (this.destroyed || (saved && (!this.visible() || !this.repositoryActive()))) return;
       this.pendingRequestId = crypto.randomUUID();
-      const args = { repoId: this.repositoryId(), rows: 24, cols: 80, requestId: this.pendingRequestId };
+      const args = {
+        repoId: this.repositoryId(), rows: 24, cols: 80, requestId: this.pendingRequestId,
+        ...(saved && !atRoot && saved.cwd !== this.repositoryPath() ? { cwd: saved.cwd } : {}),
+      };
       const info = selectedProfile ? await ipc.open_configured_terminal({ ...args, profile: selectedProfile })
         : await ipc.open_terminal(args);
       this.pendingRequestId = null;
@@ -871,6 +921,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     }
     for (const bytes of this.pendingOutput.get(tab.id) ?? []) tab.terminal.write(bytes);
     this.pendingOutput.delete(tab.id);
+    if (tab.pinId) this.scheduleDirectory(tab.id);
     if (current.ended) tab.terminal.write(TERMINAL_EXIT_MESSAGE);
     this.revealTab(tab.id);
     this.fitActive();

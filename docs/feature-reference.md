@@ -1421,8 +1421,11 @@ Only pinned tabs return, grouped by checkout. Hiding the panel keeps its
 pins; unpinning leaves the shell running now but removes it from the next
 restore. Closing a tab removes its pin. A restored tab is not a running
 shell: choose **Start new shell** to start in the checkout with the current
-profile. This restores tab layout, not running jobs, scrollback or later
-directory changes made inside a shell.
+profile. On Linux and WSL a pin also remembers the last folder observed
+inside that checkout when the terminal produced output. Otherwise the
+launch folder is used. If the saved folder is gone, dismiss the error and
+choose **Start at repository root**. This restores tab layout, not running
+jobs or scrollback.
 
 See [the capability inventory](clean-room-capabilities.md) for remaining
 Git, provider, account-context and collaboration workflow scope.

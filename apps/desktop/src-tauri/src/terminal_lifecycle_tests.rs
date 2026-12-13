@@ -83,6 +83,8 @@ fn failed_terminal_close_retains_ownership_until_an_explicit_retry_reaps_the_chi
         state.terminals.lock().unwrap().insert(
             "retry".into(),
             TerminalSession {
+                #[cfg(target_os = "linux")]
+                directory: None,
                 master: pair.master,
                 writer: Arc::new(tauri::async_runtime::Mutex::new(Box::new(io::sink()))),
                 cancelled: cancelled.clone(),
@@ -182,6 +184,8 @@ fn concurrent_terminal_cleanup_does_not_hold_the_registry_or_announce_exit_twice
     state.terminals.lock().unwrap().insert(
         "race".into(),
         TerminalSession {
+            #[cfg(target_os = "linux")]
+            directory: None,
             master: pair.master,
             writer: Arc::new(tauri::async_runtime::Mutex::new(Box::new(io::sink()))),
             cancelled: cancelled.clone(),

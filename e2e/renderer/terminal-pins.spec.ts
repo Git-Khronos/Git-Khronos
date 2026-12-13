@@ -39,8 +39,13 @@ async function savedCheckout(page: Page) {
         }
         if (['open_repository', 'refresh_repository', 'refresh_repository_metadata'].includes(command)) return repository;
         if (command === 'refresh_repository_status') return repository.status;
+        if (command === 'terminal_working_directory') {
+          if (scope.holdDirectory) return new Promise(resolve => { scope.releaseDirectory = resolve; });
+          return sessionStorage.getItem('observedDirectory');
+        }
         if (command === 'open_terminal' || command === 'open_configured_terminal') {
           calls.push(`${command}:${args.repoId}`);
+          if (args.cwd) throw new Error('Missing directory: ' + args.cwd);
           if (sessionStorage.getItem('failShell')) throw new Error('Shell not available');
           return { id: `shell-${visit}-${++session}`, label: 'bash', cwd: repository.path };
         }
@@ -173,4 +178,41 @@ test('pinned worktrees restore lazily and switching between them starts no shell
   await expect(button('Unpin bash 1')).toBeVisible();
   await expect(button('Unpin Second shell')).toBeHidden();
   expect(await calls()).toEqual([]);
+
+  // Finish a delayed observation after leaving the checkout. Persist only the
+  // directory, not the temporarily hidden panel or another worktree's tab.
+  await page.evaluate(() => { (window as any).holdDirectory = true; });
+  await button('Start new shell').click();
+  await page.waitForFunction(() => !!(window as any).releaseDirectory);
+  await second.click();
+  await expect(button('Unpin Second shell')).toBeVisible();
+  await page.evaluate(() => (window as any).releaseDirectory('/owned/terminal-pins/sub'));
+  await expect.poll(() => page.evaluate(() => {
+    const key = 'git-khronos.terminal.pins.v1:';
+    return ['/owned/terminal-pins', '/owned/second'].map(path => {
+      const layout = JSON.parse(localStorage.getItem(key + path)!);
+      return [layout.visible, layout.tabs[0].cwd];
+    });
+  })).toEqual([[true, '/owned/terminal-pins/sub'], [true, '/owned/second']]);
+});
+
+test('a pinned folder must not fall back silently when it disappears', async ({ page }) => {
+  const { panel, button, calls } = await savedCheckout(page);
+  const folder = '/owned/terminal-pins/nested folder';
+  await page.evaluate(path => sessionStorage.setItem('observedDirectory', path), folder);
+  await button('Pin bash 1').click();
+  await expect(panel.getByRole('tab')).toHaveAttribute('title', /nested folder$/);
+  await page.reload();
+  await expect(panel.getByText('Start in ' + folder)).toBeVisible();
+  expect(await calls()).toEqual([]);
+  await button('Start new shell').click();
+  await expect(panel.getByText('Missing directory: ' + folder)).toBeVisible();
+  expect(await calls()).toEqual(['open_terminal:checkout-2']);
+  await button('Dismiss').click();
+  await page.evaluate(() => sessionStorage.removeItem('observedDirectory'));
+  await button('Start at repository root').click();
+  await expect(panel.locator('.xterm-screen')).toBeVisible();
+  await page.reload();
+  await expect(panel.getByText('Start in /owned/terminal-pins', { exact: true })).toBeVisible();
+  await expect(button('Start at repository root')).toHaveCount(0);
 });

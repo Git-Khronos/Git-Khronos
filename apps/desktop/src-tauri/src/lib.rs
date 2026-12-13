@@ -95,6 +95,7 @@ mod discard_recovery_tests;
 mod ignore_outcome_tests;
 mod reference_commands;
 mod stash_commands;
+mod terminal_directory;
 mod terminal_io;
 #[cfg(test)]
 mod terminal_lifecycle_tests;
@@ -239,6 +240,8 @@ const INITIAL_STATUS_LIMIT: usize = 1_000;
 const STATUS_PAGE_SIZE: usize = 1_000;
 
 struct TerminalSession {
+    #[cfg(target_os = "linux")]
+    directory: Option<Arc<terminal_directory::Tracker>>,
     master: Box<dyn MasterPty + Send>,
     writer: Arc<tauri::async_runtime::Mutex<Box<dyn Write + Send>>>,
     cancelled: Arc<std::sync::atomic::AtomicBool>,
@@ -5444,23 +5447,27 @@ fn stop_terminal_child(child: &mut (dyn Child + Send + Sync)) -> Result<(), AppE
 
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
-fn open_terminal(
+async fn open_terminal(
     repo_id: String,
     rows: u16,
     cols: u16,
     request_id: Option<String>,
+    cwd: Option<String>,
     app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
 ) -> Result<TerminalInfo, AppError> {
-    open_terminal_program(
-        repo_id,
-        rows,
-        cols,
-        request_id,
-        TerminalLaunch::Default,
-        app,
-        state,
-    )
+    tauri::async_runtime::spawn_blocking(move || {
+        open_terminal_program(
+            repo_id,
+            rows,
+            cols,
+            request_id,
+            cwd,
+            TerminalLaunch::Default,
+            app,
+        )
+    })
+    .await
+    .map_err(crate::background_task_error)?
 }
 
 enum TerminalLaunch {
@@ -5517,9 +5524,9 @@ fn open_terminal_program(
     rows: u16,
     cols: u16,
     request_id: Option<String>,
+    cwd: Option<String>,
     program: TerminalLaunch,
     app: tauri::AppHandle,
-    state: tauri::State<'_, AppState>,
 ) -> Result<TerminalInfo, AppError> {
     if request_id.as_ref().is_some_and(|id| id.len() > 64) {
         return Err(AppError {
@@ -5528,6 +5535,7 @@ fn open_terminal_program(
             hint: None,
         });
     }
+    let state = app.state::<AppState>();
     let repository = state
         .repositories
         .lock()
@@ -5540,6 +5548,7 @@ fn open_terminal_program(
             hint: Some("Open the repository again.".into()),
         })?;
     let launch = terminal_launch_spec(program, &repository.path)?;
+    let directory = terminal_directory::resolve(&repository.path, cwd.as_deref())?;
     let label = launch.label;
     let pair = NativePtySystem::default()
         .openpty(PtySize {
@@ -5551,7 +5560,7 @@ fn open_terminal_program(
         .map_err(|error| terminal_error("open a pseudo-terminal", error))?;
     let mut command = CommandBuilder::new(&launch.executable);
     command.args(&launch.arguments);
-    configure_terminal_command(&mut command, &repository.path);
+    configure_terminal_command(&mut command, &directory);
     let terminal_io::Endpoints {
         mut reader,
         writer,
@@ -5579,6 +5588,13 @@ fn open_terminal_program(
     terminals.insert(
         id.clone(),
         TerminalSession {
+            #[cfg(target_os = "linux")]
+            directory: terminal_directory::Tracker::new(
+                child.process_id(),
+                repo_id,
+                repository.path.clone(),
+            )
+            .map(Arc::new),
             master: pair.master,
             writer: Arc::new(tauri::async_runtime::Mutex::new(writer)),
             cancelled,
@@ -5627,7 +5643,7 @@ fn open_terminal_program(
     Ok(TerminalInfo {
         id,
         label,
-        cwd: repository.path.to_string_lossy().into_owned(),
+        cwd: directory.to_string_lossy().into_owned(),
     })
 }
 
@@ -6302,6 +6318,7 @@ macro_rules! desktop_commands {
             undo_discard,
             redo_discard,
             open_terminal,
+            terminal_directory::terminal_working_directory,
             write_terminal,
             resize_terminal,
             close_terminal,
@@ -6594,6 +6611,8 @@ mod tests {
         state.terminals.lock().unwrap().insert(
             "blocked".into(),
             super::TerminalSession {
+                #[cfg(target_os = "linux")]
+                directory: None,
                 master: pair.master,
                 child: Arc::new(Mutex::new(child)),
                 lifecycle: Arc::default(),

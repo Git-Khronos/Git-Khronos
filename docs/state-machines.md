@@ -2987,7 +2987,7 @@ under review to disambiguate. Test-only modules are evidence, not owners.
 | `N13` | `renderer_recovery` | — |
 | `N15` | `repository_watcher` | — |
 | `N14` | `external_terminal` | — |
-| `N03`, `F37` | `terminal_io` | — |
+| `N03`, `F37` | `terminal_io`, `terminal_directory` | — |
 | `F37`, `F43` | `terminal_profile_commands` | `configured_tools` |
 | `F55` | `windows_launcher` | — |
 | `F45`, `N16` | `incoming_repository_links`, `repository_link_commands` | `repository_link_inspection`, `repository_links` |
@@ -3107,6 +3107,17 @@ environment or PTY handle is restored. **Start new shell** requests a fresh
 native session in the current checkout using the current matching profile
 or, for a system-shell pin, the system shell. A missing profile cannot
 silently select a default. The stored path is not a launch authority.
+
+On Linux (including WSL), pinning and subsequent PTY output schedule
+coalesced reads of the registered child’s working directory. Native code
+holds the original process directory handle, matches the repository and
+session, and reports only paths within the checkout. The renderer ignores
+stale pin responses. Unavailable observations (including other platforms)
+leave the last known folder unchanged. No prompt or escape sequence is
+parsed for paths. On explicit restart a saved subfolder must still be a
+canonical directory inside the checkout; refusal leaves the pin intact.
+**Start at repository root** is a separate choice. Profile arguments
+always use the checkout root, independent of the selected working directory.
 See `terminal-pins.spec.ts` in the renderer unit and browser suites.
 
 Initial open, New, profile selection, the keyboard shortcut and Try again

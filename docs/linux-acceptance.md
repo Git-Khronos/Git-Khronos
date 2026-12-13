@@ -7698,7 +7698,10 @@ ENOENT, without a fallback tab. Restoring only the executable and choosing
 Try again must launch in the same checkout. Pin this tab, add an unpinned
 tab and restart. Only the pinned tab may return, without launching or
 taking focus. Verify an explicit new shell opens exactly one owned PTY in
-the same checkout. Close it and restart again to check that the pin is gone.
+the recorder’s changed subdirectory with the original checkout argument.
+Restart, remove the folder and check that no process launches on failure.
+Choose the repository root explicitly. Close it and restart again to check
+that the pin is gone.
 The report retains the process
 transitions and recorder observations. No user's terminal profiles are used.
 
