@@ -1454,6 +1454,55 @@ Activation replay: `target/local-review/wslg-activation-UwCIsv/`.
 Archive, receipt, source patch, raw reports and CPU audit:
 `target/local-review/wslg-info-wCPXqC/`.
 
+#### Native CPU before window map (#3)
+
+An extracted diagnostic archive from 71667af7 plus the retained native
+clock patch (`160aa575e9a3d358c5194b721bfecb804f5616499e84a05a0ed481ebae84c6ea`)
+recorded monotonic time and main-thread scheduler counters. An extended GTK
+module stamped initialization, application-window realization and map.
+The restored PID joined both clocks. All runs used isolated WSLg (239:12,
+live 40:44), 1,000 dirty files, early status enabled, 1920 × 1187 at 1.3×.
+
+In 12 unprofiled restores per size, median map time was 229 / 248 ms
+(20k / 100k). GTK module initialization to entry into the app's setup
+callback took 118 / 128 ms elapsed and 111 / 122 ms main-thread CPU.
+Setup through return from the show request took 15 / 16 ms. Another
+54 / 58 ms elapsed before realization, but only 16 / 17 ms main-thread
+CPU. The previous 996 ms map did not recur.
+
+A separate sampler verified executable, user and private session bus, then
+attached perf only to the native main thread after 30 ms of CPU beyond
+GTK module initialization. The first attempt waited for profiler cleanup
+before returning to WebDriver and missed the graph frame; it was rejected.
+With asynchronous cleanup, 16 restores produced 91 samples between module
+initialization and setup. **68 contained Mesa EGL or Gallium; 31 contained
+GDK GL context calls**, with overlapping categories. These are counts in
+the sampled portion only, not fractions of total startup time.
+
+Two independent unprofiled experiments varied one process environment
+setting at a time. Each used four balanced blocks, eight restores per arm
+per size, and checked the setting inside each GTK process. Medians in ms:
+
+| Diagnostic setting | Commits | Module → setup CPU | Window map | Graph callback | First file callback |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `GDK_GL=disable` | 20k | 121 → 106 | 254 → 233 | 1,094 → 1,048 | 1,277 → 1,255 |
+| Same | 100k | 130 → 100 | 265 → 227 | 1,072 → 1,019 | 1,267 → 1,200 |
+| `WEBKIT_DISABLE_DMABUF_RENDERER=1` | 20k | 111 → 96 | 230 → 216 | 963 → 958 | 1,117 → 1,116 |
+| Same | 100k | 120 → 106 | 242 → 232 | 987 → 969 | 1,159 → 1,144 |
+
+Both settings reduced module-to-setup CPU in every block at both sizes.
+Neither eliminated Mesa log messages. Neither consistently improved
+end-to-end timing: at 100k the GDK arm's graph callback was later in two
+blocks, and the WebKit arm's first-file callback was 149 ms later in one.
+These diagnostics do not establish which graphics path was selected, test
+subsequent interactions, or qualify rollout. Do not set either variable
+in production based on these results. Keep early status off.
+
+Local source patches, receipts, hashes, profiles and replays under
+`target/local-review/`: `wslg-map-M2ZgMG/`, `wslg-map-samples-D0hUmt/`
+(rejected), `wslg-map-async-iRcCGg/`, `wslg-map-gl-RZP0V2/` and
+`wslg-map-dmabuf-sSxQHB/`.
+
 #### Sampling before the first graph frame
 
 The diagnostic on `057abf8a…` verified the restored app's PID,
