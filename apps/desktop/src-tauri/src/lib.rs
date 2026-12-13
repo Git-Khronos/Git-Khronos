@@ -311,6 +311,7 @@ struct SystemInfo {
     windows_interop_available: bool,
     repository_file_creation_available: bool,
     repository_file_move_available: bool,
+    working_file_edit_available: bool,
     stash_hunk_available: bool,
     hosted_suggestion_local_available: bool,
     experimental_early_status: bool,
@@ -354,6 +355,7 @@ fn system_info() -> SystemInfo {
         windows_interop_available: windows_launcher::interop_available(),
         repository_file_creation_available: cfg!(windows),
         repository_file_move_available: git_khronos_git_core::file_move::AVAILABLE,
+        working_file_edit_available: git_khronos_git_core::WORKING_FILE_EDIT_AVAILABLE,
         stash_hunk_available: cfg!(all(target_os = "linux", target_arch = "x86_64")),
         hosted_suggestion_local_available: cfg!(target_os = "linux"),
         experimental_early_status: std::env::var_os("GIT_KHRONOS_EXPERIMENT_EARLY_STATUS")

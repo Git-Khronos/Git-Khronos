@@ -60,7 +60,8 @@ pub use file_tool_snapshots::{FileToolResult, FileToolSnapshotRole, FileToolSnap
 pub use file_tools::{PreparedFileTool, PreparedFileToolCleanup, prepare_file_tool};
 mod working_file_edit;
 pub use working_file_edit::{
-    WorkingFileEdit, WorkingFileSave, WorkingFileWriteStatus, open_working_file_edit,
+    WORKING_FILE_EDIT_AVAILABLE, WorkingFileEdit, WorkingFileSave, WorkingFileWriteStatus,
+    open_working_file_edit,
 };
 pub use working_file_text::{
     DecodedWorkingText, MAX_WORKING_TEXT_BYTES, WorkingTextEncoding, decode_working_text,

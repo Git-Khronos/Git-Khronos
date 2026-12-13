@@ -4,6 +4,8 @@ use super::*;
 #[cfg(target_os = "linux")]
 mod stage;
 
+pub const WORKING_FILE_EDIT_AVAILABLE: bool = cfg!(target_os = "linux");
+
 #[derive(Clone)]
 pub struct WorkingFileEdit {
     root: PathBuf,
@@ -181,6 +183,13 @@ pub fn open_working_file_edit(
 ) -> Result<WorkingFileEdit, AppError> {
     validate(file)?;
     check_cancel(cancellation)?;
+    if !WORKING_FILE_EDIT_AVAILABLE {
+        return Err(AppError::new(
+            "workingFileEditUnsupported",
+            "The built-in working-file editor is unavailable on this platform.",
+            Some("Use the read-only preview instead."),
+        ));
+    }
     let root = git_cancellation::with(Some(cancellation), || file_content::worktree_root(root))?;
     let context = repository_context(&root, cancellation)?;
     let (bytes, identity) = platform::read(&root, file, cancellation)?;

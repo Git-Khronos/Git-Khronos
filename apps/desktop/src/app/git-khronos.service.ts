@@ -576,6 +576,7 @@ export class GitKhronosService implements OnDestroy {
         windowsInteropAvailable: false,
         repositoryFileCreationAvailable: false,
         repositoryFileMoveAvailable: false,
+        workingFileEditAvailable: false,
         stashHunkAvailable: false,
         hostedSuggestionLocalAvailable: false,
         experimentalEarlyStatus: false,

@@ -161,7 +161,7 @@ export async function prepareEditor(page: Page, mode = 'ready', openPreview = tr
       if (command === 'refresh_repository') return Promise.resolve(repo);
       return Promise.resolve(null);
     } };
-    git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer editor fixture' }));
+    git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer editor fixture', workingFileEditAvailable: true }));
     if (openPreview) { app.actionOverlays.open({ kind: 'file', value: { content: { repoId: repo.id, request: {
       context: { kind: 'commit', oid: repo.headOid }, path: 'notes.md', previousPath: null,
     } } } });

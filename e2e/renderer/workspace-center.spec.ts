@@ -12,7 +12,7 @@ async function installFileBrowser(page: Page, repositoryFileCreationAvailable = 
   await page.evaluate((canCreate) => {
     const fixture = (window as any).__center;
     const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
-    git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer test', repositoryFileCreationAvailable: canCreate }));
+    git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer test', repositoryFileCreationAvailable: canCreate, workingFileEditAvailable: true }));
     fixture.calls = [];
     fixture.files = [
       { path: 'a.txt', tracked: true, ignored: false, symbolicLink: false, deletable: true },
@@ -2322,6 +2322,23 @@ test('retires the consumed preview but preserves undo history after a safe untra
     return (window as any).ng.getComponent(document.querySelector('gk-app')).git.operationHistory()[fixture.first.id];
   });
   expect(history).toMatchObject({ recoveryId: 'earlier-id', undone: false });
+});
+
+test('keeps working text readable without offering an unsupported built-in editor', async ({ page }) => {
+  await installFileBrowser(page);
+  await page.evaluate(() => {
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    git.systemInfo.update((info: any) => ({ ...info, workingFileEditAvailable: false }));
+    (window as any).__center.textResponse = 'readable text 雪\n';
+  });
+  const workspace = await open(page, 'files');
+  await workspace.getByRole('article').filter({ hasText: 'a.txt' }).getByRole('button', { name: 'Open' }).click();
+  const content = page.getByRole('dialog', { name: 'a.txt', exact: true });
+  await expect(content.getByRole('region', { name: 'Read-only working text' })).toContainText('readable text 雪');
+  await expect(content.getByRole('button', { name: 'Edit working copy' })).toHaveCount(0);
+  await expect(content.getByText('Built-in editor unavailable on this platform')).toBeVisible();
+  await content.getByRole('button', { name: 'Close file content' }).click();
+  await expect(workspace).toBeVisible();
 });
 
 test('previews tracked and untracked working text without disabling editor actions', async ({ page }) => {

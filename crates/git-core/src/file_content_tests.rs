@@ -207,6 +207,40 @@ fn over_budget_blob_and_working_file_expose_size_without_partial_payload() {
 }
 
 #[test]
+fn editor_capability_preserves_staged_and_external_changes() {
+    let repo = Repository::new("sha1");
+    let path = repo.0.join("notes.txt");
+    let other = repo.0.join("other.txt");
+    fs::write(&path, b"committed\n").unwrap();
+    fs::write(&other, b"unrelated\0bytes").unwrap();
+    repo.commit();
+    fs::write(&path, b"staged\n").unwrap();
+    repo.git(&["add", "--", "notes.txt"]);
+    let index = fs::read(repo.0.join(".git/index")).unwrap();
+    fs::write(&path, b"working\n").unwrap();
+    let token = CancellationToken::default();
+    let editor = open_working_file_edit(&repo.0, "notes.txt", None, &token);
+    assert_eq!(editor.is_ok(), WORKING_FILE_EDIT_AVAILABLE);
+    assert_eq!(fs::read(&path).unwrap(), b"working\n");
+    fs::write(&path, b"external update\n").unwrap();
+    match editor {
+        Ok(editor) => assert!(editor.save("replacement\n", &token).is_err()),
+        Err(error) => {
+            assert_eq!(error.kind, "workingFileEditUnsupported");
+            assert_eq!(
+                open_working_file_edit(&repo.0, "notes.txt", None, &token)
+                    .unwrap_err()
+                    .kind,
+                "workingFileEditUnsupported"
+            );
+        }
+    }
+    assert_eq!(fs::read(path).unwrap(), b"external update\n");
+    assert_eq!(fs::read(other).unwrap(), b"unrelated\0bytes");
+    assert_eq!(fs::read(repo.0.join(".git/index")).unwrap(), index);
+}
+
+#[test]
 #[cfg(windows)]
 fn windows_working_content_reads_regular_and_ignored_files_with_bounded_bytes() {
     let repo = Repository::new("sha1");
@@ -319,6 +353,18 @@ fn windows_working_content_rejects_unsafe_paths_links_and_live_writers() {
         fs::read(outside.0.join("secret")).unwrap(),
         b"outside bytes"
     );
+    for file in ["file-link", "junction/secret"] {
+        assert_eq!(
+            open_working_file_edit(&repo.0, file, None, &CancellationToken::default())
+                .unwrap_err()
+                .kind,
+            "workingFileEditUnsupported"
+        );
+    }
+    assert_eq!(
+        fs::read(outside.0.join("secret")).unwrap(),
+        b"outside bytes"
+    );
     fs::remove_file(repo.0.join("file-link")).unwrap();
     fs::remove_dir(junction).unwrap();
 
@@ -332,6 +378,17 @@ fn windows_working_content_rejects_unsafe_paths_links_and_live_writers() {
             &CancellationToken::default()
         )
         .is_err()
+    );
+    assert_eq!(
+        open_working_file_edit(
+            &repo.0,
+            "folder/file.txt",
+            None,
+            &CancellationToken::default()
+        )
+        .unwrap_err()
+        .kind,
+        "workingFileEditUnsupported"
     );
     drop(writer);
     let reader = worktree::open_file(&path).unwrap().unwrap();

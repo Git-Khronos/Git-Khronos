@@ -41,7 +41,11 @@ export interface FileContentDialogRequest {
           @else if (revisionFile()) { <p>Historical version · read-only</p> }
           @else if (request().readOnly) { <p>Ignored file · read-only</p> }
           @else {
-            <button type="button" [disabled]="preparingEditor()" (click)="editWorkingCopy()">{{ preparingEditor() ? 'Preparing editor…' : 'Edit working copy' }}</button>
+            @if (git.systemInfo()?.workingFileEditAvailable) {
+              <button type="button" [disabled]="preparingEditor()" (click)="editWorkingCopy()">{{ preparingEditor() ? 'Preparing editor…' : 'Edit working copy' }}</button>
+            } @else {
+              <p>Built-in editor unavailable on this platform</p>
+            }
             <button type="button" [disabled]="git.browserPreview() || git.busy()" (click)="reviewExternalEditor({ repoId: request().selection.repoId, path: request().selection.request.path, line: 1 })">Review external editor for working file</button>
           }
           @if (!revisionFile()) {
@@ -253,7 +257,7 @@ export class FileContentDialogComponent implements OnDestroy {
   }
 
   async editWorkingCopy(): Promise<void> {
-    if (this.destroyed || this.request().readOnly || this.preparingEditor()) return;
+    if (this.destroyed || this.request().readOnly || !this.git.systemInfo()?.workingFileEditAvailable || this.preparingEditor()) return;
     this.closeProtectionError.set('');
     const request = this.request();
     if (this.git.browserPreview() || this.unlistenWindowClose) { this.request().editing.set(true); return; }
@@ -276,7 +280,7 @@ export class FileContentDialogComponent implements OnDestroy {
           });
         }
       });
-      if (this.destroyed || this.request() !== request) { unlisten(); return; }
+      if (this.destroyed || this.request() !== request || !this.git.systemInfo()?.workingFileEditAvailable) { unlisten(); return; }
       this.unlistenWindowClose = unlisten;
       this.request().editing.set(true);
     } catch {
