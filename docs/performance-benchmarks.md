@@ -1364,6 +1364,43 @@ raw archives, Trace2 replay and checksums:
 `target/local-review/wslg-microtask-OEI3aM/` and
 `target/local-review/wslg-graph-dom-PZB6Uy/`.
 
+#### Dispatch after the opening operation releases busy (#3)
+
+The opening operation completes in the continuation after the saved
+checkout returns. A separate diagnostic queued the original timer callback
+one microtask **after** the previous microtask experiment, not in a retry
+loop. This tests an ordering, not a production scheduling contract. The
+same guards, cancellation and timer fallback remained in force. Three
+timer/treatment/treatment/timer blocks used the extracted `b9ba8e84…`
+archive above with early status on, six cold restores per arm per size,
+1,000 dirty files, isolated WSLg `242:12` versus live `40:44`. Trace2
+verified checkout-bracketed status in all 24 restores.
+
+All 12 treatment callbacks entered 1–4 ms after arming and dispatched
+within another millisecond without rearming. Native-ready preceded
+graph DOM observation in **12/12**, renderer continuation in **0/12**.
+Only one continuation beat the graph callback, at 20k. The following
+are separate medians in ms, not additive and not compositor paint.
+
+| Commits | Graph callback, timer → treatment | File callback | Native-ready → continuation | Graph → file |
+|---|---:|---:|---:|---:|
+| 20k | 1,735.5 → 1,744.7 | 2,063.0 → 1,958.7 | 56.4 → 471.1 | 343.0 → 227.5 |
+| 100k | 1,821.2 → 1,729.4 | 2,071.5 → 1,929.4 | 92.9 → 523.3 | 276.5 → 219.0 |
+
+File medians improved in each block at both sizes. At 100k the graph
+median also improved in each block; at 20k it regressed in two. In the
+six 100k treatments the delivery gap was 502–600 ms. For samples inside
+that gap, the WebKit web-process main thread accumulated 452–527 ms of
+CPU across 454–529 ms observation spans, with at most 0.17 ms of
+run-queue wait. Counters do not identify the code or painted element.
+The next target is renderer work between native-ready and continuation,
+using CPU-triggered stacks split at graph DOM and the graph callback.
+Do not treat the modest median changes as a p95 qualification, ship a
+microtask count, or enable early status.
+
+Package, receipt, source identity, timer wrapper, CPU samples, Trace2,
+checksums and replay: `target/local-review/wslg-release-ZVtDJf/`.
+
 #### File row creation versus observer delivery (#3)
 
 The previous diagnostic's first-file DOM timestamp belongs to the
