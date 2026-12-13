@@ -2966,6 +2966,45 @@ shipping a startup optimization. No product code changed.
 Exact archive, source patch, raw logs and replay:
 `target/local-review/wslg-incoming-clock-IhbM3W/`.
 
+#### Moving the graph import across system-info readiness (#3)
+
+In the earlier GTK title-bar diagnostic, the graph module finished 4–8 ms
+after system info in 32 restores. To test whether the import competed
+with startup IPC, move only its start from immediately after calling
+workspace initialization to the system-info-ready mark. Keep controller
+creation, listener registration, both native reads and the checkout
+guards in their original order. This was an isolated experiment, not a
+production change.
+
+One extracted Debian build from `c65d7250` plus the diagnostic patch
+(SHA-256 `50844ded773105d1b37a407f6ccae7cd3318c6f5534f3cb3932bee71e4fef1b2`)
+ran four alternating ABBA/BAAB blocks, eight cold restores per arm at
+each size, with early status on in both. All 32 verified the import order,
+archive and executable hashes, checkout-bracketed status in Trace2 and
+Wayland at 1920 × 1187, 1.3×, 1,000 dirty files. Owned WSLg socket
+103:12 differed from live 40:12. Medians in ms, original → later:
+
+| Commits | Import duration | Listener registration | Listener start through both reads | Graph callback | First file callback |
+|---|---:|---:|---:|---:|---:|
+| 20k | 53.5 → 40 | 41.5 → 33 | 47 → 46 | 1,087 → 992 | 1,241 → 1,148 |
+| 100k | 51.5 → 40 | 45 → 33 | 54.5 → 53.5 | 1,016 → 1,051 | 1,195 → 1,263 |
+
+The combined interval is calculated per restore. At 100k listener
+registration shortened in every block, but the following reads took
+longer in every block. The module still finished at least 33 ms before
+activation. Graph and file callbacks each improved in two blocks and
+regressed in two. The slowest 100k restore (later import, run 13) spent
+468 ms from activation to graph DOM versus a pooled median of 153 ms.
+Within that interval WebKit web-process main-thread CPU was 427 ms
+over 430 ms of sampled time. This does not identify the work. Native
+status delivery took less than 59 ms in all 32 restores; the historical
+seconds-long wait did not recur.
+
+Do not move the import or enable early status. These are frame callbacks,
+not paint or rollout p95s. Local package, source patch, harness
+`25a09200`, receipts, raw CPU traces and replays (`replay.sh`, `extra.py`,
+`CPU.py`): `target/local-review/wslg-graph-import-Pn6yaq/`.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
