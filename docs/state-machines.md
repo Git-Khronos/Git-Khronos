@@ -3102,6 +3102,9 @@ repositories is not closing. Explicit close forgets a pin after native
 close succeeds, or immediately for a dormant ordinary tab. Panel destruction may
 release live sessions, never the saved layout. A shell title can contain
 commands; only the stable fallback label belongs in local storage.
+New background and ordinary tabs skip fallback labels already in the
+panel, including dormant pins. Long profile names truncate before the
+number so the saved label still distinguishes jobs in end prompts.
 
 On restart, consult only the active checkout after its status scan. A
 visible saved panel can load without moving focus; hidden panels load on

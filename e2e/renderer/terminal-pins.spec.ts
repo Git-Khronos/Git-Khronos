@@ -538,6 +538,29 @@ test('restarting reconnects the selected live pin once without stealing focus; d
   expect(await page.evaluate(() => localStorage.getItem('git-khronos.terminal.pins.v1:/owned/terminal-pins'))).toBeNull();
 });
 
+test('a new background tab does not reuse a restored job name in the end prompt', async ({ page }) => {
+  const { panel, sessions, screen, pinId, backend } = await backgroundTab(page);
+  await page.reload();
+  await expect(screen).toBeVisible();
+  const tabs = panel.getByRole('tab');
+  await expect(tabs).toHaveText(['Shell 2']);
+  await sessions.click();
+  await panel.locator('.terminal-new-live').click();
+  await expect(panel.locator('.terminal-tab.live')).toHaveCount(2);
+  await expect(tabs).toHaveText(['Shell 2', 'Shell 3']);
+  await sessions.click();
+  await panel.locator('.terminal-end-live').click();
+  await expect(panel.locator('.terminal-sessions strong')).toHaveText('End Shell 3?');
+  await panel.locator('.terminal-confirm-end').click();
+  await expect(tabs).toHaveText(['Shell 2']);
+  expect(await page.evaluate(key => sessionStorage.getItem(key), backend)).toBe('keep');
+  await page.reload();
+  await expect(screen).toBeVisible();
+  await expect(tabs).toHaveText(['Shell 2']);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem(
+    'git-khronos.terminal.pins.v1:/owned/terminal-pins')!).tabs[0].id)).toBe(pinId);
+});
+
 test('a refused repin prevents destructive detach and can retry on the same client', async ({ page }) => {
   const { panel, sessions, pin, screen, backend, launches } = await backgroundTab(page);
   const lifetime = () => page.evaluate(key => sessionStorage.getItem(key), backend);

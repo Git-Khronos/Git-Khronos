@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   normalizeTerminalTabTitle,
+  numberedTerminalTabTitle,
   terminalShortcutForEvent,
   terminalTabNavigationIndex,
   terminalTabOverflowState,
@@ -9,6 +10,17 @@ import {
 } from './terminal-tab-navigation';
 
 describe('terminal tab titles', () => {
+  it('keeps the assigned number distinct after normalizing a long saved label', () => {
+    const label = '🚀'.repeat(120);
+    for (const number of [9, 10]) {
+      const title = numberedTerminalTabTitle(label, number);
+      expect(Array.from(title)).toHaveLength(96);
+      expect(title.endsWith(`🚀… ${number}`)).toBe(true);
+      expect(normalizeTerminalTabTitle(title, 'Terminal')).toBe(title);
+    }
+    expect(numberedTerminalTabTitle('  local\n   shell ', 3)).toBe('local shell 3');
+  });
+
   it('normalizes shell titles and preserves a numbered fallback', () => {
     expect(normalizeTerminalTabTitle('  api\n logs  ', 'bash 2')).toBe('api logs');
     expect(normalizeTerminalTabTitle('\u001b\u202Espoof', 'bash 2')).toBe('spoof');

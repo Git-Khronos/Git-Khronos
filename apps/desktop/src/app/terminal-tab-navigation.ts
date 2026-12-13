@@ -64,6 +64,14 @@ export function normalizeTerminalTabTitle(value: string, fallback: string): stri
     : `${characters.slice(0, TERMINAL_TAB_TITLE_LIMIT - 1).join('')}…`;
 }
 
+/** Keep the distinguishing number even when a long profile name is saved. */
+export function numberedTerminalTabTitle(label: string, number: number): string {
+  const suffix = ` ${number}`;
+  const name = Array.from(cleanTerminalTabTitle(label) || 'Terminal');
+  const room = TERMINAL_TAB_TITLE_LIMIT - suffix.length;
+  return (name.length <= room ? name.join('') : name.slice(0, room - 1).join('') + '…') + suffix;
+}
+
 export function terminalTabNavigationIndex(
   count: number,
   currentIndex: number,

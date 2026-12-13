@@ -37,6 +37,7 @@ import {
 } from './terminal-appearance';
 import {
   normalizeTerminalTabTitle,
+  numberedTerminalTabTitle,
   terminalShortcutForEvent,
   terminalTabNavigationIndex,
   terminalTabOverflowState,
@@ -422,12 +423,20 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     this.error.set(message);
   }
 
+  private nextTabTitle(label: string): string {
+    // A restart restores a sparse subset of the original tab numbers.
+    const taken = new Set(this.tabs().map(tab => tab.fallbackTitle));
+    let title: string;
+    do { title = numberedTerminalTabTitle(label, this.nextTabNumber++); } while (taken.has(title));
+    return title;
+  }
+
   protected async newBackground(): Promise<void> {
     if (!this.sessionTab() || this.sessionBusy() || this.opening() || this.historyBusy() || this.failedStartup()) return;
     this.dismissSessions();
     const pinId = crypto.randomUUID();
     const profile = this.tools.defaultTerminal();
-    const title = (profile?.name ?? 'Shell') + ' ' + this.nextTabNumber++;
+    const title = this.nextTabTitle(profile?.name ?? 'Shell');
     const saved: SavedTab = {
       id: 'saved-' + pinId, pinId, liveId: pinId, title, fallbackTitle: title, dormant: true,
       cwd: this.repositoryPath(), profileId: profile?.id ?? null, ended: false,
@@ -1022,10 +1031,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
         });
       });
       createdInput = input;
-      while (!saved && this.tabs().some(tab => tab.fallbackTitle === `${info.label} ${this.nextTabNumber}`)) {
-        this.nextTabNumber += 1;
-      }
-      const fallbackTitle = saved?.fallbackTitle ?? `${info.label} ${this.nextTabNumber++}`;
+      const fallbackTitle = saved?.fallbackTitle ?? this.nextTabTitle(info.label);
       const titleChange = terminal.onTitleChange((title) => this.updateTabTitle(info.id, title));
       createdTitleChange = titleChange;
       const tab: TerminalTab = {
