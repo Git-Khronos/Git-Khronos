@@ -3162,8 +3162,12 @@ checkout, native application data path and pin ID determine the private
 server and socket. Neither renderer state nor a saved program is an
 executable authority on reconnect. A failed client open can leave a
 recoverable job, so keep its identity. Only the selected, visible pin is
-probed. A running, detached session may attach automatically once without
-focus; a busy or unavailable server requires an explicit retry. Missing
+probed. A pending probe follows the same dormant tab, pin and background
+session across history setting changes. Use the current settings when
+attaching; discard replies for closed or replaced tabs. While the history
+view is open, show the result without attaching underneath it. A running,
+detached session may attach automatically once without focus; a busy or
+unavailable server requires an explicit retry. Missing
 offers only a fresh ordinary shell. A profile change does not replace a
 running job. The registry refuses concurrent clients for the same pin.
 

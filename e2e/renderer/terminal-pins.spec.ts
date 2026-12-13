@@ -68,6 +68,10 @@ async function savedCheckout(page: Page) {
           const connected = [...attached.values()].includes(key);
           if (command === 'live_terminal_state') {
             calls.push(`state:${args.repoId}:${args.pinId}`);
+            if (sessionStorage.getItem('holdBackendCheck')) {
+              sessionStorage.removeItem('holdBackendCheck');
+              await new Promise<void>(resolve => { scope.releaseBackendCheck = resolve; });
+            }
             if (sessionStorage.getItem('backendUnavailable')) return 'unavailable';
             return !exists ? 'missing' : connected ? 'attached' : 'running';
           }
@@ -401,6 +405,29 @@ async function backgroundTab(page: Page) {
   const pinId = await page.evaluate(() => JSON.parse(localStorage.getItem('git-khronos.terminal.pins.v1:/owned/terminal-pins')!).tabs[0].id);
   expect(await launches()).toEqual(['open_terminal:checkout-1', 'create:checkout-1:' + pinId]);
   return { ...checkout, sessions, pin, screen, launches, pinId, backend: 'backend:/owned/terminal-pins:' + pinId };
+}
+
+for (const keepViewing of [true, false]) {
+  test(`history changes during a live session check preserve ${keepViewing ? 'manual' : 'automatic'} reconnect`, async ({ page }) => {
+    const { panel, button, screen, launches, pinId } = await backgroundTab(page);
+    await page.evaluate(() => sessionStorage.setItem('holdBackendCheck', 'yes'));
+    await page.reload();
+    await expect(panel.getByText('Checking background session…')).toBeVisible();
+    await button('Terminal history').click();
+    await button('Keep 100 lines').click();
+    await expect(button('Clear and turn off')).toBeEnabled();
+    if (!keepViewing) await button('Back to terminal').click();
+    await page.evaluate(() => (window as any).releaseBackendCheck());
+    if (keepViewing) {
+      await expect(panel.locator('.terminal-reattach')).toBeAttached();
+      expect(await launches()).toEqual([]);
+      await button('Back to terminal').click();
+      await panel.locator('.terminal-reattach').click();
+    }
+    await expect(screen).toBeVisible();
+    await expect(panel.locator('.terminal-history-button.recording')).toBeVisible();
+    expect(await launches()).toEqual(['attach:checkout-2:' + pinId]);
+  });
 }
 
 test('detaching a live pin retains parsed output before the next periodic save', async ({ page }) => {

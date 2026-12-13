@@ -458,9 +458,13 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     this.markBackend(pinId, 'checking');
     const state = await ipc.live_terminal_state({ repoId: this.repositoryId(), pinId })
       .catch(() => 'unavailable' as const);
-    if (this.destroyed || !this.tabs().includes(tab)) return;
+    if (this.destroyed) return;
+    // History settings replace the tab object without replacing the session.
+    // A close or a new dormant instance must still invalidate this reply.
+    const current = this.tabs().find(item => item.id === tab.id);
+    if (!current?.dormant || current.liveId !== pinId || current.pinId !== tab.pinId) return;
     this.markBackend(pinId, state);
-    if (auto && state === 'running' && !this.sessionTab() && !this.historyTab()) this.reconnect(tab, true);
+    if (auto && state === 'running' && !this.sessionTab() && !this.historyTab()) this.reconnect(current, true);
   }
 
   protected reconnect(tab: SavedTab, auto = false): void {
