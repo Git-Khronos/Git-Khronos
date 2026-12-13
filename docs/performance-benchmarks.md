@@ -1543,6 +1543,35 @@ and separate CPU samples after the graph callback from earlier work.
 Raw evidence and replays under `target/local-review/`:
 `wslg-grid-census-9U0uNc/` and `wslg-row-track-Aethj9/`.
 
+#### Worktree row position during early status delivery (#3)
+
+The 44 px difference above matches the nominal height of the worktree
+row. A separate diagnostic on the same extracted `b9ba8e84…` archive
+read the first commit, list and worktree row rectangles and scroll offset
+at the graph and file callbacks. Both arms used guarded second-microtask
+dispatch with **no styling override**. Two control/profile/profile/control
+blocks produced 16 cold restores on isolated WSLg (105:12 versus live
+40:12). Trace2 verified the anchored reads. Each geometry probe took at
+most 2 ms as measured inside the callback; this does not bound later costs.
+
+All 16 graph callbacks saw the fallback worktree row. All 16 first-file
+callbacks saw the loaded component instead. Both occupied 43.99 CSS px
+above the first commit, whose top stayed at 163.98 px with zero list
+scroll. Neither callback observed highlighted or dimmed commit rows.
+The normal fallback replacement therefore does not require the shift.
+Two observations cannot exclude an intermediate layout change.
+
+The delivery wait ranged from 272 to 532 ms. In all eight profiling
+restores the trigger saw at least 250 ms of web-process main-thread CPU
+over at least 280 ms after native readiness. The first samples arrived
+57–101 ms after the trigger. Only 13 fell inside delivery, five before
+the graph callback and eight after it. Four of the latter contained
+paint or compositing work. None of the 13 showed software filtering.
+This did **not** reproduce or explain the 2,283 ms stall. Do not remove
+the fallback or change graph geometry on this evidence. Keep early
+status off. Raw profiles, clocks, position observations and replay:
+`target/local-review/wslg-wip-observe-FtwQZ5/`.
+
 #### File row creation versus observer delivery (#3)
 
 The previous diagnostic's first-file DOM timestamp belongs to the
