@@ -6,7 +6,7 @@ import { captureTerminalHistory, mergeLiveDisplay, mergeTerminalHistory } from '
 interface Watch {
   cancel: () => void;
   flush: () => void;
-  savePending: () => Promise<void>;
+  readForDisplay: () => Promise<TerminalHistory | null>;
   detach: () => void;
 }
 
@@ -35,15 +35,18 @@ export class TerminalHistoryJournal {
   }
 
   read(pinId: string): Promise<TerminalHistory | null> {
-    return this.run(() => ipc.read_terminal_history({ repoId: this.repoId(), pinId }));
+    return this.run(() => this.readNative(pinId));
+  }
+
+  private readNative(pinId: string): Promise<TerminalHistory | null> {
+    return ipc.read_terminal_history({ repoId: this.repoId(), pinId });
   }
 
   readForDisplay(pinId: string): Promise<TerminalHistory | null> {
     // Queue behind both the initial read and any in-flight save. Recheck
     // dirty state there: output can arrive while a prior write is pending.
     const watch = this.watches.get(pinId);
-    if (watch) void this.run(watch.savePending);
-    return this.read(pinId);
+    return watch ? this.run(watch.readForDisplay) : this.read(pinId);
   }
 
   enable(pinId: string): Promise<null> {
@@ -127,7 +130,16 @@ export class TerminalHistoryJournal {
     const parsed = terminal.onWriteParsed(schedule);
     this.watches.set(pinId, {
       flush,
-      savePending,
+      readForDisplay: async () => {
+        // Retry an unavailable baseline only on explicit open, inside the
+        // checkout queue. Never replace unread history with an empty baseline.
+        if (!previous && !stopped) {
+          previous = await this.readNative(pinId);
+          if (!previous || stopped) return null;
+        }
+        await savePending();
+        return this.readNative(pinId);
+      },
       detach: () => {
         if (!dirty && !writing && !retryPending) return;
         // The panel disposes xterm synchronously. Freeze the parsed display

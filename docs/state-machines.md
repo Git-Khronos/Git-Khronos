@@ -3159,7 +3159,11 @@ parsed output after any in-flight write, then reads native storage. A failed
 save leaves the previous snapshot readable with a warning. The next
 explicit history open or live detach retries the parsed display even
 when the shell has been silent. Only fresh output schedules another
-periodic attempt. A successful write clears that pin's warning. Dormant pins
+periodic attempt. If the initial snapshot could not be read, explicitly
+opening history retries that read inside the checkout queue before
+saving parsed output. Never substitute an empty snapshot or enable
+storage on retry. Clearing during recovery cancels the pending save.
+A successful write clears that pin's warning. Dormant pins
 only read; opening history never enables retention. Closing a repository
 freezes pending parsed output for its opted-in pins before panel disposal.
 While the app is running, a reopened panel queues history operations behind

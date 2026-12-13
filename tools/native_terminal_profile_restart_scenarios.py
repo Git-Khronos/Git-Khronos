@@ -270,6 +270,27 @@ for line in sys.stdin:
           && [...lines.querySelectorAll('.history-bold')].some(run =>
               run.textContent.includes('owned-color') && getComputedStyle(run).color === 'rgb(17, 123, 222)')""")
     assert launches() == expected
+    # Block the first baseline read of a fresh shell, not a periodic save.
+    driver.activate_visible_by_key(".terminal-history .history-back", "Back to terminal")
+    with hold_history():
+        driver.click_visible(".terminal-saved button", "Start new shell")
+        driver.wait("""return document.querySelector('.terminal-host.active .xterm-rows')
+            ?.textContent.includes('Owned terminal ready')""")
+        verify_next_launch(repos[0], nested, profile=0)
+        driver.click_visible(history_button)
+        driver.wait("""return !!document.querySelector('.terminal-history [role=alert]')
+            && !!document.querySelector('.terminal-history .history-clear:enabled')""")
+    assert saved_output() == snapshot
+    driver.activate_visible_by_key(".terminal-history .history-back", "Back to terminal")
+    driver.click_visible(history_button)
+    driver.wait("""return !!document.querySelector('.terminal-history .history-saved')
+        && !document.querySelector('.terminal-history [role=alert]')""")
+    recovered = saved_output()
+    rows = ["".join(run["text"] for run in line) for line in recovered["lines"]]
+    assert any("history-marker" in row for row in rows)
+    assert rows.count("Owned terminal ready") == 2
+    snapshot = recovered
+    report["scenarios"].append("history-reopen-recovers-initial-read-without-losing-prior-output")
     # Hold the only history directory in this fixture to force a real native
     # clear refusal. Release it before restarting so retry can succeed.
     with hold_history():

@@ -268,6 +268,51 @@ describe('terminal history lifecycle', () => {
     } finally { journal.destroy(); terminal.dispose(); }
   });
 
+  it('recovers the initial baseline on explicit reopen and keeps saving new output', async () => {
+    const journal = new TerminalHistoryJournal(() => 'repo-A');
+    const terminal = new Terminal();
+    let stored: TerminalHistory = prior;
+    vi.mocked(ipc.read_terminal_history).mockRejectedValueOnce(new Error('Busy')).mockImplementation(async () => stored);
+    vi.mocked(ipc.write_terminal_history).mockImplementation(async ({ history }) => { stored = history; return null; });
+    try {
+      await new Promise<void>(resolve => terminal.write('first', resolve));
+      journal.observe('one', terminal, 100);
+      journal.flush();
+      await vi.waitFor(() => expect(journal.failed().has('one')).toBe(true));
+      expect(ipc.read_terminal_history).toHaveBeenCalledOnce();
+      expect(ipc.write_terminal_history).not.toHaveBeenCalled();
+      const history = await journal.readForDisplay('one');
+      expect(history?.lines.map(line => line[0].text)).toEqual(['past', 'first']);
+      expect(journal.failed().has('one')).toBe(false);
+      await new Promise<void>(resolve => terminal.write(' second', resolve));
+      journal.flush();
+      await journal.read('one');
+      expect(stored.lines.map(line => line[0].text)).toEqual(['past', 'first second']);
+      expect(ipc.enable_terminal_history).not.toHaveBeenCalled();
+    } finally { journal.destroy(); terminal.dispose(); }
+  });
+
+  it('cancels a baseline retry when retention is cleared during the read', async () => {
+    const journal = new TerminalHistoryJournal(() => 'repo-A');
+    const terminal = new Terminal();
+    let release!: (history: TerminalHistory) => void;
+    const pending = new Promise<TerminalHistory>(resolve => { release = resolve; });
+    vi.mocked(ipc.read_terminal_history).mockRejectedValueOnce(new Error('Busy')).mockReturnValueOnce(pending);
+    try {
+      journal.observe('one', terminal, 100);
+      const refresh = journal.readForDisplay('one');
+      await vi.waitFor(() => expect(ipc.read_terminal_history).toHaveBeenCalledTimes(2));
+      const cleared = journal.clear('one');
+      release(prior);
+      expect(await refresh).toBeNull();
+      await cleared;
+      expect(ipc.clear_terminal_history).toHaveBeenCalledOnce();
+      expect(ipc.enable_terminal_history).not.toHaveBeenCalled();
+      expect(ipc.write_terminal_history).not.toHaveBeenCalled();
+      expect(journal.failed().has('one')).toBe(false);
+    } finally { release(prior); journal.destroy(); terminal.dispose(); }
+  });
+
   it('does not silently enable storage on a missing or unreadable native record', async () => {
     const journal = new TerminalHistoryJournal(() => 'repo-A');
     const terminal = new Terminal();
@@ -278,6 +323,7 @@ describe('terminal history lifecycle', () => {
       journal.flush();
       await journal.read('one');
       expect(journal.failed().has('one')).toBe(true);
+      expect(await journal.readForDisplay('one')).toBeNull();
       expect(ipc.enable_terminal_history).not.toHaveBeenCalled();
       expect(ipc.write_terminal_history).not.toHaveBeenCalled();
     } finally { journal.destroy(); terminal.dispose(); }
