@@ -337,6 +337,37 @@ test('reopening terminal history immediately includes newly parsed output', asyn
   await expect(panel.locator('.history-lines')).toContainText('just parsed');
 });
 
+test('a failed history clear never resumes saving on restart and remains retryable', async ({ page }) => {
+  const { button, panel } = await savedCheckout(page);
+  await button('Pin bash 1').click();
+  await button('Terminal history').click();
+  await button('Keep 100 lines').click();
+  await expect(panel.locator('.history-saved')).toBeVisible();
+  await page.evaluate(() => { (window as any).refuseHistoryClear = true; });
+  await button('Clear and turn off').click();
+  await expect(panel.getByRole('alert')).toBeVisible();
+
+  await page.reload();
+  await button('Start new shell').click();
+  await expect(panel.locator('.xterm-screen')).toBeVisible();
+  await panel.evaluate(async element => {
+    const component = (window as any).ng.getComponent(element);
+    await new Promise<void>(resolve => component.activeTab().terminal.write('after-clear', resolve));
+    component.savePendingHistory();
+    await component.journal.read(component.activeTab().pinId);
+  });
+  const records = () => page.evaluate(() => Object.entries(sessionStorage)
+    .filter(([key]) => key.startsWith('test-history:')).map(([, value]) => value));
+  expect(await records()).toHaveLength(1);
+  expect((await records()).join('')).not.toContain('after-clear');
+  await expect(panel.locator('.terminal-history-button.recording')).toHaveCount(0);
+  await button('Terminal history').click();
+  await expect(panel.getByRole('alert')).toContainText('Saving is off');
+  await button('Retry clear').click();
+  await expect(button('Keep 100 lines')).toBeEnabled();
+  expect(await records()).toHaveLength(0);
+});
+
 test('unpin waits for saved output removal and never closes the running tab', async ({ page }) => {
   const { button, panel, calls } = await savedCheckout(page);
   await button('Pin bash 1').click();

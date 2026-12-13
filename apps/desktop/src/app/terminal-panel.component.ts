@@ -26,7 +26,7 @@ import { Terminal, type IDisposable } from '@xterm/xterm';
 import type { AppTheme } from './app-theme';
 import { CONFIGURED_TOOLS } from './configured-tools.service';
 import { IconComponent } from './icon.component';
-import { readTerminalPins, writeTerminalPins } from './terminal-pins';
+import { readTerminalPins, writeTerminalPins, type TerminalPin } from './terminal-pins';
 import { TerminalHistoryJournal } from './terminal-history-journal';
 import { ResizePointer } from './resize-pointer';
 import { shortcutAria, shortcutChords, shortcutPlatform } from './shortcut-bindings';
@@ -56,7 +56,7 @@ interface TabMetadata {
   fallbackTitle: string;
   profileId: string | null;
   pinId: string | null;
-  historyLimit?: 100 | 500;
+  historyLimit?: TerminalPin['historyLimit'];
   liveId?: string;
 }
 
@@ -188,6 +188,8 @@ interface TerminalTab extends TerminalInfo, TabMetadata {
               <button type="button" class="history-back" (click)="closeHistory()">Back to terminal</button>
               @if (!historyAvailable) {
                 <span>Saving terminal output is not available on Windows.</span>
+              } @else if (tab.pinId && tab.historyLimit === 'clear-pending') {
+                <button type="button" class="history-clear" [disabled]="historyBusy()" (click)="clearHistory(tab.pinId)">Retry clear</button>
               } @else if (tab.pinId && tab.historyLimit) {
                 <span>Up to {{ tab.historyLimit }} lines</span>
                 <button type="button" class="history-clear" [disabled]="historyBusy()" (click)="clearHistory(tab.pinId)">Clear and turn off</button>
@@ -210,7 +212,11 @@ interface TerminalTab extends TerminalInfo, TabMetadata {
             @if (tab.liveId) {
               <p>Background tabs save snapshots of the attached screen, including full-screen programs. Output while detached or between snapshots may be missing.</p>
             }
-            @if (historyError() || (tab.pinId && journal.failed().has(tab.pinId))) {
+            @if (tab.historyLimit === 'clear-pending') {
+              @if (!historyBusy()) {
+                <p role="alert">Saving is off. Previously saved output may still be on disk. Retry clearing it.</p>
+              }
+            } @else if (historyError() || (tab.pinId && journal.failed().has(tab.pinId))) {
               <p role="alert">History could not be saved, read or cleared. Check local storage and permissions. Clearing may need a retry.</p>
             } @else if (tab.pinId && journal.saved().has(tab.pinId)) {
               <p role="status" class="history-saved">Output saved locally. Reopen this view to refresh.</p>
@@ -505,7 +511,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
   protected readonly confirmClear = signal(false);
   protected readonly historyError = signal(false);
   protected readonly historyData = signal<TerminalHistory | null>(null);
-  protected readonly activeHistory = computed(() => this.tabs().find(tab => tab.id === this.activeId())?.historyLimit);
+  protected readonly activeHistory = computed(() => typeof this.activeTab()?.historyLimit === 'number');
   @ViewChild('historyView') private historyView?: ElementRef<HTMLElement>;
   @ViewChild('historyButton') private historyButton?: ElementRef<HTMLButtonElement>;
 
@@ -521,7 +527,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     this.confirmClear.set(false);
     this.historyId.set(tab.id);
     afterNextRender(() => this.historyView?.nativeElement.focus(), { injector: this.injector });
-    if (!tab.historyLimit || !tab.pinId) return;
+    if (typeof tab.historyLimit !== 'number' || !tab.pinId) return;
     this.historyBusy.set(true);
     try {
       const data = await this.journal.readForDisplay(tab.pinId);
@@ -564,6 +570,11 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     this.confirmClear.set(false);
     this.historyData.set(null);
     try {
+      // Revoke retention before awaiting native deletion. If it fails or the
+      // window closes, restoring the pin must not start another writer.
+      this.tabs.update(tabs => tabs.map(item => item.historyLimit && (!pinId || item.pinId === pinId)
+        ? { ...item, historyLimit: 'clear-pending' as const } : item));
+      this.persistPins();
       await this.journal.clear(pinId);
       if (this.destroyed) return false;
       this.tabs.update(tabs => tabs.map(item => item.historyLimit && (!pinId || item.pinId === pinId)
@@ -1363,7 +1374,9 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     for (const bytes of this.pendingOutput.get(tab.id) ?? []) tab.terminal.write(bytes);
     this.pendingOutput.delete(tab.id);
     if (tab.pinId) this.scheduleDirectory(tab.id);
-    if (tab.pinId && tab.historyLimit) this.journal.observe(tab.pinId, tab.terminal, tab.historyLimit, !!tab.liveId);
+    if (tab.pinId && typeof tab.historyLimit === 'number') {
+      this.journal.observe(tab.pinId, tab.terminal, tab.historyLimit, !!tab.liveId);
+    }
     if (current.ended && tab.liveId && tab.pinId) {
       this.disconnected(tab, false);
       return;

@@ -3144,7 +3144,13 @@ The main window uses a registered checkout and pin ID. Unix stores
 bounded records in private application data outside the checkout. Native
 Windows refuses storage. Clearing cancels observers and queues deletion
 behind pending writes. A write cannot recreate an absent record. Failed
-deletion keeps the pin available to retry. Clearing the checkout disables
+deletion keeps the pin available to retry. Before awaiting deletion the
+panel replaces each affected numeric limit with `clear-pending` and
+persists that layout. Only numeric limits start observers. Even after
+restart, pending pins offer deletion retry instead of resuming storage
+or loading old output. If layout storage fails too, report the failure:
+the in-memory stop alone cannot guarantee persistence across restart.
+Clearing the checkout disables
 all its observers, not another checkout's. Explicit close of a live tab
 first requires successful PTY cleanup. See `terminal_history.rs`,
 `terminal-history.spec.ts`, `terminal-history-journal.spec.ts` and the packaged terminal-profile restart suite.

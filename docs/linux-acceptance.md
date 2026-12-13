@@ -7748,8 +7748,11 @@ taking focus. Check that the native history store is initially empty, opt
 into 100 lines on the pinned tab before restart. Reopen history as soon
 as a new recorder response renders and verify it appears in the read-only
 view. After restart check truncation, bold truecolor text and inert markup.
-Clear and disable saving; check absence in native storage again after the
-next restart. Verify an explicit new shell opens exactly one owned PTY in
+Hold the fixture history directory lock during clear. Verify the refusal
+preserves the record, then release the lock and restart. Saving must stay
+off without displaying the old output or starting a shell. Retry deletion
+and check absence in native storage again after the next restart.
+Verify an explicit new shell opens exactly one owned PTY in
 the recorder’s changed subdirectory with the original checkout argument.
 Restart, remove the folder and check that no process launches on failure.
 Choose the repository root explicitly. Close it and restart again to check

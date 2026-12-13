@@ -21,6 +21,15 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('pinned terminal metadata', () => {
+  it('keeps deletion pending separately from numeric output limits across reloads', () => {
+    const tabs: TerminalPins['tabs'] = [
+      { ...pins.tabs[0], historyLimit: 'clear-pending', background: true },
+      { ...pins.tabs[1], historyLimit: 500 },
+    ];
+    expect(writeTerminalPins(checkout, { ...pins, tabs })).toBe(true);
+    expect(readTerminalPins(checkout)?.tabs).toEqual(tabs);
+  });
+
   it('preserves order, selection and panel state per worktree, and removes only the last unpinned record', () => {
     const other = { ...pins, activeId: 'unpinned', visible: false, minimized: true, height: 150 };
     expect(writeTerminalPins(checkout, pins)).toBe(true);

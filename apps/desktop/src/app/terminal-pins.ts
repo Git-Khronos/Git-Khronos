@@ -7,7 +7,8 @@ export interface TerminalPin {
   /** Use a stable label, never a shell-supplied title that can include the current command. */
   title: string;
   cwd: string;
-  historyLimit?: 100 | 500;
+  /** Only a numeric limit permits saving. A failed deletion must remain retryable. */
+  historyLimit?: 100 | 500 | 'clear-pending';
   background?: true;
 }
 
@@ -53,7 +54,7 @@ function metadata(value: unknown): TerminalPins | null {
     const historyLimit = tab.historyLimit;
     pins.push({ id, profileId, title: normalizeTerminalTabTitle(title, 'Terminal'), cwd,
       ...(tab.background === true ? { background: true as const } : {}),
-      ...(historyLimit === 100 || historyLimit === 500 ? { historyLimit } : {}) });
+      ...(historyLimit === 100 || historyLimit === 500 || historyLimit === 'clear-pending' ? { historyLimit } : {}) });
   }
   return { tabs: pins, activeId: activeId && ids.has(activeId) ? activeId : null, visible, minimized, height };
 }

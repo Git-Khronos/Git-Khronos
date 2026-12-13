@@ -1,5 +1,7 @@
 """Named terminal profiles across real application restarts, using owned PTYs."""
 import json
+import os
+from pathlib import Path
 import sys
 import time
 
@@ -191,10 +193,31 @@ for line in sys.stdin:
           && [...lines.querySelectorAll('.history-bold')].some(run =>
               run.textContent.includes('owned-color') && getComputedStyle(run).color === 'rgb(17, 123, 222)')""")
     assert launches() == expected
-    driver.activate_visible_by_key(".terminal-history .history-clear", "Clear and turn off")
+    # Hold the only history directory in this fixture to force a real native
+    # clear refusal. Release it before restarting so retry can succeed.
+    import fcntl
+    history_root = Path(fixtures.env["XDG_DATA_HOME"]) / "org.gitkhronos.desktop/terminal-history-v1"
+    checkout_dir, = history_root.iterdir()
+    handle = os.open(checkout_dir, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        driver.activate_visible_by_key(".terminal-history .history-clear", "Clear and turn off")
+        driver.wait("""return !!document.querySelector('.terminal-history [role=alert]')""")
+    finally:
+        os.close(handle)
+    assert saved_output() == snapshot
+    report["profileRestarts"].append(driver.restart_application())
+    verify_workspace(repos[0])
+    driver.wait("return !!document.querySelector('.terminal-saved button')")
+    driver.click_visible(history_button)
+    driver.wait("""return document.querySelector('.terminal-history [role=alert]')?.textContent.includes('Saving is off')
+        && !document.querySelector('.terminal-history-button.recording, .terminal-history .history-lines')""")
+    assert launches() == expected
+    driver.activate_visible_by_key(".terminal-history .history-clear", "Retry clear")
     driver.wait("""return !!document.querySelector('.terminal-history .history-enable-100:enabled')
         && !document.querySelector('.terminal-history .history-lines')""")
     assert saved_output() is None
+    report["scenarios"].append("failed-clear-keeps-history-off-and-retryable-after-restart")
     driver.activate_visible_by_key(".terminal-history .history-back", "Back to terminal")
     driver.click_visible(".terminal-saved button", "Start new shell")
     driver.wait("return !!document.querySelector('gk-terminal-panel .xterm-screen')")
