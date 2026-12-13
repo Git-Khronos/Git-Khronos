@@ -101,6 +101,17 @@ function frontendIdentities(text, pins) {
   return identities;
 }
 
+// The release scans the whole source directory. A matching identity in
+// an example's lockfile alone is not evidence for the shipped workspace.
+function fromRootLock(properties, cargo) {
+  if (!Array.isArray(properties)) return false;
+  const has = (key, value) => properties.some(row => row.name === key && row.value === value);
+  const path = cargo ? '/Cargo.lock' : '/pnpm-lock.yaml';
+  return has('syft:package:foundBy', cargo ? 'rust-cargo-lock-cataloger' : 'javascript-lock-cataloger')
+    && has('syft:package:type', cargo ? 'rust-crate' : 'npm')
+    && properties.some(row => /^syft:location:\d+:path$/.test(row.name) && row.value === path);
+}
+
 // A one-way coverage check. The source scan may also include dev-only packages
 // and other versions; a conservative Cargo notice is not evidence of linkage.
 export function reconcileNotices(source, version, rust, frontend, pins = releasePins) {
@@ -110,12 +121,14 @@ export function reconcileNotices(source, version, rust, frontend, pins = release
     throw new Error('Expected the matching release source inventory');
   }
   const packages = new Set();
-  for (const { type, purl, name, version } of source.components) {
+  for (const { type, purl, name, version, properties } of source.components) {
     if (type !== 'library' || typeof purl !== 'string' || !/^pkg:(cargo|npm)\//.test(purl)) continue;
     const prefix = purl.slice(0, purl.indexOf('/') + 1);
     if (typeof name !== 'string' || typeof version !== 'string') continue;
     const encoded = name.split('/').map(encodeURIComponent).join('/') + '@' + encodeURIComponent(version);
-    if (purl === prefix + encoded) packages.add(prefix + name + '@' + version);
+    if (purl === prefix + encoded && fromRootLock(properties, prefix === 'pkg:cargo/')) {
+      packages.add(prefix + name + '@' + version);
+    }
   }
   if (rust?.schemaVersion !== 1 || rust.rootPackage !== 'git-khronos-desktop'
       || rust.target !== 'x86_64-unknown-linux-gnu' || !Array.isArray(rust.packages) || !rust.packages.length) {
@@ -209,14 +222,8 @@ function textCoverage({ section, ranges, toolchain, startup }, executableSize) {
 function workspaceInputs(report, source) {
   const local = new Set();
   for (const { type, purl, properties, name, version } of source.components) {
-    if (type !== 'library' || purl != null || !Array.isArray(properties)
-        || typeof name !== 'string' || typeof version !== 'string') continue;
-    const has = (key, value) => properties.some(row => row.name === key && row.value === value);
-    if (has('syft:package:foundBy', 'rust-cargo-lock-cataloger')
-        && has('syft:package:type', 'rust-crate')
-        && properties.some(row => /^syft:location:\d+:path$/.test(row.name) && row.value === '/Cargo.lock')) {
-      local.add(name + '@' + version);
-    }
+    if (type !== 'library' || purl != null || typeof name !== 'string' || typeof version !== 'string') continue;
+    if (fromRootLock(properties, true)) local.add(name + '@' + version);
   }
   const inputs = new Set();
   for (const { packageId } of report.archives) {

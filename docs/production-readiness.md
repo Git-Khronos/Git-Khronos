@@ -5398,6 +5398,17 @@ unchanged. The reduced inventory failed. This checks package identities,
 not the contents of the corresponding source files. Reproduction:
 `target/local-review/local-cargo-8-xEfolS/`.
 
+The same local replay exposed a second gap. Changing only the recorded
+location for `faster-hex@0.10.1` to `/examples/Cargo.lock`, or for
+`@tauri-apps/api@2.12.5` to `/examples/pnpm-lock.yaml`, left the package
+URLs intact. Both altered inventories previously passed. The checker
+now requires root lockfile provenance for each registry and npm identity.
+Both alterations failed, while the intact replay produced byte-identical
+coverage. The inventory still covers 463 registry packages, 24 npm
+identities and two local archives. This tests the scanner's records, not
+the availability of all upstream sources. Evidence and replay:
+`target/local-review/lock-origin-8-PV97jl/`.
+
 #### Supplemental notices in an exact hosted Desktop CI archive
 
 The [Jammy producer](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49013591261/job/150758504879)

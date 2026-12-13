@@ -33,6 +33,14 @@ const pins = {
 };
 const separator = '-'.repeat(80);
 
+function lockProperties(cargo) {
+  return [
+    { name: 'syft:package:foundBy', value: cargo ? 'rust-cargo-lock-cataloger' : 'javascript-lock-cataloger' },
+    { name: 'syft:package:type', value: cargo ? 'rust-crate' : 'npm' },
+    { name: 'syft:location:0:path', value: cargo ? '/Cargo.lock' : '/pnpm-lock.yaml' },
+  ];
+}
+
 function fixture() {
   const source = {
     bomFormat: 'CycloneDX',
@@ -42,7 +50,8 @@ function fixture() {
       ['@tauri-apps/api', '2.0.0', 'pkg:npm/%40tauri-apps/api@2.0.0'],
       ['tslib', '2.8.1', 'pkg:npm/tslib@2.8.1'],
       ['tslib', '2.9.1', 'pkg:npm/tslib@2.9.1'],
-    ].map(([name, version, purl]) => ({ type: 'library', name, version, purl })),
+    ].map(([name, version, purl]) => ({ type: 'library', name, version, purl,
+      properties: lockProperties(purl.startsWith('pkg:cargo/')) })),
   };
   const notices = [{ file: 'LICENSE', text: 'terms', sha256: sha256('terms') }];
   const rust = {
@@ -87,6 +96,22 @@ test('rejects a different release, another ecosystem and inconsistent component 
   source.components[0].purl = 'pkg:cargo/sample@1.0.0%2Bbuild';
   source.components[0].version = '1.0.1';
   assert.throws(() => check(), /cargo\/sample/);
+});
+
+test('requires a matching root lock location and scanner for each shipped dependency', () => {
+  for (const index of [0, 1]) {
+    const { source, check } = fixture();
+    const row = source.components[index];
+    const [scanner, type, path] = row.properties;
+    for (const properties of [undefined, [scanner, type], lockProperties(index !== 0),
+      [scanner, type, { ...path, value: '/example' + path.value }], [scanner, path], [type, path]]) {
+      row.properties = properties;
+      assert.throws(() => check(), /Source inventory does not cover/);
+    }
+    row.properties = [scanner, type, { ...path, value: '/example' + path.value },
+      { ...path, name: 'syft:location:1:path' }];
+    assert.deepEqual(check(), counts);
+  }
 });
 
 test('rejects missing roots, duplicate entries and corrupt registry or toolchain notices', () => {
@@ -201,11 +226,7 @@ test('reads exact archive members and rejects a substituted archive or stale not
     const deb = join(root, 'Git-Khronos_0.2.0_amd64.deb');
     const inventory = join(root, 'source.cdx.json');
     const workspaceId = 'path+file:///private/project#app@1.0.0';
-    const local = { type: 'library', name: 'app', version: '1.0.0', properties: [
-      { name: 'syft:package:foundBy', value: 'rust-cargo-lock-cataloger' },
-      { name: 'syft:package:type', value: 'rust-crate' },
-      { name: 'syft:location:0:path', value: '/Cargo.lock' },
-    ] };
+    const local = { type: 'library', name: 'app', version: '1.0.0', properties: lockProperties(true) };
     source.components.push(local);
     const receipt = join(root, 'build-receipt.json');
     mkdirSync(docs, { recursive: true });

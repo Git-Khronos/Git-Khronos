@@ -4085,6 +4085,12 @@ libraries from `/Cargo.lock` without a registry package URL. When changing
 the scanner or workspace, check these fields as well as registry package
 URLs. A matching name in a nested lockfile does not establish coverage.
 
+The same root check applies to registry crates and emitted npm packages.
+For each exact package URL the scanner must also identify the expected
+package type, lockfile cataloger and at least one root location:
+`/Cargo.lock` for Rust or `/pnpm-lock.yaml` for npm. Check these fields
+on the same component. Locations from other components do not count.
+
 For the renderer, `tools/frontend-notice-pins.json` identifies the
 reviewed production package set. A dependency or bundling change that
 adds, removes or changes an emitted package requires a fresh review:
