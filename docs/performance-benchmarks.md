@@ -2093,6 +2093,43 @@ Rejected pilot and cold results under `target/local-review/`:
 `icons-worktrees-dFIoeZ/`, `icons-cold-click-8pJGVY/` and
 `icons-click-repeat-xqfrDm/`.
 
+#### Production icon rendering and cold qualification on da4bf09e (#3)
+
+The production implementation uses the same fixed shape catalogue,
+cloning only geometry into each independently bound SVG. No diagnostic
+switch. Compared with extracted `b41fcd36` (Debian SHA-256
+`bcdeb485a8e367be1c28438c665c2d5aa44ea7efdcec24d5d6f1c491fba5f3e8`),
+the extracted `da4bf09e` archive (SHA-256
+`17449804a95da1400457bc8d43bbd81fb0d86de552401d0e9d0d7e7c247fcc09`)
+improved Worktrees expansion in all four balanced blocks. The same
+private Xvfb protocol above used 16 cold launches without the startup
+probe. Click to observed expansion changed from 10 to 8 ms; first
+subsequent callback from 20.5 to 18.5 ms; second from 27 to 24.5 ms.
+Collapse to first callback stayed at 5 ms. Median peak wheel gap
+changed from 48.5 to 49 ms. Separate plain and filtered packaged wheel
+checks passed. This is a modest interaction gain, not a scrolling fix.
+
+The rollout comparison uses a **different baseline**, the original
+`782de013…` archive, not `b41fcd36`. The unmodified `71667af7` harness
+ran candidate-first balanced blocks, 30 cold restores per package per
+size, 1,000 dirty files, WebKitGTK 2.52.6, 1920 × 1187 at 1.3× on
+isolated WSLg (92:12, live 40:12). No profiling or overrides. Replay
+matched the comparison, exit 3. Times are renderer callbacks, not paint.
+
+| Commits | Graph p95 baseline → candidate | First file p95 baseline → candidate | First file limit / miss |
+|---|---:|---:|---:|
+| 20k | 1,322 → 1,296 ms (−1.95%, pass) | 1,642 → 1,548 ms (−5.75%, fail) | 1,231.5 / 316.0 ms |
+| 100k | 1,429 → 1,341 ms (−6.17%, pass) | 1,759 → 1,614 ms (−8.25%, fail) | 1,319.1 / 294.5 ms |
+
+Use unrounded values for gates. At the candidate file p95 launches
+(29 at 20k, 21 at 100k), graph callbacks already exceeded the file
+limits. At 100k the status command took 51.2 ms p95 and native-ready
+to renderer delivery took 47.3 ms p95 (separate quantiles). Neither
+the historical seconds-long wait nor a startup gain attributable to
+icons alone is established. **Keep early status off.** Local evidence:
+`target/local-review/icons-validation-UBLKnY/`, `icons-packaged-TxceeS/`
+and `wslg-icons-qual-kB0BvB/` under the same parent.
+
 #### Overlapping system info with workspace construction (#3)
 
 In the original 71667af7 qualification, launch to activation at 100k was
