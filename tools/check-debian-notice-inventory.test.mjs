@@ -283,21 +283,37 @@ test('reads exact archive members and rejects a substituted archive or stale not
     writeFileSync(receipt, JSON.stringify({ version: 1, outputs }));
     const startup = [
       { name: 'Scrt1.o', binary: 'libc6-dev', source: 'glibc', version: '2.35-1', sourceVersion: '2.35-1',
-        sha256: sha256('entry'), lines: [5] },
+        sha256: sha256('entry'), lines: [6] },
       { name: 'crtbeginS.o', binary: 'libgcc-11-dev', source: 'gcc-11', version: '11.4-1~22.04.1',
-        sourceVersion: '11.4-1~22.04.1', sha256: sha256('startup'), lines: [6] },
+        sourceVersion: '11.4-1~22.04.1', sha256: sha256('startup'), lines: [7] },
     ];
+    const workspaceArchive = { packageId: workspaceId, file: '/private/app.rlib', members: ['app-member.rcgu.o'] };
+    const registryArchive = id => ({ file: '/private/sample.rlib', packageId: registry.url + '#' + id, members: ['sample-member.rcgu.o'] });
+    const map = `VMA LMA Size Align Out In Symbol
+64 64 20 1 .text
+65 65 1 1 git_khronos.app-member.rcgu.o.rcgu.o:(.text)
+66 66 2 1 libstd-abc.rlib(std.rcgu.o):(.text)
+68 68 3 1 unknown.o:(.text)
+6b 6b 4 1 Scrt1.o:(.text)
+6f 6f 5 1 crtbeginS.o:(.text)
+74 74 6 1 git_khronos.sample-member.rcgu.o.rcgu.o:(.text)
+7c 7c 7 1 git_khronos.sample-member.rcgu.o.rcgu.o:(.text)`;
+    const messages = [workspaceArchive, registryArchive('sample@1.0.0+build')].map(archive =>
+      JSON.stringify({ reason: 'compiler-artifact', package_id: archive.packageId,
+        filenames: [archive.file], target: { kind: ['lib'] } })).join('\n');
+    writeFileSync(join(root, 'artifacts.jsonl'), messages);
+    writeFileSync(join(root, 'final.map'), map);
     const linked = (id = 'sample@1.0.0+build', hash = outputs.executable.sha256,
-      library = { name: 'libstd-abc.rlib', sha256: sha256('library archive'), lines: [3] }, origins = startup,
-      section = { start: 100, size: 32 }, last = {}, archives = [{ packageId: workspaceId }]) => {
+      library = { name: 'libstd-abc.rlib', sha256: sha256('library archive'), lines: [4] }, origins = startup,
+      section = { start: 100, size: 32 }, last = {}, archives = [workspaceArchive, registryArchive(id)]) => {
       writeFileSync(linkPath, JSON.stringify({
-        executableSha256: hash, mapSha256: 'a'.repeat(64), messagesSha256: 'b'.repeat(64),
+        executableSha256: hash, mapSha256: sha256(map), messagesSha256: sha256(messages),
         toolchain: [library], startup: origins, section, archives,
-        ranges: [{ packageId: workspaceId },
-          { line: 3, packageId: null }, { line: 4, packageId: null },
-          { line: 5, object: 'Scrt1.o', packageId: null }, { line: 6, object: 'crtbeginS.o', packageId: null },
-          ...Array(2).fill({ packageId: 'registry+https://github.com/rust-lang/crates.io-index#' + id })]
-          .map((range, i) => ({ line: i + 2, start: [101, 102, 104, 107, 111, 116, 124][i],
+        ranges: [{ object: 'git_khronos.app-member.rcgu.o.rcgu.o', packageId: workspaceId },
+          { object: 'libstd-abc.rlib(std.rcgu.o)', packageId: null }, { object: 'unknown.o', packageId: null },
+          { object: 'Scrt1.o', packageId: null }, { object: 'crtbeginS.o', packageId: null },
+          ...Array(2).fill({ object: 'git_khronos.sample-member.rcgu.o.rcgu.o', packageId: registry.url + '#' + id })]
+          .map((range, i) => ({ line: i + 3, start: [101, 102, 104, 107, 111, 116, 124][i],
             size: i + 1, ...range, ...(i === 6 ? last : {}) })),
       }));
       return checkDebianNoticeInventory(deb, receipt, inventory, pins, linkPath);
@@ -319,6 +335,20 @@ test('reads exact archive members and rejects a substituted archive or stale not
     writeFileSync(inventory, JSON.stringify(source));
     await assert.rejects(linked(undefined, undefined, undefined, startup, undefined,
       { packageId: 'path+file:///private/other#app@1.0.0' }), /Workspace range lacks/);
+    // A real package ID and a real member are not evidence of each other.
+    for (const change of [{ packageId: workspaceId }, { packageId: null },
+      { object: 'git_khronos.app-member.rcgu.o.rcgu.o' }, { object: 'unknown.o' }]) {
+      await assert.rejects(linked(undefined, undefined, undefined, startup, undefined, change), /Cargo member/);
+    }
+    await assert.rejects(linked(undefined, undefined, undefined, startup, undefined, {},
+      [workspaceArchive]), /Cargo archive list/);
+    await assert.rejects(linked(undefined, undefined, undefined, startup, undefined, {},
+      [workspaceArchive, { ...registryArchive('sample@1.0.0+build'), members: workspaceArchive.members }]), /Ambiguous/);
+    for (const [file, text] of [['final.map', map], ['artifacts.jsonl', messages]]) {
+      writeFileSync(join(root, file), text + '\n');
+      await assert.rejects(linked(), /input digest mismatch/);
+      writeFileSync(join(root, file), text);
+    }
     assert.equal(coverage.link.unattributedRanges, 1);
     // One byte before, two between and one after the recorded inputs.
     assert.deepEqual(coverage.link.textBytes, { total: 32, registry: 13, workspace: 1,
@@ -335,14 +365,14 @@ test('reads exact archive members and rejects a substituted archive or stale not
     await assert.rejects(checkStartup([]), /Incomplete Debian/);
     await assert.rejects(checkStartup([...startup, startup[0]]), /Unexpected Debian/);
     for (const change of [{ binary: 'libgcc-12-dev' }, { sourceVersion: '' }, { sha256: 'bad' },
-      { source: 'unknown' }, { lines: [4] }, { lines: [6, 6] }]) {
+      { source: 'unknown' }, { lines: [5] }, { lines: [7, 7] }]) {
       await assert.rejects(checkStartup([startup[0], { ...startup[1], ...change }]), /Debian startup/);
     }
     const origin = coverage.link.toolchainOrigins[0];
     assert.equal(origin.textRanges, 1);
-    await assert.rejects(linked(undefined, undefined, { ...origin, lines: [5] }), /Conflicting link range/);
-    await assert.rejects(linked(undefined, undefined, { ...origin, lines: [3, 3] }), /Conflicting link range/);
-    await assert.rejects(linked(undefined, undefined, { ...origin, lines: [3], sha256: sha256('changed') }), /Unreviewed/);
+    await assert.rejects(linked(undefined, undefined, { ...origin, lines: [6] }), /Conflicting link range/);
+    await assert.rejects(linked(undefined, undefined, { ...origin, lines: [4, 4] }), /Conflicting link range/);
+    await assert.rejects(linked(undefined, undefined, { ...origin, lines: [4], sha256: sha256('changed') }), /Unreviewed/);
     assert.ok(!JSON.stringify(coverage).includes('/private'));
     await assert.rejects(linked('sample@1.0.0'), /missing from the Debian notice/);
     await assert.rejects(linked(undefined, sha256(bundled)), /Link evidence/);

@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, lstatSync, readFileSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { linkRanges } from './report-thin-link.mjs';
 import { isCliEntry } from './cli-entry.mjs';
 
 const MiB = 1024 * 1024;
@@ -334,6 +335,32 @@ function reconcileLink(report, executable, bundled, rust, toolchainPins, source)
     unattributedRanges: remaining.size, positiveRegistryOrigins: [...registry].sort() };
 }
 
+// The private report, compiler messages and LLD map are siblings from the
+// same build. Reconcile them before emitting a path-free coverage summary.
+// Do not dereference paths recorded by Cargo: the build may have pruned them.
+function verifyLinkInputs(report, directory) {
+  const cargo = boundedFile(join(directory, 'artifacts.jsonl'), 64 * MiB);
+  const map = boundedFile(join(directory, 'final.map'), 256 * MiB);
+  if (sha256(cargo) !== report.messagesSha256 || sha256(map) !== report.mapSha256) {
+    throw new Error('Private link input digest mismatch');
+  }
+  const records = utf8.decode(cargo).trimEnd().split('\n').map(line => JSON.parse(line));
+  const inputs = records.filter(record => record.reason === 'compiler-artifact'
+      && record.target.kind.some(kind => kind === 'lib' || kind === 'rlib'))
+    .flatMap(record => record.filenames.filter(file => file.endsWith('.rlib'))
+      .map(file => [record.package_id, file]));
+  if (inputs.length !== report.archives.length || inputs.some(([id, path], i) =>
+    report.archives[i].packageId !== id || report.archives[i].file !== path)) {
+    throw new Error('Cargo archive list disagrees with compiler messages');
+  }
+  const ranges = linkRanges(utf8.decode(map), report.archives, report.section, 'git_khronos');
+  const fields = ['line', 'start', 'size', 'object', 'startupPath', 'packageId'];
+  if (ranges.length !== report.ranges.length || ranges.some((range, i) =>
+    fields.some(key => range[key] !== report.ranges[i][key]))) {
+    throw new Error('Cargo member or range disagrees with linker map');
+  }
+}
+
 export async function checkDebianNoticeInventory(archive, receiptPath, sourcePath, pins = releasePins, linkPath) {
   const receipt = JSON.parse(utf8.decode(boundedFile(receiptPath, MiB)));
   const sourceBytes = boundedFile(sourcePath, 64 * MiB);
@@ -359,6 +386,7 @@ export async function checkDebianNoticeInventory(archive, receiptPath, sourcePat
     const report = JSON.parse(utf8.decode(boundedFile(linkPath, 64 * MiB)));
     coverage.link = reconcileLink(report, receipt.outputs.executable,
       member('./usr/bin/git-khronos', 128 * MiB), rust, pins.toolchain.linuxX64Archives, source);
+    verifyLinkInputs(report, dirname(linkPath));
   }
   await checkArchive(archive, receipt.outputs.package);
   return { archiveSha256, sourceInventorySha256: sha256(sourceBytes), ...coverage };

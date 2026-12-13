@@ -5338,8 +5338,12 @@ The release notice check now also requires the packaged executable to
 match that report and the receipt after reversing only the unique Tauri
 Debian marker. Each positively identified registry name and version must
 occur in the checked notice catalog and therefore in the same source
-inventory. Retain the path-free coverage JSON separately from release
-assets. Do not upload the raw map, Cargo messages or private report.
+inventory. Keep the original `artifacts.jsonl` and `final.map` beside
+the private `report.json` through verification. The checker verifies both
+digests, matches the Cargo archive list in compiler emission order and
+replays the LLD map with the recorded archive members. Retain the path-free
+coverage JSON separately from release assets. Do not upload the raw map,
+Cargo messages or private report.
 Ordinary local builds, AppImages and cached desktop CI do not request it.
 
 An isolated **local** Tauri run on `278d1a6d` reused the production
@@ -5419,6 +5423,17 @@ unaltered inventory reproduced the prior coverage report byte for byte.
 This confirms agreement between the recorded origins and the expected
 source types, not the content or availability of those sources. Replay:
 `target/local-review/cargo-distribution-C3LbQw/`.
+
+On the same local build, swapping the first range assignments for
+`aho-corasick` and `anyhow`, or removing the archive records for
+`aho-corasick`, previously left the coverage output byte-identical.
+Dropping the attribution on a single range also passed. All three
+altered reports are now rejected. The unmodified replay matched 525
+Cargo archive records (not necessarily distinct packages) and 26,832
+text ranges and reproduced the original coverage. This checks recorded
+inputs for consistency; it cannot establish authorship of inlined code
+or replace the independent source review. Reproduction:
+`target/local-review/cargo-members-eR1VQG/`.
 
 #### Supplemental notices in an exact hosted Desktop CI archive
 
