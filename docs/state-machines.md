@@ -3108,7 +3108,11 @@ number so the saved label still distinguishes jobs in end prompts.
 
 On restart, consult only the active checkout after its status scan. A
 visible saved panel can load without moving focus; hidden panels load on
-request. Restore pinned tabs in order as dormant tabs. The selected pin
+request. A manually opened panel follows repository navigation unless
+the destination has a hidden pinned layout. In that case leave it hidden:
+neither create a panel nor reconnect a background job until requested.
+An already attached hidden client stays attached.
+Restore pinned tabs in order as dormant tabs. The selected pin
 or first remaining pin is active. No output, command, argument vector,
 environment or PTY handle is fed into a restored terminal. **Start new shell** requests a fresh
 native session in the current checkout using the current matching profile

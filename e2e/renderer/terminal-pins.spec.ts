@@ -340,6 +340,43 @@ test('pinned worktrees restore lazily and switching between them starts no shell
   })).toEqual([[true, '/owned/terminal-pins/sub'], [true, '/owned/second']]);
 });
 
+test('a manual panel in another checkout respects a hidden-pin layout on return', async ({ page }) => {
+  const { button, calls, opener } = await savedCheckout(page);
+  await page.evaluate(() => {
+    const workspaces = JSON.parse(localStorage.getItem('git-khronos.workspaces.v1')!);
+    workspaces[0].repositoryPaths.push('/owned/second');
+    localStorage.setItem('git-khronos.workspaces.v1', JSON.stringify(workspaces));
+    localStorage.setItem('git-khronos.terminal.pins.v1:/owned/second', JSON.stringify({
+      tabs: [{ id: 'hidden', title: 'Hidden job', cwd: '/owned/second', profileId: null, background: true }],
+      activeId: 'hidden', visible: false, minimized: false, height: 245,
+    }));
+    sessionStorage.setItem('backend:/owned/second:hidden', 'keep');
+  });
+  await page.reload();
+  await opener.click();
+  await expect(button('Pin bash 1')).toBeVisible();
+  const second = page.locator('.repo-tab-main').filter({ hasText: 'second' });
+  await second.click();
+  await expect(page.locator('.status-repository-path')).toHaveText('/owned/second');
+  await expect(opener).toBeVisible();
+  expect(await calls()).toEqual(['open_terminal:checkout-2']);
+  await opener.click();
+  await expect(button('Unpin Hidden job')).toBeVisible();
+  await expect.poll(calls).toContain('attach:second-2:hidden');
+  await button('Hide terminal panel').click();
+  await page.locator('.repo-tab-main').filter({ hasText: 'terminal-pins' }).click();
+  await opener.click();
+  await expect(button('Pin bash 1')).toBeVisible();
+  await second.click();
+  await expect(page.locator('.status-repository-path')).toHaveText('/owned/second');
+  await expect(opener).toBeVisible();
+  expect((await calls()).filter(call => !call.startsWith('state:')))
+    .toEqual(['open_terminal:checkout-2', 'attach:second-2:hidden']);
+  expect(await page.evaluate(() => JSON.parse(
+    localStorage.getItem('git-khronos.terminal.pins.v1:/owned/second')!,
+  ).visible)).toBe(false);
+});
+
 test('a pinned folder must not fall back silently when it disappears', async ({ page }) => {
   const { panel, button, calls } = await savedCheckout(page);
   const folder = '/owned/terminal-pins/nested folder';

@@ -7897,8 +7897,11 @@ no-op. After restart, check that the terminal did not take focus. Focus
 it explicitly, recall the command with Up and return to an empty prompt
 with Down. Neither key may submit another command. This tests live shell
 memory, not recall in a fresh shell or the saved output viewer.
-End one session, lose
-the other backend and verify a dormant pin, no duplicate program launches
+End one session and hide the other checkout's panel. Restart with the
+first checkout selected and open its terminal manually. Navigating to
+the hidden checkout must leave its job running without a client until
+explicitly opened. Then verify its original PID and next counter value.
+Lose that backend and verify a dormant pin, no duplicate program launches
 and no change to a separate fixture-owned tmux server. An unavailable
 tmux skip is not a live-session pass.
 

@@ -13127,13 +13127,14 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private syncOpenTerminalToActiveRepository(): void {
     const repoId = this.git.activeRepositoryId();
-    if (!this.terminalOpen() || !repoId) return;
-    if (this.automaticTerminal()) {
-      // Restoring a panel must not opt other checkouts into opening new PTYs.
-      if (this.terminalRepositoryId() !== repoId) {
-        this.terminalOpen.set(false);
-        this.terminalRepositoryId.set(null);
-      }
+    if (!this.terminalOpen() || !repoId || this.terminalRepositoryId() === repoId) return;
+    const repo = this.git.repository();
+    // A manually opened panel normally follows navigation, but must not
+    // reveal a hidden pin or reconnect its job in the destination checkout.
+    // Automatic restoration still waits for the destination's status scan.
+    if (this.automaticTerminal() || repo?.id !== repoId || readTerminalPins(repo.path)?.visible === false) {
+      this.terminalOpen.set(false);
+      this.terminalRepositoryId.set(null);
       return;
     }
     this.showTerminalForRepository(repoId);

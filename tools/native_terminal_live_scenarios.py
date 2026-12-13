@@ -343,6 +343,26 @@ def terminal_live_restart(driver, repos, report, launch, verify_workspace, verif
             report["scenarios"].append("two-checkouts-restore-live-and-dormant-profiles-with-history")
             output(alpha, 2)
             probe(alpha, 3)
+            # Hide keeps this client attached until quit. On the next visit
+            # a manual panel in beta must not reveal or reconnect alpha.
+            driver.click_visible(panel + '[aria-label="Hide terminal panel"]')
+            driver.wait(f"return {saved}?.visible === false")
+            state(alpha, "attached")
+            switch(beta)
+            restart(beta)
+            driver.click_visible(launch)
+            verify_next_launch(beta)
+            switch(alpha)
+            driver.wait("return !!document.querySelector(" + json.dumps(launch) + ")")
+            assert driver.script(f"""return {saved}?.visible === false
+                && document.querySelectorAll('gk-terminal-panel').length === 1
+                && !document.querySelector('.terminal-panel:not(.inactive)')""")
+            state(alpha, "running")
+            driver.click_visible(launch)
+            attached(alpha, 1)
+            output(alpha, 3)
+            probe(alpha, 4)
+            report["scenarios"].append("manual-panel-navigation-respects-hidden-background-checkout")
             # Simulate backend loss while retaining the pin. A restart must not
             # substitute a fresh process for the missing one.
             driver.invoke("end_live_terminal", **key(alpha))
