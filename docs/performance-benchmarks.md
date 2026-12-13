@@ -1291,6 +1291,39 @@ Neither size reached the 25% first-file reduction and 20k exceeded the
 Keep the flag off. Package, receipt, raw reports, checksums and replays:
 `target/local-review/wslg-dev-off-on-P2mQdL/`.
 
+#### Can changing dispatch alone cover the gap? (#3)
+
+An offline replay checked both transfer hashes, all 240 cold receipts
+and their reported graph and file p95s from the two comparisons above.
+For each candidate receipt, shift dispatch to either activation or the
+graph DOM observation, keeping that receipt's dispatch-to-file duration
+unchanged. Separately, model waiting for the native status command before
+starting graph work by adding only its duration to the graph callback.
+Take nearest-rank p95 **after** shifting individual receipts. The off/on
+rows use the same percentages against their own off arm for context only.
+
+| Comparison | Commits | File limit | File if dispatched at activation | File if dispatched at graph DOM | Graph limit | Graph plus native status |
+|---|---:|---:|---:|---:|---:|---:|
+| Qualification | 20k | 1,395.6 | 1,157.1 | 1,396.5 | 1,604.5 | 1,386.8 |
+| Qualification | 100k | 1,339.4 | 1,357.8 | 1,663.1 | 1,579.1 | 1,639.0 |
+| Same package | 20k | 1,445.8 | 1,373.8 | 1,668.8 | 1,581.5 | 1,642.4 |
+| Same package | 100k | 1,513.6 | 1,468.9 | 1,715.9 | 1,716.9 | 1,758.2 |
+
+These are sensitivity calculations in ms, **not measured changes**.
+In qualification launches 36 and 37 at 100k, even the activation model
+misses the file limit by 18 and 44 ms respectively. The observed graph
+callbacks alone were later than that file limit in both launches. Moving
+the timer to graph DOM is not enough under this model; blocking graph
+construction on status also spends more than the available graph margin.
+The model cannot predict changes to renderer contention or frame order.
+In particular, activation is not permission to skip the busy guard.
+
+For the next diagnostic, distinguish release of the opening operation
+from graph DOM observation. Check whether a guarded dispatch at release
+can actually deliver the result before graph work, not merely finish
+native Git earlier. Keep the experiment off. Replay, per-launch values
+and checksums: `target/local-review/wslg-critical-KQCQNr/`.
+
 #### When can guarded status actually start? (#3)
 
 Two separate isolated WSLg diagnostics used the same 71667af7 package
