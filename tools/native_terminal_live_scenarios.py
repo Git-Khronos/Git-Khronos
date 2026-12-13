@@ -282,6 +282,17 @@ def terminal_live_restart(driver, repos, report, launch, verify_workspace, verif
             driver.activate_visible_by_key(panel + ".history-enable-100", "Keep 100 lines")
             driver.wait(f"return !!document.querySelector('{panel}.history-clear:enabled')")
             driver.activate_visible_by_key(panel + ".history-back", "Back to terminal")
+            # Sample two edits of one echoed row without scrolling the pane.
+            for fragment, marker in [(b"GK-ROW-A", "GK-ROW-A"), (b"B", "GK-ROW-AB")]:
+                send(fragment)
+                driver.wait(f"""return document.querySelector('{host} .xterm-rows')?.textContent.includes('{marker}')""")
+                driver.click_visible(history)
+                driver.wait(f"""return document.querySelector('{panel}.history-lines')?.textContent.includes('{marker}')""")
+                assert driver.script(f"""return document.querySelector('{panel}.history-lines').textContent
+                    .split('left folder').length - 1""") == 1, "Live redraw duplicated a stable output row"
+                driver.activate_visible_by_key(panel + ".history-back", "Back to terminal")
+            send(b"\r")
+            report["scenarios"].append("live-redraw-keeps-unchanged-output-once")
             driver.click_visible(sessions)
             driver.activate_visible_by_key(panel + ".terminal-detach")
             state(alpha, "running")

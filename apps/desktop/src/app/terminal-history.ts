@@ -128,17 +128,31 @@ export function mergeTerminalHistory(
 
 /** Join successive displays of one tmux pane without repeating a full redraw.
  * This is a sampled view, not a reconstruction of bytes produced while detached. */
-export function mergeLiveDisplay(previous: TerminalHistory, current: TerminalHistory, limit: number): TerminalHistory {
-  if (!current.lines.length && !current.truncated) return previous;
-  const before = previous.lines.map(line => JSON.stringify(line));
+export function mergeLiveDisplay(
+  previous: TerminalHistory,
+  current: TerminalHistory,
+  limit: number,
+  lastDisplay?: TerminalHistory,
+): TerminalHistory {
+  if (current.truncated) return mergeTerminalHistory(previous, current, limit);
+  if (!current.lines.length) return previous;
+  const before = (lastDisplay ?? previous).lines.map(line => JSON.stringify(line));
   const after = current.lines.map(line => JSON.stringify(line));
-  let overlap = Math.min(before.length, after.length);
-  for (; overlap > 0; overlap--) {
+  // A progress update often changes just the final row. Only a known
+  // viewport, not the start of saved history, can establish a stable prefix.
+  const shared = Math.min(before.length, after.length);
+  let prefix = 0;
+  if (lastDisplay && !lastDisplay.truncated) {
+    while (prefix < shared && before[prefix] === after[prefix]) prefix++;
+  }
+  // Scrolling can leave a longer overlap than a stationary redraw.
+  let overlap = shared;
+  for (; overlap > prefix; overlap--) {
     const start = before.length - overlap;
     if (after[0] !== before[start]) continue;
     let i = 1;
     while (i < overlap && before[start + i] === after[i]) i++;
     if (i === overlap) break;
   }
-  return mergeTerminalHistory({ ...previous, lines: previous.lines.slice(0, before.length - overlap) }, current, limit);
+  return mergeTerminalHistory(previous, { ...current, lines: current.lines.slice(overlap) }, limit);
 }

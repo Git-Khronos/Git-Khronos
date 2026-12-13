@@ -100,3 +100,15 @@ it('captures only opted-in tmux displays and coalesces overlapping viewport redr
     expect(mergeLiveDisplay(first, second, 2)).toEqual({ ...second, truncated: true });
   } finally { terminal.dispose(); }
 });
+
+it('matches a scroll against the last live display, not the accumulated sample log', () => {
+  const view = (...rows: string[]) => ({ truncated: false, lines: rows.map(row => [plain(row)]) });
+  const history = view('older', 'heading', 'progress', 'done');
+  const last = view('heading', 'done');
+  expect(mergeLiveDisplay(history, view('done', 'next'), 4, last))
+    .toEqual({ ...view('heading', 'progress', 'done', 'next'), truncated: true });
+  expect(mergeLiveDisplay(history, last, 4, last)).toEqual(history);
+  expect(mergeLiveDisplay(history, view('older', 'new'), 6)).toEqual(view('older', 'heading', 'progress', 'done', 'older', 'new'));
+  const truncated = { ...view('heading', 'new'), truncated: true };
+  expect(mergeLiveDisplay(history, truncated, 4, last)).toEqual(truncated);
+});

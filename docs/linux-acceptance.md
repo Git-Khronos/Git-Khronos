@@ -7924,6 +7924,9 @@ session. Repinning must preserve the recovery identity but warn that the
 job may stop and withhold Detach. Restore the name in cleanup and verify
 `destroy-unattached` is still on. Retry background mode using the keyboard:
 the option must switch off without changing the recorder or PTY client.
+With history enabled, sample two edits of one echoed row before detach.
+Verify the updated marker appears without repeating the earlier folder
+message in saved output.
 The subsequent detach and reconnect must keep the original job alive.
 In each checkout leave an unpinned tab open and pin an additional ordinary
 tab using the alternative profile. Enable output retention on that pin,

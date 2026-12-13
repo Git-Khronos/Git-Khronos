@@ -76,6 +76,7 @@ export class TerminalHistoryJournal {
     this.stop(pinId);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let previous: TerminalHistory | null = null;
+    let lastDisplay: TerminalHistory | undefined;
     let dirty = true;
     let retryPending = false;
     let queued = false;
@@ -85,9 +86,12 @@ export class TerminalHistoryJournal {
     const save = async (snapshot: TerminalHistory) => {
       // Resolve the baseline inside the queue, after any earlier live write.
       if (!previous) { fail(); return; }
-      const history = live ? mergeLiveDisplay(previous, snapshot, limit) : mergeTerminalHistory(previous, snapshot, limit);
+      const history = live ? mergeLiveDisplay(previous, snapshot, limit, lastDisplay) : mergeTerminalHistory(previous, snapshot, limit);
       await ipc.write_terminal_history({ repoId: this.repoId(), pinId, history });
-      if (live) previous = history;
+      if (live) {
+        previous = history;
+        lastDisplay = snapshot;
+      }
       retryPending = false;
       if (this.failed().has(pinId)) this.failed.update(ids => {
         const remaining = new Set(ids);

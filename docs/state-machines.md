@@ -3218,8 +3218,12 @@ pin still saved, keep the recovery identity but warn that quitting may
 stop the job. Do not offer detach until the existing client confirms
 background mode. Retry sets the lifetime only; it never starts a shell.
 Live history, only when separately
-enabled, samples the attached screen and merges overlapping rows. A
-detach or unexpected disconnect freezes the last pending parsed display
+enabled, samples the attached screen and merges overlapping rows.
+Compare against the last successfully saved display of this attachment,
+not the start of accumulated history. Skip unchanged leading rows on an
+in-place update or a longer suffix-to-prefix overlap on scroll. A failed
+save does not advance this display. Do not persist a second snapshot.
+A detach or unexpected disconnect freezes the last pending parsed display
 before disposing the client. The journal orders that save after prior
 writes and before a subsequent clear or reattach read. This cannot recover
 unparsed bytes or intervening output while detached. See `terminal_live.rs`,

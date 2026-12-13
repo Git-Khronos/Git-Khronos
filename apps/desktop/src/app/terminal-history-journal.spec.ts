@@ -104,6 +104,27 @@ describe('terminal history lifecycle', () => {
     });
   }
 
+  it('keeps older output when a live job repeatedly updates only the last row', async () => {
+    const journal = new TerminalHistoryJournal(() => 'repo-A');
+    const terminal = new Terminal({ cols: 40, rows: 8 });
+    let stored: TerminalHistory = prior;
+    vi.mocked(ipc.read_terminal_history).mockImplementation(async () => stored);
+    vi.mocked(ipc.write_terminal_history).mockImplementation(async ({ history }) => { stored = history; return null; });
+    const display = (text: string) => new Promise<void>(resolve => terminal.write(text, resolve));
+    try {
+      journal.observe('one', terminal, 100, true);
+      await display('\x1b[?1049hheading\r\nstep 1');
+      await journal.readForDisplay('one');
+      for (let i = 2; i <= 3; i++) {
+        await display('\r\x1b[2Kstep ' + i);
+        await journal.readForDisplay('one');
+      }
+      await display('\r\ndone');
+      await journal.readForDisplay('one');
+      expect(stored.lines.map(line => line[0].text)).toEqual(['past', 'heading', 'step 1', 'step 2', 'step 3', 'done']);
+    } finally { journal.destroy(); terminal.dispose(); }
+  });
+
   it('refreshes only the requested pin after an outstanding live save', async () => {
     const journal = new TerminalHistoryJournal(() => 'repo-A');
     const terminal = new Terminal();
