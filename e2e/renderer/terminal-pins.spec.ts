@@ -54,6 +54,7 @@ async function savedCheckout(page: Page) {
           }
           return null;
         }
+        if (command === 'resize_terminal') scope.resizeCount = (scope.resizeCount ?? 0) + 1;
         if (command === 'terminal_working_directory') {
           if (scope.holdDirectory) return new Promise(resolve => { scope.releaseDirectory = resolve; });
           return sessionStorage.getItem('observedDirectory');
@@ -114,6 +115,26 @@ async function savedCheckout(page: Page) {
   await expect(button('Pin bash 1')).toBeVisible();
   return { opener, panel, button, calls };
 }
+
+test('shell title changes do not resize a fixed terminal', async ({ page }) => {
+  const { panel, button } = await savedCheckout(page);
+  await expect(panel.locator('.xterm-screen')).toBeVisible();
+  const writeTitle = async (title: string) => {
+    await panel.evaluate((element, value) => new Promise<void>(resolve => {
+      const component = (window as any).ng.getComponent(element);
+      component.activeTab().terminal.write('\x1b]2;' + value + '\x07', resolve);
+    }), title);
+    await expect(button('Pin ' + title)).toBeVisible();
+    await page.evaluate(() => new Promise<void>(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  };
+  await writeTitle('prompt A');
+  const resizes = () => page.evaluate(() => (window as any).resizeCount);
+  const initial = await resizes();
+  expect(initial).toBeGreaterThan(0);
+  for (const title of ['prompt B', 'prompt C', 'prompt D']) await writeTitle(title);
+  expect(await resizes()).toBe(initial);
+});
 
 test('only pinned tabs return, in order, without launching or focusing a shell', async ({ page }) => {
   const { panel, button, calls } = await savedCheckout(page);
@@ -371,10 +392,18 @@ test('unpin and repin change the live client lifetime without replacing the proc
   const { panel, pin, screen, calls, pinId, backend } = await backgroundTab(page);
   const host = panel.locator('.terminal-host.active');
   const client = await host.getAttribute('data-terminal-id');
+  const savedFolder = () => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('git-khronos.terminal.pins.v1:/owned/terminal-pins')!).tabs[0].cwd);
+  const oldFolder = '/owned/terminal-pins/old';
+  const newFolder = '/owned/terminal-pins/new';
+  await page.evaluate(path => sessionStorage.setItem('observedDirectory', path), oldFolder);
+  await expect.poll(savedFolder).toBe(oldFolder);
   await pin.click();
   await expect(pin).not.toHaveClass(/pinned/);
   expect(await page.evaluate(key => sessionStorage.getItem(key), backend)).toBe('end-on-detach');
   expect(await page.evaluate(() => localStorage.getItem('git-khronos.terminal.pins.v1:/owned/terminal-pins'))).toBeNull();
+  // The shell changed directory while unpinned, and is now silent.
+  await page.evaluate(path => sessionStorage.setItem('observedDirectory', path), newFolder);
   await pin.click();
   await expect(pin).toHaveClass(/pinned/);
   expect(await page.evaluate(key => sessionStorage.getItem(key), backend)).toBe('keep');
@@ -382,6 +411,7 @@ test('unpin and repin change the live client lifetime without replacing the proc
     'open_terminal:checkout-1', 'create:checkout-1:' + pinId,
     'pin:false:checkout-1:' + pinId, 'pin:true:checkout-1:' + pinId,
   ]);
+  await expect.poll(savedFolder).toBe(newFolder);
   await expect(screen).toBeVisible();
   expect(await host.getAttribute('data-terminal-id')).toBe(client);
 });

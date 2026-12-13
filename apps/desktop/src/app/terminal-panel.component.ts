@@ -350,6 +350,12 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
   private readonly styleNonce = inject(CSP_NONCE, { optional: true });
   private finishPendingRender?: () => void;
 
+  // Shell titles, directories and pin metadata change without replacing xterm.
+  // Only terminal membership and appearance preferences require reapplying options.
+  private readonly terminals = computed(
+    () => this.tabs().flatMap(tab => tab.dormant ? [] : [tab.terminal]),
+    { equal: (a, b) => a.length === b.length && a.every((terminal, index) => terminal === b[index]) },
+  );
   protected readonly activeTab = computed(() => this.tabs().find(tab => tab.id === this.activeId()));
   protected readonly backend = signal(new Map<string, LiveTerminalState | 'checking'>());
   protected readonly sessionBusy = signal(false);
@@ -604,15 +610,15 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
       if (this.repositoryActive() && !this.destroyed) this.persistPins();
     });
     effect(() => {
-      const tabs = this.tabs();
-      applyTerminalAppearance(tabs.flatMap((tab) => tab.dormant ? [] : [tab.terminal]), terminalAppearance({
+      const terminals = this.terminals();
+      applyTerminalAppearance(terminals, terminalAppearance({
         theme: this.theme(),
         cursorStyle: this.cursorStyle(),
         fontFamily: this.fontFamily(),
         fontSize: this.fontSize(),
         lineHeight: this.lineHeight(),
       }));
-      if (tabs.length) setTimeout(() => this.fitActive());
+      if (terminals.length) setTimeout(() => this.fitActive());
     });
   }
 
@@ -689,7 +695,11 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
         if (!args.pinned) await ipc.set_live_terminal_pinned({ ...args, pinned: true });
         return;
       }
-      if (args.pinned) await ipc.set_live_terminal_pinned(args);
+      if (args.pinned) {
+        await ipc.set_live_terminal_pinned(args);
+        // Output while unpinned did not schedule directory observations.
+        if (!this.destroyed) this.scheduleDirectory(tab.id);
+      }
     } catch (cause) {
       this.sessionFailure(this.errorMessage(cause));
     } finally { this.sessionBusy.set(false); }
