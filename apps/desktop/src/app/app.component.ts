@@ -2035,7 +2035,7 @@ export class AppComponent implements OnInit, OnDestroy {
     const index = this.visibleGraphRowIndexByOid().get(oid);
     if (index === undefined) return this.graphCommitByOid().has(oid)
       || (this.selectedCommit() !== oid && this.graphScrollTop() > WORKTREE_ROW_HEIGHT + COMMIT_ROW_HEIGHT * 2);
-    const top = this.worktreeWipRows().length * WORKTREE_ROW_HEIGHT + index * COMMIT_ROW_HEIGHT;
+    const top = this.graphWorktreeHeight() + index * COMMIT_ROW_HEIGHT;
     return top + COMMIT_ROW_HEIGHT <= this.graphScrollTop() || top >= this.graphScrollTop() + this.graphViewportHeight();
   });
   private readonly graphViewportHeight = signal(640);
@@ -3914,6 +3914,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private readonly visibleGraphRowIndexByOid = computed(() => this.visibleGraphRowLookups().indexByOid, { equal: () => false });
 
+  protected readonly graphWorktreeHeight = computed(() => this.worktreeWipRows().length * WORKTREE_ROW_HEIGHT);
   protected readonly graphHistoryHeight = computed(() => this.visibleGraphRows().length * COMMIT_ROW_HEIGHT);
 
   protected readonly virtualGraphWindow = computed(() => calculateVirtualWindow(
@@ -3921,7 +3922,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.graphScrollTop(),
     this.graphViewportHeight(),
     COMMIT_ROW_HEIGHT,
-    this.worktreeWipRows().length * WORKTREE_ROW_HEIGHT,
+    this.graphWorktreeHeight(),
     Math.max(GRAPH_OVERSCAN_ROWS, Math.ceil(this.graphViewportHeight() / COMMIT_ROW_HEIGHT)),
   ), { equal: sameVirtualWindow });
 
@@ -9579,7 +9580,7 @@ export class AppComponent implements OnInit, OnDestroy {
     const index = this.visibleGraphRowIndexByOid().get(oid);
     if (index === undefined) return;
 
-    const rowTop = this.worktreeWipRows().length * WORKTREE_ROW_HEIGHT + index * COMMIT_ROW_HEIGHT;
+    const rowTop = this.graphWorktreeHeight() + index * COMMIT_ROW_HEIGHT;
     const rowBottom = rowTop + COMMIT_ROW_HEIGHT;
     const viewportTop = list.scrollTop;
     const viewportBottom = viewportTop + list.clientHeight;

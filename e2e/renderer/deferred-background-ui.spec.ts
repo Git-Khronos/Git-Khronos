@@ -104,6 +104,16 @@ for (const mode of ['hold', 'fail'] as const) {
       return { heights: placeholders.map(row => row.getBoundingClientRect().height), commitTop: firstCommit.getBoundingClientRect().top };
     });
     expect(before.heights).toEqual([44, 44]);
+    const transition = await page.evaluateHandle(() => {
+      const list = document.querySelector('.commit-list')!;
+      const tops: number[] = [];
+      const observer = new MutationObserver(() => {
+        const commit = list.querySelector('.virtual-commit-rows .commit-row')!;
+        tops.push(commit.getBoundingClientRect().top);
+      });
+      observer.observe(list, { childList: true, subtree: true });
+      return { observer, tops };
+    });
     chunk.release();
     if (mode === 'hold') {
       await expect(fallback).toHaveCount(0);
@@ -119,6 +129,11 @@ for (const mode of ['hold', 'fail'] as const) {
       await page.locator('.wip-nav').click();
       await expect(page.locator('.wip-nav')).toHaveClass(/selected/);
     }
+    const tops = await transition.evaluate(({ observer, tops }) => {
+      observer.disconnect();
+      return tops;
+    });
+    expect([...new Set(tops)]).toEqual([before.commitTop]);
   });
 }
 

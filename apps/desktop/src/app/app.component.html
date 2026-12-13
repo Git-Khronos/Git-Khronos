@@ -1151,17 +1151,20 @@
               </div>
             }
           </ng-template>
-          @defer (when worktreeWipRows().length > 0) {
-            @for (wip of worktreeWipRows(); track wip.worktree.path) {
-              <gk-worktree-graph-row [presenter]="graphRowView()" [worktreeRow]="wip" />
+          <!-- Deferred views can briefly leave neither placeholder nor loaded rows mounted. -->
+          <div [style.min-height.px]="graphWorktreeHeight()">
+            @defer (when worktreeWipRows().length > 0) {
+              @for (wip of worktreeWipRows(); track wip.worktree.path) {
+                <gk-worktree-graph-row [presenter]="graphRowView()" [worktreeRow]="wip" />
+              }
+            } @placeholder {
+              <ng-container [ngTemplateOutlet]="worktreeRowFallback" />
+            } @loading {
+              <ng-container [ngTemplateOutlet]="worktreeRowFallback" />
+            } @error {
+              <ng-container [ngTemplateOutlet]="worktreeRowFallback" [ngTemplateOutletContext]="{ failed: true }" />
             }
-          } @placeholder {
-            <ng-container [ngTemplateOutlet]="worktreeRowFallback" />
-          } @loading {
-            <ng-container [ngTemplateOutlet]="worktreeRowFallback" />
-          } @error {
-            <ng-container [ngTemplateOutlet]="worktreeRowFallback" [ngTemplateOutletContext]="{ failed: true }" />
-          }
+          </div>
           <ng-template #commitGraphFallback let-failed="failed">
             @if (visibleGraphRows().length) {
               <div class="graph-history-fallback" style="height: 100%">
