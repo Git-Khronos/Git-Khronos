@@ -9,8 +9,63 @@ import time
 from pathlib import Path
 
 
+def _without_tmux(driver, repos, report, verify_workspace, verify_next_launch):
+    # Model pins saved on a previous boot with tmux installed. Use the two
+    # actual configured recorder profiles, not an injected shell command.
+    alpha, beta = repos
+    driver.script("""
+        const tools = JSON.parse(localStorage.getItem('git-khronos.tools.v1'));
+        const profiles = tools.profiles.filter(p => p.role === 'terminal');
+        const preferred = profiles.find(p => p.id === tools.defaultTerminalId);
+        const other = profiles.find(p => p.id !== preferred.id);
+        for (const [index, cwd] of arguments[0].entries()) {
+            const tabs = [
+                {id:'ordinary', title:'Saved ' + index, cwd, profileId:other.id},
+                {id:'job', title:'Job ' + index, cwd, profileId:preferred.id, background:true}
+            ];
+            localStorage.setItem('git-khronos.terminal.pins.v1:' + cwd, JSON.stringify({
+                tabs, activeId:index ? 'ordinary' : 'job', visible:true, minimized:!!index, height:240
+            }));
+        }
+    """, list(map(str, repos)))
+    report["profileRestarts"].append(driver.restart_application())
+    verify_workspace(alpha)
+    panel = ".terminal-panel:not(.inactive)"
+
+    def layout(index):
+        driver.wait(f"""const panel = document.querySelector('{panel}');
+            const tabs = [...(panel?.querySelectorAll('.terminal-tab-main') ?? [])];
+            return tabs.length === 2 && tabs[0].textContent.trim() === 'Saved {index}'
+                && tabs[1].textContent.trim() === 'Job {index}'
+                && tabs[{1-index}].getAttribute('aria-selected') === 'true'
+                && panel.classList.contains('minimized') === {json.dumps(bool(index))};""")
+
+    layout(0)
+    driver.wait(f"return !!document.querySelector('{panel} .terminal-live-unavailable')")
+    assert driver.script("""return !document.querySelector('gk-terminal-panel .xterm')
+        && !document.activeElement?.closest('gk-terminal-panel')
+        && !document.querySelector('.terminal-live-ended, .terminal-reattach')""")
+    driver.click_visible(f'.repo-tab-main[aria-label^="{beta.name}"]')
+    verify_workspace(beta)
+    layout(1)
+    driver.click_visible(panel + ' [aria-label="Restore terminal"]')
+    driver.wait(f"return document.querySelector('{panel} .terminal-resizer')?.ariaValueNow === '240'")
+    driver.click_visible(panel + " .terminal-saved button", "Start new shell")
+    verify_next_launch(beta, profile=0)
+    driver.click_visible(f'.repo-tab-main[aria-label^="{alpha.name}"]')
+    verify_workspace(alpha)
+    layout(0)
+    driver.wait(f"return !!document.querySelector('{panel} .terminal-live-unavailable')")
+    driver.click_visible(panel + " .new-terminal")
+    verify_next_launch(alpha)
+    driver.wait(f"return document.querySelectorAll('{panel} .terminal-tab').length === 3")
+    report["scenarios"].append("without-tmux-restore-two-layouts-and-start-only-explicit-ordinary-tabs")
+
+
 def terminal_live_restart(driver, repos, report, launch, verify_workspace, verify_next_launch, data):
     tmux = Path("/usr/bin/tmux")
+    if sys.platform == "linux" and not tmux.exists() and not Path("/usr/local/bin/tmux").exists():
+        _without_tmux(driver, repos, report, verify_workspace, verify_next_launch)
     if sys.platform != "linux" or not tmux.is_file() or not os.access(tmux, os.X_OK):
         report["liveTerminal"] = {"skipped": "Needs Linux with /usr/bin/tmux"}
         return

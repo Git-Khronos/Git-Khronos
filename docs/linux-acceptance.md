@@ -7828,6 +7828,16 @@ the other backend and verify a dormant pin, no duplicate program launches
 and no change to a separate fixture-owned tmux server. An unavailable
 tmux skip is not a live-session pass.
 
+On Linux with neither supported tmux executable present, the suite also
+seeds two saved tabs per checkout using the recorder profiles. After a
+process restart, check the selected background tab reports an unverifiable
+session, not an ended job. No terminal may take focus or start a shell.
+Switch to the other checkout, verify tab order and selection, restore its
+minimized panel and check its saved height. Explicitly start the ordinary
+pin there and a separate new tab in the first checkout. Verify the recorder
+sees only the requested profiles and directories. Use a disposable guest
+without tmux for this check, not a modified user installation.
+
 ### Integrity in a partial clone
 
 The packaged `integrity-ui` suite also checks a real filtered file-transport

@@ -284,7 +284,6 @@ for line in sys.stdin:
     verify_next_launch(repos[0], profile=0)
     report["scenarios"].append("saved-subdirectory-restore-and-explicit-root-recovery")
     assert driver.script(f"return document.querySelectorAll('{tabs}').length === 1")
-    report["terminalProfileLaunches"] = launches()
     driver.click_visible("gk-terminal-panel .terminal-tab-close")
     driver.wait(f"return !document.querySelector('{tabs}')")
     report["profileRestarts"].append(driver.restart_application())
@@ -297,5 +296,6 @@ for line in sys.stdin:
     terminal_live_restart(driver, repos, report, launch, verify_workspace, verify_next_launch,
                           Path(fixtures.env["XDG_DATA_HOME"]) / "org.gitkhronos.desktop")
     assert launches() == expected
+    report["terminalProfileLaunches"] = launches()
     assert [checkout_footprint(fixtures, repo, ("fixture.txt",)) for repo in repos] == before
     return repos[0], driver.invoke("open_repository", path=str(repos[0]))["id"]
