@@ -6,6 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import { isCliEntry } from './cli-entry.mjs';
 
 const MiB = 1024 * 1024;
+const cratesIo = 'registry+https://github.com/rust-lang/crates.io-index';
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 
@@ -112,6 +113,14 @@ function fromRootLock(properties, cargo) {
     && properties.some(row => /^syft:location:\d+:path$/.test(row.name) && row.value === path);
 }
 
+// The package URL alone does not distinguish crates.io from another
+// registry. Local Cargo inputs must not claim any distribution origin.
+function matchesCargoOrigin(references = [], local = false) {
+  if (!Array.isArray(references)) return false;
+  const origins = references.filter(ref => ref.type === 'distribution');
+  return local ? origins.length === 0 : origins.length === 1 && origins[0].url === cratesIo;
+}
+
 // A one-way coverage check. The source scan may also include dev-only packages
 // and other versions; a conservative Cargo notice is not evidence of linkage.
 export function reconcileNotices(source, version, rust, frontend, pins = releasePins) {
@@ -120,14 +129,17 @@ export function reconcileNotices(source, version, rust, frontend, pins = release
       || root.type !== 'file' || root.version !== version || !Array.isArray(source.components)) {
     throw new Error('Expected the matching release source inventory');
   }
-  const packages = new Set();
-  for (const { type, purl, name, version, properties } of source.components) {
+  const packages = new Map();
+  for (const { type, purl, name, version, properties, externalReferences } of source.components) {
     if (type !== 'library' || typeof purl !== 'string' || !/^pkg:(cargo|npm)\//.test(purl)) continue;
     const prefix = purl.slice(0, purl.indexOf('/') + 1);
     if (typeof name !== 'string' || typeof version !== 'string') continue;
     const encoded = name.split('/').map(encodeURIComponent).join('/') + '@' + encodeURIComponent(version);
     if (purl === prefix + encoded && fromRootLock(properties, prefix === 'pkg:cargo/')) {
-      packages.add(prefix + name + '@' + version);
+      const id = prefix + name + '@' + version;
+      // A second record for the same root identity cannot erase a conflict.
+      const matches = prefix !== 'pkg:cargo/' || matchesCargoOrigin(externalReferences);
+      packages.set(id, packages.get(id) !== false && matches);
     }
   }
   if (rust?.schemaVersion !== 1 || rust.rootPackage !== 'git-khronos-desktop'
@@ -152,7 +164,7 @@ export function reconcileNotices(source, version, rust, frontend, pins = release
   const npm = frontendIdentities(frontend, pins.frontend);
   for (const [prefix, identities] of [['pkg:cargo/', crates], ['pkg:npm/', npm]]) {
     for (const identity of identities) {
-      if (!packages.has(prefix + identity)) throw new Error('Source inventory does not cover ' + prefix + identity);
+      if (!packages.get(prefix + identity)) throw new Error('Source inventory does not cover ' + prefix + identity);
     }
   }
   const registrySha256 = sha256(rows.sort().join('\n') + '\n');
@@ -220,16 +232,18 @@ function textCoverage({ section, ranges, toolchain, startup }, executableSize) {
 // Syft records path dependencies without a registry PURL. Require the
 // root Cargo.lock entry, not a same-named npm package or a nested lock.
 function workspaceInputs(report, source) {
-  const local = new Set();
-  for (const { type, purl, properties, name, version } of source.components) {
+  const local = new Map();
+  for (const { type, purl, properties, name, version, externalReferences } of source.components) {
     if (type !== 'library' || purl != null || typeof name !== 'string' || typeof version !== 'string') continue;
-    if (fromRootLock(properties, true)) local.add(name + '@' + version);
+    if (!fromRootLock(properties, true)) continue;
+    const id = name + '@' + version;
+    local.set(id, local.get(id) !== false && matchesCargoOrigin(externalReferences, true));
   }
   const inputs = new Set();
   for (const { packageId } of report.archives) {
     if (!packageId.startsWith('path+file:')) continue;
     const id = /^path\+file:\/\/\/[^#]+#([\w-]+@[\w.+-]+)$/.exec(packageId)?.[1];
-    if (!id || !local.has(id)) throw new Error('Workspace archive missing from root Cargo inventory');
+    if (!id || !local.get(id)) throw new Error('Workspace archive missing or inconsistent in root Cargo inventory: ' + (id ?? 'invalid identity'));
     inputs.add(packageId);
   }
   return inputs;
@@ -254,7 +268,7 @@ function reconcileLink(report, executable, bundled, rust, toolchainPins, source)
     throw new Error('Link evidence does not match the packaged executable');
   }
   const catalog = new Set(rust.packages.map(row => row.name + '@' + row.version));
-  const prefix = 'registry+https://github.com/rust-lang/crates.io-index#';
+  const prefix = cratesIo + '#';
   const registry = new Set();
   const workspace = workspaceInputs(report, source);
   const remaining = new Map();

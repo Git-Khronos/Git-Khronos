@@ -32,6 +32,7 @@ const pins = {
   },
 };
 const separator = '-'.repeat(80);
+const registry = { type: 'distribution', url: 'registry+https://github.com/rust-lang/crates.io-index' };
 
 function lockProperties(cargo) {
   return [
@@ -51,6 +52,7 @@ function fixture() {
       ['tslib', '2.8.1', 'pkg:npm/tslib@2.8.1'],
       ['tslib', '2.9.1', 'pkg:npm/tslib@2.9.1'],
     ].map(([name, version, purl]) => ({ type: 'library', name, version, purl,
+      externalReferences: purl.startsWith('pkg:cargo/') ? [registry] : undefined,
       properties: lockProperties(purl.startsWith('pkg:cargo/')) })),
   };
   const notices = [{ file: 'LICENSE', text: 'terms', sha256: sha256('terms') }];
@@ -112,6 +114,24 @@ test('requires a matching root lock location and scanner for each shipped depend
       { ...path, name: 'syft:location:1:path' }];
     assert.deepEqual(check(), counts);
   }
+});
+
+test('registry notices require unambiguous crates.io distribution provenance', () => {
+  const other = { ...registry, url: 'registry+https://example.invalid/index' };
+  const website = { type: 'website', url: registry.url };
+  for (const refs of [undefined, [], [website], [other], [registry, other], [registry, registry]]) {
+    const { source, check } = fixture();
+    source.components[0].externalReferences = refs;
+    assert.throws(check, /Source inventory does not cover pkg:cargo/);
+  }
+  const { source, check } = fixture();
+  const crate = source.components[0];
+  crate.externalReferences = [website, registry];
+  assert.deepEqual(check(), counts);
+  source.components.push({ ...crate, externalReferences: [other] });
+  assert.throws(check, /Source inventory does not cover pkg:cargo/);
+  source.components.reverse();
+  assert.throws(check, /Source inventory does not cover pkg:cargo/);
 });
 
 test('rejects missing roots, duplicate entries and corrupt registry or toolchain notices', () => {
@@ -291,6 +311,7 @@ test('reads exact archive members and rejects a substituted archive or stale not
       [{ packageId: workspaceId }, { packageId: 'path+file:///private/adapter#local-adapter@1.2.3' }]),
       /Workspace archive missing/);
     for (const change of [{ version: '1.0.1' }, { purl: 'pkg:cargo/app@1.0.0' }, { properties: [] },
+      { externalReferences: [registry] },
       { properties: [...local.properties.slice(0, 2), { name: 'syft:location:0:path', value: '/other/Cargo.lock' }] }]) {
       writeFileSync(inventory, JSON.stringify({ ...source, components: [...source.components.slice(0, -1), { ...local, ...change }] }));
       await assert.rejects(linked(), /Workspace archive missing/);

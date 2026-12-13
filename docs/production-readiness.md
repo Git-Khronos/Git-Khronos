@@ -5409,6 +5409,17 @@ identities and two local archives. This tests the scanner's records, not
 the availability of all upstream sources. Evidence and replay:
 `target/local-review/lock-origin-8-PV97jl/`.
 
+The same local archive also passed when only the recorded distribution
+origin of `faster-hex` was changed to another registry, or when the
+local `git-khronos-git-core` component was assigned a registry origin.
+The checker now requires one crates.io distribution reference on each
+covered registry entry and no distribution reference on the matching
+workspace entries. Both altered inventories failed. Replaying the
+unaltered inventory reproduced the prior coverage report byte for byte.
+This confirms agreement between the recorded origins and the expected
+source types, not the content or availability of those sources. Replay:
+`target/local-review/cargo-distribution-C3LbQw/`.
+
 #### Supplemental notices in an exact hosted Desktop CI archive
 
 The [Jammy producer](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49013591261/job/150758504879)
