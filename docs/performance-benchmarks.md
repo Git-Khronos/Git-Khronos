@@ -1433,6 +1433,39 @@ microtask count, or enable early status.
 Package, receipt, source identity, timer wrapper, CPU samples, Trace2,
 checksums and replay: `target/local-review/wslg-release-ZVtDJf/`.
 
+#### Combining the first workspace and file-list renders (#3)
+
+Two diagnostic source archives from `409e4b9b` plus separate retained
+patches compared immediate mounting with waiting for guarded status
+publication or a 120 ms timer, whichever ran first. Both arms used the
+second-microtask dispatch above. Each comparison used a single extracted
+Debian package, four alternating ABBA/BAAB blocks (eight cold restores
+per arm per size), 1,000 dirty files and isolated WSLg (92:12, live
+40:12). All 64 restores passed Trace2 replay. At the later callback
+all had 40 distinct visible-check-passing commit rows, a 1,303 × 1,042
+list, scroll height 1,644 and first commit y=163.98. No highlighted or
+dimmed rows were observed at either callback.
+
+| Deferred content | Commits | Median graph callback (ms) | Median first file callback (ms) | Status won before timer |
+|---|---:|---:|---:|---:|
+| Workspace | 20k | 955 → 998 | 1,068 → 999 | 8/8 |
+| Workspace | 100k | 967 → 1,043 | 1,080 → 1,044 | 8/8 |
+| Commit viewport only | 20k | 975 → 1,014 | 1,075 → 1,094 | 3/8 |
+| Commit viewport only | 100k | 969 → 1,060 | 1,082 → 1,140 | 3/8 |
+
+With the workspace held, all 13 initial file rows were present by the
+graph callback instead of zero. At 100k median native-ready to renderer
+delivery fell from 276 to 7 ms, but graph callbacks were later in every
+block at both sizes. Holding only the viewport left the rest of the
+workspace rendering during delivery. At 100k the graph DOM-to-callback
+median shrank from 156 to 38 ms while activation to graph DOM grew
+from 151 to 315 ms. The file callback was later in every 100k block.
+The timer is not a wall-clock bound on a busy renderer. Reject both
+holds; neither is rollout qualification or evidence of compositor paint.
+
+Evidence under `target/local-review/`: `wslg-coalesce-n6IRAk/`
+(`49cde8c2…`) and `wslg-rows-only-Bp47bP/` (`f3cab781…`).
+
 #### CPU-triggered stacks while early status awaits delivery (#3)
 
 Eight more isolated WSLg launches used the same extracted `b9ba8e84…`
