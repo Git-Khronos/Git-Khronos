@@ -1507,6 +1507,42 @@ tracks and actual row geometry. Keep early status off.
 Raw profiles, clock replay, verified styles, Trace2 and split counts:
 `target/local-review/wslg-weight-profile-Y7xqLk/`.
 
+#### Commit-row grid sizing and a delivery stall (#3)
+
+Four graph-callback inventories found 306–320 nonempty grid boxes.
+Each had 40 commit rows, 40 px high with a 39.23 px computed track,
+and 37 worktree list items. This census forced geometry reads; its
+timings are not comparison data.
+
+On the same extracted `b9ba8e84…` archive, two balanced four-launch
+blocks compared the normal implicit track with `grid-auto-rows: 100%`
+only on commit rows with an OID. Both arms used the guarded second
+microtask, no profiler, 1,000 dirty files and isolated WSLg (239:12
+versus live 40:44). All 16 restores passed the Trace2 checks. After
+the first file callback, the probe verified the expected computed
+auto-row setting on all 40 rows per restore. Row and direct child
+geometry matched across 15 restores.
+
+| Commits | Median graph callback, normal → override (ms) | Median first file callback (ms) |
+|---|---:|---:|
+| 20k | 1,276.5 → 1,476.7 | 1,449.5 → 1,673.9 |
+| 100k | 1,002.1 → 1,318.2 | 1,152.1 → 1,538.7 |
+
+Launch 2 at 100k was already 3,458 ms into startup at activation.
+Native status took 171 ms; delivery took **2,283 ms**. Within that
+wait the WebKit main thread used 2,168 ms CPU in a 2,183 ms sample
+span, with 10 ms run-queue wait. The graph callback came 928 ms
+before continuation. At the file callback the rows were about 44 px
+higher on screen, still 40 px tall. No stacks identify the work or
+explain that shift. Do not attribute this stall to the override.
+
+Even the other block had later 100k graph and file medians (+164
+and +184 ms). Reject the sizing change. Keep early status disabled.
+For another recurrence, capture the layout state at both callbacks
+and separate CPU samples after the graph callback from earlier work.
+Raw evidence and replays under `target/local-review/`:
+`wslg-grid-census-9U0uNc/` and `wslg-row-track-Aethj9/`.
+
 #### File row creation versus observer delivery (#3)
 
 The previous diagnostic's first-file DOM timestamp belongs to the
