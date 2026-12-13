@@ -241,6 +241,10 @@ fn unstaged_numstat(path: &Path) -> Result<(Vec<u8>, bool), AppError> {
     let (output, truncated) = run_git_with_stdout_limit(
         path,
         &[
+            // Git diff can refresh clean entries' stat data even with
+            // GIT_OPTIONAL_LOCKS=0. A background recap must not write the index.
+            "-c",
+            "diff.autoRefreshIndex=false",
             "diff",
             "--numstat",
             "-z",

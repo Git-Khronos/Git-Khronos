@@ -1297,6 +1297,9 @@ side is unavailable without discarding a count that already finished;
 size-limited numstat totals are labeled partial.
 When the unstaged recap contains only untracked entries, it skips the
 tracked-file diff and counts those paths under the same attribute policy.
+The unstaged diff disables automatic index refresh: a working file can
+return to its indexed contents between status and numstat, and disabling
+optional locks alone does not prevent Git from updating cached file stats.
 External diff and text conversion are disabled and untracked symlink targets
 are not opened. The same thread-scoped fetch-free policy used for file
 preview and incoming-link reads covers the status and both diffs. It

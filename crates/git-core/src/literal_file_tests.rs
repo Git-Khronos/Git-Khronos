@@ -2026,6 +2026,27 @@ fn inherited_repository_routing_cannot_redirect_selected_repository_operations()
 }
 
 #[test]
+fn unstaged_summary_preserves_index_when_a_file_returns_to_its_original_contents() {
+    let repository = Repository::new();
+    repository.write("restored.txt", b"original\n");
+    repository.write("other.txt", b"before\n");
+    repository.commit("Base");
+    // Make the stat cache stale without relying on filesystem clock resolution.
+    fs::File::options()
+        .write(true)
+        .open(repository.0.join("restored.txt"))
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000))
+        .unwrap();
+    repository.write("other.txt", b"after\n");
+    let index = fs::read(repository.0.join(".git/index")).unwrap();
+    let summary = working_tree_change_summary(&repository.0).unwrap();
+    assert_eq!((summary.additions, summary.deletions), (1, 1));
+    assert!(!summary.partial);
+    assert_eq!(fs::read(repository.0.join(".git/index")).unwrap(), index);
+}
+
+#[test]
 fn unstaged_summary_counts_index_relative_edits_untracked_and_deleted_lines() {
     let repository = Repository::new();
     repository.write("tracked.txt", b"old\nretained\n");
