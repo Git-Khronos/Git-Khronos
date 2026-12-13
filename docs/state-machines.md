@@ -3560,6 +3560,12 @@ artifact acceptance are not implied by fixture-only test results.
 
 ### Workspace Center hosted review reads
 
+In the pull request inspector, the captured head scopes both CI requests
+and their responses. Each check run must name that head and the combined
+status must identify it even on an empty page. Missing or different IDs
+withhold the affected section with a warning, not just individual rows.
+The final pull head read still invalidates the entire inspection on drift.
+
 Hosted checks are separate from local refresh. Opening the overview or
 selecting repositories starts no provider read. Account discovery is
 explicit. A new batch captures only configured selections and their

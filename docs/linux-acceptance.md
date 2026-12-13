@@ -2540,7 +2540,11 @@ startup qualification.
 
 Run `--suite hosted-inline-comments --headless` with the package and its
 expected SHA-256. The private fixture CLI handles all GitHub requests. The
-suite exercises the real disclosure and load controls, verifies no comment
+inspection also returns a check run and a combined status for the previous
+commit in separate trials while the PR head stays fixed. Only the affected
+section may disappear, with a warning and no stale conclusion or summary.
+This does not qualify a live GitHub rerun.
+The suite exercises the real disclosure and load controls, verifies no comment
 request before explicit loading, and checks plain-text content and the
 distinction between current and historical line positions. It also exercises
 the reply form with trusted input, refuses a changed parent without a POST,

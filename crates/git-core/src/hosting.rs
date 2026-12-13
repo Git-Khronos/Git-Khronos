@@ -617,10 +617,28 @@ fn review_section<T>(
         {
             Err(error)
         }
+        Err(error) if error.kind == "hostingCommitMismatch" => {
+            warnings.push(format!(
+                "{name} hidden: GitHub did not confirm the inspected head commit. Reload the pull request."
+            ));
+            Ok(None)
+        }
         Err(_) => {
             warnings.push(format!("{name} could not be loaded. Check provider permissions and rate limits, then reload."));
             Ok(None)
         }
+    }
+}
+
+fn require_review_commit(sha: &Value, head: &str) -> Result<(), AppError> {
+    if sha.as_str().is_some_and(|id| id.eq_ignore_ascii_case(head)) {
+        Ok(())
+    } else {
+        Err(AppError::new(
+            "hostingCommitMismatch",
+            "The provider result does not identify the inspected commit.",
+            None,
+        ))
     }
 }
 
@@ -747,13 +765,29 @@ fn load_review_from(
         "Review history and latest decisions",
         &mut warnings,
     )?;
-    let checks = review_section(fetch(&format!("repos/{repository}/commits/{head_oid}/check-runs?filter=latest&per_page={LIMIT}&page={}",query.checks_page)).and_then(|value| paged_records(value,Some("check_runs"))), "Check runs", &mut warnings)?;
+    let checks = review_section(
+        fetch(&format!(
+            "repos/{repository}/commits/{head_oid}/check-runs?filter=latest&per_page={LIMIT}&page={}",
+            query.checks_page
+        ))
+        .and_then(|value| paged_records(value, Some("check_runs")))
+        .and_then(|runs| {
+            // Dropping individual mismatches could leave an all-green subset.
+            for run in &runs {
+                require_review_commit(&run["head_sha"], &head_oid)?;
+            }
+            Ok(runs)
+        }),
+        "Check runs",
+        &mut warnings,
+    )?;
     let statuses = review_section(
         fetch(&format!(
             "repos/{repository}/commits/{head_oid}/status?per_page={LIMIT}&page={}",
             query.statuses_page
         ))
         .and_then(|value| {
+            require_review_commit(&value["sha"], &head_oid)?;
             let state = text(&value, "state");
             if !["success", "failure", "pending", "error"].contains(&state.as_str()) {
                 return Err(AppError::new(
@@ -1997,6 +2031,48 @@ mod tests {
     }
 
     #[test]
+    fn review_inspection_withholds_only_results_not_bound_to_the_inspected_head() {
+        let oid = "a".repeat(40);
+        for unexpected in [json!("b".repeat(40)), Value::Null] {
+            for wrong_check in [true, false] {
+                let result = load_review_from(
+                    "team/repo", 12, &oid, &HostedReviewQuery::default(), |endpoint| {
+                        Ok(if endpoint.contains("/check-runs?") {
+                            let mut check = json!({"status":"completed","conclusion":"success"});
+                            if !wrong_check {
+                                check["head_sha"] = json!(oid);
+                            } else if !unexpected.is_null() {
+                                check["head_sha"] = unexpected.clone();
+                            }
+                            json!({"check_runs":[{"head_sha":oid,"name":"first"},check]})
+                        } else if endpoint.contains("/status?") {
+                            let mut status = json!({"state":"success","statuses":[{"context":"build","state":"success"}]});
+                            if wrong_check {
+                                status["sha"] = json!(oid);
+                            } else if !unexpected.is_null() {
+                                status["sha"] = unexpected.clone();
+                            }
+                            status
+                        } else if endpoint.contains('?') {
+                            json!([])
+                        } else {
+                            json!({"head":{"sha":oid}})
+                        })
+                    },
+                ).unwrap();
+                assert_eq!(result.sections.checks, !wrong_check);
+                assert_eq!(result.sections.statuses, wrong_check);
+                assert_eq!(result.checks.is_empty(), wrong_check);
+                assert_eq!(result.legacy_state.is_some(), wrong_check);
+                assert_eq!(result.legacy_statuses.is_empty(), !wrong_check);
+                assert!(result.sections.files && result.sections.reviews);
+                assert_eq!(result.warnings.len(), 1);
+                assert!(result.warnings[0].contains("head commit"));
+            }
+        }
+    }
+
+    #[test]
     fn review_inspection_captures_commit_scoped_checks_and_marks_incomplete_provider_patches() {
         let oid = "a".repeat(40);
         let mut endpoints = Vec::new();
@@ -2004,7 +2080,7 @@ mod tests {
             endpoints.push(endpoint.to_owned());
             Ok(if endpoint.contains("/files?") { json!([{"filename":"unsafe/../name","status":"modified","additions":1,"deletions":2}]) }
             else if endpoint.contains("/reviews?") { json!([{"user":{"login":"reviewer"},"state":"CHANGES_REQUESTED","body":"Please test this"}]) }
-            else if endpoint.contains("/check-runs?") { json!({"check_runs":[{"name":"test","status":"completed","conclusion":"failure"}]}) }
+            else if endpoint.contains("/check-runs?") { json!({"check_runs":[{"name":"test","head_sha":oid,"status":"completed","conclusion":"failure"}]}) }
             else { json!({"head":{"sha":oid,"ref":"feature"},"base":{"ref":"main"},"changed_files":60}) })
         }).unwrap();
         assert_eq!(review.head_oid, oid);
@@ -2162,7 +2238,7 @@ mod tests {
             Ok(if endpoint.contains("/reviews?") { review_pages.push(endpoint.to_owned()); if endpoint.ends_with("page=1") { json!(first) } else { second.clone() } }
             else if endpoint.contains("/files?") { assert!(endpoint.ends_with("page=2")); json!([{"filename":"second-page.txt","status":"added"}]) }
             else if endpoint.contains("/check-runs?") { json!({"check_runs":[]}) }
-            else if endpoint.contains("/status?") { json!({"state":"failure","statuses":[{"context":"external-ci","state":"failure","description":"Build failed"}]}) }
+            else if endpoint.contains("/status?") { json!({"sha":oid,"state":"failure","statuses":[{"context":"external-ci","state":"failure","description":"Build failed"}]}) }
             else { json!({"head":{"sha":oid,"ref":"feature"},"base":{"ref":"main"},"changed_files":51}) })
         }).unwrap();
         assert_eq!(review_pages.len(), 2);

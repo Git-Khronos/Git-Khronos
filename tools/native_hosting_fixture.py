@@ -176,9 +176,11 @@ def response(endpoint, config, state=None):
     if route == f"/commits/{oid}/check-runs":
         if config.get("partial"):
             raise PermissionError("Owned private diagnostic must stay hidden")
-        return {"check_runs": [{"name": "owned-test", "status": "completed", "conclusion": "success"}]}
+        return {"check_runs": [{"name": "owned-test", "head_sha": config.get("checkOid", oid),
+                                "status": "completed", "conclusion": "success"}]}
     if route == f"/commits/{oid}/status":
-        return {"state": "failure", "statuses": [{"context": "owned-legacy-ci", "state": "failure", "description": "Owned status failure"}]}
+        return {"sha": config.get("statusOid", oid), "state": "failure",
+                "statuses": [{"context": "owned-legacy-ci", "state": "failure", "description": "Owned status failure"}]}
     raise ValueError("Unsupported owned fixture endpoint")
 
 

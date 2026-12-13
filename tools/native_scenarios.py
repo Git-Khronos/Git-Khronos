@@ -2429,6 +2429,24 @@ def hosted_paging_and_decisions(driver, fixtures, original_repository, report):
         assert review["legacyState"] == "failure" and review["legacyStatuses"][0]["name"] == "owned-legacy-ci"
         assert all(review["sections"].values()) and not review["warnings"]
         report["scenarios"].append("native-hosted-page-state-head-scoped-review-and-legacy-status")
+        # A stable pull head must not legitimize CI from an earlier commit.
+        original_config = config.read_text()
+        try:
+            previous = fixtures.git(repository, "rev-parse", "HEAD^")
+            for field in ("checkOid", "statusOid"):
+                config.write_text(json.dumps({**json.loads(original_config), field: previous}))
+                scoped = driver.invoke("load_hosted_review", repoId=repo_id, remote="origin", pullNumber=1,
+                                       expectedHeadOid=oid, query=query, operationId=str(uuid.uuid4()))
+                assert scoped["sections"]["checks"] == (field != "checkOid")
+                assert scoped["sections"]["statuses"] == (field != "statusOid")
+                assert bool(scoped["checks"]) == (field != "checkOid")
+                assert bool(scoped["legacyStatuses"]) == (field != "statusOid")
+                assert scoped["legacyState"] == (None if field == "statusOid" else "failure")
+                assert scoped["files"] and scoped["currentReviews"]
+                assert len(scoped["warnings"]) == 1 and "head commit" in scoped["warnings"][0]
+        finally:
+            config.write_text(original_config)
+        report["scenarios"].append("native-hosted-review-withholds-wrong-commit-ci-sections")
         hold, started = fixtures.hosting_gate / "hold", fixtures.hosting_gate / "started"
         started.unlink(missing_ok=True)
         hold.touch()
