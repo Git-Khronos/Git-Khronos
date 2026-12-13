@@ -58,6 +58,49 @@ describe('terminal history lifecycle', () => {
     } finally { journal.destroy(); terminal.dispose(); }
   });
 
+  for (const action of ['reopen', 'detach'] as const) {
+    it(`retries a failed snapshot on ${action} without needing more shell output`, async () => {
+      const journal = new TerminalHistoryJournal(() => 'repo-A');
+      const terminal = new Terminal();
+      let stored: TerminalHistory = prior;
+      vi.mocked(ipc.read_terminal_history).mockImplementation(async () => stored);
+      vi.mocked(ipc.write_terminal_history).mockRejectedValueOnce(new Error('Unavailable'))
+        .mockImplementation(async ({ history }) => { stored = history; return null; });
+      try {
+        await new Promise<void>(resolve => terminal.write('last', resolve));
+        journal.observe('one', terminal, 100, action === 'detach');
+        expect(await journal.readForDisplay('one')).toEqual(prior);
+        expect(journal.failed().has('one')).toBe(true);
+        if (action === 'detach') journal.detach('one');
+        const history = await journal.readForDisplay('one');
+        expect(ipc.write_terminal_history).toHaveBeenCalledTimes(2);
+        expect(history?.lines.map(line => line[0].text)).toEqual(['past', 'last']);
+        expect(journal.failed().has('one')).toBe(false);
+        expect(ipc.enable_terminal_history).not.toHaveBeenCalled();
+      } finally { journal.destroy(); terminal.dispose(); }
+    });
+  }
+
+  it('does not retry a failed write on a timer or after clearing', async () => {
+    const journal = new TerminalHistoryJournal(() => 'repo-A');
+    const terminal = new Terminal();
+    vi.mocked(ipc.read_terminal_history).mockResolvedValue(prior);
+    vi.mocked(ipc.write_terminal_history).mockRejectedValue(new Error('Unavailable'));
+    vi.useFakeTimers();
+    try {
+      journal.observe('one', terminal, 100, true);
+      await journal.read('one');
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(ipc.write_terminal_history).toHaveBeenCalledOnce();
+      expect(journal.failed().has('one')).toBe(true);
+      await journal.clear('one');
+      journal.detach('one');
+      await journal.readForDisplay('one');
+      expect(ipc.write_terminal_history).toHaveBeenCalledOnce();
+      expect(journal.failed().has('one')).toBe(false);
+    } finally { vi.useRealTimers(); journal.destroy(); terminal.dispose(); }
+  });
+
   it('freezes a detached display before disposal even while the initial read is pending', async () => {
     const journal = new TerminalHistoryJournal(() => 'repo-A');
     const terminal = new Terminal();

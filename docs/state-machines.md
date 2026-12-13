@@ -3136,7 +3136,10 @@ UTF-8 text bytes). Show truncation even if no complete row fits. The
 read-only view uses text bindings, never xterm input, markup or link
 targets. Reopening the history view queues a save of that pin's pending
 parsed output after any in-flight write, then reads native storage. A failed
-save leaves the previous snapshot readable with a warning. Dormant pins
+save leaves the previous snapshot readable with a warning. The next
+explicit history open or live detach retries the parsed display even
+when the shell has been silent. Only fresh output schedules another
+periodic attempt. A successful write clears that pin's warning. Dormant pins
 only read; opening history never enables retention. Periodic writes are
 not a shutdown durability guarantee.
 

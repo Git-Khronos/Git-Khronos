@@ -7747,7 +7747,12 @@ tab and restart. Only the pinned tab may return, without launching or
 taking focus. Check that the native history store is initially empty, opt
 into 100 lines on the pinned tab before restart. Reopen history as soon
 as a new recorder response renders and verify it appears in the read-only
-view. After restart check truncation, bold truecolor text and inert markup.
+view. Hold the fixture history directory lock while the recorder emits
+one more response. Verify that opening history reports an error and
+the previous snapshot survives. Release the lock and reopen without
+any more terminal input. Check that the response is now saved and
+the warning is gone. After restart check truncation, bold truecolor
+text and inert markup.
 Hold the fixture history directory lock during clear. Verify the refusal
 preserves the record, then release the lock and restart. Saving must stay
 off without displaying the old output or starting a shell. Retry deletion

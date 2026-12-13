@@ -1,4 +1,5 @@
 """Named terminal profiles across real application restarts, using owned PTYs."""
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -42,6 +43,9 @@ for line in sys.stdin:
         continue
     if line.strip() == 'recent':
         print('GK-REFRESH-READY', flush=True)
+        continue
+    if line.strip() == 'retry':
+        print('GK-RETRY-READY', flush=True)
         continue
     if line.strip() == 'enter':
         os.chdir('owned repin')
@@ -163,6 +167,19 @@ for line in sys.stdin:
             '.repo-tab-main[aria-selected=true]').dataset.repositoryTabId""")
         return driver.invoke("read_terminal_history", repoId=repo_id, pinId=pin_id)
 
+    @contextmanager
+    def hold_history():
+        # Refuse native operations on just this fixture's checkout.
+        import fcntl
+        history_root = Path(fixtures.env["XDG_DATA_HOME"]) / "org.gitkhronos.desktop/terminal-history-v1"
+        checkout_dir, = history_root.iterdir()
+        handle = os.open(checkout_dir, os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield
+        finally:
+            os.close(handle)
+
     history_button = 'gk-terminal-panel .terminal-history-button[aria-label="Terminal history"]'
     assert saved_output() is None
     driver.click_visible(history_button)
@@ -180,6 +197,23 @@ for line in sys.stdin:
         ?.textContent.includes('GK-REFRESH-READY')""")
     driver.activate_visible_by_key(".terminal-history .history-back", "Back to terminal")
     report["scenarios"].append("reopened-history-includes-newly-parsed-output")
+    prior = saved_output()
+    with hold_history():
+        driver.invoke("write_terminal", sessionId=session, data=list(b"retry\r"))
+        driver.wait("""return document.querySelector('.terminal-host.active .xterm-rows')
+            ?.textContent.includes('GK-RETRY-READY')""")
+        driver.click_visible(history_button)
+        driver.wait("""return !!document.querySelector('.terminal-history [role=alert]')
+            && !!document.querySelector('.terminal-history .history-clear:enabled')""")
+    assert saved_output() == prior
+    # No more PTY output: opening history itself must retry the refused save.
+    driver.activate_visible_by_key(".terminal-history .history-back", "Back to terminal")
+    driver.click_visible(history_button)
+    driver.wait("""return document.querySelector('.terminal-history .history-lines')
+        ?.textContent.includes('GK-RETRY-READY') && !document.querySelector('.terminal-history [role=alert]')""")
+    assert saved_output() != prior
+    driver.activate_visible_by_key(".terminal-history .history-back", "Back to terminal")
+    report["scenarios"].append("history-reopen-retries-failed-save-without-new-output")
     driver.click_visible("gk-terminal-panel .new-terminal")
     driver.wait(f"return document.querySelectorAll('{tabs}').length === 2")
     verify_next_launch(repos[0])
@@ -204,16 +238,9 @@ for line in sys.stdin:
     assert launches() == expected
     # Hold the only history directory in this fixture to force a real native
     # clear refusal. Release it before restarting so retry can succeed.
-    import fcntl
-    history_root = Path(fixtures.env["XDG_DATA_HOME"]) / "org.gitkhronos.desktop/terminal-history-v1"
-    checkout_dir, = history_root.iterdir()
-    handle = os.open(checkout_dir, os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with hold_history():
         driver.activate_visible_by_key(".terminal-history .history-clear", "Clear and turn off")
         driver.wait("""return !!document.querySelector('.terminal-history [role=alert]')""")
-    finally:
-        os.close(handle)
     assert saved_output() == snapshot
     report["profileRestarts"].append(driver.restart_application())
     verify_workspace(repos[0])

@@ -66,6 +66,7 @@ export class TerminalHistoryJournal {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let previous: TerminalHistory | null = null;
     let dirty = true;
+    let retryPending = false;
     let writing = false;
     let stopped = false;
     const fail = () => this.failed.update(ids => new Set(ids).add(pinId));
@@ -75,15 +76,23 @@ export class TerminalHistoryJournal {
       const history = live ? mergeLiveDisplay(previous, snapshot, limit) : mergeTerminalHistory(previous, snapshot, limit);
       await ipc.write_terminal_history({ repoId: this.repoId(), pinId, history });
       if (live) previous = history;
+      retryPending = false;
+      if (this.failed().has(pinId)) this.failed.update(ids => {
+        const remaining = new Set(ids);
+        remaining.delete(pinId);
+        return remaining;
+      });
       if (!this.saved().has(pinId)) this.saved.update(ids => new Set(ids).add(pinId));
     };
     const savePending = async () => {
-      if (!dirty || stopped || !previous) return;
+      if ((!dirty && !retryPending) || stopped || !previous) return;
       dirty = false;
       try {
         await save(captureTerminalHistory(terminal, limit, live));
       } catch {
-        // The last successful snapshot is still readable.
+        // Keep the prior snapshot readable. Retry on explicit reopen or
+        // detach, not on a recurring timer while storage is unavailable.
+        retryPending = true;
         if (!stopped) fail();
       }
     };
@@ -105,7 +114,7 @@ export class TerminalHistoryJournal {
       flush,
       savePending,
       detach: () => {
-        if (!live || (!dirty && !writing)) return;
+        if (!live || (!dirty && !writing && !retryPending)) return;
         // The panel disposes xterm synchronously. Freeze the parsed display
         // now, but keep the write ordered before clear or reattachment.
         try {
