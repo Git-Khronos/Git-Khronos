@@ -4078,6 +4078,13 @@ Do not assume gaps are padding, or treat a workspace input as proof
 that all inlined code was authored locally. Keep object paths and symbol
 names out of the uploaded coverage report.
 
+`link.workspaceArchives` counts distinct local Rust archive identities
+checked against the source inventory, not just those with a separately
+attributed text range. The pinned Syft scanner reports these as Rust
+libraries from `/Cargo.lock` without a registry package URL. When changing
+the scanner or workspace, check these fields as well as registry package
+URLs. A matching name in a nested lockfile does not establish coverage.
+
 For the renderer, `tools/frontend-notice-pins.json` identifies the
 reviewed production package set. A dependency or bundling change that
 adds, removes or changes an emitted package requires a fresh review:

@@ -5388,6 +5388,16 @@ are not counted as attributed code or presumed padding. Review these
 categories independently on the publisher build. The local comparison
 is not publisher acceptance. Replay: `target/local-review/bytes8-UTXxhn/`.
 
+The original check accepted a copy of that source inventory with
+`git-khronos-git-core` removed. The release checker now matches every
+local Rust archive in the private report to a name and version from
+the root Cargo lockfile in the source scan. It also checks that each
+local input range refers to a recorded archive. Both workspace archives
+matched in the unmodified replay, with all earlier coverage fields
+unchanged. The reduced inventory failed. This checks package identities,
+not the contents of the corresponding source files. Reproduction:
+`target/local-review/local-cargo-8-xEfolS/`.
+
 #### Supplemental notices in an exact hosted Desktop CI archive
 
 The [Jammy producer](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49013591261/job/150758504879)

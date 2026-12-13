@@ -200,6 +200,13 @@ test('reads exact archive members and rejects a substituted archive or stale not
     const docs = join(payload, 'usr/share/doc/git-khronos');
     const deb = join(root, 'Git-Khronos_0.2.0_amd64.deb');
     const inventory = join(root, 'source.cdx.json');
+    const workspaceId = 'path+file:///private/project#app@1.0.0';
+    const local = { type: 'library', name: 'app', version: '1.0.0', properties: [
+      { name: 'syft:package:foundBy', value: 'rust-cargo-lock-cataloger' },
+      { name: 'syft:package:type', value: 'rust-crate' },
+      { name: 'syft:location:0:path', value: '/Cargo.lock' },
+    ] };
+    source.components.push(local);
     const receipt = join(root, 'build-receipt.json');
     mkdirSync(docs, { recursive: true });
     mkdirSync(join(payload, 'DEBIAN'));
@@ -241,11 +248,11 @@ test('reads exact archive members and rejects a substituted archive or stale not
     ];
     const linked = (id = 'sample@1.0.0+build', hash = outputs.executable.sha256,
       library = { name: 'libstd-abc.rlib', sha256: sha256('library archive'), lines: [3] }, origins = startup,
-      section = { start: 100, size: 32 }, last = {}) => {
+      section = { start: 100, size: 32 }, last = {}, archives = [{ packageId: workspaceId }]) => {
       writeFileSync(linkPath, JSON.stringify({
         executableSha256: hash, mapSha256: 'a'.repeat(64), messagesSha256: 'b'.repeat(64),
-        toolchain: [library], startup: origins, section,
-        ranges: [{ packageId: 'path+file:///private/project#app@1.0.0' },
+        toolchain: [library], startup: origins, section, archives,
+        ranges: [{ packageId: workspaceId },
           { line: 3, packageId: null }, { line: 4, packageId: null },
           { line: 5, object: 'Scrt1.o', packageId: null }, { line: 6, object: 'crtbeginS.o', packageId: null },
           ...Array(2).fill({ packageId: 'registry+https://github.com/rust-lang/crates.io-index#' + id })]
@@ -257,6 +264,19 @@ test('reads exact archive members and rejects a substituted archive or stale not
     const coverage = await linked();
     assert.equal(coverage.link.installedSha256, sha256(bundled));
     assert.deepEqual(coverage.link.positiveRegistryOrigins, ['sample@1.0.0+build']);
+    assert.equal(coverage.link.workspaceArchives, 1);
+    // ThinLTO may leave no separately attributed range for a local input.
+    await assert.rejects(linked(undefined, undefined, undefined, startup, undefined, {},
+      [{ packageId: workspaceId }, { packageId: 'path+file:///private/adapter#local-adapter@1.2.3' }]),
+      /Workspace archive missing/);
+    for (const change of [{ version: '1.0.1' }, { purl: 'pkg:cargo/app@1.0.0' }, { properties: [] },
+      { properties: [...local.properties.slice(0, 2), { name: 'syft:location:0:path', value: '/other/Cargo.lock' }] }]) {
+      writeFileSync(inventory, JSON.stringify({ ...source, components: [...source.components.slice(0, -1), { ...local, ...change }] }));
+      await assert.rejects(linked(), /Workspace archive missing/);
+    }
+    writeFileSync(inventory, JSON.stringify(source));
+    await assert.rejects(linked(undefined, undefined, undefined, startup, undefined,
+      { packageId: 'path+file:///private/other#app@1.0.0' }), /Workspace range lacks/);
     assert.equal(coverage.link.unattributedRanges, 1);
     // One byte before, two between and one after the recorded inputs.
     assert.deepEqual(coverage.link.textBytes, { total: 32, registry: 13, workspace: 1,

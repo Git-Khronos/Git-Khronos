@@ -204,9 +204,33 @@ function textCoverage({ section, ranges, toolchain, startup }, executableSize) {
   return bytes;
 }
 
+// Syft records path dependencies without a registry PURL. Require the
+// root Cargo.lock entry, not a same-named npm package or a nested lock.
+function workspaceInputs(report, source) {
+  const local = new Set();
+  for (const { type, purl, properties, name, version } of source.components) {
+    if (type !== 'library' || purl != null || !Array.isArray(properties)
+        || typeof name !== 'string' || typeof version !== 'string') continue;
+    const has = (key, value) => properties.some(row => row.name === key && row.value === value);
+    if (has('syft:package:foundBy', 'rust-cargo-lock-cataloger')
+        && has('syft:package:type', 'rust-crate')
+        && properties.some(row => /^syft:location:\d+:path$/.test(row.name) && row.value === '/Cargo.lock')) {
+      local.add(name + '@' + version);
+    }
+  }
+  const inputs = new Set();
+  for (const { packageId } of report.archives) {
+    if (!packageId.startsWith('path+file:')) continue;
+    const id = /^path\+file:\/\/\/[^#]+#([\w-]+@[\w.+-]+)$/.exec(packageId)?.[1];
+    if (!id || !local.has(id)) throw new Error('Workspace archive missing from root Cargo inventory');
+    inputs.add(packageId);
+  }
+  return inputs;
+}
+
 // The private report is generated inside the trusted build, not accepted
 // from a downloaded candidate. Emit only hashes, counts and registry names.
-function reconcileLink(report, executable, bundled, rust, toolchainPins) {
+function reconcileLink(report, executable, bundled, rust, toolchainPins, source) {
   const installedSha256 = sha256(bundled);
   const marker = Buffer.from('__TAURI_BUNDLE_TYPE_VAR_DEB');
   const offset = bundled.indexOf(marker);
@@ -225,6 +249,7 @@ function reconcileLink(report, executable, bundled, rust, toolchainPins) {
   const catalog = new Set(rust.packages.map(row => row.name + '@' + row.version));
   const prefix = 'registry+https://github.com/rust-lang/crates.io-index#';
   const registry = new Set();
+  const workspace = workspaceInputs(report, source);
   const remaining = new Map();
   const startupNames = new Set(['Scrt1.o', 'crtbeginS.o']);
   for (const { line, object, packageId } of report.ranges) {
@@ -234,7 +259,10 @@ function reconcileLink(report, executable, bundled, rust, toolchainPins) {
       remaining.set(line, object);
       continue;
     }
-    if (packageId.startsWith('path+file:')) continue;
+    if (packageId.startsWith('path+file:')) {
+      if (!workspace.has(packageId)) throw new Error('Workspace range lacks a matching archive');
+      continue;
+    }
     const id = packageId.slice(prefix.length);
     if (!packageId.startsWith(prefix) || !catalog.has(id)) {
       throw new Error('Linked registry crate missing from the Debian notice catalog');
@@ -281,7 +309,8 @@ function reconcileLink(report, executable, bundled, rust, toolchainPins) {
   return { installedSha256, executableSha256, mapSha256: report.mapSha256,
     messagesSha256: report.messagesSha256, textRanges: report.ranges.length,
     textBytes: textCoverage(report, bundled.length),
-    toolchainOrigins, startupOrigins, unattributedRanges: remaining.size, positiveRegistryOrigins: [...registry].sort() };
+    workspaceArchives: workspace.size, toolchainOrigins, startupOrigins,
+    unattributedRanges: remaining.size, positiveRegistryOrigins: [...registry].sort() };
 }
 
 export async function checkDebianNoticeInventory(archive, receiptPath, sourcePath, pins = releasePins, linkPath) {
@@ -308,7 +337,7 @@ export async function checkDebianNoticeInventory(archive, receiptPath, sourcePat
   if (linkPath !== undefined) {
     const report = JSON.parse(utf8.decode(boundedFile(linkPath, 64 * MiB)));
     coverage.link = reconcileLink(report, receipt.outputs.executable,
-      member('./usr/bin/git-khronos', 128 * MiB), rust, pins.toolchain.linuxX64Archives);
+      member('./usr/bin/git-khronos', 128 * MiB), rust, pins.toolchain.linuxX64Archives, source);
   }
   await checkArchive(archive, receipt.outputs.package);
   return { archiveSha256, sourceInventorySha256: sha256(sourceBytes), ...coverage };
