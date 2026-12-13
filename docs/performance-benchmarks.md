@@ -1572,6 +1572,37 @@ the fallback or change graph geometry on this evidence. Keep early
 status off. Raw profiles, clocks, position observations and replay:
 `target/local-review/wslg-wip-observe-FtwQZ5/`.
 
+#### Offscreen worktree list entries (#3)
+
+The earlier census also found nested grids in the sidebar. On extracted
+archive `b9ba8e84…`, two balanced four-launch blocks isolated
+`content-visibility: visible` versus `auto` on worktree list items.
+Both arms requested `contain-intrinsic-block-size: auto 40px` and used
+the second-microtask diagnostic, no profiling and separate WSLg sockets
+(105:12 versus live 40:12). All 16 restores verified the anchored status
+trace. This is not a comparison against unmodified production styling.
+
+After the file callback the probe checked all 37 entries per restore.
+The computed visibility mode matched each arm. With the browser's
+content-visibility check enabled, 32 main buttons were skipped in each
+treatment and none in controls. The five visible row rectangles, list
+viewport and first commit rectangle matched. **Scroll height did not**:
+1,489 px in controls versus 1,389 px in treatments. The initial check
+for a computed 40 px intrinsic size failed. Both arms actually reported
+`auto 30.769232px` at 1.3×. The replay records that observed value, not
+a pass for the requested geometry.
+
+| Commits | Median graph callback, visible → auto (ms) | Median first file callback (ms) | First file block changes (ms) |
+|---|---:|---:|---:|
+| 20k | 896.9 → 878.4 | 1,000.9 → 977.2 | −67.6, −21.3 |
+| 100k | 882.2 → 876.5 | 982.2 → 972.5 | +6.6, −13.3 |
+
+At 100k the median graph DOM-to-callback interval moved from 140.5
+to 141.5 ms. Skipping those entries did not consistently improve the
+100k restore and changed the scroll extent. Reject the override. Keep
+early status off. Raw archives, computed styles, initial check and replay:
+`target/local-review/wslg-worktree-auto-Cdt4yp/`.
+
 #### File row creation versus observer delivery (#3)
 
 The previous diagnostic's first-file DOM timestamp belongs to the
