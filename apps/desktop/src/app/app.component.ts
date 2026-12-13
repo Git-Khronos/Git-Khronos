@@ -2113,7 +2113,7 @@ export class AppComponent implements OnInit, OnDestroy {
   };
 
   protected readonly maximizedReferenceSection = signal<ReferenceSection | null>(null);
-  private readonly sidebarRuns = viewChild(SidebarRunsComponent);
+  private readonly sidebarRuns = viewChild<SidebarRunsComponent>('runs');
   protected readonly referenceSectionHeights = signal<Record<ResizableReferenceSection, number | null>>({
     ci: this.readReferenceSectionHeight('ci'),
     worktrees: this.readReferenceSectionHeight('worktrees'),
