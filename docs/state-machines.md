@@ -2987,7 +2987,7 @@ under review to disambiguate. Test-only modules are evidence, not owners.
 | `N13` | `renderer_recovery` | — |
 | `N15` | `repository_watcher` | — |
 | `N14` | `external_terminal` | — |
-| `N03`, `F37` | `terminal_io`, `terminal_directory` | — |
+| `N03`, `F37` | `terminal_io`, `terminal_directory`, `terminal_live` | — |
 | `F37` | `terminal_history` | — |
 | `F37`, `F43` | `terminal_profile_commands` | `configured_tools` |
 | `F55` | `windows_launcher` | — |
@@ -3096,7 +3096,7 @@ Pinning and shell liveness are independent. A new tab is unpinned; pinning
 records display metadata for the canonical checkout path, not a native
 session ID. Unpinning leaves the current tab alone. Hiding or switching
 repositories is not closing. Explicit close forgets a pin after native
-close succeeds, or immediately for a dormant tab. Panel destruction may
+close succeeds, or immediately for a dormant ordinary tab. Panel destruction may
 release live sessions, never the saved layout. A shell title can contain
 commands; only the stable fallback label belongs in local storage.
 
@@ -3126,7 +3126,7 @@ pin can opt into 100 or 500 rows. Only an explicit enable creates the
 native record. Pin metadata holds the limit, never the text. Dormant tabs
 do not read output until **Terminal history** is opened. A fresh live tab
 with retention enabled reads its prior snapshot once, then coalesces
-parsed normal-buffer changes. Each save combines the original snapshot
+parsed buffer changes. Each ordinary save combines the original snapshot
 with the current screen and scrollback, not with the last save. Keep a
 contiguous suffix of whole rows (at most 4,000 styled runs and 64,000
 UTF-8 text bytes). Show truncation even if no complete row fits. The
@@ -3141,6 +3141,29 @@ deletion keeps the pin available to retry. Clearing the checkout disables
 all its observers, not another checkout's. Explicit close of a live tab
 first requires successful PTY cleanup. See `terminal_history.rs`,
 `terminal-history.spec.ts`, `terminal-history-journal.spec.ts` and the packaged terminal-profile restart suite.
+
+**Background pin (F37/N03).** Explicit new background tab → check
+availability → persist a fresh pin → create one detached server → attach
+its PTY client. No create on restore or retry. A registered canonical
+checkout, native application data path and pin ID determine the private
+server and socket. Neither renderer state nor a saved program is an
+executable authority on reconnect. A failed client open can leave a
+recoverable job, so keep its identity. Only the selected, visible pin is
+probed. A running, detached session may attach automatically once without
+focus; a busy or unavailable server requires an explicit retry. Missing
+offers only a fresh ordinary shell. A profile change does not replace a
+running job. The registry refuses concurrent clients for the same pin.
+
+PTY exit is not proof of job exit. Detach tears down the client and
+preserves the pin. An unexpected disconnect probes the backend without
+restarting it. An explicit end targets the exact session, then closes
+the PTY, then forgets saved output and the pin. Close-all snapshots this
+checkout's tabs and stops at the first refusal. An attached unpin first
+selects end-on-disconnect; repinning saves the recovery identity before
+restoring the longer lifetime. Live history, only when separately
+enabled, samples the attached screen and merges overlapping rows; it
+cannot reconstruct intervening output. See `terminal_live.rs`,
+`terminal-pins.spec.ts` and `native_terminal_live_scenarios.py`.
 
 Initial open, New, profile selection, the keyboard shortcut and Try again
 share one admission condition: both output and exit subscriptions must be

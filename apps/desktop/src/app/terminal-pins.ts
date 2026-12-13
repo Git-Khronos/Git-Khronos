@@ -8,6 +8,7 @@ export interface TerminalPin {
   title: string;
   cwd: string;
   historyLimit?: 100 | 500;
+  background?: true;
 }
 
 export interface TerminalPins {
@@ -51,6 +52,7 @@ function metadata(value: unknown): TerminalPins | null {
     ids.add(id);
     const historyLimit = tab.historyLimit;
     pins.push({ id, profileId, title: normalizeTerminalTabTitle(title, 'Terminal'), cwd,
+      ...(tab.background === true ? { background: true as const } : {}),
       ...(historyLimit === 100 || historyLimit === 500 ? { historyLimit } : {}) });
   }
   return { tabs: pins, activeId: activeId && ids.has(activeId) ? activeId : null, visible, minimized, height };

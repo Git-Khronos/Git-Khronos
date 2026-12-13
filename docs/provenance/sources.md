@@ -2817,3 +2817,13 @@ exercise the read, review and acknowledgment contracts independently.
 
 Used for the `new-tab --profile` arguments with an explicit WSL command.
 No implementation code copied.
+
+## Optional background terminals
+
+- The local tmux 3.6 manual (tmux(1)), and observed behavior of new,
+  attach, list, set-option and end commands on disposable private sockets.
+- The installed xterm.js public TypeScript buffer and cell declarations.
+
+Used for process lifetime, command arguments, socket isolation and
+read-only formatted terminal snapshots. No external code was copied;
+tmux is a separately installed optional program, not bundled.

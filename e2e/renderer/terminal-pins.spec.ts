@@ -20,6 +20,9 @@ async function savedCheckout(page: Page) {
     repository.id = `checkout-${visit}`;
     const calls: string[] = [];
     scope.terminalCalls = calls;
+    // Old PTY clients are gone after reload, but a private backend can survive.
+    // Scope it to the checkout path even if two layouts contain the same pin ID.
+    const attached = new Map<string, string>();
     let callback = 0;
     let session = 0;
     scope.isTauri = true;
@@ -54,6 +57,42 @@ async function savedCheckout(page: Page) {
         if (command === 'terminal_working_directory') {
           if (scope.holdDirectory) return new Promise(resolve => { scope.releaseDirectory = resolve; });
           return sessionStorage.getItem('observedDirectory');
+        }
+        if (['live_terminal_state', 'open_live_terminal', 'end_live_terminal', 'set_live_terminal_pinned'].includes(command)) {
+          const path = args.repoId === repository.id ? repository.path
+            : args.repoId === 'second-' + visit ? '/owned/second' : null;
+          if (!path || !args.pinId) throw new Error('Invalid live terminal owner');
+          const key = 'backend:' + path + ':' + args.pinId;
+          const exists = sessionStorage.getItem(key) !== null;
+          const connected = [...attached.values()].includes(key);
+          if (command === 'live_terminal_state') {
+            calls.push(`state:${args.repoId}:${args.pinId}`);
+            if (sessionStorage.getItem('backendUnavailable')) return 'unavailable';
+            return !exists ? 'missing' : connected ? 'attached' : 'running';
+          }
+          if (command === 'end_live_terminal') {
+            calls.push(`end:${args.repoId}:${args.pinId}`);
+            sessionStorage.removeItem(key);
+            return null;
+          }
+          if (command === 'set_live_terminal_pinned') {
+            calls.push(`pin:${args.pinned}:${args.repoId}:${args.pinId}`);
+            if (!connected) throw new Error('Session is not attached');
+            sessionStorage.setItem(key, args.pinned ? 'keep' : 'end-on-detach');
+            return null;
+          }
+          calls.push(`${args.attach ? 'attach' : 'create'}:${args.repoId}:${args.pinId}`);
+          if (args.attach && sessionStorage.getItem('failAttach')) throw new Error('Reconnection refused');
+          if (connected || args.attach !== exists) throw new Error('Session state changed');
+          if (!args.attach) sessionStorage.setItem(key, 'keep');
+          const id = `client-${visit}-${++session}`;
+          attached.set(id, key);
+          return { id, label: 'bash', cwd: path };
+        }
+        if (command === 'close_terminal') {
+          const key = attached.get(args.sessionId);
+          if (key && sessionStorage.getItem(key) === 'end-on-detach') sessionStorage.removeItem(key);
+          attached.delete(args.sessionId);
         }
         if (command === 'open_terminal' || command === 'open_configured_terminal') {
           calls.push(`${command}:${args.repoId}`);
@@ -279,4 +318,144 @@ test('unpin waits for saved output removal and never closes the running tab', as
   await expect(panel.locator('.xterm-screen')).toBeVisible();
   expect(await calls()).toEqual(['open_terminal:checkout-1']);
   expect(await page.evaluate(() => Object.keys(sessionStorage).some(k => k.startsWith('test-history:')))).toBe(false);
+});
+
+async function backgroundTab(page: Page) {
+  const checkout = await savedCheckout(page);
+  const { panel, calls } = checkout;
+  const sessions = panel.locator('.terminal-sessions-button:visible');
+  const pin = panel.locator('.terminal-tab.active.live .terminal-pin');
+  const screen = panel.locator('.terminal-host.active .xterm-screen');
+  const launches = async () => (await calls()).filter(call => /^(create|attach|open_terminal|open_configured_terminal):/.test(call));
+  await sessions.click();
+  await panel.locator('.terminal-new-live').click();
+  await expect(pin).toHaveClass(/pinned/);
+  await expect(screen).toBeVisible();
+  const pinId = await page.evaluate(() => JSON.parse(localStorage.getItem('git-khronos.terminal.pins.v1:/owned/terminal-pins')!).tabs[0].id);
+  expect(await launches()).toEqual(['open_terminal:checkout-1', 'create:checkout-1:' + pinId]);
+  return { ...checkout, sessions, pin, screen, launches, pinId, backend: 'backend:/owned/terminal-pins:' + pinId };
+}
+
+test('restarting reconnects the selected live pin once without stealing focus; detach is not end', async ({ page }) => {
+  const { panel, pin, sessions, screen, launches, calls, pinId, backend } = await backgroundTab(page);
+  await page.reload();
+  await expect(screen).toBeVisible();
+  await expect(pin).toHaveClass(/pinned/);
+  await expect(panel.getByRole('tab')).toHaveCount(1);
+  await expect(panel.locator(':focus')).toHaveCount(0);
+  const attach = 'attach:checkout-2:' + pinId;
+  expect(await launches()).toEqual([attach]);
+
+  await sessions.click();
+  await panel.locator('.terminal-detach').click();
+  await expect(panel.locator('.terminal-reattach')).toBeVisible();
+  await expect(screen).toHaveCount(0);
+  expect(await page.evaluate(key => sessionStorage.getItem(key), backend)).toBe('keep');
+  expect(await launches()).toEqual([attach]);
+  await panel.locator('.terminal-reattach').click();
+  await expect(screen).toBeVisible();
+  expect(await launches()).toEqual([attach, attach]);
+
+  await sessions.click();
+  await panel.locator('.terminal-end-live').click();
+  await expect(panel.locator('.terminal-confirm-end')).toBeVisible();
+  expect((await calls()).filter(call => call.startsWith('end:'))).toEqual([]);
+  await panel.locator('.terminal-confirm-end').click();
+  await expect(panel).toBeHidden();
+  expect((await calls()).filter(call => call.startsWith('end:'))).toEqual(['end:checkout-2:' + pinId]);
+  expect(await page.evaluate(key => sessionStorage.getItem(key), backend)).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem('git-khronos.terminal.pins.v1:/owned/terminal-pins'))).toBeNull();
+});
+
+test('unpin and repin change the live client lifetime without replacing the process', async ({ page }) => {
+  const { panel, pin, screen, calls, pinId, backend } = await backgroundTab(page);
+  const host = panel.locator('.terminal-host.active');
+  const client = await host.getAttribute('data-terminal-id');
+  await pin.click();
+  await expect(pin).not.toHaveClass(/pinned/);
+  expect(await page.evaluate(key => sessionStorage.getItem(key), backend)).toBe('end-on-detach');
+  expect(await page.evaluate(() => localStorage.getItem('git-khronos.terminal.pins.v1:/owned/terminal-pins'))).toBeNull();
+  await pin.click();
+  await expect(pin).toHaveClass(/pinned/);
+  expect(await page.evaluate(key => sessionStorage.getItem(key), backend)).toBe('keep');
+  expect((await calls()).filter(call => !call.startsWith('state:'))).toEqual([
+    'open_terminal:checkout-1', 'create:checkout-1:' + pinId,
+    'pin:false:checkout-1:' + pinId, 'pin:true:checkout-1:' + pinId,
+  ]);
+  await expect(screen).toBeVisible();
+  expect(await host.getAttribute('data-terminal-id')).toBe(client);
+});
+
+test('losing a live backend leaves a dormant pin and never implicitly repeats the launch', async ({ page }) => {
+  const { panel, backend, launches, button, screen } = await backgroundTab(page);
+  await page.evaluate(key => sessionStorage.removeItem(key), backend);
+  await page.reload();
+  await expect(panel.locator('.terminal-saved .terminal-live-ended')).toBeVisible();
+  await expect(screen).toHaveCount(0);
+  expect(await launches()).toEqual([]);
+  await button('Start new shell').click();
+  await expect(screen).toBeVisible();
+  expect(await launches()).toEqual(['open_terminal:checkout-2']);
+  await page.reload();
+  await expect(button('Start new shell')).toBeVisible();
+  expect(await launches()).toEqual([]);
+});
+
+for (const failure of ['backendUnavailable', 'failAttach'] as const) {
+  test(`${failure}: recovery requires an explicit retry and never starts a duplicate`, async ({ page }) => {
+    const { panel, button, screen, launches, pinId } = await backgroundTab(page);
+    await page.evaluate(key => sessionStorage.setItem(key, 'true'), failure);
+    await page.reload();
+    const attach = 'attach:checkout-2:' + pinId;
+    const attempts = failure === 'failAttach' ? [attach] : [];
+    if (failure === 'failAttach') {
+      await expect(panel.locator('.terminal-error')).toBeVisible();
+      await button('Dismiss').click();
+    }
+    await expect(panel.locator('.terminal-live-unavailable')).toBeVisible();
+    await expect(screen).toHaveCount(0);
+    expect(await launches()).toEqual(attempts);
+    await page.evaluate(key => sessionStorage.removeItem(key), failure);
+    await button('Check again').click();
+    await expect(panel.locator('.terminal-reattach')).toBeVisible();
+    expect(await launches()).toEqual(attempts);
+    await panel.locator('.terminal-reattach').click();
+    await expect(screen).toBeVisible();
+    expect(await launches()).toEqual([...attempts, attach]);
+  });
+}
+
+test('close all ends only the current checkout even with an identical pin ID elsewhere', async ({ page }) => {
+  const { panel, sessions, screen, button, pinId, calls } = await backgroundTab(page);
+  await page.evaluate(id => {
+    const key = 'git-khronos.terminal.pins.v1:';
+    const pins = JSON.parse(localStorage.getItem(key + '/owned/terminal-pins')!);
+    pins.tabs[0].cwd = '/owned/second';
+    localStorage.setItem(key + '/owned/second', JSON.stringify(pins));
+    sessionStorage.setItem('backend:/owned/second:' + id, 'keep');
+    const workspaces = JSON.parse(localStorage.getItem('git-khronos.workspaces.v1')!);
+    workspaces[0].repositoryPaths.push('/owned/second');
+    localStorage.setItem('git-khronos.workspaces.v1', JSON.stringify(workspaces));
+  }, pinId);
+  await page.reload();
+  await expect(screen).toBeVisible();
+  await button('New terminal tab').click();
+  await expect(panel.getByRole('tab')).toHaveCount(2);
+  await sessions.click();
+  await panel.locator('.terminal-close-all').click();
+  await expect(panel.locator('.terminal-confirm-all')).toBeVisible();
+  expect((await calls()).filter(call => call.startsWith('end:'))).toEqual([]);
+  await panel.locator('.terminal-confirm-all').click();
+  await expect(panel).toBeHidden();
+  expect((await calls()).filter(call => call.startsWith('end:'))).toEqual(['end:checkout-2:' + pinId]);
+  expect((await calls()).some(call => call.includes('second-2'))).toBe(false);
+  expect(await page.evaluate(id => [
+    localStorage.getItem('git-khronos.terminal.pins.v1:/owned/terminal-pins'),
+    sessionStorage.getItem('backend:/owned/second:' + id),
+  ], pinId)).toEqual([null, 'keep']);
+  await page.locator('.repo-tab-main').filter({ hasText: 'second' }).click();
+  await expect(screen).toBeVisible();
+  expect((await calls()).filter(call => call.startsWith('attach:'))).toEqual([
+    'attach:checkout-2:' + pinId, 'attach:second-2:' + pinId,
+  ]);
 });

@@ -95,4 +95,5 @@ tests, run `node tools/state-machine-index.mjs --command open_repository`.
 | `F08` | `search_repository_history`, `locate_history_diff_match`, `inspect_history_commit`, `compare_history_revisions` |
 | `F16` | `inspect_conflict`, `inspect_conflict_reuse_settings`, `review_conflict_reuse_change`, `apply_conflict_reuse_change`, `resolve_conflict` |
 | `F37`, `N03` | `open_terminal`, `terminal_working_directory`, `write_terminal`, `resize_terminal`, `close_terminal` |
+| `F37`, `N03` | `live_terminal_state`, `open_live_terminal`, `set_live_terminal_pinned`, `end_live_terminal` |
 | `F37` | `read_terminal_history`, `enable_terminal_history`, `write_terminal_history`, `clear_terminal_history` |

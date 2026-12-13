@@ -1419,8 +1419,8 @@ terminal profiles; migration does not start them or set them as defaults.
 Use the **pin** beside a terminal tab to keep it for the next launch.
 Only pinned tabs return, grouped by checkout. Hiding the panel keeps its
 pins; unpinning leaves the shell running now but removes it from the next
-restore. Closing a tab removes its pin. A restored tab is not a running
-shell: choose **Start new shell** to start in the checkout with the current
+restore. Closing a tab removes its pin. An ordinary pin does not keep a shell
+running: choose **Start new shell** to start in the checkout with the current
 profile. On Linux and WSL a pin also remembers the last folder observed
 inside that checkout when the terminal produced output. Otherwise the
 launch folder is used. If the saved folder is gone, dismiss the error and
@@ -1437,14 +1437,38 @@ depends on the shell's own history settings.
 
 The limit counts display rows, including wraps. Byte and formatting limits
 can shorten the snapshot further. Saves are periodic; the last output can
-be missing if the app exits before a save. Alternate-screen programs such
-as full-screen editors are excluded. **Clear and turn off** removes the
+be missing if the app exits before a save. Ordinary tabs exclude alternate-screen
+programs such as full-screen editors. Background tabs instead sample the
+attached display, including full-screen programs; rapid changes and output
+while detached can be missed. **Clear and turn off** removes the
 saved output for this pin. Unpinning or explicitly closing the tab removes
 it too. **Clear all history for this checkout** asks for confirmation and
 turns off saving for all of its tabs. These controls don't erase the live
 screen or the shell's history file. Turning saving back on can include
 text that is still in the terminal. The native store also targets macOS
 (untested); native Windows does not yet support saved output.
+
+**Terminal sessions → Start new background tab** starts a separate
+pinned terminal with the current default program. It requires a local tmux
+installation (tested with 3.6 on Linux/WSL; macOS paths supported but
+untested; not available on native Windows). Git Khronos does not install
+tmux, import your tmux settings or convert an existing process. Each
+background pin uses its own private server. Jobs, the shell's environment,
+command recall and the screen can survive app exit or an update while that
+server stays alive. This does not enable disk history.
+
+- **Hide** keeps the client attached. **Detach** keeps the job running
+  without a client. **Reconnect** returns to the same process.
+- After reopening, a visible selected background pin reconnects without
+  taking focus. Other tabs and checkouts wait until selected. If the
+  backend ended, choose **Start new shell** for a fresh ordinary terminal.
+  A reboot or WSL shutdown ends jobs. If the backend cannot be verified,
+  check tmux and retry; no replacement job starts automatically.
+- Unpinning an attached background tab makes its job end when the client
+  disconnects. Repinning before disconnect restores persistence.
+  **End this session** and **Close all in checkout** ask before ending
+  jobs, removing pins and deleting saved output. Check the checkout name.
+  Merely closing the app does not end pinned background jobs.
 
 See [the capability inventory](clean-room-capabilities.md) for remaining
 Git, provider, account-context and collaboration workflow scope.

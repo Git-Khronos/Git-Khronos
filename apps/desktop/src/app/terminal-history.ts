@@ -56,9 +56,10 @@ function tail(
   return { truncated, lines: lines.reverse() };
 }
 
-/** Snapshot rendered text, never raw terminal input, output, or alternate-screen content. */
-export function captureTerminalHistory(terminal: Terminal, limit: number): TerminalHistory {
-  const buffer = terminal.buffer.normal;
+/** Never save raw input or terminal bytes. The private tmux client paints its
+ * entire display into the active screen, including nested full-screen programs. */
+export function captureTerminalHistory(terminal: Terminal, limit: number, live = false): TerminalHistory {
+  const buffer = live ? terminal.buffer.active : terminal.buffer.normal;
   const cell = buffer.getNullCell();
   const theme = terminal.options.theme ?? defaults;
   const brightBold = terminal.options.drawBoldTextInBrightColors;
@@ -122,4 +123,22 @@ export function mergeTerminalHistory(
   return tail(older.length + current.lines.length, limit,
     i => i < older.length ? older[i] : current.lines[i - older.length],
     current.truncated || !!previous?.truncated);
+}
+
+
+/** Join successive displays of one tmux pane without repeating a full redraw.
+ * This is a sampled view, not a reconstruction of bytes produced while detached. */
+export function mergeLiveDisplay(previous: TerminalHistory, current: TerminalHistory, limit: number): TerminalHistory {
+  if (!current.lines.length && !current.truncated) return previous;
+  const before = previous.lines.map(line => JSON.stringify(line));
+  const after = current.lines.map(line => JSON.stringify(line));
+  let overlap = Math.min(before.length, after.length);
+  for (; overlap > 0; overlap--) {
+    const start = before.length - overlap;
+    if (after[0] !== before[start]) continue;
+    let i = 1;
+    while (i < overlap && before[start + i] === after[i]) i++;
+    if (i === overlap) break;
+  }
+  return mergeTerminalHistory({ ...previous, lines: previous.lines.slice(0, before.length - overlap) }, current, limit);
 }

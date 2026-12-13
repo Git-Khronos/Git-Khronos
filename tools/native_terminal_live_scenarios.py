@@ -1,0 +1,156 @@
+"""Owned live PTYs and a separate, disposable comparison server. Never use a default tmux socket."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+
+def terminal_live_restart(driver, repos, report, launch, verify_workspace, verify_next_launch):
+    tmux = Path("/usr/bin/tmux")
+    if sys.platform != "linux" or not tmux.is_file() or not os.access(tmux, os.X_OK):
+        report["liveTerminal"] = {"skipped": "Needs Linux with /usr/bin/tmux"}
+        return
+
+    alpha, beta = repos
+    panel = ".terminal-panel:not(.inactive) "
+    live = panel + ".terminal-tab.active.live .terminal-pin.pinned"
+    host = panel + ".terminal-host.active"
+    sessions = panel + ".terminal-sessions-button"
+    tab_count = f"document.querySelectorAll('{panel}.terminal-tab').length"
+    pins = {}
+    pids = {}
+    transitions = []
+    report["liveTerminal"] = {"restarts": transitions, "recorderPids": pids}
+
+    def key(repo):
+        # A process restart invalidates native repository IDs, not the pinned tab ID.
+        repo_id = driver.script("""return document.querySelector(
+            '.repo-tab-main[aria-label^="' + arguments[0] + '"]').dataset.repositoryTabId""", repo.name)
+        return {"repoId": repo_id, "pinId": pins[repo]}
+
+    def state(repo, expected):
+        deadline = time.monotonic() + 10
+        while True:
+            actual = driver.invoke("live_terminal_state", **key(repo))
+            if actual == expected:
+                return
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"{repo.name}: expected {expected}, got {actual}")
+            time.sleep(.05)
+
+    def output(repo, count):
+        # Inspect only the synthetic marker, not arbitrary terminal output.
+        pid = driver.wait(f"""const rows = document.querySelectorAll('{host} .xterm-rows > div');
+            const found = [...rows].map(row => row.textContent.match(/LIVE:{repo.name}:(\\d+):{count}\\b/))
+                .find(Boolean);
+            return found && Number(found[1]);""")
+        assert pid > 0 and pids.setdefault(repo.name, pid) == pid
+
+    def probe(repo, count):
+        # One explicit input, no retry. A fresh process cannot emit the next counter value.
+        session_id = driver.script(f"return document.querySelector('{host}').dataset.terminalId")
+        driver.invoke("write_terminal", sessionId=session_id, data=list(b"probe\r"))
+        output(repo, count)
+
+    def attached(repo, tabs):
+        driver.wait(f"""return {tab_count} === {tabs} && !!document.querySelector('{live}')
+            && !!document.querySelector('{host} .xterm-screen')""")
+        state(repo, "attached")
+
+    def create(repo):
+        verify_next_launch(repo)
+        driver.click_visible(sessions)
+        driver.activate_visible_by_key(panel + ".terminal-new-live", "Start new background tab")
+        pins[repo] = driver.wait("""return JSON.parse(localStorage.getItem(
+            'git-khronos.terminal.pins.v1:' + """ + json.dumps(str(repo)) + "))?.tabs[0]?.id")
+        attached(repo, 2)
+        verify_next_launch(repo)
+        driver.wait(f"""return document.querySelector('{host} .xterm-rows')?.textContent
+            .replaceAll('\\u00a0', ' ').includes('Owned terminal ready')""")
+        probe(repo, 1)
+
+    def switch(repo):
+        driver.click_visible(f'.repo-tab-main[aria-label^="{repo.name}"]')
+        verify_workspace(repo)
+
+    def restart(repo):
+        transitions.append(driver.restart_application())
+        verify_workspace(repo)
+
+    with tempfile.TemporaryDirectory(prefix="gk-tmux-check-") as directory:
+        # All comparison-server commands have an explicit, fresh socket and no user config.
+        def unrelated(*args):
+            return subprocess.run(
+                [str(tmux), "-S", str(Path(directory) / "other"), "-f", "/dev/null", *args],
+                cwd=directory, env={"PATH": "/usr/bin:/bin", "HOME": directory, "SHELL": "/bin/sh"},
+                capture_output=True, timeout=5, check=True,
+            ).stdout
+
+        def identity():
+            return unrelated("list-panes", "-a", "-F", "#{pid}:#{pane_pid}")
+
+        unrelated("new-session", "-d", "-s", "independent", "--", "/bin/sleep", "300")
+        try:
+            baseline = identity()
+            assert baseline.strip()
+            driver.click_visible(launch)
+            create(alpha)
+            driver.click_visible(sessions)
+            driver.activate_visible_by_key(panel + ".terminal-detach")
+            state(alpha, "running")
+            driver.activate_visible_by_key(panel + ".terminal-reattach", "Reconnect")
+            attached(alpha, 2)
+            output(alpha, 1)
+            probe(alpha, 2)
+            switch(beta)
+            create(beta)
+            assert pids[alpha.name] != pids[beta.name]
+            assert driver.invoke("live_terminal_state", repoId=key(beta)["repoId"],
+                                 pinId=pins[alpha]) == "missing"
+
+            restart(beta)
+            attached(beta, 1)
+            assert driver.script("""return document.querySelectorAll('gk-terminal-panel').length === 1
+                && !document.activeElement?.closest('gk-terminal-panel')""")
+            state(alpha, "running")
+            output(beta, 1)
+            probe(beta, 2)
+            report["scenarios"].append("background-pinned-tabs-reattach-once-and-keep-process-state")
+            driver.click_visible(sessions)
+            driver.activate_visible_by_key(panel + ".terminal-end-live")
+            driver.activate_visible_by_key(panel + ".terminal-confirm-end", "End session")
+            driver.wait(f"return {tab_count} === 0")
+            state(beta, "missing")
+            del pins[beta]
+
+            switch(alpha)
+            attached(alpha, 1)
+            output(alpha, 2)
+            probe(alpha, 3)
+            # Simulate backend loss while retaining the pin. A restart must not
+            # substitute a fresh process for the missing one.
+            driver.invoke("end_live_terminal", **key(alpha))
+            state(alpha, "missing")
+            del pins[alpha]
+            restart(alpha)
+            driver.wait(f"""return {tab_count} === 1 &&
+                !!document.querySelector('{panel}.terminal-saved .terminal-live-ended') &&
+                [...document.querySelectorAll('{panel}.terminal-saved button')].some(b =>
+                    !b.disabled && b.textContent.trim() === 'Start new shell')""")
+            assert driver.script("""return !document.querySelector('gk-terminal-panel .xterm')
+                && !localStorage.getItem('git-khronos.terminal.pins.v1:' + arguments[0])""", str(beta))
+            assert identity() == baseline
+            report["scenarios"].append("ending-and-losing-live-sessions-cannot-replay-or-affect-another-server")
+        finally:
+            try:
+                for repo in pins:
+                    try:
+                        driver.invoke("end_live_terminal", **key(repo))
+                    except (RuntimeError, OSError):
+                        # The recorder also self-terminates if WebDriver was lost.
+                        report.setdefault("liveTerminalCleanupFailures", []).append(repo.name)
+            finally:
+                unrelated("kill-server")

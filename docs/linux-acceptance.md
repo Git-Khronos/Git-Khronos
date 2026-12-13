@@ -7709,6 +7709,14 @@ that the pin is gone.
 The report retains the process
 transitions and recorder observations. No user's terminal profiles are used.
 
+When /usr/bin/tmux is available, the same suite opens ordinary and
+background PTYs in both checkouts. It verifies a private recorder's PID,
+counter and environment marker across detach, reconnect and restart,
+and checks the inactive checkout remains detached. End one session, lose
+the other backend and verify a dormant pin, no duplicate program launches
+and no change to a separate fixture-owned tmux server. An unavailable
+tmux skip is not a live-session pass.
+
 ### Integrity in a partial clone
 
 The packaged `integrity-ui` suite also checks a real filtered file-transport

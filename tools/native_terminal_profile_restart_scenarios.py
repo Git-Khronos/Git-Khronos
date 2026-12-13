@@ -13,7 +13,7 @@ def terminal_profile_restart(driver, fixtures, report):
     program.symlink_to(sys.executable)
     recorder = fixtures.root / "record.py"
     records = fixtures.root / "launches.jsonl"
-    recorder.write_text(r"""import json, os, sys
+    recorder.write_text(r"""import json, os, signal, sys
 with open(sys.argv[1], 'a') as output:
     print(json.dumps([sys.argv[2:], os.getcwd(), os.isatty(0), os.isatty(1)]), file=output)
 if os.path.isdir('nested folder'):
@@ -24,8 +24,16 @@ if os.path.isdir('nested folder'):
     print('\x1b[1;38;2;17;123;222mowned-color\x1b[0m')
     print('<gk-owned>history-marker</gk-owned>')
 print('Owned terminal ready', flush=True)
+# Bound even a background recorder whose test lost its WebDriver session.
+signal.alarm(300)
+count = 0
 for line in sys.stdin:
     if line.strip() == 'exit': break
+    if line.strip() != 'probe': continue
+    if count == 0:
+        os.environ['GK_OWNED_MARKER'] = os.path.basename(os.getcwd())
+    count += 1
+    print('LIVE:{}:{}:{}'.format(os.environ['GK_OWNED_MARKER'], os.getpid(), count), flush=True)
 """)
     panel = "gk-configured-tools-panel"
     launch = '[title="Open repository terminal (Alt+T or Ctrl+`)"]'
@@ -193,6 +201,9 @@ for line in sys.stdin:
     assert driver.script("""return !document.querySelector('gk-terminal-panel')
         && !localStorage.getItem('git-khronos.terminal.pins.v1:' + arguments[0])""", str(repos[0]))
     assert launches() == expected
-    assert [checkout_footprint(fixtures, repo, ("fixture.txt",)) for repo in repos] == before
     report["scenarios"].append("only-pinned-tabs-restore-and-start-a-new-pty-on-explicit-request")
+    from native_terminal_live_scenarios import terminal_live_restart
+    terminal_live_restart(driver, repos, report, launch, verify_workspace, verify_next_launch)
+    assert launches() == expected
+    assert [checkout_footprint(fixtures, repo, ("fixture.txt",)) for repo in repos] == before
     return repos[0], driver.invoke("open_repository", path=str(repos[0]))["id"]

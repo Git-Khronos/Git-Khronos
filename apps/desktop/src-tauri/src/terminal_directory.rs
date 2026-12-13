@@ -63,9 +63,29 @@ pub async fn terminal_working_directory(
     session_id: String,
     app: tauri::AppHandle,
 ) -> Option<String> {
+    use tauri::Manager;
+    // The tmux client process does not own the pane's working directory.
+    let live = app
+        .state::<crate::AppState>()
+        .terminals
+        .lock()
+        .ok()?
+        .get(&session_id)?
+        .live
+        .clone();
+    if let Some(client) = live {
+        if repo_id != client.repo_id {
+            return None;
+        }
+        return tauri::async_runtime::spawn_blocking(move || {
+            crate::terminal_live::live_cwd(&app, &client.root, &client.pin_id)
+        })
+        .await
+        .ok()
+        .flatten();
+    }
     #[cfg(target_os = "linux")]
     {
-        use tauri::Manager;
         let tracker = app
             .state::<crate::AppState>()
             .terminals

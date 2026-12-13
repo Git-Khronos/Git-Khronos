@@ -100,6 +100,7 @@ mod terminal_history;
 mod terminal_io;
 #[cfg(test)]
 mod terminal_lifecycle_tests;
+mod terminal_live;
 use portable_pty::{Child, CommandBuilder, MasterPty, NativePtySystem, PtySize, PtySystem};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -240,7 +241,15 @@ const HISTORY_PAGE_SIZE: usize = 160;
 const INITIAL_STATUS_LIMIT: usize = 1_000;
 const STATUS_PAGE_SIZE: usize = 1_000;
 
+#[derive(Clone)]
+struct LiveClient {
+    repo_id: String,
+    root: PathBuf,
+    pin_id: String,
+}
+
 struct TerminalSession {
+    live: Option<LiveClient>,
     #[cfg(target_os = "linux")]
     directory: Option<Arc<terminal_directory::Tracker>>,
     master: Box<dyn MasterPty + Send>,
@@ -5536,20 +5545,32 @@ fn open_terminal_program(
             hint: None,
         });
     }
-    let state = app.state::<AppState>();
-    let repository = state
-        .repositories
-        .lock()
-        .map_err(state_error)?
-        .get(&repo_id)
-        .cloned()
-        .ok_or_else(|| AppError {
-            kind: "unknownRepository".into(),
-            message: "This repository session has expired.".into(),
-            hint: Some("Open the repository again.".into()),
-        })?;
+    let repository = repository_session(&repo_id, &app.state())?;
     let launch = terminal_launch_spec(program, &repository.path)?;
     let directory = terminal_directory::resolve(&repository.path, cwd.as_deref())?;
+    open_terminal_pty(
+        repo_id, rows, cols, request_id, launch, directory, None, app,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn open_terminal_pty(
+    repo_id: String,
+    rows: u16,
+    cols: u16,
+    request_id: Option<String>,
+    launch: TerminalLaunchSpec,
+    directory: PathBuf,
+    pin_id: Option<String>,
+    app: tauri::AppHandle,
+) -> Result<TerminalInfo, AppError> {
+    let state = app.state::<AppState>();
+    let repository = repository_session(&repo_id, &state)?;
+    let live = pin_id.map(|pin_id| LiveClient {
+        repo_id: repo_id.clone(),
+        root: repository.path.clone(),
+        pin_id,
+    });
     let label = launch.label;
     let pair = NativePtySystem::default()
         .openpty(PtySize {
@@ -5562,6 +5583,10 @@ fn open_terminal_program(
     let mut command = CommandBuilder::new(&launch.executable);
     command.args(&launch.arguments);
     configure_terminal_command(&mut command, &directory);
+    if live.is_some() {
+        command.env_remove("TMUX");
+        command.env_remove("TMUX_PANE");
+    }
     let terminal_io::Endpoints {
         mut reader,
         writer,
@@ -5571,6 +5596,18 @@ fn open_terminal_program(
     // Finish fallible I/O setup and acquire registry ownership before spawning.
     // Otherwise an early return can leave an unregistered shell running.
     let mut terminals = state.terminals.lock().map_err(state_error)?;
+    if let Some(client) = &live
+        && terminals
+            .values()
+            .filter_map(|tab| tab.live.as_ref())
+            .any(|other| other.root == client.root && other.pin_id == client.pin_id)
+    {
+        return Err(AppError {
+            kind: "terminalAlreadyAttached".into(),
+            message: "This background terminal already has a client in this checkout.".into(),
+            hint: None,
+        });
+    }
     let child = pair.slave.spawn_command(command).map_err(|error| {
         terminal_error(
             &format!("start {label}; install and authenticate this program separately if needed"),
@@ -5589,6 +5626,7 @@ fn open_terminal_program(
     terminals.insert(
         id.clone(),
         TerminalSession {
+            live,
             #[cfg(target_os = "linux")]
             directory: terminal_directory::Tracker::new(
                 child.process_id(),
@@ -6319,6 +6357,10 @@ macro_rules! desktop_commands {
             undo_discard,
             redo_discard,
             open_terminal,
+            terminal_live::live_terminal_state,
+            terminal_live::open_live_terminal,
+            terminal_live::end_live_terminal,
+            terminal_live::set_live_terminal_pinned,
             terminal_directory::terminal_working_directory,
             terminal_history::read_terminal_history,
             terminal_history::enable_terminal_history,
@@ -6616,6 +6658,7 @@ mod tests {
         state.terminals.lock().unwrap().insert(
             "blocked".into(),
             super::TerminalSession {
+                live: None,
                 #[cfg(target_os = "linux")]
                 directory: None,
                 master: pair.master,

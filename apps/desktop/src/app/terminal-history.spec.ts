@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import type { TerminalHistory, TerminalHistoryRun } from '@git-khronos/contracts';
 import { describe, expect, it } from 'vitest';
-import { captureTerminalHistory, mergeTerminalHistory } from './terminal-history';
+import { captureTerminalHistory, mergeLiveDisplay, mergeTerminalHistory } from './terminal-history';
 import { terminalTheme } from './terminal-theme';
 
 // Use the package's Node entry point, with no DOM, shell or terminal input listener.
@@ -86,4 +86,17 @@ describe('pinned terminal history', () => {
       .toEqual({ truncated: true, lines: current.lines });
     expect(mergeTerminalHistory(null, current, 0)).toEqual({ truncated: true, lines: [] });
   });
+});
+
+it('captures only opted-in tmux displays and coalesces overlapping viewport redraws', async () => {
+  const terminal = new Terminal({ cols: 40, rows: 4, allowProposedApi: false });
+  try {
+    await new Promise<void>(resolve => terminal.write('\x1b[?1049hfirst\r\nsecond', resolve));
+    expect(captureTerminalHistory(terminal, 100).lines).toEqual([]);
+    const first = captureTerminalHistory(terminal, 100, true);
+    expect(first.lines).toEqual([[plain('first')], [plain('second')]]);
+    expect(mergeLiveDisplay(first, first, 100)).toEqual(first);
+    const second = { truncated: false, lines: [[plain('second')], [plain('third')]] };
+    expect(mergeLiveDisplay(first, second, 2)).toEqual({ ...second, truncated: true });
+  } finally { terminal.dispose(); }
 });

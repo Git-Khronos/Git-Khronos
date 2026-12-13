@@ -480,6 +480,7 @@ recent: number }
 export type LfsTrackingPattern = { pattern: string; source: string; lockable: boolean; tracked: boolean }
 export type LfsTrackingRules = { patterns: LfsTrackingPattern[]; state: string; rootAttributes: string | null }
 export type LineEndings = "none" | "lf" | "crLf" | "cr" | "mixed"
+export type LiveTerminalState = "missing" | "running" | "attached" | "unavailable"
 export type MailDeliveryEnvelope = { sender: string; to: string[]; cc: string[]; messages: MailDeliveryMessage[] }
 export type MailDeliveryMessage = { filename: string;
 /**
@@ -1149,6 +1150,10 @@ export const apply_working_tree_lines: (args: { repoId: string; path: string; st
 export const undo_discard: (args: { repoId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("undo_discard");
 export const redo_discard: (args: { repoId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("redo_discard");
 export const open_terminal: (args: { repoId: string; rows: number; cols: number; requestId?: string | null; cwd?: string | null }) => Promise<TerminalInfo> = /* @__PURE__ */ __bindCommand__("open_terminal");
+export const live_terminal_state: (args: { repoId: string; pinId: string }) => Promise<LiveTerminalState> = /* @__PURE__ */ __bindCommand__("live_terminal_state");
+export const open_live_terminal: (args: { repoId: string; pinId: string; attach: boolean; profile?: ToolProfile | null; cwd?: string | null; rows: number; cols: number; requestId?: string | null }) => Promise<TerminalInfo> = /* @__PURE__ */ __bindCommand__("open_live_terminal");
+export const end_live_terminal: (args: { repoId: string; pinId: string }) => Promise<null> = /* @__PURE__ */ __bindCommand__("end_live_terminal");
+export const set_live_terminal_pinned: (args: { repoId: string; pinId: string; pinned: boolean }) => Promise<null> = /* @__PURE__ */ __bindCommand__("set_live_terminal_pinned");
 export const terminal_working_directory: (args: { repoId: string; sessionId: string }) => Promise<string | null> = /* @__PURE__ */ __bindCommand__("terminal_working_directory");
 export const read_terminal_history: (args: { repoId: string; pinId: string }) => Promise<TerminalHistory | null> = /* @__PURE__ */ __bindCommand__("read_terminal_history");
 export const enable_terminal_history: (args: { repoId: string; pinId: string }) => Promise<null> = /* @__PURE__ */ __bindCommand__("enable_terminal_history");
@@ -1514,6 +1519,10 @@ export type CommandMap = DeferredHostingCommandMap & {
   undo_discard: typeof undo_discard;
   redo_discard: typeof redo_discard;
   open_terminal: typeof open_terminal;
+  live_terminal_state: typeof live_terminal_state;
+  open_live_terminal: typeof open_live_terminal;
+  end_live_terminal: typeof end_live_terminal;
+  set_live_terminal_pinned: typeof set_live_terminal_pinned;
   terminal_working_directory: typeof terminal_working_directory;
   read_terminal_history: typeof read_terminal_history;
   enable_terminal_history: typeof enable_terminal_history;

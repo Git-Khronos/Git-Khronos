@@ -1,7 +1,7 @@
 import { signal } from '@angular/core';
 import { ipc, type TerminalHistory } from '@git-khronos/contracts';
 import type { Terminal } from '@xterm/xterm';
-import { captureTerminalHistory, mergeTerminalHistory } from './terminal-history';
+import { captureTerminalHistory, mergeLiveDisplay, mergeTerminalHistory } from './terminal-history';
 
 interface Watch {
   cancel: () => void;
@@ -41,12 +41,12 @@ export class TerminalHistoryJournal {
     }
   }
 
-  private stop(pinId: string): void {
+  stop(pinId: string): void {
     this.watches.get(pinId)?.cancel();
     this.watches.delete(pinId);
   }
 
-  observe(pinId: string, terminal: Terminal, limit: 100 | 500): void {
+  observe(pinId: string, terminal: Terminal, limit: 100 | 500, live = false): void {
     this.stop(pinId);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let previous: TerminalHistory | null = null;
@@ -60,13 +60,15 @@ export class TerminalHistoryJournal {
       if (!dirty || stopped || writing || !previous) return;
       dirty = false;
       writing = true;
-      // The xterm buffer already includes all output from this process. Always
-      // merge with the frozen pre-launch snapshot, never the last write.
+      // Ordinary PTYs have their own scrollback. A tmux client instead
+      // redraws a moving viewport, so only that mode advances the baseline.
       const prior = previous;
       void this.run(async () => {
         if (stopped) return;
-        const history = mergeTerminalHistory(prior, captureTerminalHistory(terminal, limit), limit);
+        const snapshot = captureTerminalHistory(terminal, limit, live);
+        const history = live ? mergeLiveDisplay(prior, snapshot, limit) : mergeTerminalHistory(prior, snapshot, limit);
         await ipc.write_terminal_history({ repoId: this.repoId(), pinId, history });
+        if (live) previous = history;
         if (!stopped && !this.saved().has(pinId)) this.saved.update(ids => new Set(ids).add(pinId));
       }).catch(fail).finally(() => {
         writing = false;
