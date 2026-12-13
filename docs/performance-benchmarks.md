@@ -3005,6 +3005,61 @@ not paint or rollout p95s. Local package, source patch, harness
 `25a09200`, receipts, raw CPU traces and replays (`replay.sh`, `extra.py`,
 `CPU.py`): `target/local-review/wslg-graph-import-Pn6yaq/`.
 
+#### Before the first graph row: binding and Worktrees (#3)
+
+Three separate diagnostics used the same extracted Debian package
+(`954c7441`, SHA-256 `94edaba0fc431c356b6db9d721af41eb3ebb0e91da0e0f42944b477fb55f1c33`).
+Each ran four alternating ABBA/BAAB blocks, eight cold restores per arm
+per size, with 1,000 dirty files, early status on, original timer,
+graph model marks and process CPU sampling. All 96 checked executable
+identity, checkout-bracketed status in Trace2, GTK Wayland and both
+1920 × 1187 frame viewports at 1.3×. Owned WSLg sockets were 103:12,
+103:12 and 92:12 respectively; live was 40:12.
+
+1. In the first diagnostic only the instrumented arm timed the existing
+   `data-graph-row` and `data-commit-oid` attribute writes. All 16
+   instrumented restores bound 32 different row elements in creation
+   order before the first graph DOM observation. The initial replay
+   expected 40, confusing this observation with the later viewport
+   expansion. Correcting the count required no reruns or exclusions.
+   At 100k, median activation to the first row marker was 82 ms, first
+   to last commit binding 39 ms, and final binding to graph DOM 5.5 ms.
+   Activation to graph DOM was 121 ms in controls and 128.5 ms with
+   instrumentation. These spans are not exclusive function costs.
+2. A separate arm timed HTML element creation, assigning each element
+   to its closest matching region only **after** the frame callbacks.
+   In all 16 instrumented restores 380 of the 865–866 elements recorded
+   before the first graph-row host belonged to Worktrees. Counts are
+   not durations. The slowest 20k control took 382 ms from activation
+   to graph DOM: 152 ms before graph-model start, 3 ms in the model,
+   76 ms until slot calculation, then 151 ms through DOM observation.
+   The 468 ms 100k interval from the import trial did not recur.
+3. Without either DOM wrapper, change only the saved Worktrees disclosure
+   preference. After both callbacks, verify the saved and accessible
+   expanded state, visible heading and computed section display. All
+   expanded restores had 37 entries, collapsed had none. Both had
+   40 distinct commit rows, list 1,303 × 1,042, scroll height 1,644,
+   first row y=163.98 and 12 unstaged file rows at that later check.
+
+Medians in ms for the third diagnostic only, expanded → collapsed:
+
+| Commits | Model ready → slot calculation start | Activation → graph DOM | Graph callback | First file callback |
+|---|---:|---:|---:|---:|
+| 20k | 32 → 23 | 144 → 142.5 | 968 → 971 | 1,124 → 1,131 |
+| 100k | 33.5 → 21.5 | 148 → 137 | 1,009 → 993 | 1,171 → 1,149 |
+
+The interval between model and slots shortened in every block at both
+sizes. First-file callbacks regressed in two 20k blocks and one 100k
+block. This does not justify hiding worktrees by default or changing
+the rollout flag. Frame callbacks are not compositor paint. The cause
+of slower launches across multiple phases remains unresolved.
+
+Local evidence under `target/local-review/`: `wslg-row-intervals-fabEDQ/`,
+`wslg-area-intervals-GmPjpr/` and `wslg-worktrees-pref-lZdKWV/`. Each has
+the package and receipt, source identity, harness `25a09200` and patch,
+raw traces, checksums and `replay.sh`. Use `phases.py` in the first
+directory and `areas.py` in the second for the secondary summaries.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
