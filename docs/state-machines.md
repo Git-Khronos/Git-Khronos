@@ -3175,7 +3175,9 @@ offers only a fresh ordinary shell. A profile change does not replace a
 running job. The registry refuses concurrent clients for the same pin.
 
 PTY exit is not proof of job exit. Detach tears down the client and
-preserves the pin. An unexpected disconnect probes the backend without
+preserves the pin. If the client exits while history is being enabled,
+apply the confirmed choice to that same pin without observing the disposed
+terminal. An unexpected disconnect probes the backend without
 restarting it. An explicit end targets the exact session, then closes
 the PTY, then forgets saved output and the pin. Close-all snapshots this
 checkout's tabs and stops at the first refusal. An attached unpin first

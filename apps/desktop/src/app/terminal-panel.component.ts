@@ -556,13 +556,17 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     try {
       await this.journal.enable(tab.pinId);
       if (this.destroyed) return;
-      this.tabs.update(tabs => tabs.map(item => item.id === tab.id ? { ...item, historyLimit: limit } : item));
+      // An unexpected client exit replaces the PTY with a dormant tab.
+      // Retention belongs to the pin, never to the disposed terminal.
+      const current = this.tabs().find(item => item.pinId === tab.pinId && item.liveId === tab.liveId);
+      if (!current) return;
+      this.tabs.update(tabs => tabs.map(item => item.id === current.id ? { ...item, historyLimit: limit } : item));
       if (!this.persistPins()) {
-        this.tabs.update(tabs => tabs.map(item => item.id === tab.id ? { ...item, historyLimit: undefined } : item));
+        this.tabs.update(tabs => tabs.map(item => item.id === current.id ? { ...item, historyLimit: undefined } : item));
         await this.journal.clear(tab.pinId);
         return;
       }
-      if (!tab.dormant) this.journal.observe(tab.pinId, tab.terminal, limit, !!tab.liveId);
+      if (!current.dormant) this.journal.observe(tab.pinId, current.terminal, limit, !!current.liveId);
     } catch { this.historyError.set(true); }
     finally { this.historyBusy.set(false); }
   }

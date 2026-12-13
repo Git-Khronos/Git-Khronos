@@ -23,18 +23,30 @@ async function savedCheckout(page: Page) {
     // Old PTY clients are gone after reload, but a private backend can survive.
     // Scope it to the checkout path even if two layouts contain the same pin ID.
     const attached = new Map<string, string>();
+    const callbacks = new Map<number, (event: unknown) => void>();
     let callback = 0;
     let session = 0;
     scope.isTauri = true;
     scope.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => undefined };
     scope.__TAURI_INTERNALS__ = {
-      transformCallback: () => ++callback,
-      unregisterCallback: () => undefined,
+      transformCallback: (handler: (event: unknown) => void) => {
+        callbacks.set(++callback, handler);
+        return callback;
+      },
+      unregisterCallback: (id: number) => callbacks.delete(id),
       async invoke(command: string, args: any) {
         if (command === 'system_info') return {
           appVersion: 'terminal test', gitVersion: '2.53.0', gitSupported: true, minimumGitVersion: '2.39.0',
         };
-        if (command === 'plugin:event|listen') return ++callback;
+        if (command === 'plugin:event|listen') {
+          if (args.event === 'terminal-exit') {
+            scope.disconnectClient = (sessionId: string) => {
+              if (!attached.delete(sessionId)) throw new Error('No attached client');
+              callbacks.get(args.handler)!({ payload: { sessionId } });
+            };
+          }
+          return ++callback;
+        }
         if (command === 'incoming_repository_links') return { requests: [], overflowed: false };
         if (command === 'repository_link_read_policies') return {};
         if (command === 'open_repository' && args.path === '/owned/second') {
@@ -44,7 +56,10 @@ async function savedCheckout(page: Page) {
         if (command === 'refresh_repository_status') return repository.status;
         if (command.endsWith('_terminal_history')) {
           const key = 'test-history:' + args.pinId;
-          if (command === 'enable_terminal_history') sessionStorage.setItem(key, '{"truncated":false,"lines":[]}');
+          if (command === 'enable_terminal_history') {
+            if (scope.holdHistoryEnable) await new Promise<void>(resolve => { scope.releaseHistoryEnable = resolve; });
+            sessionStorage.setItem(key, '{"truncated":false,"lines":[]}');
+          }
           if (command === 'read_terminal_history') return JSON.parse(sessionStorage.getItem(key) ?? 'null');
           if (command === 'write_terminal_history') sessionStorage.setItem(key, JSON.stringify(args.history));
           if (command === 'clear_terminal_history') {
@@ -406,6 +421,27 @@ async function backgroundTab(page: Page) {
   expect(await launches()).toEqual(['open_terminal:checkout-1', 'create:checkout-1:' + pinId]);
   return { ...checkout, sessions, pin, screen, launches, pinId, backend: 'backend:/owned/terminal-pins:' + pinId };
 }
+
+test('a disconnect during history enable preserves the choice on the same live pin', async ({ page }) => {
+  const { panel, button, screen, launches, pinId } = await backgroundTab(page);
+  const client = await panel.locator('.terminal-host.active').getAttribute('data-terminal-id');
+  await page.evaluate(() => { (window as any).holdHistoryEnable = true; });
+  await button('Terminal history').click();
+  await button('Keep 100 lines').click();
+  await page.waitForFunction(() => !!(window as any).releaseHistoryEnable);
+  await page.evaluate(id => (window as any).disconnectClient(id), client);
+  await expect(panel.locator('.terminal-reattach')).toBeVisible();
+  await page.evaluate(() => (window as any).releaseHistoryEnable());
+  await expect(panel.locator('.terminal-history-button.recording')).toBeVisible();
+  await expect(screen).toHaveCount(0);
+  expect(await launches()).toEqual(['open_terminal:checkout-1', 'create:checkout-1:' + pinId]);
+  await page.reload();
+  await expect(screen).toBeVisible();
+  await expect(panel.locator('.terminal-history-button.recording')).toBeVisible();
+  await button('Terminal history').click();
+  await expect(panel.getByText('Up to 100 lines')).toBeVisible();
+  expect(await launches()).toEqual(['attach:checkout-2:' + pinId]);
+});
 
 for (const keepViewing of [true, false]) {
   test(`history changes during a live session check preserve ${keepViewing ? 'manual' : 'automatic'} reconnect`, async ({ page }) => {
