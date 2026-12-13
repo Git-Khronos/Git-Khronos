@@ -49,10 +49,20 @@ def terminal_live_restart(driver, repos, report, launch, verify_workspace, verif
             return found && Number(found[1]);""")
         assert pid > 0 and pids.setdefault(repo.name, pid) == pid
 
+    def send(data):
+        session_id = driver.script(f"return document.querySelector('{host}').dataset.terminalId")
+        driver.invoke("write_terminal", sessionId=session_id, data=list(data))
+
+    def prompts(*commands):
+        expected = ["GK-RECALL>" + command for command in commands]
+        driver.wait(f"""const rows = document.querySelectorAll('{host} .xterm-rows > div');
+            const lines = [...rows].map(row => row.textContent.replaceAll('\\u00a0', ' ').trimEnd())
+                .filter(line => line.startsWith('GK-RECALL>'));
+            return JSON.stringify(lines) === JSON.stringify({json.dumps(expected)})""")
+
     def probe(repo, count):
         # One explicit input, no retry. A fresh process cannot emit the next counter value.
-        session_id = driver.script(f"return document.querySelector('{host}').dataset.terminalId")
-        driver.invoke("write_terminal", sessionId=session_id, data=list(b"probe\r"))
+        send(b"probe\r")
         output(repo, count)
 
     def attached(repo, tabs):
@@ -143,12 +153,27 @@ def terminal_live_restart(driver, repos, report, launch, verify_workspace, verif
             assert driver.invoke("live_terminal_state", repoId=key(beta)["repoId"],
                                  pinId=pins[alpha]) == "missing"
 
+            command = ": GK-OWNED-RECALL"
+            send(b"recall\r")
+            prompts("")
+            send((command + "\r").encode())
+            prompts(command, "")
             restart(beta)
             attached(beta, 1)
             assert driver.script("""return document.querySelectorAll('gk-terminal-panel').length === 1
                 && !document.activeElement?.closest('gk-terminal-panel')""")
             state(alpha, "running")
             output(beta, 1)
+            prompts(command, "")
+            driver.script(f"document.querySelector('{host} .xterm-helper-textarea').focus()")
+            driver.key("\ue013")  # Up: recall without executing.
+            prompts(command, command)
+            driver.key("\ue015")  # Down: back to the empty prompt.
+            prompts(command, "")
+            send(b"\x04")
+            driver.wait(f"""return document.querySelector('{host} .xterm-rows')
+                ?.textContent.includes('GK-RECALL-DONE')""")
+            report["scenarios"].append("live-bash-history-recall-after-restart-without-replay")
             probe(beta, 2)
             report["scenarios"].append("background-pinned-tabs-reattach-once-and-keep-process-state")
             driver.click_visible(sessions)

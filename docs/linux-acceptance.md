@@ -7766,7 +7766,13 @@ counter and environment marker across detach, reconnect and restart,
 and checks the inactive checkout remains detached. While attached, change
 the recorder’s directory, unpin, return to the checkout root and repin.
 Verify the saved folder updates without more input and both the client
-and pin identities survive. End one session, lose
+and pin identities survive. In the other checkout, start an interactive
+Bash without startup files or persistent history and enter a harmless
+no-op. After restart, check that the terminal did not take focus. Focus
+it explicitly, recall the command with Up and return to an empty prompt
+with Down. Neither key may submit another command. This tests live shell
+memory, not recall in a fresh shell or the saved output viewer.
+End one session, lose
 the other backend and verify a dormant pin, no duplicate program launches
 and no change to a separate fixture-owned tmux server. An unavailable
 tmux skip is not a live-session pass.

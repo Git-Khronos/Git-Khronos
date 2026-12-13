@@ -15,7 +15,7 @@ def terminal_profile_restart(driver, fixtures, report):
     program.symlink_to(sys.executable)
     recorder = fixtures.root / "record.py"
     records = fixtures.root / "launches.jsonl"
-    recorder.write_text(r"""import json, os, signal, sys
+    recorder.write_text(r"""import json, os, signal, subprocess, sys
 with open(sys.argv[1], 'a') as output:
     print(json.dumps([sys.argv[2:], os.getcwd(), os.isatty(0), os.isatty(1)]), file=output)
 if os.path.isdir('nested folder'):
@@ -31,6 +31,15 @@ signal.alarm(300)
 count = 0
 for line in sys.stdin:
     if line.strip() == 'exit': break
+    if line.strip() == 'recall':
+        # A real interactive shell with no inherited commands, startup files
+        # or on-disk history. The shell's own in-memory history must survive.
+        subprocess.run(['/bin/bash', '--noprofile', '--norc', '-i'], timeout=120,
+                       env={'HOME': os.environ['HOME'], 'TERM': os.environ['TERM'],
+                            'PATH': '/usr/bin:/bin', 'HISTFILE': '/dev/null',
+                            'INPUTRC': '/dev/null', 'PS1': 'GK-RECALL>'}, check=True)
+        print('GK-RECALL-DONE', flush=True)
+        continue
     if line.strip() == 'recent':
         print('GK-REFRESH-READY', flush=True)
         continue
