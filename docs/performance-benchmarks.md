@@ -1952,6 +1952,71 @@ Evidence under `target/local-review/`: `wslg-continuous-buffer-zOZv4t/`,
 `graph-steady-wheel-4JUgBo/`, `graph-steady-filtered-IfF0T3/`,
 `graph-steady-fast-tkM4Ns/` and `graph-steady-light-M1F162/`.
 
+#### Splitting renderer CPU at repository activation (#3)
+
+Replay the original-timer controls in the two buffer trials above
+separately (eight restores per size per archive). Align WebKit main
+thread scheduler counters to navigation and take only pairs of samples
+inside each phase, allowing for collection time and a 2 ms margin.
+The sampled intervals exclude both edges; they are not whole-phase CPU
+times. Median CPU as a fraction of covered time was 82–87% between
+navigation and activation and approximately one core from activation
+to graph DOM and from graph DOM to its callback. Counter granularity
+can put short ratios slightly over 100%. In the slowest 100k control
+on `7dbb942f…` (launch 7), activation to graph DOM took 443 ms with
+379 ms CPU over 394 ms covered. This is not a native Git wait.
+
+A separate diagnostic used extracted `51f2a657` archive `6b808803…`,
+early status enabled, 1,000 dirty files, isolated WSLg 92:12 versus
+live 40:12. The first control was rejected: a GTK heartbeat interrupted
+a native-open log line. A new stage repeated the unchanged protocol:
+two control/armed/armed/control blocks. All 16 restores verified the
+anchored status trace. No timing samples were taken from the rejected run.
+
+After GTK map, the owned watcher required at least 90 ms of renderer
+CPU over at least 100 ms before attaching to the web-process main
+thread. Four of eight armed restores triggered before native open was
+ready (three 20k, one 100k). Of 16 stacks between activation and graph
+DOM, four included `ContainerNode::insertBefore`, all at 20k. One of
+these included `ChildChangeInvalidation::invalidateForHasAfterMutation`.
+This does not identify a selector, an element, or the cause of the slow
+100k restore. After graph DOM, 11 of 27 stacks before the callback
+matched the style signature and six matched layout; signatures overlap.
+No software filter was observed in those samples.
+
+Local counter replay, rejected capture and accepted profiles under
+`target/local-review/`: `wslg-phase-cpu-noJkQD/`,
+`wslg-activation-stacks-chCLHI/` and `wslg-activation-stacks-Hzjqvb/`.
+
+#### Does the expanded-reference selector delay row insertion? (#3)
+
+Test only the graph rule that raises a row when its reference stack
+expands. On the same extracted package and isolated display, two
+alternating blocks used the original early-status timer without a
+profiler (four restores per arm per size). Both arms assigned the
+stylesheet rule through CSSOM before activation and before rows were
+present. Controls kept both selectors. Treatment removed only
+`.commit-row:has(.commit-ref-stack.pointer-expanded)`, retaining
+`.commit-row:focus-within`.
+
+All 16 restores verified the anchored reads and selector text. After
+both timed callbacks, all 40 rows computed `z-index: auto`. Temporarily
+adding `pointer-expanded` to an existing reference stack changed its
+row to `12` in controls only; removing it restored `auto`. The 25
+intersecting commit IDs and rectangles matched per size. No highlight
+or dimming was observed at either callback.
+
+| Commits | Median activation → graph DOM (ms) | Median launch → graph callback (ms) | Median launch → first file callback (ms) |
+|---|---:|---:|---:|
+| 20k | 130 → 126.5 | 876.9 → 853.1 | 1,018.4 → 997.9 |
+| 100k | 127.5 → 128 | 882.5 → 885.1 | 1,017.5 → 1,024.6 |
+
+File changes reversed direction between blocks at both sizes. This
+does not support removing the rule or identify the selector in the
+sampled stack. Keep reference expansion intact. This is diagnostic,
+not rollout evidence. Receipts, computed values, traces and replay:
+`target/local-review/wslg-expanded-row-n0EtQY/`.
+
 #### Overlapping system info with workspace construction (#3)
 
 In the original 71667af7 qualification, launch to activation at 100k was
