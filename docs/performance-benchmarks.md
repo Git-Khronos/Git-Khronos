@@ -1401,6 +1401,75 @@ microtask count, or enable early status.
 Package, receipt, source identity, timer wrapper, CPU samples, Trace2,
 checksums and replay: `target/local-review/wslg-release-ZVtDJf/`.
 
+#### CPU-triggered stacks while early status awaits delivery (#3)
+
+Eight more isolated WSLg launches used the same extracted `b9ba8e84…`
+archive and second-microtask diagnostic in both arms. In two balanced
+control/profile/profile/control blocks, the profiling arm could attach
+only after native status was ready and the web-process main thread had
+used at least 70 ms CPU over at least 80 ms. All eight profiled restores
+triggered. The first samples arrived 65–103 ms after the trigger, so the
+beginning of the delivery gap is underrepresented. The 100k delivery
+median was 541 ms in controls and 584 ms with profiling. Do not mix
+these runs into the unprofiled comparison.
+
+Partition the native-ready to renderer continuation samples by the
+graph DOM observation and first graph callback. Stack categories overlap.
+
+| Commits | Before DOM | DOM → callback | With style work in that interval | After callback | With paint/compositing after callback |
+|---|---:|---:|---:|---:|---:|
+| 20k | 18 | 90 | 68 | 18 | 14 |
+| 100k | 14 | 102 | 76 | 17 | 10 |
+
+No sampled delivery stack showed the historical software filter path.
+Across both sizes, 48 of the 192 DOM-to-callback stacks included
+`SkFontMgr_fontconfig::onMatchFamilyStyle` and primary font lookup.
+These occurred in all eight profiles: 22 at 20k and 26 at 100k.
+Of the 48, 30 included text renderer creation.
+The package already used the Linux compatibility aliases (`sans-serif`
+and `monospace`). Stack counts identify a lookup path, not a particular
+element, CSS rule or reason for repeated matching.
+
+Owned socket `242:12`, live socket `40:44`. Package receipt, clock
+alignment, raw profiles, build IDs, symbolized stacks and replay:
+`target/local-review/wslg-release-stacks-ikdf0d/`.
+
+#### Isolating font weight during guarded early dispatch (#3)
+
+The first inline stylesheet trial **failed its computed-style check**:
+the treatment still had nine weights. Reject the entire cohort. In a
+fresh trial a constructed stylesheet either had no rules or set only
+`font-weight: 400 !important` on the app root and its descendants.
+Both arms retained the second-microtask diagnostic, with no profiler.
+Three balanced four-launch blocks on the same extracted `b9ba8e84…`
+archive yielded six cold restores per arm per size (isolated WSLg
+`239:12`, live `40:44`). Both the profile and weight trials verified
+the anchored status calls in Trace2.
+
+After recording the file callback, the probe checked stylesheet adoption,
+rule count and computed styles on all 3,099 app elements, including 40
+commit rows, in every restore. Controls had nine weights and 36 distinct
+family/weight/size/style combinations. Treatments had only weight 400
+and 16 combinations. These are computed styles, not counts of font
+matches. Pseudo-elements were not sampled.
+
+| Commits | Graph DOM → callback (median ms, normal → uniform) | Graph callback | First file callback |
+|---|---:|---:|---:|
+| 20k | 198.0 → 273.5 | 1,773.1 → 1,877.8 | 1,973.6 → 2,050.8 |
+| 100k | 265.5 → 196.0 | 1,812.0 → 1,766.5 | 2,023.3 → 1,968.0 |
+
+The 100k DOM-to-callback interval shortened in all three blocks, but
+the first-file block medians moved by −100, +27 and −124 ms. At 20k
+the same interval grew in two blocks. Uniform weight removes visual
+hierarchy and did not give a consistent end-to-end benefit. Do not
+ship it or change the rollout flag. Before targeting a particular
+component, measure whether the sampled family matching actually
+decreases with fewer computed variants, separately from layout changes.
+
+Rejected and verified cohorts respectively, including receipts, scripts,
+raw reports, checksums and computed-style censuses under
+`target/local-review/`: `wslg-weight-fyotZL/`, `wslg-css-weight-rPbxZE/`.
+
 #### File row creation versus observer delivery (#3)
 
 The previous diagnostic's first-file DOM timestamp belongs to the
