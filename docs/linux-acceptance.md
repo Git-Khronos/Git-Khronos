@@ -7788,7 +7788,10 @@ one more response. Verify that opening history reports an error and
 the previous snapshot survives. Release the lock and reopen without
 any more terminal input. Check that the response is now saved and
 the warning is gone. After restart check truncation, bold truecolor
-text and inert markup.
+text and inert markup. Restore the pin with an unavailable profile ID,
+choose the non-default replacement by keyboard and verify no launch or
+change to the retained snapshot. Later explicit starts in the saved folder
+and at the root must use that replacement, including after restart.
 Hold the fixture history directory lock during clear. Verify the refusal
 preserves the record, then release the lock and restart. Saving must stay
 off without displaying the old output or starting a shell. Retry deletion

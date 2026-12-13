@@ -115,8 +115,8 @@ for line in sys.stdin:
     assert not launches()
     expected = []
 
-    def verify_next_launch(repo, directory=None):
-        expected.append([[names[1], str(repo)], str(directory or repo), True, True])
+    def verify_next_launch(repo, directory=None, profile=1):
+        expected.append([[names[profile], str(repo)], str(directory or repo), True, True])
         deadline = time.monotonic() + 8
         while len(launches()) < len(expected) and time.monotonic() < deadline:
             time.sleep(.025)
@@ -218,6 +218,11 @@ for line in sys.stdin:
     driver.wait(f"return document.querySelectorAll('{tabs}').length === 2")
     verify_next_launch(repos[0])
 
+    # Simulate the saved profile having been removed while the app was closed.
+    driver.script("""const key = 'git-khronos.terminal.pins.v1:' + arguments[0];
+        const layout = JSON.parse(localStorage.getItem(key));
+        layout.tabs[0].profileId = 'removed';
+        localStorage.setItem(key, JSON.stringify(layout));""", str(repos[0]))
     report["profileRestarts"].append(driver.restart_application())
     verify_workspace(repos[0])
     driver.wait("""return document.querySelectorAll('gk-terminal-panel .terminal-tab').length === 1
@@ -228,6 +233,11 @@ for line in sys.stdin:
     assert launches() == expected
     snapshot = saved_output()
     assert snapshot["truncated"] and len(snapshot["lines"]) == 100
+    driver.wait("return document.querySelector('.terminal-saved')?.textContent.includes('Profile unavailable')")
+    driver.activate_visible_by_key(".terminal-saved button", f"Use {names[0]} · {sys.executable}")
+    driver.wait("return document.querySelector('.terminal-saved')?.textContent.includes('Start new shell')")
+    assert saved_output() == snapshot and launches() == expected
+    report["scenarios"].append("missing-profile-repaired-in-place-without-launch-or-history-loss")
     driver.click_visible(history_button)
     driver.wait("""const lines = document.querySelector('.terminal-history .history-lines');
         return !!lines && !!document.querySelector('.terminal-history .history-truncated')
@@ -257,7 +267,7 @@ for line in sys.stdin:
     driver.activate_visible_by_key(".terminal-history .history-back", "Back to terminal")
     driver.click_visible(".terminal-saved button", "Start new shell")
     driver.wait("return !!document.querySelector('gk-terminal-panel .xterm-screen')")
-    verify_next_launch(repos[0], nested)
+    verify_next_launch(repos[0], nested, profile=0)
     report["profileRestarts"].append(driver.restart_application())
     verify_workspace(repos[0])
     driver.wait("return !!document.querySelector('.terminal-saved button')")
@@ -271,7 +281,7 @@ for line in sys.stdin:
     driver.click_visible(".terminal-error button", "Dismiss")
     driver.click_visible(".terminal-saved button:last-child", "Start at repository root")
     driver.wait("return !!document.querySelector('gk-terminal-panel .xterm-screen')")
-    verify_next_launch(repos[0])
+    verify_next_launch(repos[0], profile=0)
     report["scenarios"].append("saved-subdirectory-restore-and-explicit-root-recovery")
     assert driver.script(f"return document.querySelectorAll('{tabs}').length === 1")
     report["terminalProfileLaunches"] = launches()

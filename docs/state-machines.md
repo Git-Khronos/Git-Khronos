@@ -3113,7 +3113,11 @@ or first remaining pin is active. No output, command, argument vector,
 environment or PTY handle is fed into a restored terminal. **Start new shell** requests a fresh
 native session in the current checkout using the current matching profile
 or, for a system-shell pin, the system shell. A missing profile cannot
-silently select a default. The stored path is not a launch authority.
+silently select a default. On a dormant tab with a missing profile, an
+explicit replacement changes only the profile and generated label. It
+preserves pin identity, folder and retention, and does not start a PTY.
+A background pin must first be confirmed missing. A failed layout save
+leaves the original choice in place. The stored path is not a launch authority.
 
 On Linux (including WSL), pinning and subsequent PTY output schedule
 coalesced reads of the registered child’s working directory. Native code

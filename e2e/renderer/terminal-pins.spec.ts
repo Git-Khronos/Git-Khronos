@@ -117,6 +117,7 @@ async function savedCheckout(page: Page) {
         }
         if (command === 'open_terminal' || command === 'open_configured_terminal') {
           calls.push(`${command}:${args.repoId}`);
+          scope.lastTerminalProfile = args.profile?.id ?? null;
           if (args.cwd) throw new Error('Missing directory: ' + args.cwd);
           if (sessionStorage.getItem('failShell')) throw new Error('Shell not available');
           return { id: `shell-${visit}-${++session}`, label: 'bash', cwd: repository.path };
@@ -243,7 +244,58 @@ test('missing profiles never fall back to the default shell, including minimized
   await expect(panel.getByText(/Profile unavailable/)).toBeVisible();
   await expect(button('Start new shell')).toHaveCount(0);
   expect(await calls()).toEqual([]);
+  await page.evaluate(() => {
+    const save = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key.startsWith('git-khronos.terminal.pins.v1:')) throw new Error('Storage unavailable');
+      save.call(this, key, value);
+    };
+  });
+  await button('Use system shell').click();
+  await expect(panel.getByRole('alert')).toContainText('Could not save terminal pins');
+  await expect(panel.getByText(/Profile unavailable/)).toBeVisible();
+  await expect(button('Start new shell')).toHaveCount(0);
+  expect(await calls()).toEqual([]);
 });
+
+for (const configured of [true, false]) {
+  test(`repair a missing pinned profile with the ${configured ? 'selected profile' : 'system shell'} without launching it`, async ({ page }) => {
+    const { panel, button, calls } = await savedCheckout(page);
+    await button('Pin bash 1').click();
+    const key = 'git-khronos.terminal.pins.v1:/owned/terminal-pins';
+    const pin = await page.evaluate(key => {
+      const layout = JSON.parse(localStorage.getItem(key)!);
+      const tab = layout.tabs[0];
+      Object.assign(tab, { profileId: 'removed', historyLimit: 100, cwd: '/owned/terminal-pins/folder' });
+      localStorage.setItem(key, JSON.stringify(layout));
+      localStorage.setItem('git-khronos.tools.v1', JSON.stringify({
+        version: 2, defaultTerminalId: 'other', defaultEditorId: null, defaultDiffId: null, defaultMergeId: null,
+        profiles: ['other', 'build'].map(id => ({
+          id, version: 1, name: id, role: 'terminal', executable: '/owned/' + id, arguments: [],
+        })),
+      }));
+      return tab;
+    }, key);
+    await page.reload();
+    const choice = button(configured ? 'Use build · /owned/build' : 'Use system shell');
+    await expect(choice).toBeVisible();
+    await choice.press('Enter');
+    await expect(button('Start new shell')).toBeVisible();
+    const selected = configured ? 'build' : null;
+    const layout = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!), key);
+    expect(layout.tabs).toEqual([{ ...pin, profileId: selected, title: configured ? 'build 2' : 'Shell 2' }]);
+    expect(layout.activeId).toBe(pin.id);
+    expect(await calls()).toEqual([]);
+    await page.reload();
+    await expect(panel.getByText('Start in ' + pin.cwd)).toBeVisible();
+    expect(await calls()).toEqual([]);
+    await button('Start at repository root').click();
+    await expect(panel.locator('.xterm-screen')).toBeVisible();
+    await expect(panel.getByRole('tab')).toHaveCount(1);
+    expect(await calls()).toEqual([(configured ? 'open_configured_terminal' : 'open_terminal') + ':checkout-3']);
+    expect(await page.evaluate(() => (window as any).lastTerminalProfile)).toBe(selected);
+  });
+}
 
 test('pinned worktrees restore lazily and switching between them starts no shell', async ({ page }) => {
   const { button, calls } = await savedCheckout(page);

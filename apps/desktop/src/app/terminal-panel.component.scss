@@ -92,7 +92,7 @@ header > button.terminal-profiles-button { width: 58px; flex-basis: 58px; font-s
   display: grid; justify-items: start; gap: 6px; max-height: 100%; padding: 8px; overflow: auto;
   font-size: 12px; color: var(--terminal-muted); overflow-wrap: anywhere;
   strong { color: var(--terminal-text); }
-  button { padding: 5px 9px; border: 1px solid var(--terminal-border); border-radius: 3px; background: var(--terminal-header); color: var(--terminal-text); }
+  button { max-width: 100%; overflow-wrap: anywhere; padding: 5px 9px; border: 1px solid var(--terminal-border); border-radius: 3px; background: var(--terminal-header); color: var(--terminal-text); }
   button:focus-visible { outline: 2px solid var(--accent); }
 }
 

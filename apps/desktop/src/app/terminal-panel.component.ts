@@ -281,7 +281,13 @@ interface TerminalTab extends TerminalInfo, TabMetadata {
                     <span>Restored tab · no shell running</span>
                   }
                   @if (tab.profileId && !savedProfile(tab)) {
-                    <span>Profile unavailable. Choose a new terminal profile or close this tab.</span>
+                    <span>Profile unavailable. Choose a replacement for this tab. The folder and history settings stay the same. Nothing starts until you choose Start new shell.</span>
+                    @for (profile of terminalProfiles(); track profile.id) {
+                      <button type="button" [disabled]="opening() || sessionBusy() || historyBusy()"
+                        (click)="replaceMissingProfile(tab, profile)">Use {{ profile.name }} · {{ profile.executable }}</button>
+                    }
+                    <button type="button" [disabled]="opening() || sessionBusy() || historyBusy()"
+                      (click)="replaceMissingProfile(tab, null)">Use system shell</button>
                   } @else {
                     @if (savedProfile(tab); as profile) { <span>{{ profile.name }} · {{ profile.executable }}</span> }
                     <span>Start in {{ tab.cwd }}</span>
@@ -802,6 +808,29 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
 
   protected savedProfile(tab: SavedTab): ToolProfile | undefined {
     return this.terminalProfiles().find(profile => profile.id === tab.profileId);
+  }
+
+  protected replaceMissingProfile(tab: SavedTab, profile: ToolProfile | null): void {
+    if (this.destroyed || !this.visible() || !this.repositoryActive() || this.activeTab() !== tab
+      || this.opening() || this.sessionBusy() || this.historyBusy() || this.closingTabs.has(tab.id)
+      || !tab.profileId || this.savedProfile(tab) || (profile && !this.terminalProfiles().includes(profile))
+      || (tab.liveId && this.backend().get(tab.liveId) !== 'missing')) return;
+    // Repair only the launch preference. The pin owns its folder and saved
+    // output, and a separate explicit action still has to start the PTY.
+    const prior = this.tabs();
+    const title = this.nextTabTitle(profile?.name ?? 'Shell');
+    this.tabs.set(prior.map(item => item === tab
+      ? { ...tab, profileId: profile?.id ?? null, title, fallbackTitle: title } : item));
+    if (!this.persistPins()) {
+      this.tabs.set(prior);
+      return;
+    }
+    afterNextRender(() => {
+      if (!this.destroyed && this.visible() && this.repositoryActive() && this.activeId() === tab.id) {
+        this.revealTab(tab.id);
+        this.focusTab(tab.id);
+      }
+    }, { injector: this.injector });
   }
 
   protected startSaved(tab: SavedTab, atRoot = false): void {
