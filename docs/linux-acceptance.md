@@ -721,6 +721,28 @@ activated or independently identified and no input was sent; the Windows
 launch and input checks remain open. Local checksums and interop observations
 are in `target/local-review/windows-pin-51-Q7aswB/`.
 
+A later read-only check with interop working used the retained package
+from the `71667af7` install. Windows `Get-FileHash` read the archive,
+installed executable and desktop entry through `\\wsl.localhost\DEV`.
+Linux independently checked the archive against the build receipt,
+compared the two archive members to the installed files and verified
+that the running process used the same executable inode and bytes.
+
+| Item | SHA-256 on both systems |
+|---|---|
+| Debian archive | `b9ba8e8444ca8899f9b79b339943825589e9003fcc8201e658bd230a8fcefbce` |
+| Installed executable | `62a337b6838b0fd17eade385d13e578fc1cdd63531884b8b0f4b89f21313c438` |
+| Desktop entry | `9139aac29a7a8e4013f94938382cdf64a7920447ea1a3f9cd2264e5e637ed6b3` |
+
+The Windows shortcut scan found a Start Menu entry and an implicit
+shortcut targeting an existing WSLg bridge with `DEV` and the relative
+command `git-khronos`. No matching TaskBar-folder link was found. This
+does not exclude a pin or identify the origin of the running process.
+No shortcut was changed or activated. For #51, repeat the identity
+checks around a witnessed launch from the actual pin, with no existing
+instance, and verify pointer and keyboard input in that same window.
+Local records: `target/local-review/windows-pin-recheck-ytAN88/`.
+
 ## GitLab catalogue stale-element regression
 
 The exact archive passed 48 installed GitLab scenarios on each of the
