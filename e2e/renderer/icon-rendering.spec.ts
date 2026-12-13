@@ -38,3 +38,21 @@ test('data-bound SVGs preserve original geometry, size, stroke and accessible de
   await page.locator('#reference-section-local .heading-toggle').click();
   await verifyVisibleIcons(page);
 });
+
+test('changing one section chevron leaves other instances of the same icon intact', async ({ page }) => {
+  await page.goto('/');
+  const local = page.locator('#reference-section-local .heading-toggle');
+  const worktrees = page.locator('#reference-section-worktrees .heading-toggle');
+  const path = 'gk-icon:first-child svg path';
+  await expect(local).toHaveAttribute('aria-expanded', 'true');
+  await expect(worktrees).toHaveAttribute('aria-expanded', 'true');
+  const down = await local.locator(path).first().getAttribute('d');
+  expect(down).toBeTruthy();
+  await expect(worktrees.locator(path).first()).toHaveAttribute('d', down!);
+  await local.click();
+  await expect(local).toHaveAttribute('aria-expanded', 'false');
+  await expect(local.locator(path).first()).not.toHaveAttribute('d', down!);
+  await expect(worktrees.locator(path).first()).toHaveAttribute('d', down!);
+  await local.click();
+  await expect(local.locator(path).first()).toHaveAttribute('d', down!);
+});

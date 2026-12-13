@@ -2017,6 +2017,82 @@ sampled stack. Keep reference expansion intact. This is diagnostic,
 not rollout evidence. Receipts, computed values, traces and replay:
 `target/local-review/wslg-expanded-row-n0EtQY/`.
 
+#### Counting DOM insertions during workspace creation (#3)
+
+Using the `6b808803…` archive above, two alternating blocks compared
+unmodified insertion methods with forwarding wrappers on
+`Node.insertBefore` and `Node.appendChild`. Four restores per arm per
+size, original timer, early status on, isolated WSLg. The probe retained
+node references and classified them **after** both timed callbacks by
+their then-current ancestors. This counts calls, not distinct nodes,
+and does not capture every DOM mutation.
+
+Each of the eight instrumented restores recorded 7,393 calls between
+repository activation and graph DOM. Of those, 4,377 inserted comments.
+Overlapping that count, 4,003 belonged to icons, including 1,420 in the
+worktree section. The summed time inside the forwarded calls averaged
+about 11 ms per size, at coarse timer resolution. The counts do not
+mean icons take half the time. Median activation to graph DOM changed
+from 128 to 126 ms at 20k and 126 to 129 ms at 100k with the wrappers.
+Do not treat instrumented timings as qualification. Local traces and
+replay: `target/local-review/wslg-insertion-xkvGer/`.
+
+#### Rendering the same icon primitives without per-shape views (#3)
+
+An isolated build of `f4b408e0` plus a retained diagnostic patch compared
+the normal Angular loop with cloning a cached SVG fragment per icon
+name. Both used the same project geometry, outer SVG bindings and
+Debian archive, SHA-256
+`56f155bfa0f6319d7e27a3aedfa8c9aea59bef98eb0739ee2d585010f36dd92d`.
+The shared package included the selector and lifecycle hooks in both
+arms; it was not identical to production. No DOM method wrappers.
+
+On isolated WSLg (92:12, live 40:12), run four alternating blocks, then
+six fresh blocks starting in the opposite order. Original early-status
+timer, no profiler. All 80 restores verified the anchored reads and
+matched the 25 intersecting rows per size. After the callbacks, the
+309 icons matched in SVG attributes, child geometry and order, computed
+width, height, stroke and display. The SVGs had 2,952 non-element
+children in controls and zero in treatments. This verifies the actual
+rendering path, not pixel equality.
+
+| Cohort | Commits | Median activation → graph DOM (ms) | Median graph callback (ms) | Median first file callback (ms) |
+|---|---:|---:|---:|---:|
+| Initial | 20k | 173.5 → 133 | 984 → 940.7 | 1,144 → 1,090.2 |
+| Initial | 100k | 159 → 143 | 1,033.5 → 984.7 | 1,183.5 → 1,143.5 |
+| Repeat | 20k | 145 → 134 | 926.4 → 933.7 | 1,071.3 → 1,089.9 |
+| Repeat | 100k | 146 → 135 | 949.9 → 930.1 | 1,102 → 1,090.5 |
+
+Activation to graph DOM fell in three of four initial and five of six
+repeat blocks at each size. First file improved in only three of six
+repeat blocks at each size. The shorter construction interval did not
+reliably translate into earlier file delivery. Do not treat these
+medians as a rollout result. Evidence: `target/local-review/wslg-icon-views-MPA8If/`
+and `target/local-review/wslg-icons-repeat-J0Ca9V/`.
+
+The interaction check used the same extracted package on private Xvfb
+with a 100k history and 36 additional detached worktrees. A warm reload
+pilot failed the treatment check (962 non-element SVG children instead
+of zero). Exclude it. Two fresh series each used 16 cold launches in four
+balanced blocks, reversing the starting arm for the repeat. Per launch,
+three trusted clicks collapsed Worktrees and three reopened it. Every
+reopen verified 74 icons, 296 primitives and the expected non-element
+count. All launches also passed trusted wheel paging and row selection.
+
+| Median of per-launch medians (ms) | Initial | Repeat |
+|---|---:|---:|
+| Expand click → observed aria-expanded change | 13.5 → 7.5 | 12 → 8 |
+| Expand click → first subsequent frame callback | 24 → 17 | 20.5 → 16 |
+| Collapse click → first subsequent frame callback | 5.5 → 4.5 | 5 → 5 |
+| First wheel → first frame after paging | 53 → 45 | 44 → 44 |
+| Peak frame gap during wheel burst | 53 → 56.5 | 54 → 54.5 |
+
+The expansion callback improved in all eight blocks. This supports
+reducing icon construction work, not claiming smoother scrolling.
+Rejected pilot and cold results under `target/local-review/`:
+`icons-worktrees-dFIoeZ/`, `icons-cold-click-8pJGVY/` and
+`icons-click-repeat-xqfrDm/`.
+
 #### Overlapping system info with workspace construction (#3)
 
 In the original 71667af7 qualification, launch to activation at 100k was

@@ -77,12 +77,19 @@ describe('original icon geometry', () => {
     }
   });
 
-  it('contains only data-bound path, circle and rectangle primitives', () => {
+  it('limits cloned SVG elements to the supported geometry attributes', () => {
+    const allowed = {
+      path: ['d'],
+      circle: ['cx', 'cy', 'r', 'fill'],
+      rect: ['x', 'y', 'width', 'height', 'rx'],
+    };
     for (const primitives of Object.values(ICON_SHAPES)) {
       expect(primitives.length).toBeGreaterThan(0);
       for (const primitive of primitives) {
         expect(['path', 'circle', 'rect']).toContain(primitive.kind);
-        expect(Object.keys(primitive).some(key => /^(on|href|style)/i.test(key))).toBe(false);
+        for (const key of Object.keys(primitive)) {
+          if (key !== 'kind') expect(allowed[primitive.kind]).toContain(key);
+        }
       }
     }
   });
