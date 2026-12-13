@@ -1470,6 +1470,43 @@ Rejected and verified cohorts respectively, including receipts, scripts,
 raw reports, checksums and computed-style censuses under
 `target/local-review/`: `wslg-weight-fyotZL/`, `wslg-css-weight-rPbxZE/`.
 
+#### Font matching versus intrinsic grid sizing (#3)
+
+In a separate follow-up, both weight arms used the CPU trigger described
+above. Two normal/uniform/uniform/normal blocks yielded four restores
+per arm per size. The archive, second-microtask diagnostic, fixture sizes,
+dirty count and WSLg sockets were unchanged. All 16 profiles attached
+after native readiness. The computed-style check found nine weights
+and 35–36 variants in controls versus one weight and 16 variants in
+treatments. All had 40 commit rows. Two controls had 3,103 app elements;
+the other restores had 3,099.
+
+The table counts sampled stacks during status delivery **between graph
+DOM observation and its callback**. The font and grid columns overlap;
+they are neither invocation counts nor independent durations.
+
+| Commits | Weight | Samples | Fontconfig family match | Intrinsic grid track sizing | Median DOM → callback (ms) |
+|---|---|---:|---:|---:|---:|
+| 20k | Normal | 96 | 26 | 15 | 256 |
+| 20k | Uniform | 76 | 19 | 14 | 199 |
+| 100k | Normal | 97 | 28 | 16 | 268.5 |
+| 100k | Uniform | 97 | 14 | 23 | 277 |
+
+At 100k, fewer stacks included family matching but the interval did
+not shrink. At 20k its sample share barely changed. Neither the timing
+direction nor the apparent benefit of uniform weight replicated across
+the profiled and unprofiled trials. Retain the original typography.
+
+`GridTrackSizingAlgorithm::resolveIntrinsicTrackSizes` appeared in all
+16 profiles. Rechecking the preceding unmodified-weight profiles also
+found it in 16/90 and 17/102 stacks at 20k and 100k respectively. The
+stack does not identify a grid. Inventory rendered grids and their
+dimensions before isolating one sizing rule, checking both computed
+tracks and actual row geometry. Keep early status off.
+
+Raw profiles, clock replay, verified styles, Trace2 and split counts:
+`target/local-review/wslg-weight-profile-Y7xqLk/`.
+
 #### File row creation versus observer delivery (#3)
 
 The previous diagnostic's first-file DOM timestamp belongs to the
