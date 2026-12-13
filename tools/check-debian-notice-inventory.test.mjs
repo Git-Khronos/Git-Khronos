@@ -303,6 +303,12 @@ test('reads exact archive members and rejects a substituted archive or stale not
         filenames: [archive.file], target: { kind: ['lib'] } })).join('\n');
     writeFileSync(join(root, 'artifacts.jsonl'), messages);
     writeFileSync(join(root, 'final.map'), map);
+    const file = join(root, 'libstd-abc.rlib');
+    writeFileSync(file, 'library archive');
+    const platform = {
+      compilerLibraries: () => [{ file, name: 'libstd-abc.rlib', members: ['std.rcgu.o'] }],
+      debianStartupOrigins: () => startup,
+    };
     const linked = (id = 'sample@1.0.0+build', hash = outputs.executable.sha256,
       library = { name: 'libstd-abc.rlib', sha256: sha256('library archive'), lines: [4] }, origins = startup,
       section = { start: 100, size: 32 }, last = {}, archives = [workspaceArchive, registryArchive(id)]) => {
@@ -316,7 +322,7 @@ test('reads exact archive members and rejects a substituted archive or stale not
           .map((range, i) => ({ line: i + 3, start: [101, 102, 104, 107, 111, 116, 124][i],
             size: i + 1, ...range, ...(i === 6 ? last : {}) })),
       }));
-      return checkDebianNoticeInventory(deb, receipt, inventory, pins, linkPath);
+      return checkDebianNoticeInventory(deb, receipt, inventory, pins, linkPath, platform);
     };
     const coverage = await linked();
     assert.equal(coverage.link.installedSha256, sha256(bundled));
@@ -370,6 +376,9 @@ test('reads exact archive members and rejects a substituted archive or stale not
     }
     const origin = coverage.link.toolchainOrigins[0];
     assert.equal(origin.textRanges, 1);
+    await assert.rejects(linked(undefined, undefined,
+      { name: origin.name, sha256: origin.sha256, lines: [5] }), /toolchain attribution/);
+    await assert.rejects(checkStartup([{ ...startup[0], sha256: sha256('other') }, startup[1]]), /startup attribution/);
     await assert.rejects(linked(undefined, undefined, { ...origin, lines: [6] }), /Conflicting link range/);
     await assert.rejects(linked(undefined, undefined, { ...origin, lines: [4, 4] }), /Conflicting link range/);
     await assert.rejects(linked(undefined, undefined, { ...origin, lines: [4], sha256: sha256('changed') }), /Unreviewed/);

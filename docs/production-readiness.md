@@ -5341,7 +5341,13 @@ occur in the checked notice catalog and therefore in the same source
 inventory. Keep the original `artifacts.jsonl` and `final.map` beside
 the private `report.json` through verification. The checker verifies both
 digests, matches the Cargo archive list in compiler emission order and
-replays the LLD map with the recorded archive members. Retain the path-free
+replays the LLD map with the recorded archive members. Run the linked
+check on the original builder before changing Rust or distribution
+packages: it reassigns map lines using the active compiler's library
+members and checks the startup objects against installed dpkg records.
+A valid Rust archive hash alone does not establish which lines belong
+to it. This check does not need the pruned Cargo build tree or install
+the candidate. Retain the path-free
 coverage JSON separately from release assets. Do not upload the raw map,
 Cargo messages or private report.
 Ordinary local builds, AppImages and cached desktop CI do not request it.

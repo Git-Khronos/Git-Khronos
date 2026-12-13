@@ -162,7 +162,7 @@ export function debianStartupOrigins(ranges) {
   });
 }
 
-function compilerLibraries(workspace) {
+export function compilerLibraries(workspace) {
   const dir = execFileSync(process.env.RUSTC || 'rustc', ['--print', 'target-libdir'],
     { cwd: workspace, encoding: 'utf8' }).trim();
   if (resolve(dir) !== dir) throw new Error('Invalid Rust target library path');

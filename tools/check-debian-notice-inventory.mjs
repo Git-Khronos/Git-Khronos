@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { createReadStream, lstatSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { linkRanges } from './report-thin-link.mjs';
+import { isDeepStrictEqual } from 'node:util';
+import { compilerLibraries, debianStartupOrigins, linkRanges, toolchainOrigins } from './report-thin-link.mjs';
 import { isCliEntry } from './cli-entry.mjs';
 
 const MiB = 1024 * 1024;
@@ -338,7 +339,7 @@ function reconcileLink(report, executable, bundled, rust, toolchainPins, source)
 // The private report, compiler messages and LLD map are siblings from the
 // same build. Reconcile them before emitting a path-free coverage summary.
 // Do not dereference paths recorded by Cargo: the build may have pruned them.
-function verifyLinkInputs(report, directory) {
+function verifyLinkInputs(report, directory, platform) {
   const cargo = boundedFile(join(directory, 'artifacts.jsonl'), 64 * MiB);
   const map = boundedFile(join(directory, 'final.map'), 256 * MiB);
   if (sha256(cargo) !== report.messagesSha256 || sha256(map) !== report.mapSha256) {
@@ -359,9 +360,19 @@ function verifyLinkInputs(report, directory) {
     fields.some(key => range[key] !== report.ranges[i][key]))) {
     throw new Error('Cargo member or range disagrees with linker map');
   }
+  // A pinned archive digest alone doesn't bind that archive to any map
+  // lines. Repeat attribution on the builder, using the replayed ranges.
+  const libraries = platform.compilerLibraries(resolve(import.meta.dirname, '..'));
+  if (!isDeepStrictEqual(toolchainOrigins(ranges, 'git_khronos', libraries), report.toolchain)) {
+    throw new Error('Rust toolchain attribution disagrees with builder archives');
+  }
+  if (!isDeepStrictEqual(platform.debianStartupOrigins(ranges), report.startup)) {
+    throw new Error('Debian startup attribution disagrees with builder packages');
+  }
 }
 
-export async function checkDebianNoticeInventory(archive, receiptPath, sourcePath, pins = releasePins, linkPath) {
+export async function checkDebianNoticeInventory(archive, receiptPath, sourcePath, pins = releasePins, linkPath,
+  platform = { compilerLibraries, debianStartupOrigins }) {
   const receipt = JSON.parse(utf8.decode(boundedFile(receiptPath, MiB)));
   const sourceBytes = boundedFile(sourcePath, 64 * MiB);
   const source = JSON.parse(utf8.decode(sourceBytes));
@@ -386,7 +397,7 @@ export async function checkDebianNoticeInventory(archive, receiptPath, sourcePat
     const report = JSON.parse(utf8.decode(boundedFile(linkPath, 64 * MiB)));
     coverage.link = reconcileLink(report, receipt.outputs.executable,
       member('./usr/bin/git-khronos', 128 * MiB), rust, pins.toolchain.linuxX64Archives, source);
-    verifyLinkInputs(report, dirname(linkPath));
+    verifyLinkInputs(report, dirname(linkPath), platform);
   }
   await checkArchive(archive, receipt.outputs.package);
   return { archiveSha256, sourceInventorySha256: sha256(sourceBytes), ...coverage };
