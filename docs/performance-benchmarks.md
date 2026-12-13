@@ -1643,6 +1643,46 @@ Local receipts, probes, source and checksums:
 `target/local-review/wslg-render-observer-uoWXcA/`. Replay and per-run
 calculations: `target/local-review/wslg-render-phases-Fb97Z5/`.
 
+#### Does synchronizing the graph header delay the first file frame? (#3)
+
+On the extracted 71667af7 package (`b9ba8e84…`), four cold restores
+per size with the second-microtask diagnostic recorded synchronous DOM
+reads. No recorded read of at least 4 ms overlapped activation to graph
+DOM, graph DOM to its frame callback, or native status readiness to
+renderer continuation. In all eight, a `.commit-list` clientWidth read
+in `syncGraphHeader` started within 1 ms **after** the file-row
+after-render mark and took 36–48 ms. This is a different interval from
+the post-native wait.
+
+Two additional normal/skip/skip/normal blocks isolated the queued
+header sync between file-row after-render and its next frame. The
+diagnostic intercepted that microtask in both arms, skipping only that
+call in treatment. All 16 restores verified exactly one target and the
+expected width read or its absence. At the file callback, header, first
+commit and list geometry, computed header and row tracks, scroll ranges,
+overflow indicators and mounted row count (40) matched across arms per
+size. Geometry checks began after recording the callback timestamp.
+
+| Commits | After-render → file observer | Observer → file callback | After-render → file callback |
+| --- | ---: | ---: | ---: |
+| 20k | 36.5 → 0 | 2 → 41 | 38 → 41 |
+| 100k | 41.5 → 0 | 2 → 47.5 | 43.5 → 48 |
+
+Separate medians in ms, not compositor paint. The observer advanced
+without advancing the frame. At 100k, after-render to callback grew
+by 6 and 2 ms in the two blocks. Graph callbacks were already 24.5
+and 27.5 ms later before the targeted call, so do not attribute the
+whole launch difference to it. Reject the skip. The read can force
+pending layout; its duration is not a recoverable saving. Keep early
+status off and prioritize work before publication.
+
+Both runs used isolated WSLg (103:12 versus live 40:12), 1,000 dirty
+files, 1920 × 1187 at 1.3×, process CPU probes and checkout-bracketed
+Trace2 checks for all 24 restores. These are diagnostics, not qualification.
+Archives, receipts, hashes, harness, raw reports and replay under
+`target/local-review/wslg-geometry-release-BH77HK/` and
+`target/local-review/wslg-header-rfT1SA/`.
+
 #### Initial graph row count (#3)
 
 An isolated source archive of `71667af7` plus a retained diagnostic patch
