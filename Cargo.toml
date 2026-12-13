@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/git-core", "apps/desktop/src-tauri"]
+members = ["crates/git-hex", "crates/git-core", "apps/desktop/src-tauri"]
 resolver = "2"
 
 [workspace.package]
@@ -31,3 +31,8 @@ debug = "line-tables-only"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# Private, non-publishable compatibility surface for the two locked gix callers.
+# Package preparation checks its identity and reverse dependencies.
+[patch.crates-io]
+faster-hex = { path = "crates/git-hex" }

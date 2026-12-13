@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, constants, fstatSync, openSync, readFileSync, readdirSync, readSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { collectRustNotices } from './collect-rust-notices.mjs';
 
@@ -59,6 +60,37 @@ export function rustToolchainNotices(repositoryRoot, { rustc = process.env.RUSTC
   }
 }
 
+// The workspace patch is deliberately not a general replacement for the
+// registry crate. Revisit the compatibility surface on any caller change.
+function gitHexAdapter(metadata, repositoryRoot) {
+  const name = 'faster-hex';
+  const version = '0.10.1+git-khronos.1';
+  const path = join(repositoryRoot, 'crates/git-hex');
+  const id = 'path+' + pathToFileURL(path).href + '#' + name + '@' + version;
+  const matches = metadata.packages.filter(pkg => pkg.name === name);
+  const pkg = matches[0];
+  const nodes = metadata.resolve.nodes;
+  const node = nodes.find(row => row.id === id);
+  const callers = nodes.filter(row => row.deps.some(edge => edge.pkg === id)).map(row => row.id).sort();
+  const registry = 'registry+https://github.com/rust-lang/crates.io-index#';
+  if (matches.length !== 1 || pkg.id !== id || pkg.version !== version || pkg.source !== null
+      || pkg.license !== 'GPL-3.0-only' || pkg.publish?.length !== 0 || !metadata.workspace_members.includes(id)
+      || pkg.manifest_path !== join(path, 'Cargo.toml') || pkg.targets.length !== 1
+      || pkg.targets[0].src_path !== join(path, 'lib.rs') || !node || node.deps.length
+      || node.features.length !== 1 || node.features[0] !== 'std'
+      || callers.length !== 2 || callers[0] !== registry + 'gix-hash@0.28.1'
+      || callers[1] !== registry + 'gix-packetline@0.24.1') {
+    throw new Error('Review the private Git hex adapter identity, features and callers');
+  }
+  return {
+    name, version, license: pkg.license,
+    files: ['Cargo.toml', 'lib.rs'].map(file => ({
+      file: 'crates/git-hex/' + file,
+      sha256: createHash('sha256').update(readFileSync(join(path, file))).digest('hex'),
+    })),
+  };
+}
+
 /** Create a reproducible notice payload; do not infer an exact linked-artifact SBOM. */
 export function prepareRustNotices({ repositoryRoot, target, toolchain, run = execFileSync }) {
   if (typeof target !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(target)) {
@@ -78,5 +110,6 @@ export function prepareRustNotices({ repositoryRoot, target, toolchain, run = ex
     supplementalNotices: JSON.parse(readFileSync(join(repositoryRoot, 'packaging/licenses/supplemental-rust-notices.json'), 'utf8')),
     noticeRoot: join(repositoryRoot, 'packaging/licenses'),
   });
-  return gzipSync(`${JSON.stringify(toolchain ? { ...catalog, toolchain } : catalog, null, 2)}\n`, { level: 9 });
+  const adapter = gitHexAdapter(metadata, repositoryRoot);
+  return gzipSync(`${JSON.stringify({ ...catalog, adapter, toolchain }, null, 2)}\n`, { level: 9 });
 }

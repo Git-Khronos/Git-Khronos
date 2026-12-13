@@ -26,8 +26,15 @@ function verifyTexts(notices) {
 // Keep the reference independent of both the archive and its build receipt.
 // Offline review must not use the reviewer's currently active Rust installation.
 const releasePins = {
+  adapter: {
+    name: 'faster-hex', version: '0.10.1+git-khronos.1', license: 'GPL-3.0-only',
+    files: [
+      { file: 'crates/git-hex/Cargo.toml', sha256: 'f0b3aea0d55ecff3cc65a91184d561c2b770ee44f022f33aed11cd83852a7f0d' },
+      { file: 'crates/git-hex/lib.rs', sha256: 'fbb66791e76f97e4c7308350ea8e07d05affa2641f17b2abc660d2480134922d' },
+    ],
+  },
   // Reviewed Cargo rows, not a hash of the generated gzip or of the receipt.
-  registrySha256: '2d9edcc1d9c9ed74640356daa508b5a63ed443ab037654ad0e1ecf42b89ccb4c',
+  registrySha256: 'f703d8a3f53421ea70c63818259f8152e8797e4c8c0070b4e1a2806fbd4e59af',
   toolchain: JSON.parse(readFileSync(new URL('./rust-toolchain-notice-pins.json', import.meta.url), 'utf8')),
   frontend: JSON.parse(readFileSync(new URL('./frontend-notice-pins.json', import.meta.url), 'utf8')),
 };
@@ -147,6 +154,14 @@ export function reconcileNotices(source, version, rust, frontend, pins = release
   if (rust?.schemaVersion !== 1 || rust.rootPackage !== 'git-khronos-desktop'
       || rust.target !== 'x86_64-unknown-linux-gnu' || !Array.isArray(rust.packages) || !rust.packages.length) {
     throw new Error('Invalid Linux Rust catalog');
+  }
+  // The adapter uses Cargo's dependency name, but is project source.
+  // Never allow a registry copy to be counted as the reviewed local input.
+  const adapter = source.components.filter(row => row.name === pins.adapter.name && fromRootLock(row.properties, true));
+  if (adapter.length !== 1 || adapter[0].type !== 'library' || adapter[0].version !== pins.adapter.version
+      || adapter[0].purl != null || !matchesCargoOrigin(adapter[0].externalReferences, true)
+      || JSON.stringify(rust.adapter, sortedKeys) !== JSON.stringify(pins.adapter, sortedKeys)) {
+    throw new Error('Missing or inconsistent project-owned Git hex adapter');
   }
   const crates = new Set();
   const rows = [];

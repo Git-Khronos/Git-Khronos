@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { prepareRustNotices, rustToolchainNotices } from './prepare-rust-notices.mjs';
 
@@ -16,14 +17,24 @@ function fixture(t) {
   mkdirSync(join(root, 'dependency'));
   writeFileSync(join(root, 'dependency/Cargo.toml'), '[package]\n');
   writeFileSync(join(root, 'dependency/LICENSE'), 'Owned license fixture terms\r\n');
+  const path = join(root, 'crates/git-hex');
+  mkdirSync(path, { recursive: true });
+  for (const file of ['Cargo.toml', 'lib.rs']) writeFileSync(join(path, file), file);
+  const id = 'path+' + pathToFileURL(path).href + '#faster-hex@0.10.1+git-khronos.1';
+  const adapter = { id, name: 'faster-hex', version: '0.10.1+git-khronos.1', license: 'GPL-3.0-only',
+    source: null, publish: [], manifest_path: join(path, 'Cargo.toml'), targets: [{ src_path: join(path, 'lib.rs') }] };
+  const callers = ['gix-hash@0.28.1', 'gix-packetline@0.24.1'].map(caller => ({
+    id: 'registry+https://github.com/rust-lang/crates.io-index#' + caller, deps: [{ pkg: id }],
+  }));
   const metadata = {
-    workspace_members: ['app'],
-    packages: [
+    workspace_members: ['app', id],
+    packages: [adapter,
       { id: 'app', name: 'git-khronos-desktop' },
       { id: 'dependency', name: 'owned-fixture', version: '1.0.0', license: 'MIT',
         source: 'registry+https://github.com/rust-lang/crates.io-index', manifest_path: join(root, 'dependency/Cargo.toml') },
     ],
     resolve: { nodes: [
+      { id, deps: [], features: ['std'] }, ...callers,
       { id: 'app', deps: [{ pkg: 'dependency', dep_kinds: [{ kind: null }] }] },
       { id: 'dependency', deps: [] },
     ] },
@@ -50,6 +61,23 @@ test('prepares deterministic compressed notices for the explicit build target wi
   assert.equal(catalog.packages.length, 1);
   assert.equal(catalog.packages[0].notices[0].text, 'Owned license fixture terms\r\n');
   assert.ok(!text.includes(f.root));
+});
+
+test('package preparation refuses a substituted or expanded private hex adapter', t => {
+  for (const change of [
+    pkg => { pkg.source = 'registry'; },
+    pkg => { pkg.publish = null; },
+    pkg => { pkg.targets[0].src_path = 'other.rs'; },
+    (_, node) => { node.features.push('extra'); },
+    (_, node) => { node.deps.push({ pkg: 'dependency' }); },
+    (_, node, graph) => { graph.resolve.nodes.push({ id: 'other', deps: [{ pkg: node.id }] }); },
+    (_, node, graph) => { graph.resolve.nodes[1].id += '-new'; },
+    (pkg, node, graph) => { graph.packages.push({ ...pkg, id: 'other' }); },
+  ]) {
+    const f = fixture(t);
+    change(f.metadata.packages[0], f.metadata.resolve.nodes[0], f.metadata);
+    assert.throws(() => prepareRustNotices({ repositoryRoot: f.root, target: f.target, run: f.run }), /hex adapter/);
+  }
 });
 
 test('preparation verifies supplemental pins for the selected version before compressing', t => {

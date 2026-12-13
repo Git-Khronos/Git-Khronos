@@ -3318,6 +3318,10 @@ For a **local Debian** build, distinguish three outcomes:
    new attempt, not reuse. Configuration includes the compiled publisher-key
    fingerprint and explicit Rust overrides; timestamps alone are insufficient.
 
+The local core checksum includes the private Git hex adapter. Both crates
+consume the input ID so a backdated adapter edit invalidates compiled
+dependents. A renderer-only edit still permits native library reuse.
+
 An output digest identifies the package bytes, not an immutable source tree.
 Task supplies the starting source checksum; the wrapper rechecks itself, not
 every input, before recording completion. The writer lock excludes competing

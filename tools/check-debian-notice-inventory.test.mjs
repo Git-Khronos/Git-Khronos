@@ -18,6 +18,8 @@ const toolchain = { release: '1.2.3', commit: 'a'.repeat(40),
   files: { 'COPYRIGHT-library.html': sha256('library'), 'licenses/MIT.txt': sha256('terms') } };
 
 const pins = {
+  adapter: { name: 'faster-hex', version: '0.10.1+git-khronos.1', license: 'GPL-3.0-only',
+    files: [{ file: 'crates/git-hex/lib.rs', sha256: sha256('adapter') }] },
   registrySha256: sha256(JSON.stringify(['sample', '1.0.0+build', 'MIT',
     'https://static.crates.io/crates/sample/sample-1.0.0+build.crate',
     { file: 'LICENSE', sha256: sha256('terms') }]) + '\n'),
@@ -56,7 +58,9 @@ function fixture() {
       properties: lockProperties(purl.startsWith('pkg:cargo/')) })),
   };
   const notices = [{ file: 'LICENSE', text: 'terms', sha256: sha256('terms') }];
+  source.components.push({ type: 'library', name: pins.adapter.name, version: pins.adapter.version, properties: lockProperties(true) });
   const rust = {
+    adapter: structuredClone(pins.adapter),
     schemaVersion: 1, rootPackage: 'git-khronos-desktop', target: 'x86_64-unknown-linux-gnu',
     packages: [{ name: 'sample', version: '1.0.0+build', license: 'MIT', notices,
       source: 'https://static.crates.io/crates/sample/sample-1.0.0+build.crate' }],
@@ -81,10 +85,24 @@ function fixture() {
   return { source, rust, frontend, check: (text = frontend) => reconcileNotices(source, version, rust, text, pins) };
 }
 
+test('requires a single local adapter identity and its reviewed source hashes', () => {
+  for (const change of [
+    (source, rust) => { delete rust.adapter; },
+    (source, rust) => { rust.adapter.files[0].sha256 = sha256('changed'); },
+    source => { source.components.pop(); },
+    source => { source.components.at(-1).externalReferences = [registry]; },
+    source => { source.components.push({ ...source.components.at(-1), purl: 'pkg:cargo/faster-hex@0.10.1', version: '0.10.1' }); },
+  ]) {
+    const { source, rust, check } = fixture();
+    change(source, rust);
+    assert.throws(() => check(), /hex adapter/);
+  }
+});
+
 test('covers exact emitted versions without inferring vendored versions or rejecting source-only components', () => {
   const { source, check } = fixture();
   assert.deepEqual(check(), counts);
-  source.components.pop();
+  source.components.splice(source.components.findIndex(row => row.purl === 'pkg:npm/tslib@2.9.1'), 1);
   assert.throws(() => check(), /npm\/tslib@2.9.1/);
 });
 
@@ -209,6 +227,9 @@ test('release notice pins follow the repository compiler and include the library
     assert.match(actual.files[file], /^[a-f0-9]{64}$/);
   }
   const { source, rust, frontend } = fixture();
+  rust.adapter.files = ['crates/git-hex/Cargo.toml', 'crates/git-hex/lib.rs'].map(file => ({
+    file, sha256: sha256(readFileSync(new URL('../' + file, import.meta.url))),
+  }));
   assert.throws(() => reconcileNotices(source, version, rust, frontend), /source identity/);
 });
 

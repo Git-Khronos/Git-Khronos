@@ -2544,3 +2544,31 @@ REST workflow runs and attempt-specific jobs endpoints through the existing
 `gh` integration. A branch filter applies to the run list; inspecting jobs
 keeps the selected repository, run, attempt and commit pinned. A provider tab
 does not imply that another CI service or a write operation is supported.
+
+## Private Git hexadecimal conversion adapter (#8)
+
+`crates/git-hex` is Git Khronos source under the workspace license. It
+provides the small interface required by the locked
+[gix-hash 0.28.1](https://crates.io/crates/gix-hash/0.28.1) and
+[gix-packetline 0.24.1](https://crates.io/crates/gix-packetline/0.24.1)
+callers (gitoxide, MIT OR Apache-2.0). Both callers remain unmodified.
+The requirements are lowercase hex for object IDs, abbreviated prefixes
+and two-byte packet lengths, case-insensitive ASCII hex input, exact buffer
+widths and typed errors. Output on a failed decode is not usable.
+
+The implementation uses byte arithmetic and checked slice operations,
+not a port of an upstream encoder. No code from the registry encoder or
+the separately referenced SIMD project was incorporated. The adapter is
+not a general substitute for the registry API. Cargo requires the original
+dependency name to select the patch. The build suffix `+git-khronos.1`,
+workspace path, no registry source and `publish = false` distinguish it
+from the upstream release. Do not remove the suffix or publish the crate.
+
+Recheck the call sites, target feature set and tests on dependency
+updates. Run `cargo tree --locked -i faster-hex --depth 1` and
+`cargo test --locked -p faster-hex`. Tests exercise all packet lengths,
+all byte values at each position of IDs up to 32 bytes, and width
+mismatches. Package preparation refuses a different resolved adapter,
+new callers or unexpected enabled features. The Debian verifier also
+checks the project source hashes and the root Cargo SBOM entry separately
+from registry notices.

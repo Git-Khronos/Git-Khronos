@@ -1895,6 +1895,7 @@ test('input edits, additions, renames and deletions invalidate the build', async
     'apps/desktop/src/main.ts',
     'apps/desktop/src-tauri/tauri.conf.json',
     'crates/git-core/src/lib.rs',
+    'crates/git-hex/lib.rs',
     'libs/contracts/src/index.ts',
     'packaging/debian/changelog',
     'tools/prepare-linux-package.mjs',
@@ -1935,14 +1936,18 @@ test('a changed Rust workspace member is compiled even when its file is older th
   const cargo = spawnSync('which', ['cargo'], { encoding: 'utf8' });
   assert.equal(cargo.status, 0, 'this Linux package regression requires Cargo');
   const f = await fixture(t);
-  await f.put('Cargo.toml', '[workspace]\nmembers = ["crates/git-core", "apps/desktop/src-tauri"]\nresolver = "2"\n');
-  await f.put('crates/git-core/Cargo.toml', '[package]\nname = "probe-core"\nversion = "0.1.0"\nedition = "2021"\n');
+  await f.put('Cargo.toml', '[workspace]\nmembers = ["crates/git-hex", "crates/git-core", "apps/desktop/src-tauri"]\nresolver = "2"\n');
+  const adapter = 'crates/git-hex/lib.rs';
+  const hex = await readFile(join(repositoryRoot, adapter), 'utf8');
+  await f.put(adapter, hex + '\npub fn probe_value() -> u8 { 1 }\n');
+  await f.put('crates/git-hex/Cargo.toml', '[package]\nname = "probe-hex"\nversion = "0.1.0"\nedition = "2024"\n[lib]\npath = "lib.rs"\n');
+  await f.put('crates/git-core/Cargo.toml', '[package]\nname = "probe-core"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\nprobe-hex = { path = "../git-hex" }\n');
   await f.put('apps/desktop/src-tauri/Cargo.toml', '[package]\nname = "git-khronos-desktop"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\nprobe-core = { path = "../../../crates/git-core" }\n');
   const backend = 'apps/desktop/src-tauri/src/lib.rs';
   await f.put(backend, 'pub fn value() -> u8 { probe_core::value() }\n');
   await f.put('apps/desktop/src-tauri/src/main.rs', 'fn main() { println!("{}:{}", git_khronos_desktop::value(), env!("GIT_KHRONOS_BUILD_INPUT_ID")); }\n');
   const core = 'crates/git-core/src/lib.rs';
-  await f.put(core, 'pub fn value() -> u8 { 1 }\n');
+  await f.put(core, 'pub fn value() -> u8 { probe_hex::probe_value() }\n');
   const lock = spawnSync(cargo.stdout.trim(), ['generate-lockfile', '--offline'], { cwd: f.root, encoding: 'utf8' });
   assert.equal(lock.status, 0, lock.stderr);
   const env = { PACKAGE_REAL_CARGO: cargo.stdout.trim(), PACKAGE_REAL_PATH: process.env.PATH };
@@ -1960,17 +1965,21 @@ test('a changed Rust workspace member is compiled even when its file is older th
   f.ok(undefined, env);
   assert.deepEqual(await compileTimes(), compiled, 'renderer edits reuse both native libraries');
   assert.notEqual(await value(), first, 'the launcher embeds the new build identity');
+  await f.put(adapter, hex + '\npub fn probe_value() -> u8 { 9 }\n');
+  await utimes(join(f.root, adapter), new Date(0), new Date(0));
+  f.ok(undefined, env);
+  assert.match(await value(), /^9:/, 'backdated adapter source must invalidate its dependents');
   await f.put(core, 'pub fn value() -> u8 { 2 }\n');
   await utimes(join(f.root, core), new Date(0), new Date(0));
   f.ok(undefined, env);
-  assert.equal(await f.builds(), 3, 'Task noticed the changed bytes and invoked the package build');
+  assert.equal(await f.builds(), 4, 'Task noticed the changed bytes and invoked the package build');
   assert.match(await value(), /^2:/, 'the new package build must not reuse old native code');
   await f.put(backend, 'pub fn value() -> u8 { probe_core::value() + 1 }\n');
   await utimes(join(f.root, backend), new Date(0), new Date(0));
   f.ok(undefined, env);
   assert.match(await value(), /^3:/, 'backdated desktop changes also invalidate the backend');
   f.ok(undefined, env);
-  assert.equal(await f.builds(), 4, 'an unchanged receipt still skips the build entirely');
+  assert.equal(await f.builds(), 5, 'an unchanged receipt still skips the build entirely');
 });
 
 test('failure to invalidate Cargo workspace outputs cannot qualify a package under a new source checksum', async (t) => {

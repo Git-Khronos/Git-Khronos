@@ -157,6 +157,7 @@ tasks:
       - .cargo/**/*
       - apps/desktop/src-tauri/Cargo.toml
       - crates/git-core/**/*
+      - crates/git-hex/**/*
       - exclude: crates/git-core/tests/**/*
     status: ['exit 1']
     cmds:

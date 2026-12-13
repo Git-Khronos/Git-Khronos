@@ -5570,3 +5570,36 @@ or any one of the 15 supplements. Use the original checker revision to
 replay earlier checkpoints. This only establishes completeness against
 the reviewed set, not against an exhaustive linked SBOM.
 Evidence: `target/local-review/registry-pins-8-RlFBFi/`.
+
+### Private Git hex adapter: local Debian reconciliation (#8)
+
+The [project adapter](provenance/compatibility.md#private-git-hexadecimal-conversion-adapter-8)
+replaces the registry encoder for new builds. The locked callers remain
+gix-hash and gix-packetline. The Linux catalog drops the upstream encoder,
+heapless 0.8.0, hash32 0.3.1 and defmt 0.3.100. The new reference digest
+uses the unchanged 459 registry archives and 826 notice records from the
+earlier review (810 archive files, 15 upstream and one project record).
+Syft reported a separate local Cargo entry, not a registry package.
+The adapter's manifest and source have independent pins.
+
+Local build from tree `877e15dcbd1678297f8a1423e9850deae7111c6e`
+on base `d44f4042` (before the test-only route cleanup and documentation updates):
+
+- Debian archive SHA-256: `8e09c1874847e010a10adc5e807a17912fce198848ce4d62d7ecb2979b584715`.
+- Pre-bundle executable: `fb8e1fd823558f9d9dc62af4d33a8ca7280781e604e3d447e589eadad50b8d55`.
+  Packaged executable: `99f5555fa576fb95e24773cb6c3353359fa25e678aa8729f678bbf738b8818ee`.
+- The archive, observed output hashes, source inventory and link report
+  reconciled with the reviewed registry set, 13 toolchain notices and 24
+  frontend packages. Positive link evidence identified 166 registry
+  origins, three workspace archives, 13 toolchain origins and two startup
+  objects. It cannot exclude inlined code. Of 22,984,534 text bytes,
+  115 unattributed ranges account for 321,649 bytes and gaps for 196,050.
+- The extracted package passed five reference scenarios (including
+  grouped-label fast-forward and push) and ten history-depth scenarios
+  on private Xvfb with owned repositories.
+
+Evidence: `target/local-review/hex-current-8-NPJ2Y0/`. These are local
+measurements, not a signed build receipt. Reconcile the exact next
+publisher candidate and independently review remaining source and notice
+obligations. This does not resolve attribution in the published 0.2.0
+archive or transfer its installation results to a new build.
