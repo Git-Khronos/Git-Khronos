@@ -98,6 +98,7 @@ async function savedCheckout(page: Page) {
           if (command === 'set_live_terminal_pinned') {
             calls.push(`pin:${args.pinned}:${args.repoId}:${args.pinId}`);
             if (!connected) throw new Error('Session is not attached');
+            if (args.pinned && scope.refuseKeepAlive) throw new Error('Background mode unavailable');
             sessionStorage.setItem(key, args.pinned ? 'keep' : 'end-on-detach');
             return null;
           }
@@ -535,6 +536,37 @@ test('restarting reconnects the selected live pin once without stealing focus; d
   expect((await calls()).filter(call => call.startsWith('end:'))).toEqual(['end:checkout-2:' + pinId]);
   expect(await page.evaluate(key => sessionStorage.getItem(key), backend)).toBeNull();
   expect(await page.evaluate(() => localStorage.getItem('git-khronos.terminal.pins.v1:/owned/terminal-pins'))).toBeNull();
+});
+
+test('a refused repin prevents destructive detach and can retry on the same client', async ({ page }) => {
+  const { panel, sessions, pin, screen, backend, launches } = await backgroundTab(page);
+  const lifetime = () => page.evaluate(key => sessionStorage.getItem(key), backend);
+  await pin.click();
+  await expect.poll(lifetime).toBe('end-on-detach');
+  await page.evaluate(() => { (window as any).refuseKeepAlive = true; });
+  await pin.click();
+  await sessions.click();
+  await expect(panel.locator('.terminal-sessions')).toBeVisible();
+  await expect(panel.locator('.terminal-detach')).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Back to terminal' }).click();
+  const retry = panel.getByRole('button', { name: 'Retry background mode' });
+  await expect(retry).toBeVisible();
+  await expect(panel.getByRole('alert')).toContainText('Quitting may stop this job');
+  const warning = await panel.locator('.lifetime-warning').boundingBox();
+  expect(warning!.y + warning!.height).toBeLessThanOrEqual((await screen.boundingBox())!.y);
+  await retry.click();
+  await expect(retry).toBeEnabled();
+  expect(await lifetime()).toBe('end-on-detach');
+  await page.evaluate(() => { (window as any).refuseKeepAlive = false; });
+  await retry.click();
+  await expect.poll(lifetime).toBe('keep');
+  await expect(retry).toHaveCount(0);
+  await expect(screen).toBeVisible();
+  await sessions.click();
+  await panel.locator('.terminal-detach').click();
+  await expect(panel.locator('.terminal-reattach')).toBeVisible();
+  expect(await lifetime()).toBe('keep');
+  expect(await launches()).toHaveLength(2);
 });
 
 test('unpin and repin change the live client lifetime without replacing the process', async ({ page }) => {

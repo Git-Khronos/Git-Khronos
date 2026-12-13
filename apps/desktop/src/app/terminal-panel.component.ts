@@ -71,6 +71,7 @@ type PanelTab = TerminalTab | SavedTab;
 
 interface TerminalTab extends TerminalInfo, TabMetadata {
   dormant: false;
+  lifetimeUnconfirmed?: boolean;
   terminal: Terminal;
   fit: FitAddon;
   input: IDisposable;
@@ -100,6 +101,7 @@ interface TerminalTab extends TerminalInfo, TabMetadata {
                 <div class="terminal-tab" [class.active]="activeId() === tab.id" [class.ended]="tab.ended" [class.live]="!!tab.liveId && !tab.dormant && !tab.ended">
                   <button class="terminal-tab-main" type="button" role="tab" [attr.id]="tabId(tab.id)" [attr.data-terminal-tab-id]="tab.id" [attr.tabindex]="activeId() === tab.id ? 0 : -1" [attr.aria-selected]="activeId() === tab.id" [attr.aria-controls]="tabPanelId(tab.id)" title="{{ tab.title }} · {{ tab.cwd }}" (click)="activate(tab.id)" (keydown)="handleTabKeydown($event, tab.id)">
                     <gk-icon [name]="tab.liveId ? 'server' : 'terminal'" [size]="12" /><span>{{ tab.title }}</span>@if (tab.ended) { <i>exited</i> }
+                    @else if (!tab.dormant && tab.lifetimeUnconfirmed) { <i>check session</i> }
                   </button>
                   <button class="terminal-tab-action terminal-pin" type="button" [class.pinned]="!!tab.pinId" [attr.tabindex]="activeId() === tab.id ? 0 : -1"
                     [attr.aria-label]="(tab.pinId ? 'Unpin ' : 'Pin ') + tab.title" [disabled]="opening() || historyBusy()"
@@ -139,6 +141,14 @@ interface TerminalTab extends TerminalInfo, TabMetadata {
           <button type="button" (click)="closeProfileLauncher()">Cancel</button>
         </div>
       }
+      @if (activeTab(); as tab) {
+        @if (!tab.dormant && !tab.ended && tab.lifetimeUnconfirmed && !minimized() && !profileLauncherOpen() && !historyTab() && !sessionTab()) {
+          <div class="external-terminal-error lifetime-warning" role="alert">
+            <span>Tab saved, but background mode is unconfirmed. Quitting may stop this job.</span>
+            <button type="button" [disabled]="sessionBusy()" (click)="retryBackgroundMode(tab)">Retry background mode</button>
+          </div>
+        }
+      }
       <div #terminalBody [attr.id]="terminalBodyId()" class="terminal-body" [hidden]="minimized()">
         @if (sessionTab(); as tab) {
           <section class="terminal-history terminal-sessions" aria-label="Terminal sessions" tabindex="-1" #sessionsView
@@ -163,7 +173,7 @@ interface TerminalTab extends TerminalInfo, TabMetadata {
               <div class="history-actions">
                 <strong>Sessions · {{ repositoryLabel() }}</strong>
                 <button type="button" (click)="dismissSessions()">Back to terminal</button>
-                @if (tab.liveId && !tab.dormant && !tab.ended && tab.pinId) {
+                @if (tab.liveId && !tab.dormant && !tab.ended && tab.pinId && !tab.lifetimeUnconfirmed) {
                   <button type="button" class="terminal-detach" (click)="detach(tab)">Detach</button>
                 }
                 <button type="button" class="terminal-end-live" (click)="confirmSession.set('one')">End this session…</button>
@@ -474,7 +484,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
   }
 
   protected async detach(tab: TerminalTab): Promise<void> {
-    if (!tab.liveId || !tab.pinId || this.sessionBusy() || this.closingTabs.has(tab.id)) return;
+    if (!tab.liveId || !tab.pinId || tab.lifetimeUnconfirmed || this.sessionBusy() || this.closingTabs.has(tab.id)) return;
     this.dismissSessions();
     this.sessionBusy.set(true);
     this.closingTabs.add(tab.id);
@@ -708,7 +718,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
       if (!args.pinned) await ipc.set_live_terminal_pinned(args);
       if (this.destroyed) return;
       const prior = this.tabs();
-      this.tabs.set(prior.map(t => t.id === tab.id ? { ...t, pinId: args.pinned ? pinId : null } : t));
+      this.tabs.set(prior.map(t => t.id === tab.id ? { ...t, pinId: args.pinned ? pinId : null, lifetimeUnconfirmed: false } : t));
       if (!this.persistPins()) {
         this.tabs.set(prior);
         if (!args.pinned) await ipc.set_live_terminal_pinned({ ...args, pinned: true });
@@ -719,9 +729,28 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
         // Output while unpinned did not schedule directory observations.
         if (!this.destroyed) this.scheduleDirectory(tab.id);
       }
-    } catch (cause) {
-      this.sessionFailure(this.errorMessage(cause));
+    } catch {
+      // Keep the recovery identity: a failed reply cannot prove whether
+      // tmux applied the change. Detaching might still end the job.
+      this.markLifetime(tab, true);
     } finally { this.sessionBusy.set(false); }
+  }
+
+  private markLifetime(tab: TerminalTab, unconfirmed: boolean): void {
+    if (this.destroyed) return;
+    this.tabs.update(tabs => tabs.map(item => item.id === tab.id && !item.dormant && item.pinId === tab.liveId
+      ? { ...item, lifetimeUnconfirmed: unconfirmed } : item));
+  }
+
+  protected async retryBackgroundMode(tab: TerminalTab): Promise<void> {
+    if (!tab.pinId || !tab.lifetimeUnconfirmed || this.sessionBusy() || this.closingTabs.has(tab.id)) return;
+    this.sessionBusy.set(true);
+    try {
+      await ipc.set_live_terminal_pinned({ repoId: this.repositoryId(), pinId: tab.pinId, pinned: true });
+      this.markLifetime(tab, false);
+      if (!this.destroyed) this.scheduleDirectory(tab.id);
+    } catch { this.markLifetime(tab, true); }
+    finally { this.sessionBusy.set(false); }
   }
 
   private readonly directoryChecks = new Map<string, { timer: number; again: boolean }>();

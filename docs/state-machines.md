@@ -3189,7 +3189,11 @@ restarting it. An explicit end targets the exact session, then closes
 the PTY, then forgets saved output and the pin. Close-all snapshots this
 checkout's tabs and stops at the first refusal. An attached unpin first
 selects end-on-disconnect; repinning saves the recovery identity before
-restoring the longer lifetime. Live history, only when separately
+restoring the longer lifetime. If a native lifetime change fails with the
+pin still saved, keep the recovery identity but warn that quitting may
+stop the job. Do not offer detach until the existing client confirms
+background mode. Retry sets the lifetime only; it never starts a shell.
+Live history, only when separately
 enabled, samples the attached screen and merges overlapping rows. A
 detach or unexpected disconnect freezes the last pending parsed display
 before disposing the client. The journal orders that save after prior
