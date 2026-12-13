@@ -2827,3 +2827,12 @@ No implementation code copied.
 Used for process lifetime, command arguments, socket isolation and
 read-only formatted terminal snapshots. No external code was copied;
 tmux is a separately installed optional program, not bundled.
+
+## Linux RPM dependency and launcher checks
+
+- [RPM boolean dependencies](https://rpm.org/docs/latest/manual/boolean_dependencies)
+- [Fedora Cloud images and verification](https://www.fedoraproject.org/cloud/download/)
+
+Used for the Git version and executable requirement and to select a
+disposable Fedora 44 x86-64 guest. Checked actual dependency tags and
+solver behavior with RPM and DNF. No external code was copied.

@@ -1567,6 +1567,41 @@ reports to this archive, the build receipt, and the test public key.
 The newer commit-rewrite worker change was verified only on the separate
 local package above.
 
+## Experimental RPM acceptance (#95)
+
+Use an owned Fedora 44 x86-64 guest for this development check, not
+the user's installation. Fedora is a test target, not a supported release
+baseline. Retain the source identity, package hashes, raw RPM requirements,
+transaction logs and executable and launcher hashes for each build.
+
+1. Before installing test tools, record whether Git, GTK and WebKitGTK
+   are present. Inspect the built RPM, not just its JSON configuration:
+   `rpm -qp --qf '[%{REQUIRENAME}|%{REQUIREFLAGS:depflags}|%{REQUIREVERSION}\n]' "$rpm"`.
+   The bundler wrote the former `git-core >= 2.39` as a single name with
+   no comparison flags or version. Even with Git 2.53 installed this
+   failed. The parenthesized expression must be a rich dependency;
+   verify DNF can resolve it with weak dependencies off. Check the
+   installed files with `rpm -V git-khronos` and check for unresolved
+   libraries before adding test dependencies.
+2. With the network disconnected, validate and launch the installed
+   desktop entry as an ordinary user. Match the mapped window's executable
+   to the installed path and hash. Open an owned checkout with spaces in
+   its path, stage and unstage one modified file, and compare the index
+   blob after each action. Verify the original index tree, HEAD, working
+   bytes and an unrelated untracked file.
+3. Upgrade to a higher release, verify identity and launch again. Remove
+   the package. Check that the executable and launcher disappeared and
+   the checkout survived.
+
+Local evidence: `target/local-review/fedora-95-SjvkN8/`. The solver test
+used a configuration overlay on the retained `c9380aac` build. The offline
+workflow used the same build rebundled with the changed configuration
+directly (RPM SHA-256
+`b94c46c518eacb1abd7a385430d01d9e91a0a8722f0b0cb93c4e30ed33401421`).
+These local 0.2.0 releases 1 and 2 share an executable. A private Xvfb
+display in Fedora Cloud with SELinux enforcing is not full desktop
+integration, a version migration or publisher qualification.
+
 ## Experimental AppImage launch
 
 The already-built Ubuntu 22.04 candidate executable was bundled separately

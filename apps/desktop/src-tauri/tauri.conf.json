@@ -77,8 +77,11 @@
       },
       "rpm": {
         "depends": [
-          "git-core >= 2.39"
+          "(git-core >= 2.39 and /usr/bin/git)",
+          "libssl.so.3()(64bit)",
+          "libcrypto.so.3()(64bit)"
         ],
+        "desktopTemplate": "../../../packaging/linux/git-khronos.desktop.hbs",
         "recommends": [
           "openssh-clients",
           "git-lfs"

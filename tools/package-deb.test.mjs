@@ -707,6 +707,17 @@ test('Debian package recommends the updater authorization launcher without requi
   }
 });
 
+test('RPM uses a rich Git requirement and the URI-aware desktop launcher', async () => {
+  const config = JSON.parse(await readFile(join(repositoryRoot, 'apps/desktop/src-tauri/tauri.conf.json'), 'utf8'));
+  const { rpm, deb } = config.bundle.linux;
+  // The bundler emits each string as a requirement name, not a parsed version tuple.
+  assert.ok(rpm.depends.includes('(git-core >= 2.39 and /usr/bin/git)'));
+  assert.ok(!rpm.depends.some(value => /^git-core\s/.test(value)));
+  assert.ok(rpm.depends.includes('libssl.so.3()(64bit)'));
+  assert.ok(rpm.depends.includes('libcrypto.so.3()(64bit)'));
+  assert.equal(rpm.desktopTemplate, deb.desktopTemplate);
+});
+
 test('the graphics compatibility action leaves the default launcher and URI routing unchanged', async () => {
   const desktop = await readFile(join(repositoryRoot, 'packaging/linux/git-khronos.desktop.hbs'), 'utf8');
   const [main, action] = desktop.trim().split('\n\n');
