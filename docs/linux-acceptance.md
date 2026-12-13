@@ -7894,6 +7894,9 @@ text and inert markup. Restore the pin with an unavailable profile ID,
 choose the non-default replacement by keyboard and verify no launch or
 change to the retained snapshot. Later explicit starts in the saved folder
 and at the root must use that replacement, including after restart.
+Also hold the fixture history directory lock while reconnecting a live
+pin. Release it, produce new output and detach without reopening history.
+Both earlier output and the final display must appear on the dormant pin.
 Hold the fixture history directory lock while starting the replacement
 shell. Confirm history is unavailable, release the lock, then reopen
 history without typing. The original marker and new output must both

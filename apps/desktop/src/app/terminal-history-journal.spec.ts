@@ -221,6 +221,31 @@ describe('terminal history lifecycle', () => {
     expect(history.lines.map(line => line[0].text)).toEqual(['past', 'last']);
   });
 
+  for (const available of [true, false]) {
+    it(`retries a refused baseline on detach when the prior record is ${available ? 'available' : 'missing'}`, async () => {
+      const journal = new TerminalHistoryJournal(() => 'repo-A');
+      const terminal = new Terminal();
+      vi.mocked(ipc.read_terminal_history).mockRejectedValueOnce(new Error('Busy'))
+        .mockResolvedValue(available ? prior : null);
+      vi.mocked(ipc.write_terminal_history).mockResolvedValue(null);
+      await new Promise<void>(resolve => terminal.write('last', resolve));
+      journal.observe('one', terminal, 100, true);
+      await vi.waitFor(() => expect(journal.failed().has('one')).toBe(true));
+      journal.detach('one');
+      terminal.dispose();
+      await journal.read('one');
+      expect(ipc.enable_terminal_history).not.toHaveBeenCalled();
+      expect(journal.failed().has('one')).toBe(!available);
+      if (available) {
+        expect(ipc.write_terminal_history).toHaveBeenCalledOnce();
+        const history = vi.mocked(ipc.write_terminal_history).mock.calls[0][0].history;
+        expect(history.lines.map(line => line[0].text)).toEqual(['past', 'last']);
+      } else {
+        expect(ipc.write_terminal_history).not.toHaveBeenCalled();
+      }
+    });
+  }
+
   it('merges the final display after an in-flight live save and before a queued clear', async () => {
     const journal = new TerminalHistoryJournal(() => 'repo-A');
     const terminal = new Terminal();

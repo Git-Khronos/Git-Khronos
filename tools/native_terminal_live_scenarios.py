@@ -62,7 +62,7 @@ def _without_tmux(driver, repos, report, verify_workspace, verify_next_launch):
     report["scenarios"].append("without-tmux-restore-two-layouts-and-start-only-explicit-ordinary-tabs")
 
 
-def terminal_live_restart(driver, repos, report, launch, verify_workspace, verify_next_launch, data):
+def terminal_live_restart(driver, repos, report, launch, verify_workspace, verify_next_launch, data, hold_history):
     tmux = Path("/usr/bin/tmux")
     if sys.platform == "linux" and not tmux.exists() and not Path("/usr/local/bin/tmux").exists():
         _without_tmux(driver, repos, report, verify_workspace, verify_next_launch)
@@ -300,6 +300,28 @@ def terminal_live_restart(driver, repos, report, launch, verify_workspace, verif
             driver.click_visible(history)
             driver.wait(f"""return document.querySelector('{panel}.history-lines')
                 ?.textContent.includes('left folder')""")
+            driver.activate_visible_by_key(panel + ".history-back", "Back to terminal")
+            # Refuse the initial history read, then recover without reopening
+            # history on the attached client. Detach must save its final view.
+            with hold_history():
+                driver.activate_visible_by_key(panel + ".terminal-reattach", "Reconnect")
+                attached(alpha, 2)
+                driver.click_visible(history)
+                driver.wait(f"return !!document.querySelector('{panel}.terminal-history [role=alert]')")
+                driver.activate_visible_by_key(panel + ".history-back", "Back to terminal")
+            send(b"GK-DETACH-RETRY")
+            driver.wait(f"""return document.querySelector('{host} .xterm-rows')
+                ?.textContent.includes('GK-DETACH-RETRY')""")
+            send(b"\r")
+            driver.click_visible(sessions)
+            driver.activate_visible_by_key(panel + ".terminal-detach")
+            state(alpha, "running")
+            driver.wait(f"return !!document.querySelector('{panel}.terminal-reattach:enabled')")
+            driver.click_visible(history)
+            driver.wait(f"""return document.querySelector('{panel}.history-lines')
+                ?.textContent.includes('GK-DETACH-RETRY') &&
+                document.querySelector('{panel}.history-lines').textContent.includes('left folder')""")
+            report["scenarios"].append("live-detach-recovers-unavailable-history-without-reopening")
             driver.activate_visible_by_key(panel + ".history-clear", "Clear and turn off")
             driver.wait(f"return !!document.querySelector('{panel}.history-enable-100:enabled')")
             assert driver.invoke("read_terminal_history", **key(alpha)) is None

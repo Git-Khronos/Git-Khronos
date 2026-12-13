@@ -135,8 +135,7 @@ export class TerminalHistoryJournal {
     this.watches.set(pinId, {
       flush,
       readForDisplay: async () => {
-        // Retry an unavailable baseline only on explicit open, inside the
-        // checkout queue. Never replace unread history with an empty baseline.
+        // Never replace unread history with an empty baseline.
         if (!previous && !stopped) {
           previous = await this.readNative(pinId);
           if (!previous || stopped) return null;
@@ -150,7 +149,12 @@ export class TerminalHistoryJournal {
         // now, but keep the write ordered before clear or reattachment.
         try {
           const snapshot = captureTerminalHistory(terminal, limit, live);
-          void this.run(() => save(snapshot)).catch(fail);
+          void this.run(async () => {
+            // A transient read failure must not discard the final display.
+            // Recover only an existing record, before a queued clear or reattach.
+            previous ??= await this.readNative(pinId);
+            await save(snapshot);
+          }).catch(fail);
         } catch { fail(); }
       },
       cancel: () => {

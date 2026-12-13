@@ -3161,7 +3161,9 @@ explicit history open or live detach retries the parsed display even
 when the shell has been silent. Only fresh output schedules another
 periodic attempt. If the initial snapshot could not be read, explicitly
 opening history retries that read inside the checkout queue before
-saving parsed output. Never substitute an empty snapshot or enable
+saving parsed output. Detach also retries a missing baseline once in
+that queue, using the display frozen before terminal disposal. Never
+substitute an empty snapshot or enable
 storage on retry. Clearing during recovery cancels the pending save.
 A successful write clears that pin's warning. Dormant pins
 only read; opening history never enables retention. Closing a repository
