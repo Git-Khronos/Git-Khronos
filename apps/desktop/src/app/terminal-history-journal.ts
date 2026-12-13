@@ -6,6 +6,7 @@ import { captureTerminalHistory, mergeLiveDisplay, mergeTerminalHistory } from '
 interface Watch {
   cancel: () => void;
   flush: () => void;
+  detach: () => void;
 }
 
 /** One journal per checkout panel. Never pass terminal bytes or input to IPC. */
@@ -46,6 +47,11 @@ export class TerminalHistoryJournal {
     this.watches.delete(pinId);
   }
 
+  detach(pinId: string): void {
+    this.watches.get(pinId)?.detach();
+    this.stop(pinId);
+  }
+
   observe(pinId: string, terminal: Terminal, limit: 100 | 500, live = false): void {
     this.stop(pinId);
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -53,24 +59,23 @@ export class TerminalHistoryJournal {
     let dirty = true;
     let writing = false;
     let stopped = false;
-    const fail = () => {
-      if (!stopped) this.failed.update(ids => new Set(ids).add(pinId));
+    const fail = () => this.failed.update(ids => new Set(ids).add(pinId));
+    const save = async (snapshot: TerminalHistory) => {
+      // Resolve the baseline inside the queue, after any earlier live write.
+      if (!previous) { fail(); return; }
+      const history = live ? mergeLiveDisplay(previous, snapshot, limit) : mergeTerminalHistory(previous, snapshot, limit);
+      await ipc.write_terminal_history({ repoId: this.repoId(), pinId, history });
+      if (live) previous = history;
+      if (!this.saved().has(pinId)) this.saved.update(ids => new Set(ids).add(pinId));
     };
     const flush = () => {
       if (!dirty || stopped || writing || !previous) return;
       dirty = false;
       writing = true;
-      // Ordinary PTYs have their own scrollback. A tmux client instead
-      // redraws a moving viewport, so only that mode advances the baseline.
-      const prior = previous;
       void this.run(async () => {
         if (stopped) return;
-        const snapshot = captureTerminalHistory(terminal, limit, live);
-        const history = live ? mergeLiveDisplay(prior, snapshot, limit) : mergeTerminalHistory(prior, snapshot, limit);
-        await ipc.write_terminal_history({ repoId: this.repoId(), pinId, history });
-        if (live) previous = history;
-        if (!stopped && !this.saved().has(pinId)) this.saved.update(ids => new Set(ids).add(pinId));
-      }).catch(fail).finally(() => {
+        await save(captureTerminalHistory(terminal, limit, live));
+      }).catch(() => { if (!stopped) fail(); }).finally(() => {
         writing = false;
         if (dirty) schedule();
       });
@@ -83,6 +88,15 @@ export class TerminalHistoryJournal {
     const parsed = terminal.onWriteParsed(schedule);
     this.watches.set(pinId, {
       flush,
+      detach: () => {
+        if (!live || (!dirty && !writing)) return;
+        // The panel disposes xterm synchronously. Freeze the parsed display
+        // now, but keep the write ordered before clear or reattachment.
+        try {
+          const snapshot = captureTerminalHistory(terminal, limit, true);
+          void this.run(() => save(snapshot)).catch(fail);
+        } catch { fail(); }
+      },
       cancel: () => {
         stopped = true;
         clearTimeout(timer);
@@ -90,11 +104,11 @@ export class TerminalHistoryJournal {
       },
     });
     void this.read(pinId).then(history => {
+      previous = history;
       if (stopped) return;
       if (!history) { fail(); return; }
-      previous = history;
       schedule();
-    }).catch(fail);
+    }).catch(() => { if (!stopped) fail(); });
   }
 
   flush(): void {

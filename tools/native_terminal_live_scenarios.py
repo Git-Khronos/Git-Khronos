@@ -115,9 +115,23 @@ def terminal_live_restart(driver, repos, report, launch, verify_workspace, verif
             assert driver.script(f"return {saved}.tabs[0].id") == pins[alpha]
             assert driver.script(f"return document.querySelector('{host}').dataset.terminalId") == session
             report["scenarios"].append("live-repin-observes-directory-without-further-input")
+            history = panel + '.terminal-history-button[aria-label="Terminal history"]'
+            assert driver.invoke("read_terminal_history", **key(alpha)) is None
+            driver.click_visible(history)
+            driver.activate_visible_by_key(panel + ".history-enable-100", "Keep 100 lines")
+            driver.wait(f"return !!document.querySelector('{panel}.history-clear:enabled')")
+            driver.activate_visible_by_key(panel + ".history-back", "Back to terminal")
             driver.click_visible(sessions)
             driver.activate_visible_by_key(panel + ".terminal-detach")
             state(alpha, "running")
+            driver.click_visible(history)
+            driver.wait(f"""return document.querySelector('{panel}.history-lines')
+                ?.textContent.includes('left folder')""")
+            driver.activate_visible_by_key(panel + ".history-clear", "Clear and turn off")
+            driver.wait(f"return !!document.querySelector('{panel}.history-enable-100:enabled')")
+            assert driver.invoke("read_terminal_history", **key(alpha)) is None
+            driver.activate_visible_by_key(panel + ".history-back", "Back to terminal")
+            report["scenarios"].append("detached-live-pin-retains-and-clears-opted-in-display")
             driver.activate_visible_by_key(panel + ".terminal-reattach", "Reconnect")
             attached(alpha, 2)
             output(alpha, 1)

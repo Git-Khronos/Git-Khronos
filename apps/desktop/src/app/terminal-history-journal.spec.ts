@@ -19,6 +19,46 @@ const prior = { truncated: false, lines: [[{
 afterEach(() => vi.resetAllMocks());
 
 describe('terminal history lifecycle', () => {
+  it('freezes a detached display before disposal even while the initial read is pending', async () => {
+    const journal = new TerminalHistoryJournal(() => 'repo-A');
+    const terminal = new Terminal();
+    vi.mocked(ipc.read_terminal_history).mockResolvedValue(prior);
+    await new Promise<void>(resolve => terminal.write('last', resolve));
+    journal.observe('one', terminal, 100, true);
+    journal.detach('one');
+    terminal.dispose();
+    await journal.read('one');
+    expect(ipc.write_terminal_history).toHaveBeenCalledOnce();
+    const history = vi.mocked(ipc.write_terminal_history).mock.calls[0][0].history;
+    expect(history.lines.map(line => line[0].text)).toEqual(['past', 'last']);
+  });
+
+  it('merges the final display after an in-flight live save and before a queued clear', async () => {
+    const journal = new TerminalHistoryJournal(() => 'repo-A');
+    const terminal = new Terminal();
+    vi.mocked(ipc.read_terminal_history).mockResolvedValue(prior);
+    let release!: () => void;
+    vi.mocked(ipc.write_terminal_history).mockImplementationOnce(() => new Promise(resolve => {
+      release = () => resolve(null);
+    }));
+    journal.observe('one', terminal, 100, true);
+    await new Promise<void>(resolve => terminal.write('first', resolve));
+    journal.flush();
+    await vi.waitFor(() => expect(ipc.write_terminal_history).toHaveBeenCalledOnce());
+    await new Promise<void>(resolve => terminal.write('\r\x1b[2Klast', resolve));
+    journal.detach('one');
+    terminal.dispose();
+    const cleared = journal.clear('one');
+    expect(ipc.clear_terminal_history).not.toHaveBeenCalled();
+    release();
+    await cleared;
+    expect(ipc.write_terminal_history).toHaveBeenCalledTimes(2);
+    const history = vi.mocked(ipc.write_terminal_history).mock.calls[1][0].history;
+    expect(history.lines.map(line => line[0].text)).toEqual(['past', 'first', 'last']);
+    expect(ipc.write_terminal_history).toHaveBeenCalledBefore(ipc.clear_terminal_history);
+    expect(journal.saved().size).toBe(0);
+  });
+
   it('coalesces repeated snapshots against the prior session without duplicating live lines', async () => {
     const journal = new TerminalHistoryJournal(() => 'repo-A');
     const terminal = new Terminal();

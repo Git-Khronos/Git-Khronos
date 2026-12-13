@@ -357,6 +357,25 @@ async function backgroundTab(page: Page) {
   return { ...checkout, sessions, pin, screen, launches, pinId, backend: 'backend:/owned/terminal-pins:' + pinId };
 }
 
+test('detaching a live pin retains parsed output before the next periodic save', async ({ page }) => {
+  const { panel, button, sessions } = await backgroundTab(page);
+  await button('Terminal history').click();
+  await button('Keep 100 lines').click();
+  await expect(panel.locator('.history-saved')).toBeVisible();
+  await button('Back to terminal').click();
+  await sessions.click();
+  await expect(panel.locator('.terminal-detach')).toBeVisible();
+  await panel.evaluate(async element => {
+    const component = (window as any).ng.getComponent(element);
+    const terminal = component.activeTab().terminal;
+    await new Promise<void>(resolve => terminal.write('last parsed line', resolve));
+    element.querySelector<HTMLButtonElement>('.terminal-detach')!.click();
+  });
+  await expect(panel.locator('.terminal-reattach')).toBeVisible();
+  await button('Terminal history').click();
+  await expect(panel.getByText('last parsed line', { exact: true })).toBeVisible();
+});
+
 test('restarting reconnects the selected live pin once without stealing focus; detach is not end', async ({ page }) => {
   const { panel, pin, sessions, screen, launches, calls, pinId, backend } = await backgroundTab(page);
   await page.reload();

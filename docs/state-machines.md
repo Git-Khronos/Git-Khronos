@@ -3164,8 +3164,11 @@ the PTY, then forgets saved output and the pin. Close-all snapshots this
 checkout's tabs and stops at the first refusal. An attached unpin first
 selects end-on-disconnect; repinning saves the recovery identity before
 restoring the longer lifetime. Live history, only when separately
-enabled, samples the attached screen and merges overlapping rows; it
-cannot reconstruct intervening output. See `terminal_live.rs`,
+enabled, samples the attached screen and merges overlapping rows. A
+detach or unexpected disconnect freezes the last pending parsed display
+before disposing the client. The journal orders that save after prior
+writes and before a subsequent clear or reattach read. This cannot recover
+unparsed bytes or intervening output while detached. See `terminal_live.rs`,
 `terminal-pins.spec.ts` and `native_terminal_live_scenarios.py`.
 
 Initial open, New, profile selection, the keyboard shortcut and Try again

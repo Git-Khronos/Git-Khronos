@@ -483,7 +483,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
   private disconnected(tab: TerminalTab, deliberate: boolean): void {
     const current = this.tabs().find(item => item.id === tab.id);
     if (!current?.pinId || !current.liveId || current.dormant || this.destroyed) return;
-    this.journal.stop(current.pinId);
+    this.journal.detach(current.pinId);
     this.disposeResources([current.input, current.titleChange, current.terminal]);
     const saved: SavedTab = {
       id: 'saved-' + crypto.randomUUID(), dormant: true, ended: false, title: current.fallbackTitle,
