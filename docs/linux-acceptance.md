@@ -7803,7 +7803,14 @@ counter and environment marker across detach, reconnect and restart,
 and checks the inactive checkout remains detached. While attached, change
 the recorder’s directory, unpin, return to the checkout root and repin.
 Verify the saved folder updates without more input and both the client
-and pin identities survive. In the other checkout, start an interactive
+and pin identities survive. Unpin again and verify the fixture's private
+tmux socket, session name and recorder PID before temporarily renaming that
+session. Repinning must preserve the recovery identity but warn that the
+job may stop and withhold Detach. Restore the name in cleanup and verify
+`destroy-unattached` is still on. Retry background mode using the keyboard:
+the option must switch off without changing the recorder or PTY client.
+The subsequent detach and reconnect must keep the original job alive.
+In the other checkout, start an interactive
 Bash without startup files or persistent history and enter a harmless
 no-op. After restart, check that the terminal did not take focus. Focus
 it explicitly, recall the command with Up and return to an empty prompt

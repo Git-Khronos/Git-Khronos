@@ -1,4 +1,5 @@
 """Owned live PTYs and a separate, disposable comparison server. Never use a default tmux socket."""
+import hashlib
 import json
 import os
 import subprocess
@@ -8,7 +9,7 @@ import time
 from pathlib import Path
 
 
-def terminal_live_restart(driver, repos, report, launch, verify_workspace, verify_next_launch):
+def terminal_live_restart(driver, repos, report, launch, verify_workspace, verify_next_launch, data):
     tmux = Path("/usr/bin/tmux")
     if sys.platform != "linux" or not tmux.is_file() or not os.access(tmux, os.X_OK):
         report["liveTerminal"] = {"skipped": "Needs Linux with /usr/bin/tmux"}
@@ -90,6 +91,48 @@ def terminal_live_restart(driver, repos, report, launch, verify_workspace, verif
         transitions.append(driver.restart_application())
         verify_workspace(repo)
 
+    def refused_repin(client, saved):
+        # Address only this fresh fixture's private server. Verify the recorder
+        # PID as well as the pin identity before changing the session name.
+        identity = json.dumps([str(data), str(alpha), pins[alpha]], ensure_ascii=False, separators=(",", ":"))
+        name = hashlib.sha256(identity.encode()).hexdigest()
+        socket = Path(f"/tmp/gk-live-v1-{os.getuid()}") / name
+        assert socket.is_socket() and socket.stat().st_uid == os.getuid()
+
+        def control(*args):
+            return subprocess.run(
+                [str(tmux), "-S", str(socket), "-f", "/dev/null", *args],
+                cwd=alpha, env={"PATH": "/usr/bin:/bin", "HOME": str(alpha), "SHELL": "/bin/sh"},
+                capture_output=True, timeout=5, check=True, text=True,
+            ).stdout.strip()
+
+        def verify(lifetime):
+            pane = control("list-panes", "-a", "-F", "#{session_name}:#{pane_pid}:#{destroy-unattached}")
+            assert pane == f"{name}:{pids[alpha.name]}:{lifetime}", "Unexpected fixture pane or lifetime"
+
+        verify("off")
+        driver.click_visible(live)
+        driver.wait(f"return !{saved}")
+        verify("on")
+        temporary = name + "-unavailable"
+        control("rename-session", "-t", "=" + name, temporary)
+        try:
+            driver.click_visible(panel + ".terminal-tab.active.live .terminal-pin")
+            driver.wait(f"return !!document.querySelector('{panel}.lifetime-warning button:enabled')")
+            assert driver.script(f"return {saved}.tabs[0].id") == pins[alpha]
+            driver.click_visible(sessions)
+            driver.wait(f"return !!document.querySelector('{panel}.terminal-sessions')")
+            assert not driver.script(f"return !!document.querySelector('{panel}.terminal-detach')")
+            driver.activate_visible_by_key(panel + ".terminal-sessions button", "Back to terminal")
+        finally:
+            control("rename-session", "-t", "=" + temporary, name)
+        verify("on")
+        driver.activate_visible_by_key(panel + ".lifetime-warning button", "Retry background mode")
+        driver.wait(f"return !document.querySelector('{panel}.lifetime-warning')")
+        verify("off")
+        assert driver.script(f"return document.querySelector('{host}').dataset.terminalId") == client
+        report["scenarios"].append("refused-live-repin-guards-detach-and-retries-on-the-same-client")
+
     with tempfile.TemporaryDirectory(prefix="gk-tmux-check-") as directory:
         # All comparison-server commands have an explicit, fresh socket and no user config.
         def unrelated(*args):
@@ -125,6 +168,7 @@ def terminal_live_restart(driver, repos, report, launch, verify_workspace, verif
             assert driver.script(f"return {saved}.tabs[0].id") == pins[alpha]
             assert driver.script(f"return document.querySelector('{host}').dataset.terminalId") == session
             report["scenarios"].append("live-repin-observes-directory-without-further-input")
+            refused_repin(session, saved)
             history = panel + '.terminal-history-button[aria-label="Terminal history"]'
             assert driver.invoke("read_terminal_history", **key(alpha)) is None
             driver.click_visible(history)

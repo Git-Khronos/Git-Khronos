@@ -284,7 +284,8 @@ for line in sys.stdin:
     assert launches() == expected
     report["scenarios"].append("only-pinned-tabs-restore-and-start-a-new-pty-on-explicit-request")
     from native_terminal_live_scenarios import terminal_live_restart
-    terminal_live_restart(driver, repos, report, launch, verify_workspace, verify_next_launch)
+    terminal_live_restart(driver, repos, report, launch, verify_workspace, verify_next_launch,
+                          Path(fixtures.env["XDG_DATA_HOME"]) / "org.gitkhronos.desktop")
     assert launches() == expected
     assert [checkout_footprint(fixtures, repo, ("fixture.txt",)) for repo in repos] == before
     return repos[0], driver.invoke("open_repository", path=str(repos[0]))["id"]
