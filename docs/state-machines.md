@@ -2789,7 +2789,7 @@ specs and the compile-only contract typecheck are not runtime modules.
 | `F27` | `app/workspace-actions`, `app/repository-file-actions` | — |
 | `F27a` | `app/identity-profiles` | — |
 | `F28`, `F29`, `F29a` | `app/remote-hosting` | — |
-| `F37` | `app/terminal-tab-navigation`, `app/terminal-appearance`, `app/terminal-theme`, `app/terminal-pins` | — |
+| `F37` | `app/terminal-tab-navigation`, `app/terminal-appearance`, `app/terminal-theme`, `app/terminal-pins`, `app/terminal-history`, `app/terminal-history-journal` | — |
 | `F39` | `app/editor-draft-snapshots` | — |
 | `F40` | `app/editor-draft-recovery` | — |
 | `F42` | `app/file-tool-actions.service`, `app/file-tools-dialog-request` | — |
@@ -2988,6 +2988,7 @@ under review to disambiguate. Test-only modules are evidence, not owners.
 | `N15` | `repository_watcher` | — |
 | `N14` | `external_terminal` | — |
 | `N03`, `F37` | `terminal_io`, `terminal_directory` | — |
+| `F37` | `terminal_history` | — |
 | `F37`, `F43` | `terminal_profile_commands` | `configured_tools` |
 | `F55` | `windows_launcher` | — |
 | `F45`, `N16` | `incoming_repository_links`, `repository_link_commands` | `repository_link_inspection`, `repository_links` |
@@ -3103,7 +3104,7 @@ On restart, consult only the active checkout after its status scan. A
 visible saved panel can load without moving focus; hidden panels load on
 request. Restore pinned tabs in order as dormant tabs. The selected pin
 or first remaining pin is active. No output, command, argument vector,
-environment or PTY handle is restored. **Start new shell** requests a fresh
+environment or PTY handle is fed into a restored terminal. **Start new shell** requests a fresh
 native session in the current checkout using the current matching profile
 or, for a system-shell pin, the system shell. A missing profile cannot
 silently select a default. The stored path is not a launch authority.
@@ -3119,6 +3120,27 @@ canonical directory inside the checkout; refusal leaves the pin intact.
 **Start at repository root** is a separate choice. Profile arguments
 always use the checkout root, independent of the selected working directory.
 See `terminal-pins.spec.ts` in the renderer unit and browser suites.
+
+**Saved output (F37).** Pinning is independent of retaining output. A
+pin can opt into 100 or 500 rows. Only an explicit enable creates the
+native record. Pin metadata holds the limit, never the text. Dormant tabs
+do not read output until **Terminal history** is opened. A fresh live tab
+with retention enabled reads its prior snapshot once, then coalesces
+parsed normal-buffer changes. Each save combines the original snapshot
+with the current screen and scrollback, not with the last save. Keep a
+contiguous suffix of whole rows (at most 4,000 styled runs and 64,000
+UTF-8 text bytes). Show truncation even if no complete row fits. The
+read-only view uses text bindings, never xterm input, markup or link
+targets. Writes are periodic, not a shutdown durability guarantee.
+
+The main window uses a registered checkout and pin ID. Unix stores
+bounded records in private application data outside the checkout. Native
+Windows refuses storage. Clearing cancels observers and queues deletion
+behind pending writes. A write cannot recreate an absent record. Failed
+deletion keeps the pin available to retry. Clearing the checkout disables
+all its observers, not another checkout's. Explicit close of a live tab
+first requires successful PTY cleanup. See `terminal_history.rs`,
+`terminal-history.spec.ts`, `terminal-history-journal.spec.ts` and the packaged terminal-profile restart suite.
 
 Initial open, New, profile selection, the keyboard shortcut and Try again
 share one admission condition: both output and exit subscriptions must be

@@ -7,6 +7,7 @@ export interface TerminalPin {
   /** Use a stable label, never a shell-supplied title that can include the current command. */
   title: string;
   cwd: string;
+  historyLimit?: 100 | 500;
 }
 
 export interface TerminalPins {
@@ -48,7 +49,9 @@ function metadata(value: unknown): TerminalPins | null {
       || (profileId !== null && (typeof profileId !== 'string' || !/^[a-z0-9_-]{1,64}$/i.test(profileId)))
       || typeof title !== 'string' || title.length > 1024) return null;
     ids.add(id);
-    pins.push({ id, profileId, title: normalizeTerminalTabTitle(title, 'Terminal'), cwd });
+    const historyLimit = tab.historyLimit;
+    pins.push({ id, profileId, title: normalizeTerminalTabTitle(title, 'Terminal'), cwd,
+      ...(historyLimit === 100 || historyLimit === 500 ? { historyLimit } : {}) });
   }
   return { tabs: pins, activeId: activeId && ids.has(activeId) ? activeId : null, visible, minimized, height };
 }

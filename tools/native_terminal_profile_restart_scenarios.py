@@ -13,10 +13,16 @@ def terminal_profile_restart(driver, fixtures, report):
     program.symlink_to(sys.executable)
     recorder = fixtures.root / "record.py"
     records = fixtures.root / "launches.jsonl"
-    recorder.write_text("""import json, os, sys
+    recorder.write_text(r"""import json, os, sys
 with open(sys.argv[1], 'a') as output:
     print(json.dumps([sys.argv[2:], os.getcwd(), os.isatty(0), os.isatty(1)]), file=output)
-if os.path.isdir('nested folder'): os.chdir('nested folder')
+if os.path.isdir('nested folder'):
+    os.chdir('nested folder')
+    print('oldest-owned-line')
+    for i in range(120):
+        print('owned row', i)
+    print('\x1b[1;38;2;17;123;222mowned-color\x1b[0m')
+    print('<gk-owned>history-marker</gk-owned>')
 print('Owned terminal ready', flush=True)
 for line in sys.stdin:
     if line.strip() == 'exit': break
@@ -117,6 +123,22 @@ for line in sys.stdin:
     driver.wait("return !!document.querySelector('.terminal-pin.pinned')")
     driver.wait("return JSON.parse(localStorage.getItem('git-khronos.terminal.pins.v1:' + "
                 + json.dumps(str(repos[0])) + "))?.tabs[0]?.cwd === " + json.dumps(str(nested)))
+    pin_id = driver.script("""return JSON.parse(localStorage.getItem(
+        'git-khronos.terminal.pins.v1:' + arguments[0])).tabs[0].id""", str(repos[0]))
+
+    def saved_output():
+        # Renderer repository IDs change between launches. Check native storage,
+        # not just the absence of the history view. Never put output in the report.
+        repo_id = driver.script("""return document.querySelector(
+            '.repo-tab-main[aria-selected=true]').dataset.repositoryTabId""")
+        return driver.invoke("read_terminal_history", repoId=repo_id, pinId=pin_id)
+
+    history_button = 'gk-terminal-panel .terminal-history-button[aria-label="Terminal history"]'
+    assert saved_output() is None
+    driver.click_visible(history_button)
+    driver.activate_visible_by_key(".terminal-history .history-enable-100", "Keep 100 lines")
+    driver.wait("return !!document.querySelector('.terminal-history .history-saved')")
+    driver.activate_visible_by_key(".terminal-history .history-back", "Back to terminal")
     driver.click_visible("gk-terminal-panel .new-terminal")
     driver.wait(f"return document.querySelectorAll('{tabs}').length === 2")
     verify_next_launch(repos[0])
@@ -129,12 +151,30 @@ for line in sys.stdin:
     assert driver.script("""return !document.querySelector('gk-terminal-panel .xterm')
         && !document.activeElement?.closest('gk-terminal-panel')""")
     assert launches() == expected
+    snapshot = saved_output()
+    assert snapshot["truncated"] and len(snapshot["lines"]) == 100
+    driver.click_visible(history_button)
+    driver.wait("""const lines = document.querySelector('.terminal-history .history-lines');
+        return !!lines && !!document.querySelector('.terminal-history .history-truncated')
+          && lines.textContent.includes('<gk-owned>history-marker</gk-owned>')
+          && !lines.querySelector('gk-owned') && !lines.textContent.includes('oldest-owned-line')
+          && [...lines.querySelectorAll('.history-bold')].some(run =>
+              run.textContent.includes('owned-color') && getComputedStyle(run).color === 'rgb(17, 123, 222)')""")
+    assert launches() == expected
+    driver.activate_visible_by_key(".terminal-history .history-clear", "Clear and turn off")
+    driver.wait("""return !!document.querySelector('.terminal-history .history-enable-100:enabled')
+        && !document.querySelector('.terminal-history .history-lines')""")
+    assert saved_output() is None
+    driver.activate_visible_by_key(".terminal-history .history-back", "Back to terminal")
     driver.click_visible(".terminal-saved button", "Start new shell")
     driver.wait("return !!document.querySelector('gk-terminal-panel .xterm-screen')")
     verify_next_launch(repos[0], nested)
     report["profileRestarts"].append(driver.restart_application())
     verify_workspace(repos[0])
     driver.wait("return !!document.querySelector('.terminal-saved button')")
+    assert saved_output() is None
+    assert launches() == expected
+    report["scenarios"].append("opt-in-formatted-output-is-bounded-inert-and-stays-cleared-after-restart")
     nested.rmdir()
     driver.click_visible(".terminal-saved button", "Start new shell")
     driver.wait("return document.querySelector('.terminal-error')?.innerText.includes('saved folder')")

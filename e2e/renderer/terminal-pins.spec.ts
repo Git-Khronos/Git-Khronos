@@ -39,6 +39,18 @@ async function savedCheckout(page: Page) {
         }
         if (['open_repository', 'refresh_repository', 'refresh_repository_metadata'].includes(command)) return repository;
         if (command === 'refresh_repository_status') return repository.status;
+        if (command.endsWith('_terminal_history')) {
+          const key = 'test-history:' + args.pinId;
+          if (command === 'enable_terminal_history') sessionStorage.setItem(key, '{"truncated":false,"lines":[]}');
+          if (command === 'read_terminal_history') return JSON.parse(sessionStorage.getItem(key) ?? 'null');
+          if (command === 'write_terminal_history') sessionStorage.setItem(key, JSON.stringify(args.history));
+          if (command === 'clear_terminal_history') {
+            if (scope.refuseHistoryClear) throw new Error('Clear failed');
+            if (args.pinId) sessionStorage.removeItem(key);
+            else Object.keys(sessionStorage).filter(k => k.startsWith('test-history:')).forEach(k => sessionStorage.removeItem(k));
+          }
+          return null;
+        }
         if (command === 'terminal_working_directory') {
           if (scope.holdDirectory) return new Promise(resolve => { scope.releaseDirectory = resolve; });
           return sessionStorage.getItem('observedDirectory');
@@ -215,4 +227,56 @@ test('a pinned folder must not fall back silently when it disappears', async ({ 
   await page.reload();
   await expect(panel.getByText('Start in /owned/terminal-pins', { exact: true })).toBeVisible();
   await expect(button('Start at repository root')).toHaveCount(0);
+});
+
+test('saving output requires an explicit choice per pin, and checkout clear stops all saves', async ({ page }) => {
+  const { button, panel, calls } = await savedCheckout(page);
+  const saved = () => page.evaluate(() => Object.keys(sessionStorage).filter(k => k.startsWith('test-history:')).length);
+  await button('Terminal history').click();
+  await expect(panel.getByText('Pin this tab to keep its output.')).toBeVisible();
+  await button('Back to terminal').click();
+  for (const index of [1, 2]) {
+    if (index === 2) await button('New terminal tab').click();
+    await button('Pin bash ' + index).click();
+    await button('Terminal history').click();
+    await expect(button('Keep 500 lines')).toBeVisible();
+    expect(await saved()).toBe(index - 1);
+    await button('Keep 500 lines').click();
+    await expect(panel.locator('.history-saved')).toBeVisible();
+    await button('Back to terminal').click();
+  }
+  await page.reload();
+  await button('Terminal history').click();
+  await expect(panel.getByText('Up to 500 lines')).toBeVisible();
+  expect(await saved()).toBe(2);
+  await button('Clear all history for this checkout').click();
+  await button('Cancel').click();
+  expect(await saved()).toBe(2);
+  await button('Clear all history for this checkout').click();
+  await panel.getByRole('button', { name: /^Confirm clear for / }).click();
+  await expect(button('Keep 100 lines')).toBeEnabled();
+  expect(await saved()).toBe(0);
+  await page.reload();
+  await expect(panel.getByRole('tab')).toHaveCount(2);
+  await expect(panel.locator('.terminal-history-button.recording')).toHaveCount(0);
+  expect(await calls()).toEqual([]);
+});
+
+test('unpin waits for saved output removal and never closes the running tab', async ({ page }) => {
+  const { button, panel, calls } = await savedCheckout(page);
+  await button('Pin bash 1').click();
+  await button('Terminal history').click();
+  await button('Keep 100 lines').click();
+  await expect(panel.locator('.history-saved')).toBeVisible();
+  await button('Back to terminal').click();
+  await page.evaluate(() => { (window as any).refuseHistoryClear = true; });
+  await button('Unpin bash 1').click();
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await expect(button('Unpin bash 1')).toBeVisible();
+  await page.evaluate(() => { (window as any).refuseHistoryClear = false; });
+  await button('Unpin bash 1').click();
+  await expect(button('Pin bash 1')).toBeVisible();
+  await expect(panel.locator('.xterm-screen')).toBeVisible();
+  expect(await calls()).toEqual(['open_terminal:checkout-1']);
+  expect(await page.evaluate(() => Object.keys(sessionStorage).some(k => k.startsWith('test-history:')))).toBe(false);
 });

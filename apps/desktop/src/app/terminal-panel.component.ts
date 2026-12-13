@@ -18,7 +18,7 @@ import {
   output,
   signal,
 } from '@angular/core';
-import { ipc, events, type TerminalInfo, type ToolProfile } from '@git-khronos/contracts';
+import { ipc, events, type TerminalHistory, type TerminalInfo, type ToolProfile } from '@git-khronos/contracts';
 import { type UnlistenFn } from '@tauri-apps/api/event';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal, type IDisposable } from '@xterm/xterm';
@@ -26,6 +26,7 @@ import type { AppTheme } from './app-theme';
 import { CONFIGURED_TOOLS } from './configured-tools.service';
 import { IconComponent } from './icon.component';
 import { readTerminalPins, writeTerminalPins } from './terminal-pins';
+import { TerminalHistoryJournal } from './terminal-history-journal';
 import { ResizePointer } from './resize-pointer';
 import { shortcutAria, shortcutChords, shortcutPlatform } from './shortcut-bindings';
 import {
@@ -54,6 +55,7 @@ interface TabMetadata {
   fallbackTitle: string;
   profileId: string | null;
   pinId: string | null;
+  historyLimit?: 100 | 500;
 }
 
 interface SavedTab extends TabMetadata {
@@ -98,10 +100,10 @@ interface TerminalTab extends TerminalInfo, TabMetadata {
                     <gk-icon name="terminal" [size]="12" /><span>{{ tab.title }}</span>@if (tab.ended) { <i>exited</i> }
                   </button>
                   <button class="terminal-tab-action terminal-pin" type="button" [class.pinned]="!!tab.pinId" [attr.tabindex]="activeId() === tab.id ? 0 : -1"
-                    [attr.aria-label]="(tab.pinId ? 'Unpin ' : 'Pin ') + tab.title" [disabled]="opening()"
-                    [title]="tab.pinId ? 'Unpin tab · keep open until exit' : 'Pin tab · restore on restart without running commands'"
+                    [attr.aria-label]="(tab.pinId ? 'Unpin ' : 'Pin ') + tab.title" [disabled]="opening() || historyBusy()"
+                    [title]="tab.historyLimit ? 'Unpin and delete saved output · keep shell open' : tab.pinId ? 'Unpin tab · keep open until exit' : 'Pin tab · restore on restart without running commands'"
                     (click)="togglePin(tab)"><gk-icon name="pin" [size]="11" /></button>
-                  <button class="terminal-tab-action terminal-tab-close" type="button" [disabled]="restoringId() === tab.id" [attr.tabindex]="activeId() === tab.id ? 0 : -1" [attr.aria-keyshortcuts]="activeId() === tab.id ? closeTabShortcut() : null" aria-label="Close {{ tab.title }}" [title]="closeTabTitle()" (click)="$event.stopPropagation(); closeTab(tab.id, true)"><gk-icon name="x" [size]="10" /></button>
+                  <button class="terminal-tab-action terminal-tab-close" type="button" [disabled]="restoringId() === tab.id || historyBusy()" [attr.tabindex]="activeId() === tab.id ? 0 : -1" [attr.aria-keyshortcuts]="activeId() === tab.id ? closeTabShortcut() : null" aria-label="Close {{ tab.title }}" [title]="tab.historyLimit ? 'Close tab and delete saved output' : closeTabTitle()" (click)="$event.stopPropagation(); closeTab(tab.id, true)"><gk-icon name="x" [size]="10" /></button>
                 </div>
               }
             </div>
@@ -114,6 +116,10 @@ interface TerminalTab extends TerminalInfo, TabMetadata {
         @if (terminalProfiles().length) {
           <button #profileLauncherButton class="terminal-profiles-button" type="button" aria-label="Choose terminal profile" title="Open a configured terminal profile" [attr.aria-expanded]="profileLauncherOpen() && !minimized()" [attr.aria-controls]="profileLauncherOpen() && !minimized() ? panelId() + '-profiles' : null" [disabled]="!nativeAvailable()" (click)="toggleProfileLauncher()">Profiles</button>
         }
+        <button #historyButton class="terminal-history-button" type="button" aria-label="Terminal history"
+          [class.recording]="!!activeHistory()" [attr.aria-expanded]="!!historyTab()"
+          [title]="activeHistory() ? 'Terminal history · saving output locally' : 'Terminal history'"
+          [disabled]="!activeId() || opening() || minimized()" (click)="showHistory()"><gk-icon name="history" [size]="12" /></button>
         <span class="terminal-context"><gk-icon name="repo" [size]="11" />{{ repositoryLabel() }}</span>
         <button class="external-terminal-button" type="button" aria-label="Open in system terminal" title="Open {{ repositoryLabel() }} in the system terminal" [disabled]="!nativeAvailable() || openingExternal()" [attr.aria-busy]="openingExternal()" (click)="openExternalTerminal()"><gk-icon name="external-terminal" [size]="12" /></button>
         <button type="button" [attr.aria-label]="minimized() ? 'Restore terminal' : 'Minimize terminal'" [attr.aria-expanded]="!minimized()" [attr.aria-controls]="terminalBodyId()" title="{{ minimized() ? 'Restore terminal' : 'Minimize terminal' }}" (click)="toggleMinimized()"><gk-icon [name]="minimized() ? 'chevron-up' : 'chevron-down'" [size]="12" /></button>
@@ -129,10 +135,61 @@ interface TerminalTab extends TerminalInfo, TabMetadata {
         </div>
       }
       <div #terminalBody [attr.id]="terminalBodyId()" class="terminal-body" [hidden]="minimized()">
+        @if (historyTab(); as tab) {
+          <section class="terminal-history" aria-label="Saved terminal output" tabindex="-1" #historyView
+            (keydown.escape)="$event.stopPropagation(); closeHistory()">
+            <div class="history-actions">
+              <strong>Terminal history · {{ tab.fallbackTitle }}</strong>
+              <button type="button" class="history-back" (click)="closeHistory()">Back to terminal</button>
+              @if (!historyAvailable) {
+                <span>Saving terminal output is not available on Windows.</span>
+              } @else if (tab.pinId && tab.historyLimit) {
+                <span>Up to {{ tab.historyLimit }} lines</span>
+                <button type="button" class="history-clear" [disabled]="historyBusy()" (click)="clearHistory(tab.pinId)">Clear and turn off</button>
+              } @else if (tab.pinId) {
+                <button type="button" class="history-enable-100" [disabled]="historyBusy()" (click)="enableHistory(tab, 100)">Keep 100 lines</button>
+                <button type="button" [disabled]="historyBusy()" (click)="enableHistory(tab, 500)">Keep 500 lines</button>
+              } @else {
+                <span>Pin this tab to keep its output.</span>
+              }
+              @if (confirmClear()) {
+                <button type="button" [disabled]="historyBusy()" (click)="clearHistory(null)">Confirm clear for {{ repositoryLabel() }}</button>
+                <button type="button" (click)="confirmClear.set(false)">Cancel</button>
+              } @else if (historyAvailable) {
+                <button type="button" [disabled]="historyBusy()" (click)="confirmClear.set(true)">Clear all history for this checkout</button>
+              }
+            </div>
+            @if (historyAvailable) {
+              <p>Current and future output may contain secrets. Saved locally without encryption until cleared, unpinned or closed. Clearing turns off saving but leaves the live screen and shell history alone.</p>
+            }
+            @if (historyError() || (tab.pinId && journal.failed().has(tab.pinId))) {
+              <p role="alert">History could not be saved, read or cleared. Check local storage and permissions. Clearing may need a retry.</p>
+            } @else if (tab.pinId && journal.saved().has(tab.pinId)) {
+              <p role="status" class="history-saved">Output saved locally. Reopen this view to refresh.</p>
+            }
+            @if (historyData(); as data) {
+              @if (data.truncated) { <p class="history-truncated">Earlier output omitted.</p> }
+              @if (data.lines.length) {
+                <strong>Saved output · read only</strong>
+                <div class="history-lines" tabindex="0" role="region" aria-label="Read-only terminal history">
+                  @for (line of data.lines; track $index) {
+                    <div>@for (run of line; track $index) {<span [class.history-bold]="run.bold" [class.history-italic]="run.italic"
+                      [class.history-underline]="run.underline" [style.color]="run.fg" [style.background-color]="run.bg">{{ run.text }}</span>}</div>
+                  }
+                </div>
+              }
+            }
+          </section>
+        }
+        @if (historyError() && !historyTab()) {
+          <div class="external-terminal-error" role="alert">Terminal history could not be updated. Check local storage and retry.
+            <button type="button" (click)="historyError.set(false)">Dismiss</button>
+          </div>
+        }
         @if (pinError()) { <div class="external-terminal-error" role="alert">Could not save terminal pins. Check local storage.<button type="button" (click)="pinError.set(false)">Dismiss</button></div> }
         @if (externalError(); as message) { <div class="external-terminal-error" role="alert"><strong>System terminal unavailable</strong><span>{{ message }}</span><button type="button" (click)="externalError.set(null)">Dismiss</button></div> }
         @for (tab of tabs(); track tab.id) {
-          <div class="terminal-host" role="tabpanel" [attr.id]="tabPanelId(tab.id)" [attr.aria-labelledby]="tabId(tab.id)" [attr.aria-hidden]="activeId() !== tab.id" [class.active]="activeId() === tab.id" [attr.data-terminal-id]="tab.id">
+          <div class="terminal-host" role="tabpanel" [attr.id]="tabPanelId(tab.id)" [attr.aria-labelledby]="tabId(tab.id)" [attr.inert]="historyTab() ? true : null" [attr.aria-hidden]="activeId() !== tab.id || !!historyTab()" [class.active]="activeId() === tab.id" [attr.data-terminal-id]="tab.id">
             @if (tab.dormant && activeId() === tab.id && !error()) {
               <div class="terminal-saved">
                 <strong>{{ tab.title }}</strong>
@@ -223,7 +280,93 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
   private readonly styleNonce = inject(CSP_NONCE, { optional: true });
   private finishPendingRender?: () => void;
 
+  protected readonly historyAvailable = !/^win/i.test(navigator.platform);
+  protected readonly journal = new TerminalHistoryJournal(() => this.repositoryId());
+  private readonly historyId = signal<string | null>(null);
+  protected readonly historyTab = computed(() => this.historyId() === this.activeId()
+    ? this.tabs().find(tab => tab.id === this.historyId()) : undefined);
+  protected readonly historyBusy = signal(false);
+  protected readonly confirmClear = signal(false);
+  protected readonly historyError = signal(false);
+  protected readonly historyData = signal<TerminalHistory | null>(null);
+  protected readonly activeHistory = computed(() => this.tabs().find(tab => tab.id === this.activeId())?.historyLimit);
+  @ViewChild('historyView') private historyView?: ElementRef<HTMLElement>;
+  @ViewChild('historyButton') private historyButton?: ElementRef<HTMLButtonElement>;
+
+  protected async showHistory(): Promise<void> {
+    if (this.historyTab()) { this.closeHistory(); return; }
+    const tab = this.tabs().find(item => item.id === this.activeId());
+    if (!tab || this.historyBusy() || this.closingTabs.has(tab.id)) return;
+    this.profileLauncherOpen.set(false);
+    this.historyError.set(false);
+    this.historyData.set(null);
+    this.confirmClear.set(false);
+    this.historyId.set(tab.id);
+    afterNextRender(() => this.historyView?.nativeElement.focus(), { injector: this.injector });
+    if (!tab.historyLimit || !tab.pinId) return;
+    this.historyBusy.set(true);
+    try {
+      const data = await this.journal.read(tab.pinId);
+      if (this.historyTab()?.pinId === tab.pinId) {
+        this.historyData.set(data);
+        if (!data) this.historyError.set(true);
+      }
+    } catch { this.historyError.set(true); }
+    finally { this.historyBusy.set(false); }
+  }
+
+  protected closeHistory(): void {
+    this.historyId.set(null);
+    this.historyData.set(null);
+    this.historyButton?.nativeElement.focus();
+  }
+
+  protected async enableHistory(tab: PanelTab, limit: 100 | 500): Promise<void> {
+    if (!tab.pinId || tab.historyLimit || this.historyBusy() || this.closingTabs.has(tab.id)) return;
+    this.historyBusy.set(true);
+    this.historyError.set(false);
+    try {
+      await this.journal.enable(tab.pinId);
+      if (this.destroyed) return;
+      this.tabs.update(tabs => tabs.map(item => item.id === tab.id ? { ...item, historyLimit: limit } : item));
+      if (!this.persistPins()) {
+        this.tabs.update(tabs => tabs.map(item => item.id === tab.id ? { ...item, historyLimit: undefined } : item));
+        await this.journal.clear(tab.pinId);
+        return;
+      }
+      if (!tab.dormant) this.journal.observe(tab.pinId, tab.terminal, limit);
+    } catch { this.historyError.set(true); }
+    finally { this.historyBusy.set(false); }
+  }
+
+  protected async clearHistory(pinId: string | null): Promise<boolean> {
+    if (this.historyBusy()) return false;
+    this.historyBusy.set(true);
+    this.historyError.set(false);
+    this.confirmClear.set(false);
+    this.historyData.set(null);
+    try {
+      await this.journal.clear(pinId);
+      if (this.destroyed) return false;
+      this.tabs.update(tabs => tabs.map(item => item.historyLimit && (!pinId || item.pinId === pinId)
+        ? { ...item, historyLimit: undefined } : item));
+      return this.persistPins();
+    } catch {
+      this.historyError.set(true);
+      return false;
+    } finally { this.historyBusy.set(false); }
+  }
+
+  @HostListener('window:blur')
+  protected savePendingHistory(): void { this.journal.flush(); }
+
   constructor() {
+    effect(() => {
+      if (this.historyId() && (!this.visible() || this.minimized() || this.historyId() !== this.activeId())) {
+        this.historyId.set(null);
+        this.historyData.set(null);
+      }
+    });
     effect(() => {
       if (this.profileLauncherOpen() && !this.terminalProfiles().length) this.profileLauncherOpen.set(false);
     });
@@ -269,12 +412,13 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     const active = this.activeId();
     const tabs = this.tabs();
     const pins = tabs.flatMap(tab => tab.pinId ? [{
-      id: tab.pinId, profileId: tab.profileId, title: tab.fallbackTitle, cwd: tab.cwd,
+      id: tab.pinId, profileId: tab.profileId, title: tab.fallbackTitle, cwd: tab.cwd, historyLimit: tab.historyLimit,
     }] : []);
     if (!pins.length && !this.hadPins) return true;
     const layout = {
       tabs: pins, activeId: tabs.find(tab => tab.id === active)?.pinId ?? null,
-      visible: this.visible(), minimized: this.minimized(), height: this.height(),
+      visible: this.repositoryActive() ? this.visible() : readTerminalPins(this.repositoryPath())?.visible ?? false,
+      minimized: this.minimized(), height: this.height(),
     };
     // Shell title events are not layout edits. Avoid writing storage on each prompt.
     const signature = JSON.stringify(layout);
@@ -288,8 +432,9 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     return saved;
   }
 
-  protected togglePin(tab: PanelTab): void {
-    if (this.opening() || this.closingTabs.has(tab.id)) return;
+  protected async togglePin(tab: PanelTab): Promise<void> {
+    if (this.opening() || this.historyBusy() || this.closingTabs.has(tab.id)) return;
+    if (tab.pinId && tab.historyLimit && !await this.clearHistory(tab.pinId)) return;
     const prior = this.tabs();
     this.tabs.set(prior.map(t => t.id === tab.id ? { ...t, pinId: t.pinId ? null : crypto.randomUUID() } : t));
     if (!this.persistPins()) this.tabs.set(prior);
@@ -404,6 +549,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
 
   ngOnDestroy(): void {
     this.destroyed = true;
+    this.journal.destroy();
     for (const check of this.directoryChecks.values()) clearTimeout(check.timer);
     this.directoryChecks.clear();
     this.finishPendingRender?.();
@@ -443,6 +589,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
   }
 
   protected toggleProfileLauncher(): void {
+    if (this.historyTab()) this.closeHistory();
     if (this.profileLauncherOpen()) { this.closeProfileLauncher(); return; }
     this.selectedProfileId.set(this.terminalProfiles()[0]?.id ?? '');
     this.profileSelectionError.set(null);
@@ -472,7 +619,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
       this.error.set('Terminal sessions are available in the desktop app.');
       return;
     }
-    if (this.opening() || this.failedStartup()) return;
+    if (this.opening() || this.failedStartup() || this.historyBusy()) return;
     this.opening.set(true);
     this.restoringId.set(saved?.id ?? null);
     this.savedLaunch.set(!!saved);
@@ -557,7 +704,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
       const titleChange = terminal.onTitleChange((title) => this.updateTabTitle(info.id, title));
       createdTitleChange = titleChange;
       const tab: TerminalTab = {
-        ...info, dormant: false, profileId: selectedProfile?.id ?? null, pinId: saved?.pinId ?? null,
+        ...info, dormant: false, profileId: selectedProfile?.id ?? null, pinId: saved?.pinId ?? null, historyLimit: saved?.historyLimit,
         title: fallbackTitle, fallbackTitle, terminal, fit, input, cancelQueuedInput: () => { inputEpoch += 1; },
         titleChange, ended: this.pendingExits.has(info.id),
       };
@@ -726,7 +873,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     }
     // A refused close must not allow old queued keystrokes to become commands
     // once the closing flag is cleared. Only explicit new input may resume.
-    if (this.restoringId() === id) return;
+    if (this.restoringId() === id || this.historyBusy()) return;
     if (!requested.dormant) requested.cancelQueuedInput();
     this.closingTabs.add(id);
     if (this.failedCloseId() === id) {
@@ -735,6 +882,9 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     }
     try {
       if (!requested.dormant) await ipc.close_terminal({ sessionId: id });
+      if (requested.pinId && requested.historyLimit && !await this.clearHistory(requested.pinId)) {
+        throw new Error('Could not clear the saved output. Retry to remove this tab.');
+      }
     } catch (cause: unknown) {
       this.closingTabs.delete(id);
       if (!this.destroyed && this.tabs().some((tab) => tab.id === id)) {
@@ -922,6 +1072,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     for (const bytes of this.pendingOutput.get(tab.id) ?? []) tab.terminal.write(bytes);
     this.pendingOutput.delete(tab.id);
     if (tab.pinId) this.scheduleDirectory(tab.id);
+    if (tab.pinId && tab.historyLimit) this.journal.observe(tab.pinId, tab.terminal, tab.historyLimit);
     if (current.ended) tab.terminal.write(TERMINAL_EXIT_MESSAGE);
     this.revealTab(tab.id);
     this.fitActive();
@@ -941,6 +1092,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
   }
 
   private focusActive(): void {
+    if (this.historyTab()) return;
     const tab = this.tabs().find(tab => tab.id === this.activeId());
     if (tab && !tab.dormant && this.visible() && !this.minimized()) tab.terminal.focus();
   }

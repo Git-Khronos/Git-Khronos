@@ -1,0 +1,78 @@
+import { createRequire } from 'node:module';
+import { ipc } from '@git-khronos/contracts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { TerminalHistoryJournal } from './terminal-history-journal';
+
+vi.mock('@git-khronos/contracts', () => ({
+  ipc: {
+    read_terminal_history: vi.fn(),
+    enable_terminal_history: vi.fn(),
+    clear_terminal_history: vi.fn(),
+    write_terminal_history: vi.fn(),
+  },
+}));
+const { Terminal } = createRequire(import.meta.url)('@xterm/xterm') as typeof import('@xterm/xterm');
+const prior = { truncated: false, lines: [[{
+  text: 'past', bold: false, italic: false, underline: false, fg: null, bg: null,
+}]] };
+
+afterEach(() => vi.resetAllMocks());
+
+describe('terminal history lifecycle', () => {
+  it('coalesces repeated snapshots against the prior session without duplicating live lines', async () => {
+    const journal = new TerminalHistoryJournal(() => 'repo-A');
+    const terminal = new Terminal();
+    vi.mocked(ipc.read_terminal_history).mockResolvedValue(prior);
+    try {
+      journal.observe('one', terminal, 100);
+      for (const text of ['one', 'two']) {
+        await new Promise<void>(resolve => terminal.write(text + '\r\n', resolve));
+        journal.flush();
+        await journal.read('one');
+      }
+      const saves = vi.mocked(ipc.write_terminal_history).mock.calls;
+      expect(saves).toHaveLength(2);
+      expect(saves[1][0].history.lines.map(row => row.map(run => run.text).join(''))).toEqual(['past', 'one', 'two']);
+      expect(saves[1][0]).toMatchObject({ repoId: 'repo-A', pinId: 'one' });
+    } finally { journal.destroy(); terminal.dispose(); }
+  });
+
+  it('serializes clear behind an outstanding save and stops subsequent snapshots', async () => {
+    const journal = new TerminalHistoryJournal(() => 'repo-B');
+    const terminal = new Terminal();
+    vi.mocked(ipc.read_terminal_history).mockResolvedValue(prior);
+    let release!: () => void;
+    vi.mocked(ipc.write_terminal_history).mockImplementation(() => new Promise(resolve => { release = () => resolve(null); }));
+    try {
+      journal.observe('two', terminal, 500);
+      await journal.read('two');
+      journal.flush();
+      await vi.waitFor(() => expect(ipc.write_terminal_history).toHaveBeenCalledOnce());
+      const clear = journal.clear(null);
+      expect(ipc.clear_terminal_history).not.toHaveBeenCalled();
+      release();
+      await clear;
+      expect(ipc.clear_terminal_history).toHaveBeenCalledWith({ repoId: 'repo-B', pinId: null });
+      await new Promise<void>(resolve => terminal.write('after', resolve));
+      journal.flush();
+      await journal.read('two');
+      expect(ipc.write_terminal_history).toHaveBeenCalledOnce();
+      expect(journal.saved().size).toBe(0);
+    } finally { journal.destroy(); terminal.dispose(); }
+  });
+
+  it('does not silently enable storage on a missing or unreadable native record', async () => {
+    const journal = new TerminalHistoryJournal(() => 'repo-A');
+    const terminal = new Terminal();
+    vi.mocked(ipc.read_terminal_history).mockResolvedValue(null);
+    try {
+      journal.observe('one', terminal, 100);
+      await journal.read('one');
+      journal.flush();
+      await journal.read('one');
+      expect(journal.failed().has('one')).toBe(true);
+      expect(ipc.enable_terminal_history).not.toHaveBeenCalled();
+      expect(ipc.write_terminal_history).not.toHaveBeenCalled();
+    } finally { journal.destroy(); terminal.dispose(); }
+  });
+});

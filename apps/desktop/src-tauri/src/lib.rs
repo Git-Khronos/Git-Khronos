@@ -96,6 +96,7 @@ mod ignore_outcome_tests;
 mod reference_commands;
 mod stash_commands;
 mod terminal_directory;
+mod terminal_history;
 mod terminal_io;
 #[cfg(test)]
 mod terminal_lifecycle_tests;
@@ -6319,6 +6320,10 @@ macro_rules! desktop_commands {
             redo_discard,
             open_terminal,
             terminal_directory::terminal_working_directory,
+            terminal_history::read_terminal_history,
+            terminal_history::enable_terminal_history,
+            terminal_history::write_terminal_history,
+            terminal_history::clear_terminal_history,
             write_terminal,
             resize_terminal,
             close_terminal,

@@ -1424,8 +1424,27 @@ shell: choose **Start new shell** to start in the checkout with the current
 profile. On Linux and WSL a pin also remembers the last folder observed
 inside that checkout when the terminal produced output. Otherwise the
 launch folder is used. If the saved folder is gone, dismiss the error and
-choose **Start at repository root**. This restores tab layout, not running
-jobs or scrollback.
+choose **Start at repository root**. Starting a new shell does not resume a job.
+
+**Terminal history** is off by default, even for pins. On Linux and WSL,
+pin a tab, open the history button and choose **Keep 100 lines** or
+**Keep 500 lines**. Saving includes the current screen and recent output.
+It can include secrets, echoed commands and file contents. The local files
+are user-private, not encrypted. Don't enable saving on sensitive tabs.
+Reopen the history view to see a read-only snapshot, including after app
+restart. No saved text is sent to the shell. Command recall with Up/Down
+depends on the shell's own history settings.
+
+The limit counts display rows, including wraps. Byte and formatting limits
+can shorten the snapshot further. Saves are periodic; the last output can
+be missing if the app exits before a save. Alternate-screen programs such
+as full-screen editors are excluded. **Clear and turn off** removes the
+saved output for this pin. Unpinning or explicitly closing the tab removes
+it too. **Clear all history for this checkout** asks for confirmation and
+turns off saving for all of its tabs. These controls don't erase the live
+screen or the shell's history file. Turning saving back on can include
+text that is still in the terminal. The native store also targets macOS
+(untested); native Windows does not yet support saved output.
 
 See [the capability inventory](clean-room-capabilities.md) for remaining
 Git, provider, account-context and collaboration workflow scope.

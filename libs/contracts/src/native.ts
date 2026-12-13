@@ -692,6 +692,8 @@ export type SystemMailDeliveryReview = { token: string; envelope: MailDeliveryEn
 export type Tag = { fullName: string; name: string; oid: string }
 export type TagDetails = { name: string; oid: string; annotated: boolean; message: string | null; taggerName: string | null; taggerEmail: string | null; taggedAt: string | null }
 export type TerminalExit = { sessionId: string; requestId: string | null }
+export type TerminalHistory = { truncated: boolean; lines: TerminalHistoryRun[][] }
+export type TerminalHistoryRun = { text: string; bold: boolean; italic: boolean; underline: boolean; fg: string | null; bg: string | null }
 export type TerminalInfo = { id: string; label: string; cwd: string }
 export type TerminalOutput = { sessionId: string; requestId: string | null; data: number[] }
 export type ToolProfile = { version: number; id: string; name: string; role: ToolRole; executable: string; arguments: string[] }
@@ -1148,6 +1150,10 @@ export const undo_discard: (args: { repoId: string }) => Promise<RepositorySnaps
 export const redo_discard: (args: { repoId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("redo_discard");
 export const open_terminal: (args: { repoId: string; rows: number; cols: number; requestId?: string | null; cwd?: string | null }) => Promise<TerminalInfo> = /* @__PURE__ */ __bindCommand__("open_terminal");
 export const terminal_working_directory: (args: { repoId: string; sessionId: string }) => Promise<string | null> = /* @__PURE__ */ __bindCommand__("terminal_working_directory");
+export const read_terminal_history: (args: { repoId: string; pinId: string }) => Promise<TerminalHistory | null> = /* @__PURE__ */ __bindCommand__("read_terminal_history");
+export const enable_terminal_history: (args: { repoId: string; pinId: string }) => Promise<null> = /* @__PURE__ */ __bindCommand__("enable_terminal_history");
+export const write_terminal_history: (args: { repoId: string; pinId: string; history: TerminalHistory }) => Promise<null> = /* @__PURE__ */ __bindCommand__("write_terminal_history");
+export const clear_terminal_history: (args: { repoId: string; pinId?: string | null }) => Promise<null> = /* @__PURE__ */ __bindCommand__("clear_terminal_history");
 export const write_terminal: (args: { sessionId: string; data: number[] }) => Promise<null> = /* @__PURE__ */ __bindCommand__("write_terminal");
 export const resize_terminal: (args: { sessionId: string; rows: number; cols: number }) => Promise<null> = /* @__PURE__ */ __bindCommand__("resize_terminal");
 export const close_terminal: (args: { sessionId: string }) => Promise<null> = /* @__PURE__ */ __bindCommand__("close_terminal");
@@ -1509,6 +1515,10 @@ export type CommandMap = DeferredHostingCommandMap & {
   redo_discard: typeof redo_discard;
   open_terminal: typeof open_terminal;
   terminal_working_directory: typeof terminal_working_directory;
+  read_terminal_history: typeof read_terminal_history;
+  enable_terminal_history: typeof enable_terminal_history;
+  write_terminal_history: typeof write_terminal_history;
+  clear_terminal_history: typeof clear_terminal_history;
   write_terminal: typeof write_terminal;
   resize_terminal: typeof resize_terminal;
   close_terminal: typeof close_terminal;
