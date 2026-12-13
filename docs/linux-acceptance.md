@@ -1265,8 +1265,12 @@ The `editor-close` suite exercises the real X11 window-close request in
 isolation. It binds the visible, close-capable window to the application PID
 on the fixture's private bus and checks that owner again before sending one
 `WM_DELETE_WINDOW`. A process briefly sharing the executable does not become
-the target. The suite checks keeping, saving and discarding editor drafts
-without staging changes.
+the target. On private Xvfb the final Save and Discard decisions use a
+single native pointer press on the verified button. The harness observes
+a trusted press before release, so it needs no click reply from a window
+that is closing. It still requires the original process to exit, a new
+process to open, and the expected disk contents and unchanged Git metadata.
+An uncertain decision is never replayed.
 
 For watcher diagnosis, run `watcher-checkout` for just the external-checkout
 and untracked-file case shared by smoke and GitLab acceptance. Set

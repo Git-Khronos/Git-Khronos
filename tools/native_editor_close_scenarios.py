@@ -3,11 +3,54 @@ import json
 import sys
 import time
 from pathlib import Path
-from native_acceptance import open_ui
+from native_acceptance import open_ui, private_pointer_point
+from native_pointer import owned_left_press
 from native_window_close import process_running, request_owned_window_close
 
 
+def click_owned_close_decision(driver, text, pid):
+    # The release can destroy the WebDriver session. Verify the trusted press
+    # while the window still exists, then release exactly once through Xvfb.
+    geometry = driver.wait("""const buttons = [...document.querySelectorAll(
+        'gk-working-file-editor [aria-label="Review unsaved draft"] button')].filter(button =>
+          button.textContent.trim() === """ + json.dumps(text) + """ && !button.matches(':disabled')
+          && !button.closest('[inert]') && button.getClientRects().length);
+        if (buttons.length !== 1) return null;
+        const target = buttons[0], rect = target.getBoundingClientRect();
+        const clientX = rect.left + rect.width / 2, clientY = rect.top + rect.height / 2;
+        if (!target.contains(document.elementFromPoint(clientX, clientY))) return null;
+        return {target, clientX, clientY, scale: devicePixelRatio, screenX, screenY};""")
+    target = geometry.pop('target')
+
+    def owner():
+        actual = driver.owned_session_application_pid()
+        if actual != pid:
+            raise RuntimeError('The editor window owner changed before the decision')
+        return actual
+
+    def verify():
+        driver.script("""const [button, point, text] = arguments;
+            if (!button.isConnected || button.matches(':disabled') || button.closest('[inert]')
+                || button.textContent.trim() !== text || point.scale !== devicePixelRatio
+                || point.screenX !== screenX || point.screenY !== screenY
+                || !button.contains(document.elementFromPoint(point.clientX, point.clientY)))
+              throw Error('Editor decision moved before native click');
+            window.__ownedClosePress = false;
+            document.addEventListener('mousedown', event => {
+              window.__ownedClosePress = event.isTrusted && event.button === 0 && button.contains(event.target);
+            }, {capture: true, once: true});""", target, geometry, text)
+
+    with owned_left_press(driver.owned_display, owner, *private_pointer_point(geometry),
+                          verify_target=verify) as delivery:
+        driver.wait("return window.__ownedClosePress === true", 3)
+    return {**delivery, 'action': text, 'trustedPress': True}
+
+
 def approve_editor_window_close(driver, text, pid, report):
+    if driver.owned_display:
+        delivery = click_owned_close_decision(driver, text, pid)
+        report.setdefault('editorWindowClosePresses', []).append(delivery)
+        return
     # Observe one visible enabled control, then dispatch exactly one real click.
     element = driver.wait("return (() => {const buttons=[...document.querySelectorAll('gk-working-file-editor button')]"
                           + ".filter(button=>button.textContent.trim()===" + json.dumps(text)
