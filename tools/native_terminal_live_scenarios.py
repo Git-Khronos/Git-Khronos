@@ -124,6 +124,7 @@ def terminal_live_restart(driver, repos, report, launch, verify_workspace, verif
             driver.click_visible(sessions)
             driver.activate_visible_by_key(panel + ".terminal-detach")
             state(alpha, "running")
+            driver.wait(f"return !!document.querySelector('{panel}.terminal-reattach:enabled')")
             driver.click_visible(history)
             driver.wait(f"""return document.querySelector('{panel}.history-lines')
                 ?.textContent.includes('left folder')""")
