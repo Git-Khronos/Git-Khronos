@@ -5123,6 +5123,37 @@ coverage or replace independent release review. Leave #8 open.
 Anonymous retrieval receipts, exact archive checksums, and downloads:
 `target/local-review/public-native-sources-aMjgEw/`.
 
+#### Public source check for the entire 0.2.0 Rust notice catalog (#8)
+
+The earlier 165-crate retrieval used a **local** link map. This check
+instead starts with the conservative catalog inside the **published**
+Debian archive `a821c7bc…` above. It covers build dependencies too.
+The [release lockfile](https://github.com/Git-Khronos/Git-Khronos/blob/6bf54407d8d463118763c16e141b0471dec37fbd/Cargo.lock)
+had SHA-256 `68877e6501ba5f8af4bd5b30951cda8947c5e8d0b7ce4edce17f9cc1b0d70388`;
+the [release source SBOM](https://github.com/Git-Khronos/Git-Khronos/releases/download/v0.2.0/Git-Khronos_0.2.0_source.cdx.json)
+had SHA-256 `23fc360f7b17d4cb17d0e6ee1defcdebc5e8f5b1e2ee22c17fbb193095884689`.
+
+For each unique catalog name/version, require a single root Cargo.lock
+component, matching Cargo PURL and crates.io distribution origin. Verify
+the catalog's versioned source URL against that identity and retrieve
+the archive anonymously without redirects. All **463** downloads
+(33,244,507 bytes total) matched the lockfile SHA-256 before inspecting
+archive members. No downloaded crate was built or executed.
+
+| Packaged notice type | Count | Byte checks |
+|---|---:|---|
+| In crate | 802 | Exact regular member path and SHA-256 |
+| Retained upstream file | 17 | Release checkout copy and public file at the recorded revision |
+| Project source notice | 1 | Release checkout copy and the separately recorded upstream source-file digest |
+
+All 820 packaged texts matched their recorded hashes. This confirms
+point-in-time retrieval, not completeness of the catalog, linkage,
+future hosting or permission for material embedded by upstream crates.
+In particular, matching faster-hex's existing notices cannot answer
+the attribution question below. Retain the independent review gate.
+Local hash-only retrieval records, replay and checksums:
+`target/local-review/publisher-rust-origins-vlKhBg/`.
+
 #### Resolve the published executable's direct ELF providers
 
 For #8, a separate provider-only replay used the signed 0.2.0 Debian
