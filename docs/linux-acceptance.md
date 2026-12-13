@@ -1602,6 +1602,36 @@ These local 0.2.0 releases 1 and 2 share an executable. A private Xvfb
 display in Fedora Cloud with SELinux enforcing is not full desktop
 integration, a version migration or publisher qualification.
 
+### Verify the RPM at each transaction boundary
+
+Run the following read-only checks as an ordinary user in the guest,
+with the source tree for the build and an independently recorded SHA-256.
+Use the first two checks for **each** release, before and after the
+corresponding transaction. Use the third only after final removal.
+
+```bash
+python3 tools/native_rpm_identity.py "$rpm" "$sha256" archive > archive.json
+# After installing or upgrading:
+python3 tools/native_rpm_identity.py "$rpm" "$sha256" installed > installed.json
+# After uninstalling the final version:
+python3 tools/native_rpm_identity.py "$rpm" "$sha256" removed > removed.json
+```
+
+Keep each successful report separately. The Fedora 44 checker uses
+`PAYLOADSHA256` and `SHA256HEADER` as well as package name, epoch, version,
+release and architecture. Two local builds reported the same
+`git-khronos-0:0.2.0-1.x86_64` but different header and payload hashes.
+Do not accept an already-installed copy on version alone.
+
+The checker compares the launcher, license and top-level notices with
+the source, checks for both compressed catalogs, and records the file
+digests and requirement tuples. Installed verification also compares the
+RPM database with the archive, runs `rpm -V --noscripts` and hashes every
+installed file. Removal requires both database and file absence. These
+checks do not establish publisher signatures, catalog completeness,
+dependency resolution or behavior of the running application. Keep the
+DNF, desktop launch and checkout checks above.
+
 ## Experimental AppImage launch
 
 The already-built Ubuntu 22.04 candidate executable was bundled separately
