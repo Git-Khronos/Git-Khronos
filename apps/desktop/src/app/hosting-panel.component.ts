@@ -53,7 +53,8 @@ type PullPageScope = { scope: HostedPullFilterScope; account: string };
       </details>
     }
     <p>Repository: {{ git.repository()?.path ?? 'No repository selected' }}</p>
-    @if (writeIntent(); as intent) { <gk-hosted-write-panel [remote]="remote()" [intent]="intent" (dismiss)="closeWrite()" (submitted)="invalidateHostedSnapshot()" (unconfirmed)="invalidateHostedSnapshot()" /> }
+    @if (writeIntent(); as intent) { <gk-hosted-write-panel [remote]="remote()" [intent]="intent" (dismiss)="closeWrite()" (submitted)="invalidateHostedSnapshot()" (unconfirmed)="invalidateHostedSnapshot()"
+      (inspectionRefused)="retireRefusedInspection(intent)" /> }
     @if (!remotes().length) { <p>Select a repository with a github.com fetch remote. Other hosting providers remain accessible through repository browser links.</p> }
     @if (error()) { <p role="alert">{{ error() }}</p> }
     @if (busy()) { <p role="status">Loading hosted data…</p> }
@@ -395,6 +396,12 @@ export class HostingPanelComponent implements OnDestroy {
     this.writeIntent.set(null);
     const opener = this.writeOpener;
     setTimeout(() => { if (!this.destroyed) { if (opener?.isConnected) opener.focus(); else this.host.nativeElement.querySelector<HTMLElement>('.tools button')?.focus(); } });
+  }
+  retireRefusedInspection(intent: HostedWriteIntent): void {
+    // A draft can outlive its inspection. Never discard a different PR or a newer head.
+    if (intent.number === Number(this.reviewNumber()) && intent.headOid === this.visibleReview()?.headOid) {
+      this.invalidateHostedSnapshot();
+    }
   }
   invalidateHostedSnapshot(): void { this.page.set(null); this.review.set(null); this.issueEdit.set(null); this.issueBranch.set(null); this.selectedReview = null; }
   private focusResult(selector: string, key: string): void {

@@ -382,6 +382,48 @@ test('fork draft creation previews the account and exact text before a single im
   expect(execution.token).toBe('owned-1');
 });
 
+test('head-refusal on an older draft preserves a freshly inspected head', async ({ page }) => {
+  const dialog = await inspect(page);
+  await dialog.getByRole('button', { name: 'Review pull request', exact: true }).click();
+  const form = dialog.getByRole('region', { name: 'Hosted submission', exact: true });
+  await form.getByLabel('Review text', { exact: true }).fill('For the previous head');
+  await page.evaluate(() => { (window as any).__writes.head = 'b'.repeat(40); });
+  await dialog.getByRole('button', { name: 'Load from GitHub', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Inspect #12', exact: true }).click();
+  const inspection = dialog.getByRole('region', { name: 'Pull request inspection', exact: true });
+  await expect(inspection).toContainText('b'.repeat(40));
+  await form.getByRole('button', { name: 'Prepare submission preview', exact: true }).click();
+  await expect(form.getByRole('alert')).toContainText('changed');
+  await expect(form).toContainText('a'.repeat(40));
+  await expect(inspection).toContainText('b'.repeat(40));
+});
+
+for (const stage of ['prepare', 'submit']) {
+  for (const action of ['Review', 'Merge']) {
+    test(`head-refusal during ${action} ${stage} retires the inspection but preserves the draft`, async ({ page }) => {
+      const dialog = await inspect(page);
+      const inspection = dialog.getByRole('region', { name: 'Pull request inspection', exact: true });
+      await dialog.getByRole('button', { name: `${action} pull request`, exact: true }).click();
+      const form = dialog.getByRole('region', { name: 'Hosted submission', exact: true });
+      const draft = form.getByLabel(action === 'Review' ? 'Review text' : 'Description', { exact: true });
+      await draft.fill('Draft for original head');
+      await expect(inspection).toBeVisible();
+      const prepare = form.getByRole('button', { name: 'Prepare submission preview', exact: true });
+      const submit = form.getByRole('button', { name: /^(Submit review comment for|Merge pull request) #12$/ });
+      if (stage === 'submit') {
+        await prepare.click();
+        await expect(submit).toBeVisible();
+      }
+      await page.evaluate(() => { (window as any).__writes.head = 'b'.repeat(40); });
+      if (stage === 'prepare') await prepare.click();
+      else await submit.click();
+      await expect(form.getByRole('alert')).toContainText('changed');
+      await expect(draft).toHaveValue('Draft for original head');
+      expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(0);
+      await expect(inspection).toHaveCount(0);
+    });
+  }
+}
 for (const [event, label] of [['approve', 'Submit approval'], ['requestChanges', 'Submit change request'], ['comment', 'Submit review comment']] as const) {
   test(`submits an explicit ${event} review for the captured commit`, async ({ page }) => {
     const dialog = await inspect(page);

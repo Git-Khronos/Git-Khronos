@@ -27,6 +27,29 @@ def qualify_pull_state(driver, fixtures, report, output):
         driver.activate_visible_by_key('.workspace-toggle')
         driver.click_scrolled_text('.workspace-menu-actions button', 'Reviews and checks', wait_for_ready=True)
         driver.wait("return !!document.querySelector('#hosting-state:not(:disabled)')")
+        moved_head = fixtures.git(repo, 'rev-parse', 'HEAD~2')
+        for stage in ('prepare', 'submit'):
+            settings.write_text(json.dumps(config))
+            driver.activate_visible_by_key('gk-hosting-panel button', 'Load from GitHub')
+            driver.activate_visible_by_key('gk-hosting-panel button', 'Inspect #1')
+            driver.activate_visible_by_key('gk-hosting-panel button', 'Review pull request')
+            driver.wait("return !!document.querySelector('#hosted-write-body:not(:disabled)')")
+            driver.script("""const body=document.querySelector('#hosted-write-body');
+                body.value='Original review'; body.dispatchEvent(new Event('input', {bubbles:true}));""")
+            if stage == 'submit':
+                driver.activate_visible_by_key(panel + ' button', 'Prepare submission preview')
+                driver.wait("return !!document.querySelector('[data-write-preview]')")
+            settings.write_text(json.dumps(config | {'oid': moved_head}))
+            action = 'Prepare submission preview' if stage == 'prepare' else 'Submit review comment for #1'
+            driver.activate_visible_by_key(panel + ' button', action)
+            driver.wait("""return document.querySelector('[data-write-error]')?.textContent.includes('commits changed')
+                && !document.querySelector('[data-hosted-review-status], [data-write-preview], [data-write-receipt]')
+                && document.querySelector('#hosted-write-body')?.value === 'Original review'""")
+            assert not writes()
+            driver.activate_visible_by_key(panel + ' button', 'Close submission')
+            driver.wait("return !document.querySelector('gk-hosted-write-panel')")
+            report['scenarios'].append(f'review-head-changed-at-{stage}-draft-preserved-no-write')
+
         for index, (prior, desired, mode) in enumerate([
             ('open', 'closed', 'confirmed'), ('closed', 'open', 'confirmed'),
             ('open', 'closed', 'denyBeforeWrite'), ('open', 'closed', 'uncertainAfterWrite'),

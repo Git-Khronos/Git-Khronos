@@ -222,6 +222,7 @@ export class HostedWritePanelComponent implements OnDestroy {
   readonly dismiss = output<void>();
   readonly submitted = output<void>();
   readonly unconfirmed = output<void>();
+  readonly inspectionRefused = output<void>();
   readonly headRemote = signal(''); readonly headBranch = signal(''); readonly baseBranch = signal('');
   readonly title = signal(''); readonly body = signal(''); readonly draft = signal(true);
   readonly event = signal<HostedReviewEvent>('comment'); readonly method = signal<HostedMergeMethod>('merge');
@@ -476,7 +477,13 @@ export class HostedWritePanelComponent implements OnDestroy {
         catch (error) {
           const kind = error && typeof error === 'object' && 'kind' in error ? String(error.kind) : '';
           const unknown = submitting && !['hostingWriteRefused', 'staleHostedWritePlan', 'hostingAuthentication', 'operationCancelled'].includes(kind);
-          if (!this.destroyed && this.context() === key && unknown) { this.uncertain.set(true); this.unconfirmed.emit(); }
+          if (!this.destroyed && this.context() === key) {
+            const actionKind = this.intent().kind;
+            if (unknown) { this.uncertain.set(true); this.unconfirmed.emit(); }
+            else if (kind === 'hostingWriteRefused' && (actionKind === 'review' || actionKind === 'merge')) {
+              this.inspectionRefused.emit();
+            }
+          }
           throw error;
         }
       }, repoId, operation.id);

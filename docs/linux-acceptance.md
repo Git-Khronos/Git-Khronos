@@ -7780,6 +7780,9 @@ acknowledgment and read-back. Denial before a change and a lost acknowledgment
 after a change must not produce a success receipt or allow immediate replay.
 Check the recorded provider state and unchanged local checkout in both cases.
 This does not qualify a live account or guarantee atomic head validation.
+Move the fixture head before review preparation and again in a separate
+case before confirmation. Both refusals must remove the old inspection,
+keep the review text and send no write.
 
 ### Merged source branch cleanup
 
