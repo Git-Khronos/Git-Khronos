@@ -415,25 +415,39 @@ test('closing a repository keeps the last parsed output for its reopened pin', a
   expect((await calls()).filter(call => call.startsWith('open_terminal:'))).toHaveLength(1);
 });
 
-test('switching terminal tabs checkpoints the last parsed output before the periodic save', async ({ page }) => {
-  const { button, panel } = await savedCheckout(page);
-  await button('New terminal tab').click();
-  await button('Pin bash 2').click();
-  await button('Terminal history').click();
-  await button('Keep 100 lines').click();
-  await expect(panel.locator('.history-saved')).toBeVisible();
-  await button('Back to terminal').click();
-  const saved = await panel.evaluate(async element => {
-    const component = (window as any).ng.getComponent(element);
-    const { terminal, pinId } = component.activeTab();
-    await new Promise<void>(resolve => terminal.write('last before switch', resolve));
-    element.querySelector<HTMLButtonElement>('.terminal-tab-main')!.click();
-    // Read through the checkout queue without opening the history viewer,
-    // which would itself trigger a checkpoint and mask a missed save.
-    return JSON.stringify(await component.journal.read(pinId));
+for (const [action, selector, result] of [
+  ['switching tabs', '.terminal-tab-main', '.terminal-tab:first-child.active'],
+  ['hiding the panel', '[aria-label="Hide terminal panel"]', '.terminal-panel.inactive'],
+  ['minimizing the panel', '[aria-label="Minimize terminal"]', '.terminal-panel.minimized'],
+]) {
+  test(action + ' checkpoints the last parsed output before the periodic save', async ({ page }) => {
+    const { button, panel } = await savedCheckout(page);
+    await button('New terminal tab').click();
+    await button('Pin bash 2').click();
+    await button('Terminal history').click();
+    await button('Keep 100 lines').click();
+    await expect(panel.locator('.history-saved')).toBeVisible();
+    await button('Back to terminal').click();
+    const saved = await panel.evaluate(async (element, { selector, result }) => {
+      const component = (window as any).ng.getComponent(element);
+      const { terminal, pinId } = component.activeTab();
+      await new Promise<void>(resolve => terminal.write('last before switch', resolve));
+      await new Promise<void>(resolve => {
+        const observer = new MutationObserver(() => {
+          if (!element.querySelector(result)) return;
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(element, { subtree: true, attributeFilter: ['class'] });
+        element.querySelector<HTMLButtonElement>(selector)!.click();
+      });
+      // Read through the checkout queue without opening the history viewer,
+      // which would itself trigger a checkpoint and mask a missed save.
+      return JSON.stringify(await component.journal.read(pinId));
+    }, { selector, result });
+    expect(saved).toContain('last before switch');
   });
-  expect(saved).toContain('last before switch');
-});
+}
 
 test('reopening terminal history immediately includes newly parsed output', async ({ page }) => {
   const { button, panel } = await savedCheckout(page);

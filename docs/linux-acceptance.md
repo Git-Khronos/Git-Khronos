@@ -7852,7 +7852,9 @@ view. Hold the fixture history directory lock while the recorder emits
 one more response. Verify that opening history reports an error and
 the previous snapshot survives. Release the lock and reopen without
 any more terminal input. Check that the response is now saved and
-the warning is gone. After restart check truncation, bold truecolor
+the warning is gone. Minimize and hide the panel after distinct responses.
+Verify each response in native storage while out of view, then restore
+the panel and confirm the same PTY. After restart check truncation, bold truecolor
 text and inert markup. Restore the pin with an unavailable profile ID,
 choose the non-default replacement by keyboard and verify no launch or
 change to the retained snapshot. Later explicit starts in the saved folder

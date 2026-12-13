@@ -624,6 +624,13 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
 
   constructor() {
     effect(() => {
+      // Hiding a checkout or minimizing its panel keeps the PTY alive.
+      // Only checkpoint on the visibility change, not on hidden output.
+      if (!this.visible() || !this.repositoryActive() || this.minimized()) {
+        untracked(() => this.checkpointActivePin());
+      }
+    });
+    effect(() => {
       if (this.sessionId() && (!this.visible() || this.minimized() || this.sessionId() !== this.activeId())) {
         this.sessionId.set(null);
       }
@@ -1200,11 +1207,15 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     return `${this.panelId()}-body`;
   }
 
+  private checkpointActivePin(): void {
+    const pinId = this.activeTab()?.pinId;
+    if (pinId) this.journal.flushPin(pinId);
+  }
+
   private selectTab(id: string): void {
     // A quick switch followed by quit can beat the periodic history save.
     // Queue only the outgoing pin; never wait for disk before changing tabs.
-    const previous = this.activeTab();
-    if (previous?.pinId && previous.id !== id) this.journal.flushPin(previous.pinId);
+    if (this.activeId() !== id) this.checkpointActivePin();
     this.activeId.set(id);
   }
 

@@ -47,6 +47,9 @@ for line in sys.stdin:
     if line.strip() == 'retry':
         print('GK-RETRY-READY', flush=True)
         continue
+    if line.strip() in ('minimize', 'hide'):
+        print('GK-PANEL-' + line.strip().upper(), flush=True)
+        continue
     if line.strip() == 'enter':
         os.chdir('owned repin')
         print('entered folder', flush=True)
@@ -214,6 +217,27 @@ for line in sys.stdin:
     assert saved_output() != prior
     driver.activate_visible_by_key(".terminal-history .history-back", "Back to terminal")
     report["scenarios"].append("history-reopen-retries-failed-save-without-new-output")
+    # Check the native store while the panel is out of view. Reopening its
+    # history would itself request a save and could hide a missed checkpoint.
+    for action, button, hidden, restore in (
+        ("minimize", "Minimize terminal", ".terminal-panel.minimized", '[aria-label="Restore terminal"]'),
+        ("hide", "Hide terminal panel", ".terminal-panel.inactive", launch),
+    ):
+        marker = "GK-PANEL-" + action.upper()
+        driver.invoke("write_terminal", sessionId=session, data=list((action + "\r").encode()))
+        driver.wait(f"""return document.querySelector('.terminal-host.active .xterm-rows')
+            ?.textContent.includes('{marker}')""")
+        driver.click_visible(f'gk-terminal-panel [aria-label="{button}"]')
+        driver.wait(f"return !!document.querySelector('{hidden}')")
+        deadline = time.monotonic() + 5
+        while marker not in json.dumps(saved_output()):
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"Missing saved output after {action}")
+            time.sleep(.05)
+        driver.click_visible(restore)
+        driver.wait("""return !!document.querySelector('.terminal-panel:not(.inactive):not(.minimized)')""")
+        assert driver.script("return document.querySelector('.terminal-host.active').dataset.terminalId") == session
+    report["scenarios"].append("minimize-and-hide-save-output-without-replacing-the-pty")
     driver.click_visible("gk-terminal-panel .new-terminal")
     driver.wait(f"return document.querySelectorAll('{tabs}').length === 2")
     verify_next_launch(repos[0])
