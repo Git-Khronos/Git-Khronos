@@ -1,0 +1,176 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// Keep real workspace and pin storage across reloads, but never start a real shell.
+// The native repository ID changes each visit; the checkout path does not.
+async function savedCheckout(page: Page) {
+  await page.goto('/');
+  await expect(page.locator('.commit-row').first()).toBeVisible();
+  const snapshot = await page.evaluate(() => {
+    const repository = (window as any).ng.getComponent(document.querySelector('gk-app')).git.repository();
+    const path = '/owned/terminal-pins';
+    localStorage.setItem('git-khronos.workspaces.v1', JSON.stringify([{
+      id: 'default', name: 'Default', repositoryPaths: [path], activeRepositoryPath: path,
+    }]));
+    return { ...repository, path, name: 'terminal-pins' };
+  });
+  await page.addInitScript(repository => {
+    const scope = window as any;
+    const visit = Number(sessionStorage.getItem('terminalVisit') ?? 0) + 1;
+    sessionStorage.setItem('terminalVisit', String(visit));
+    repository.id = `checkout-${visit}`;
+    const calls: string[] = [];
+    scope.terminalCalls = calls;
+    let callback = 0;
+    let session = 0;
+    scope.isTauri = true;
+    scope.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => undefined };
+    scope.__TAURI_INTERNALS__ = {
+      transformCallback: () => ++callback,
+      unregisterCallback: () => undefined,
+      async invoke(command: string, args: any) {
+        if (command === 'system_info') return {
+          appVersion: 'terminal test', gitVersion: '2.53.0', gitSupported: true, minimumGitVersion: '2.39.0',
+        };
+        if (command === 'plugin:event|listen') return ++callback;
+        if (command === 'incoming_repository_links') return { requests: [], overflowed: false };
+        if (command === 'repository_link_read_policies') return {};
+        if (command === 'open_repository' && args.path === '/owned/second') {
+          return { ...repository, id: 'second-' + visit, path: args.path, name: 'second' };
+        }
+        if (['open_repository', 'refresh_repository', 'refresh_repository_metadata'].includes(command)) return repository;
+        if (command === 'refresh_repository_status') return repository.status;
+        if (command === 'open_terminal' || command === 'open_configured_terminal') {
+          calls.push(`${command}:${args.repoId}`);
+          if (sessionStorage.getItem('failShell')) throw new Error('Shell not available');
+          return { id: `shell-${visit}-${++session}`, label: 'bash', cwd: repository.path };
+        }
+        if (command === 'close_terminal' || command === 'write_terminal') calls.push(`${command}:${args.sessionId}`);
+        return null;
+      },
+    };
+  }, snapshot);
+  await page.reload();
+  const opener = page.getByTitle('Open repository terminal (Alt+T or Ctrl+`)');
+  await opener.click();
+  const panel = page.locator('gk-terminal-panel');
+  const button = (name: string) => panel.getByRole('button', { name, exact: true });
+  const calls = () => page.evaluate(() => (window as any).terminalCalls as string[]);
+  await expect(button('Pin bash 1')).toBeVisible();
+  return { opener, panel, button, calls };
+}
+
+test('only pinned tabs return, in order, without launching or focusing a shell', async ({ page }) => {
+  const { panel, button, calls } = await savedCheckout(page);
+  await button('Pin bash 1').click();
+  await button('New terminal tab').click();
+  await expect(button('Pin bash 2')).toBeVisible();
+  await button('New terminal tab').click();
+  await button('Pin bash 3').click();
+  await expect(button('Unpin bash 3')).toBeVisible();
+
+  await page.reload();
+  const tabs = panel.getByRole('tab');
+  await expect(tabs).toHaveCount(2);
+  await expect(tabs.nth(0)).toContainText('bash 1');
+  await expect(tabs.nth(1)).toContainText('bash 3');
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await expect(button('Start new shell')).toBeVisible();
+  await expect(panel.locator(':focus')).toHaveCount(0);
+  expect(await calls()).toEqual([]);
+
+  await button('Start new shell').click();
+  await expect(panel.locator('.xterm-screen')).toBeVisible();
+  await expect(tabs).toHaveCount(2);
+  await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+  await panel.locator('.terminal-tab.active').getByRole('button', { name: /^Unpin / }).click();
+  await expect(panel.locator('.xterm-screen')).toBeVisible();
+  expect(await calls()).toEqual(['open_terminal:checkout-2']);
+
+  await page.reload();
+  await expect(tabs).toHaveCount(1);
+  await expect(tabs.first()).toContainText('bash 1');
+  expect(await calls()).toEqual([]);
+});
+
+test('hiding preserves a pin, but closing a restored tab forgets it without contacting a stale PTY', async ({ page }) => {
+  const { opener, panel, button, calls } = await savedCheckout(page);
+  await button('Pin bash 1').click();
+  await button('Hide terminal panel').click();
+  await expect(opener).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.commit-row').first()).toBeVisible();
+  await expect(panel).toBeHidden();
+  await opener.click();
+  await expect(button('Start new shell')).toBeVisible();
+  await button('Close bash 1').click();
+  await expect(panel).toBeHidden();
+  expect(await calls()).toEqual([]);
+
+  await page.reload();
+  await opener.click();
+  await expect(button('Pin bash 1')).toBeVisible();
+  expect(await calls()).toEqual(['open_terminal:checkout-3']);
+});
+
+test('a failed fresh shell keeps its saved tab available without automatic retries', async ({ page }) => {
+  const { panel, button, calls } = await savedCheckout(page);
+  await button('Pin bash 1').click();
+  await page.evaluate(() => sessionStorage.setItem('failShell', 'yes'));
+  await page.reload();
+  await button('Start new shell').click();
+  await expect(panel.getByText('Shell not available')).toBeVisible();
+  await button('Dismiss').click();
+  await expect(button('Start new shell')).toBeVisible();
+  expect(await calls()).toEqual(['open_terminal:checkout-2']);
+  await page.evaluate(() => sessionStorage.removeItem('failShell'));
+  await button('Start new shell').click();
+  await expect(panel.locator('.xterm-screen')).toBeVisible();
+  await expect(panel.getByRole('tab')).toHaveCount(1);
+  await expect(button('Unpin bash 1')).toBeVisible();
+  expect(await calls()).toEqual(['open_terminal:checkout-2', 'open_terminal:checkout-2']);
+});
+
+test('missing profiles never fall back to the default shell, including minimized restores', async ({ page }) => {
+  const { panel, button, calls } = await savedCheckout(page);
+  await button('Pin bash 1').click();
+  await button('Minimize terminal').click();
+  await expect(button('Restore terminal')).toBeVisible();
+  await page.evaluate(() => {
+    const key = 'git-khronos.terminal.pins.v1:/owned/terminal-pins';
+    const pins = JSON.parse(localStorage.getItem(key)!);
+    pins.tabs[0].profileId = 'removed';
+    localStorage.setItem(key, JSON.stringify(pins));
+  });
+  await page.reload();
+  await button('Restore terminal').click();
+  await expect(panel.getByText(/Profile unavailable/)).toBeVisible();
+  await expect(button('Start new shell')).toHaveCount(0);
+  expect(await calls()).toEqual([]);
+});
+
+test('pinned worktrees restore lazily and switching between them starts no shell', async ({ page }) => {
+  const { button, calls } = await savedCheckout(page);
+  await button('Pin bash 1').click();
+  await page.evaluate(() => {
+    const workspaces = JSON.parse(localStorage.getItem('git-khronos.workspaces.v1')!);
+    workspaces[0].repositoryPaths.push('/owned/second');
+    localStorage.setItem('git-khronos.workspaces.v1', JSON.stringify(workspaces));
+    const key = 'git-khronos.terminal.pins.v1:';
+    const pins = JSON.parse(localStorage.getItem(key + '/owned/terminal-pins')!);
+    pins.tabs[0].title = 'Second shell';
+    pins.tabs[0].cwd = '/owned/second';
+    localStorage.setItem(key + '/owned/second', JSON.stringify(pins));
+  });
+  await page.reload();
+  const second = page.locator('.repo-tab-main').filter({ hasText: 'second' });
+  await expect(second).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('gk-terminal-panel')).toHaveCount(1);
+  await button('Unpin bash 1').waitFor();
+  await second.click();
+  await expect(button('Unpin Second shell')).toBeVisible();
+  await expect(page.locator('gk-terminal-panel')).toHaveCount(2);
+  await page.locator('.repo-tab-main').filter({ hasText: 'terminal-pins' }).click();
+  await expect(button('Unpin bash 1')).toBeVisible();
+  await expect(button('Unpin Second shell')).toBeHidden();
+  expect(await calls()).toEqual([]);
+});

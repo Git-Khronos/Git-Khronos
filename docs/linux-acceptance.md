@@ -7695,7 +7695,11 @@ recorder checks the non-first default, literal repository argument and
 working directory for each tab. After a second restart with that executable
 missing, an explicit launch must name the unavailable profile and report
 ENOENT, without a fallback tab. Restoring only the executable and choosing
-Try again must launch in the same checkout. The report retains the process
+Try again must launch in the same checkout. Pin this tab, add an unpinned
+tab and restart. Only the pinned tab may return, without launching or
+taking focus. Verify an explicit new shell opens exactly one owned PTY in
+the same checkout. Close it and restart again to check that the pin is gone.
+The report retains the process
 transitions and recorder observations. No user's terminal profiles are used.
 
 ### Integrity in a partial clone

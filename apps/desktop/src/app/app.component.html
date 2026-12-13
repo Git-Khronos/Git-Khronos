@@ -1549,7 +1549,8 @@
           }
         </ng-template>
         @defer (on immediate) {
-          <gk-terminal-panel [repositoryId]="terminalRepository.id" [repositoryLabel]="git.repositoryLabel(terminalRepository)" [visible]="terminalOpen() && terminalRepositoryId() === terminalRepository.id" [nativeAvailable]="!git.browserPreview()" [fontFamily]="terminalFontFamily()" [fontSize]="terminalFontSize()" [lineHeight]="terminalLineHeight()" [cursorStyle]="terminalCursorStyle()" [theme]="appTheme()" (dismissed)="hideTerminalPanel(terminalRepository.id)" (closed)="closeTerminalPanel(terminalRepository.id)" />
+          <gk-terminal-panel [repositoryId]="terminalRepository.id" [repositoryPath]="terminalRepository.path"
+            [repositoryActive]="git.activeRepositoryId() === terminalRepository.id && terminalRepositoryId() === terminalRepository.id" [restoreOnly]="automaticTerminal()" [repositoryLabel]="git.repositoryLabel(terminalRepository)" [visible]="terminalOpen() && terminalRepositoryId() === terminalRepository.id" [nativeAvailable]="!git.browserPreview()" [fontFamily]="terminalFontFamily()" [fontSize]="terminalFontSize()" [lineHeight]="terminalLineHeight()" [cursorStyle]="terminalCursorStyle()" [theme]="appTheme()" (dismissed)="hideTerminalPanel(terminalRepository.id)" (closed)="closeTerminalPanel(terminalRepository.id)" />
         } @loading (after 100ms) {
           <ng-container [ngTemplateOutlet]="terminalFallback" [ngTemplateOutletContext]="{ $implicit: false }" />
         } @error {

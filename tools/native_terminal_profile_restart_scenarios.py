@@ -73,6 +73,14 @@ for line in sys.stdin:
     driver.click_visible('[aria-label="Close preferences"]')
     assert not launches()
     expected = []
+
+    def verify_next_launch(repo):
+        expected.append([[names[1], str(repo)], str(repo), True, True])
+        deadline = time.monotonic() + 8
+        while len(launches()) < len(expected) and time.monotonic() < deadline:
+            time.sleep(.025)
+        assert launches() == expected, launches()
+
     for repo in reversed(repos):
         if repo == repos[0]:
             driver.click_visible('.repo-tab-main[role=tab][aria-label^="profile-alpha"]')
@@ -80,11 +88,7 @@ for line in sys.stdin:
         driver.click_visible(launch)
         driver.wait("""return [...document.querySelectorAll('gk-terminal-panel [role=tab]')].some(
             tab=>tab.textContent.includes('Owned preferred'))""")
-        expected.append([[names[1], str(repo)], str(repo), True, True])
-        deadline = time.monotonic() + 8
-        while len(launches()) < len(expected) and time.monotonic() < deadline:
-            time.sleep(.025)
-        assert launches() == expected, launches()
+        verify_next_launch(repo)
         driver.click_visible("gk-terminal-panel .terminal-tab-close")
         driver.wait(f"return !document.querySelector('{tabs}')")
     report["scenarios"].append("restarted-default-profile-uses-selected-checkout-for-both-ptys")
@@ -104,14 +108,34 @@ for line in sys.stdin:
     driver.activate_visible_by_key("gk-terminal-panel .terminal-error button", "Try again")
     driver.wait("""return [...document.querySelectorAll('gk-terminal-panel [role=tab]')].some(
         tab=>tab.textContent.includes('Owned preferred')) && !document.querySelector('gk-terminal-panel .terminal-error')""")
-    expected.append(expected[-1])
-    deadline = time.monotonic() + 8
-    while len(launches()) < len(expected) and time.monotonic() < deadline:
-        time.sleep(.025)
+    verify_next_launch(repos[0])
+    report["scenarios"].append("missing-default-after-restart-does-not-open-a-fallback-terminal")
+    driver.click_visible("gk-terminal-panel .terminal-pin")
+    driver.wait("return !!document.querySelector('.terminal-pin.pinned')")
+    driver.click_visible("gk-terminal-panel .new-terminal")
+    driver.wait(f"return document.querySelectorAll('{tabs}').length === 2")
+    verify_next_launch(repos[0])
+
+    report["profileRestarts"].append(driver.restart_application())
+    verify_workspace(repos[0])
+    driver.wait("""return document.querySelectorAll('gk-terminal-panel .terminal-tab').length === 1
+        && !!document.querySelector('.terminal-tab.active .terminal-pin.pinned')
+        && !!document.querySelector('.terminal-saved button')""")
+    assert driver.script("""return !document.querySelector('gk-terminal-panel .xterm')
+        && !document.activeElement?.closest('gk-terminal-panel')""")
     assert launches() == expected
+    driver.click_visible(".terminal-saved button", "Start new shell")
+    driver.wait("return !!document.querySelector('gk-terminal-panel .xterm-screen')")
+    verify_next_launch(repos[0])
+    assert driver.script(f"return document.querySelectorAll('{tabs}').length === 1")
     report["terminalProfileLaunches"] = launches()
     driver.click_visible("gk-terminal-panel .terminal-tab-close")
     driver.wait(f"return !document.querySelector('{tabs}')")
+    report["profileRestarts"].append(driver.restart_application())
+    verify_workspace(repos[0])
+    assert driver.script("""return !document.querySelector('gk-terminal-panel')
+        && !localStorage.getItem('git-khronos.terminal.pins.v1:' + arguments[0])""", str(repos[0]))
+    assert launches() == expected
     assert [checkout_footprint(fixtures, repo, ("fixture.txt",)) for repo in repos] == before
-    report["scenarios"].append("missing-default-after-restart-does-not-open-a-fallback-terminal")
+    report["scenarios"].append("only-pinned-tabs-restore-and-start-a-new-pty-on-explicit-request")
     return repos[0], driver.invoke("open_repository", path=str(repos[0]))["id"]

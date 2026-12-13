@@ -8,6 +8,7 @@ import {
   HostListener,
   Injector,
   OnDestroy,
+  OnInit,
   ViewChild,
   afterNextRender,
   effect,
@@ -24,6 +25,7 @@ import { Terminal, type IDisposable } from '@xterm/xterm';
 import type { AppTheme } from './app-theme';
 import { CONFIGURED_TOOLS } from './configured-tools.service';
 import { IconComponent } from './icon.component';
+import { readTerminalPins, writeTerminalPins } from './terminal-pins';
 import { ResizePointer } from './resize-pointer';
 import { shortcutAria, shortcutChords, shortcutPlatform } from './shortcut-bindings';
 import {
@@ -47,9 +49,24 @@ const TERMINAL_PANEL_VIEWPORT_ALLOWANCE = 170;
 const TERMINAL_PANEL_HEIGHT_STORAGE_KEY = 'git-khronos.terminal.panel-height';
 const TERMINAL_EXIT_MESSAGE = '\r\n\x1b[38;5;245m[Process exited]\x1b[0m\r\n';
 
-interface TerminalTab extends TerminalInfo {
+interface TabMetadata {
   title: string;
   fallbackTitle: string;
+  profileId: string | null;
+  pinId: string | null;
+}
+
+interface SavedTab extends TabMetadata {
+  id: string;
+  cwd: string;
+  dormant: true;
+  ended: false;
+}
+
+type PanelTab = TerminalTab | SavedTab;
+
+interface TerminalTab extends TerminalInfo, TabMetadata {
+  dormant: false;
   terminal: Terminal;
   fit: FitAddon;
   input: IDisposable;
@@ -80,7 +97,11 @@ interface TerminalTab extends TerminalInfo {
                   <button class="terminal-tab-main" type="button" role="tab" [attr.id]="tabId(tab.id)" [attr.data-terminal-tab-id]="tab.id" [attr.tabindex]="activeId() === tab.id ? 0 : -1" [attr.aria-selected]="activeId() === tab.id" [attr.aria-controls]="tabPanelId(tab.id)" title="{{ tab.title }} · {{ tab.cwd }}" (click)="activate(tab.id)" (keydown)="handleTabKeydown($event, tab.id)">
                     <gk-icon name="terminal" [size]="12" /><span>{{ tab.title }}</span>@if (tab.ended) { <i>exited</i> }
                   </button>
-                  <button class="terminal-tab-close" type="button" [attr.tabindex]="activeId() === tab.id ? 0 : -1" [attr.aria-keyshortcuts]="activeId() === tab.id ? closeTabShortcut() : null" aria-label="Close {{ tab.title }}" [title]="closeTabTitle()" (click)="$event.stopPropagation(); closeTab(tab.id, true)"><gk-icon name="x" [size]="10" /></button>
+                  <button class="terminal-tab-action terminal-pin" type="button" [class.pinned]="!!tab.pinId" [attr.tabindex]="activeId() === tab.id ? 0 : -1"
+                    [attr.aria-label]="(tab.pinId ? 'Unpin ' : 'Pin ') + tab.title" [disabled]="opening()"
+                    [title]="tab.pinId ? 'Unpin tab · keep open until exit' : 'Pin tab · restore on restart without running commands'"
+                    (click)="togglePin(tab)"><gk-icon name="pin" [size]="11" /></button>
+                  <button class="terminal-tab-action terminal-tab-close" type="button" [disabled]="restoringId() === tab.id" [attr.tabindex]="activeId() === tab.id ? 0 : -1" [attr.aria-keyshortcuts]="activeId() === tab.id ? closeTabShortcut() : null" aria-label="Close {{ tab.title }}" [title]="closeTabTitle()" (click)="$event.stopPropagation(); closeTab(tab.id, true)"><gk-icon name="x" [size]="10" /></button>
                 </div>
               }
             </div>
@@ -108,11 +129,26 @@ interface TerminalTab extends TerminalInfo {
         </div>
       }
       <div #terminalBody [attr.id]="terminalBodyId()" class="terminal-body" [hidden]="minimized()">
+        @if (pinError()) { <div class="external-terminal-error" role="alert">Could not save terminal pins. Check local storage.<button type="button" (click)="pinError.set(false)">Dismiss</button></div> }
         @if (externalError(); as message) { <div class="external-terminal-error" role="alert"><strong>System terminal unavailable</strong><span>{{ message }}</span><button type="button" (click)="externalError.set(null)">Dismiss</button></div> }
         @for (tab of tabs(); track tab.id) {
-          <div class="terminal-host" role="tabpanel" [attr.id]="tabPanelId(tab.id)" [attr.aria-labelledby]="tabId(tab.id)" [attr.aria-hidden]="activeId() !== tab.id" [class.active]="activeId() === tab.id" [attr.data-terminal-id]="tab.id"></div>
+          <div class="terminal-host" role="tabpanel" [attr.id]="tabPanelId(tab.id)" [attr.aria-labelledby]="tabId(tab.id)" [attr.aria-hidden]="activeId() !== tab.id" [class.active]="activeId() === tab.id" [attr.data-terminal-id]="tab.id">
+            @if (tab.dormant && activeId() === tab.id && !error()) {
+              <div class="terminal-saved">
+                <strong>{{ tab.title }}</strong>
+                <span>Restored tab · no shell running</span>
+                @if (tab.profileId && !savedProfile(tab)) {
+                  <span>Profile unavailable. Choose a new terminal profile or close this tab.</span>
+                } @else {
+                  @if (savedProfile(tab); as profile) { <span>{{ profile.name }} · {{ profile.executable }}</span> }
+                  <span>Start in {{ repositoryPath() }}</span>
+                  <button type="button" [disabled]="opening() || !!failedStartup()" (click)="startSaved(tab)">{{ opening() ? 'Starting…' : 'Start new shell' }}</button>
+                }
+              </div>
+            }
+          </div>
         }
-        @if (error(); as message) { <div class="terminal-error" role="status" aria-live="polite"><strong>{{ failedCloseId() ? 'Terminal could not close' : 'Terminal unavailable' }}</strong><span>{{ message }}</span>@if (nativeAvailable()) { @if (failedCloseId(); as id) { <button type="button" (click)="closeTab(id)">Retry closing terminal</button> } @else { <button type="button" (click)="openTab(retryProfile())">Try again</button> } }</div> }
+        @if (error(); as message) { <div class="terminal-error" role="status" aria-live="polite"><strong>{{ failedCloseId() ? 'Terminal could not close' : 'Terminal unavailable' }}</strong><span>{{ message }}</span>@if (nativeAvailable()) { @if (failedCloseId(); as id) { <button type="button" (click)="closeTab(id)">Retry closing terminal</button> } @else if (savedLaunch()) { <button type="button" (click)="error.set(null)">Dismiss</button> } @else { <button type="button" (click)="openTab(retryProfile())">Try again</button> } }</div> }
         @if (opening() && !tabs().length) { <div class="terminal-loading" role="status" aria-live="polite">Starting terminal…</div> }
       </div>
     </section>
@@ -120,13 +156,16 @@ interface TerminalTab extends TerminalInfo {
   styleUrl: './terminal-panel.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
+export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy {
   @ViewChild('profileLauncherButton') private profileLauncherButton?: ElementRef<HTMLButtonElement>;
   @ViewChild('terminalProfileSelect') private terminalProfileSelect?: ElementRef<HTMLSelectElement>;
   @ViewChild('terminalBody') private terminalBody?: ElementRef<HTMLElement>;
   @ViewChild('terminalTabs') private terminalTabs?: ElementRef<HTMLElement>;
 
   readonly repositoryId = input.required<string>();
+  readonly repositoryPath = input.required<string>();
+  readonly repositoryActive = input(true);
+  readonly restoreOnly = input(false);
   readonly repositoryLabel = input.required<string>();
   readonly visible = input(true);
   readonly nativeAvailable = input(true);
@@ -144,7 +183,12 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
   protected readonly terminalProfiles = computed(() => this.tools.profiles().filter(p => p.role === 'terminal'));
   protected readonly selectedProfileId = signal('');
   protected readonly profileSelectionError = signal<string | null>(null);
-  protected readonly tabs = signal<TerminalTab[]>([]);
+  protected readonly tabs = signal<PanelTab[]>([]);
+  protected readonly pinError = signal(false);
+  protected readonly restoringId = signal<string | null>(null);
+  protected readonly savedLaunch = signal(false);
+  private hadPins = false;
+  private lastSavedLayout = '';
   protected readonly activeId = signal<string | null>(null);
   protected readonly minimized = signal(false);
   protected readonly opening = signal(false);
@@ -187,8 +231,11 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
       });
     });
     effect(() => {
+      if (this.repositoryActive() && !this.destroyed) this.persistPins();
+    });
+    effect(() => {
       const tabs = this.tabs();
-      applyTerminalAppearance(tabs.map((tab) => tab.terminal), terminalAppearance({
+      applyTerminalAppearance(tabs.flatMap((tab) => tab.dormant ? [] : [tab.terminal]), terminalAppearance({
         theme: this.theme(),
         cursorStyle: this.cursorStyle(),
         fontFamily: this.fontFamily(),
@@ -197,6 +244,63 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
       }));
       if (tabs.length) setTimeout(() => this.fitActive());
     });
+  }
+
+  ngOnInit(): void {
+    if (!this.nativeAvailable()) return;
+    const saved = readTerminalPins(this.repositoryPath());
+    if (!saved) return;
+    this.hadPins = true;
+    const tabs = saved.tabs.map((pin): SavedTab => ({
+      ...pin, id: 'saved-' + crypto.randomUUID(), pinId: pin.id, fallbackTitle: pin.title, dormant: true, ended: false,
+    }));
+    this.tabs.set(tabs);
+    this.nextTabNumber = tabs.length + 1;
+    this.lastSavedLayout = JSON.stringify(saved);
+    this.activeId.set((tabs.find(tab => tab.pinId === saved.activeId) ?? tabs[0]).id);
+    this.minimized.set(saved.minimized);
+    this.height.set(this.clampHeight(saved.height));
+  }
+
+  private persistPins(): boolean {
+    const active = this.activeId();
+    const tabs = this.tabs();
+    const pins = tabs.flatMap(tab => tab.pinId ? [{
+      id: tab.pinId, profileId: tab.profileId, title: tab.fallbackTitle, cwd: tab.cwd,
+    }] : []);
+    if (!pins.length && !this.hadPins) return true;
+    const layout = {
+      tabs: pins, activeId: tabs.find(tab => tab.id === active)?.pinId ?? null,
+      visible: this.visible(), minimized: this.minimized(), height: this.height(),
+    };
+    // Shell title events are not layout edits. Avoid writing storage on each prompt.
+    const signature = JSON.stringify(layout);
+    if (this.lastSavedLayout === signature) return true;
+    const saved = writeTerminalPins(this.repositoryPath(), layout);
+    if (saved) {
+      this.lastSavedLayout = signature;
+      this.hadPins = pins.length > 0;
+    }
+    this.pinError.set(!saved);
+    return saved;
+  }
+
+  protected togglePin(tab: PanelTab): void {
+    if (this.opening() || this.closingTabs.has(tab.id)) return;
+    const prior = this.tabs();
+    this.tabs.set(prior.map(t => t.id === tab.id ? { ...t, pinId: t.pinId ? null : crypto.randomUUID() } : t));
+    if (!this.persistPins()) this.tabs.set(prior);
+  }
+
+  protected savedProfile(tab: SavedTab): ToolProfile | undefined {
+    return this.terminalProfiles().find(profile => profile.id === tab.profileId);
+  }
+
+  protected startSaved(tab: SavedTab): void {
+    if (!this.tabs().includes(tab) || !this.visible() || !this.repositoryActive()) return;
+    const profile = this.savedProfile(tab);
+    if (tab.profileId && !profile) return;
+    void this.openTab(profile ?? null, tab);
   }
 
   async ngAfterViewInit(): Promise<void> {
@@ -212,7 +316,8 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
     });
     if (this.terminalBody) this.resizeObserver.observe(this.terminalBody.nativeElement);
     if (this.terminalTabs) this.resizeObserver.observe(this.terminalTabs.nativeElement);
-    await this.openTab();
+    // A pin restores intent only. Never interpret a missing pin as permission to launch.
+    if (!this.tabs().length && !this.restoreOnly()) await this.openTab();
   }
 
   private async ensureListeners(): Promise<void> {
@@ -223,7 +328,7 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
       if (pending) pending.push(new Uint8Array(payload.data));
       else {
         const tab = this.tabs().find((candidate) => candidate.id === payload.sessionId);
-        if (tab) tab.terminal.write(new Uint8Array(payload.data));
+        if (tab && !tab.dormant) tab.terminal.write(new Uint8Array(payload.data));
         else if (this.pendingRequestId && payload.requestId === this.pendingRequestId) {
           this.pendingOutput.set(payload.sessionId, [new Uint8Array(payload.data)]);
         }
@@ -239,8 +344,8 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
           if (this.pendingRequestId && payload.requestId === this.pendingRequestId) this.pendingExits.add(payload.sessionId);
           return;
         }
-        if (tab.ended) return;
-        this.tabs.update((tabs) => tabs.map((tab) => tab.id === payload.sessionId ? { ...tab, ended: true } : tab));
+        if (tab.dormant || tab.ended) return;
+        this.tabs.update((tabs) => tabs.map((tab) => !tab.dormant && tab.id === payload.sessionId ? { ...tab, ended: true } : tab));
         if (!this.pendingOutput.has(tab.id)) tab.terminal.write(TERMINAL_EXIT_MESSAGE);
       });
       if (this.destroyed) exit();
@@ -262,6 +367,7 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
     this.unlistenExit?.();
     this.resizeObserver?.disconnect();
     for (const tab of this.tabs()) {
+      if (tab.dormant) continue;
       this.disposeResources([tab.input, tab.titleChange, tab.terminal]);
       void ipc.close_terminal({ sessionId: tab.id }).catch(() => undefined);
     }
@@ -313,7 +419,7 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
     void this.openTab(profile);
   }
 
-  protected async openTab(profile: ToolProfile | null = this.tools.defaultTerminal()): Promise<void> {
+  protected async openTab(profile: ToolProfile | null = this.tools.defaultTerminal(), saved?: SavedTab): Promise<void> {
     if (this.destroyed) return;
     if (!this.nativeAvailable()) {
       this.error.set('Terminal sessions are available in the desktop app.');
@@ -321,6 +427,8 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
     }
     if (this.opening() || this.failedStartup()) return;
     this.opening.set(true);
+    this.restoringId.set(saved?.id ?? null);
+    this.savedLaunch.set(!!saved);
     const selectedProfile = profile ? structuredClone(profile) : null;
     this.retryProfile.set(selectedProfile);
     this.error.set(null);
@@ -331,7 +439,7 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
     let createdTitleChange: IDisposable | undefined;
     try {
       await this.ensureListeners();
-      if (this.destroyed) return;
+      if (this.destroyed || (saved && (!this.visible() || !this.repositoryActive()))) return;
       this.pendingRequestId = crypto.randomUUID();
       const args = { repoId: this.repositoryId(), rows: 24, cols: 80, requestId: this.pendingRequestId };
       const info = selectedProfile ? await ipc.open_configured_terminal({ ...args, profile: selectedProfile })
@@ -392,13 +500,20 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
         });
       });
       createdInput = input;
-      const fallbackTitle = `${info.label} ${this.nextTabNumber++}`;
+      while (!saved && this.tabs().some(tab => tab.fallbackTitle === `${info.label} ${this.nextTabNumber}`)) {
+        this.nextTabNumber += 1;
+      }
+      const fallbackTitle = saved?.fallbackTitle ?? `${info.label} ${this.nextTabNumber++}`;
       const titleChange = terminal.onTitleChange((title) => this.updateTabTitle(info.id, title));
       createdTitleChange = titleChange;
-      const tab: TerminalTab = { ...info, title: fallbackTitle, fallbackTitle, terminal, fit, input, cancelQueuedInput: () => { inputEpoch += 1; }, titleChange, ended: this.pendingExits.has(info.id) };
+      const tab: TerminalTab = {
+        ...info, dormant: false, profileId: selectedProfile?.id ?? null, pinId: saved?.pinId ?? null,
+        title: fallbackTitle, fallbackTitle, terminal, fit, input, cancelQueuedInput: () => { inputEpoch += 1; },
+        titleChange, ended: this.pendingExits.has(info.id),
+      };
       this.pendingExits.clear();
-      this.tabs.update((tabs) => [...tabs, tab]);
-      this.activeId.set(tab.id);
+      this.tabs.update(tabs => saved ? tabs.map(item => item === saved ? tab : item) : [...tabs, tab]);
+      if (!saved || this.activeId() === saved.id) this.activeId.set(tab.id);
       // Mount within this transaction, after Angular has created the host.
       // Destruction resolves the wait too; ngOnDestroy already owns cleanup.
       await new Promise<void>((resolve) => {
@@ -415,8 +530,13 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
         const id = nativeSession.id;
         const tabs = this.tabs();
         const state = terminalTabStateAfterClose(tabs.map((tab) => tab.id), this.activeId(), id);
-        this.tabs.set(tabs.filter((tab) => tab.id !== id));
-        this.activeId.set(state.activeId);
+        if (saved) {
+          this.tabs.set(tabs.map(tab => tab.id === id ? saved : tab));
+          if (this.activeId() === id) this.activeId.set(saved.id);
+        } else {
+          this.tabs.set(tabs.filter((tab) => tab.id !== id));
+          this.activeId.set(state.activeId);
+        }
         this.disposeResources([createdInput, createdTitleChange, createdTerminal]);
         this.failedStartup.set({ id, message });
         await this.closeFailedStartup();
@@ -430,6 +550,7 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
       this.pendingOutput.clear();
       this.pendingExits.clear();
       this.opening.set(false);
+      this.restoringId.set(null);
     }
   }
 
@@ -534,7 +655,7 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
   private updateTabTitle(id: string, title: string): void {
     let changed = false;
     this.tabs.update((tabs) => tabs.map((tab) => {
-      if (tab.id !== id) return tab;
+      if (tab.dormant || tab.id !== id) return tab;
       const nextTitle = normalizeTerminalTabTitle(title, tab.fallbackTitle);
       if (nextTitle === tab.title) return tab;
       changed = true;
@@ -555,14 +676,15 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
     }
     // A refused close must not allow old queued keystrokes to become commands
     // once the closing flag is cleared. Only explicit new input may resume.
-    requested.cancelQueuedInput();
+    if (this.restoringId() === id) return;
+    if (!requested.dormant) requested.cancelQueuedInput();
     this.closingTabs.add(id);
     if (this.failedCloseId() === id) {
       this.failedCloseId.set(null);
       this.error.set(null);
     }
     try {
-      await ipc.close_terminal({ sessionId: id });
+      if (!requested.dormant) await ipc.close_terminal({ sessionId: id });
     } catch (cause: unknown) {
       this.closingTabs.delete(id);
       if (!this.destroyed && this.tabs().some((tab) => tab.id === id)) {
@@ -578,13 +700,14 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
     const closingIndex = tabs.findIndex((candidate) => candidate.id === id);
     const tab = tabs[closingIndex];
     if (!tab) { this.closingTabs.delete(id); return; }
-    this.disposeResources([tab.input, tab.titleChange, tab.terminal]);
+    if (!tab.dormant) this.disposeResources([tab.input, tab.titleChange, tab.terminal]);
     const state = terminalTabStateAfterClose(tabs.map((candidate) => candidate.id), this.activeId(), id);
     const remaining = tabs.filter((candidate) => candidate.id !== id);
     this.tabs.set(remaining);
     this.closingTabs.delete(id);
     this.pendingOutput.delete(id);
     this.activeId.set(state.activeId);
+    if (tab.pinId) this.persistPins();
     const active = remaining.find((candidate) => candidate.id === state.activeId) ?? null;
     if (!remaining.length) this.closed.emit();
     else setTimeout(() => {
@@ -756,7 +879,7 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
 
   private fitActive(): void {
     const tab = this.tabs().find((candidate) => candidate.id === this.activeId());
-    if (!tab || this.minimized()) return;
+    if (!tab || tab.dormant || this.minimized()) return;
     try {
       tab.fit.fit();
       if (!tab.ended) void ipc.resize_terminal({ sessionId: tab.id, rows: tab.terminal.rows, cols: tab.terminal.cols })
@@ -767,7 +890,8 @@ export class TerminalPanelComponent implements AfterViewInit, OnDestroy {
   }
 
   private focusActive(): void {
-    this.tabs().find((tab) => tab.id === this.activeId())?.terminal.focus();
+    const tab = this.tabs().find(tab => tab.id === this.activeId());
+    if (tab && !tab.dormant && this.visible() && !this.minimized()) tab.terminal.focus();
   }
 
   private focusTab(id: string): void {

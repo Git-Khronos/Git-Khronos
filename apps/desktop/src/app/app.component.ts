@@ -94,6 +94,7 @@ import { branchCheckoutOwner, repositoryLocationLabel } from './repository-locat
 import { TagCreationDialogComponent, BranchUpstreamDialogComponent } from './reference-edit-dialogs.component';
 import { CheckoutWorktreeDialogComponent, type CheckoutWorktreeRequest } from './checkout-worktree-dialog.component';
 import { IconComponent, type IconName } from './icon.component';
+import { readTerminalPins } from './terminal-pins';
 import { TerminalPanelComponent } from './terminal-panel.component';
 import { AuthenticationComponent } from './authentication.component';
 import type { GraphViewportComponent } from './graph-viewport.component';
@@ -799,7 +800,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly terminalFallbackFocus = afterRenderEffect(() => {
     const close = this.terminalFallbackClose()?.nativeElement;
     const active = document.activeElement;
-    if (close && (active === document.body || active === this.terminalOpener || active === this.terminalToggle()?.nativeElement)) {
+    if (close && !this.automaticTerminal() && (active === document.body || active === this.terminalOpener || active === this.terminalToggle()?.nativeElement)) {
       close.focus({ preventScroll: true });
     }
   });
@@ -1505,6 +1506,22 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly terminalOpen = signal(false);
   protected readonly terminalRepositoryId = signal<string | null>(null);
   protected readonly terminalRepositoryIds = signal<string[]>([]);
+  protected readonly automaticTerminal = signal(false);
+  private readonly pinCheckout = computed(() => {
+    const repo = this.git.repository();
+    return repo && !repo.status.filesUnscanned && !this.git.browserPreview() ? repo.id : null;
+  });
+  private readonly restoreTerminalPins = effect((cleanup) => {
+    const id = this.pinCheckout();
+    if (!id) return;
+    // Leave first-status rendering alone. Never visit an inactive checkout's storage.
+    const frame = requestAnimationFrame(() => {
+      const repo = this.git.repository();
+      if (repo?.id !== id || this.terminalOpen() || !readTerminalPins(repo.path)?.visible) return;
+      this.showTerminalForRepository(id, true);
+    });
+    cleanup(() => cancelAnimationFrame(frame));
+  });
   protected readonly activityLogTab = signal<ActivityLogTab>('repository');
   protected readonly contextBranchName = signal('');
   protected readonly contextBranchCreator = signal<ContextBranchCreation | null>(null);
@@ -11808,7 +11825,7 @@ export class AppComponent implements OnInit, OnDestroy {
     }
     this.saveCommitDraft();
     this.git.activateRepository(repoId);
-    if (this.terminalOpen()) this.showTerminalForRepository(repoId);
+    this.syncOpenTerminalToActiveRepository();
     this.restoreCommitDraft();
     this.selectWip();
     this.loadGraphPreferences();
@@ -11830,7 +11847,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.git.closeRepository(repoId);
     if (terminalWasOpen) {
       const nextRepositoryId = this.git.activeRepositoryId();
-      if (nextRepositoryId) this.showTerminalForRepository(nextRepositoryId);
+      if (nextRepositoryId) this.syncOpenTerminalToActiveRepository();
       else {
         this.terminalOpen.set(false);
         this.terminalRepositoryId.set(null);
@@ -13075,7 +13092,8 @@ export class AppComponent implements OnInit, OnDestroy {
     await this.setZoom(next);
   }
 
-  private showTerminalForRepository(repoId: string): void {
+  private showTerminalForRepository(repoId: string, automatic = false): void {
+    this.automaticTerminal.set(automatic);
     this.terminalRepositoryIds.update((ids) => ids.includes(repoId) ? ids : [...ids, repoId]);
     this.terminalRepositoryId.set(repoId);
     this.terminalOpen.set(true);
@@ -13099,7 +13117,16 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private syncOpenTerminalToActiveRepository(): void {
     const repoId = this.git.activeRepositoryId();
-    if (this.terminalOpen() && repoId) this.showTerminalForRepository(repoId);
+    if (!this.terminalOpen() || !repoId) return;
+    if (this.automaticTerminal()) {
+      // Restoring a panel must not opt other checkouts into opening new PTYs.
+      if (this.terminalRepositoryId() !== repoId) {
+        this.terminalOpen.set(false);
+        this.terminalRepositoryId.set(null);
+      }
+      return;
+    }
+    this.showTerminalForRepository(repoId);
   }
 
   protected toggleToolbarOptions(event: MouseEvent, kind: ToolbarOptionsKind): void {

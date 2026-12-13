@@ -2789,7 +2789,7 @@ specs and the compile-only contract typecheck are not runtime modules.
 | `F27` | `app/workspace-actions`, `app/repository-file-actions` | — |
 | `F27a` | `app/identity-profiles` | — |
 | `F28`, `F29`, `F29a` | `app/remote-hosting` | — |
-| `F37` | `app/terminal-tab-navigation`, `app/terminal-appearance`, `app/terminal-theme` | — |
+| `F37` | `app/terminal-tab-navigation`, `app/terminal-appearance`, `app/terminal-theme`, `app/terminal-pins` | — |
 | `F39` | `app/editor-draft-snapshots` | — |
 | `F40` | `app/editor-draft-recovery` | — |
 | `F42` | `app/file-tool-actions.service`, `app/file-tools-dialog-request` | — |
@@ -3090,6 +3090,24 @@ writes consume their plan before dispatch. A single generic “expired → retry
 handler would lose both the cause and the safe next action.
 
 ### Terminal admission and I/O
+
+Pinning and shell liveness are independent. A new tab is unpinned; pinning
+records display metadata for the canonical checkout path, not a native
+session ID. Unpinning leaves the current tab alone. Hiding or switching
+repositories is not closing. Explicit close forgets a pin after native
+close succeeds, or immediately for a dormant tab. Panel destruction may
+release live sessions, never the saved layout. A shell title can contain
+commands; only the stable fallback label belongs in local storage.
+
+On restart, consult only the active checkout after its status scan. A
+visible saved panel can load without moving focus; hidden panels load on
+request. Restore pinned tabs in order as dormant tabs. The selected pin
+or first remaining pin is active. No output, command, argument vector,
+environment or PTY handle is restored. **Start new shell** requests a fresh
+native session in the current checkout using the current matching profile
+or, for a system-shell pin, the system shell. A missing profile cannot
+silently select a default. The stored path is not a launch authority.
+See `terminal-pins.spec.ts` in the renderer unit and browser suites.
 
 Initial open, New, profile selection, the keyboard shortcut and Try again
 share one admission condition: both output and exit subscriptions must be

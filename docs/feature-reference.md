@@ -1416,6 +1416,14 @@ profiles exist, **Profiles** in the terminal selects another saved profile for
 an explicit launch. Profiles from the former agent launcher remain available as
 terminal profiles; migration does not start them or set them as defaults.
 
+Use the **pin** beside a terminal tab to keep it for the next launch.
+Only pinned tabs return, grouped by checkout. Hiding the panel keeps its
+pins; unpinning leaves the shell running now but removes it from the next
+restore. Closing a tab removes its pin. A restored tab is not a running
+shell: choose **Start new shell** to start in the checkout with the current
+profile. This restores tab layout, not running jobs, scrollback or later
+directory changes made inside a shell.
+
 See [the capability inventory](clean-room-capabilities.md) for remaining
 Git, provider, account-context and collaboration workflow scope.
 
