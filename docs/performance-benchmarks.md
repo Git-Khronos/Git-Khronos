@@ -1507,6 +1507,34 @@ tracks and actual row geometry. Keep early status off.
 Raw profiles, clock replay, verified styles, Trace2 and split counts:
 `target/local-review/wslg-weight-profile-Y7xqLk/`.
 
+#### Naming the matched UI font family (#3)
+
+On the owned WSLg distro, Fontconfig matched `sans-serif` to DejaVu
+Sans. Would naming it before the generic fallback shorten the graph
+DOM-to-callback interval? Two generic/named/named/generic blocks
+changed only the UI font variable on the extracted 71667af7 package
+(`b9ba8e84…`), with the second-microtask diagnostic and process CPU
+probe in both arms. No profiler. All 16 cold restores verified the
+anchored status trace and the assigned computed family on 1,174 graph
+row elements. The 40 monospace row elements stayed monospace. List,
+header and first-row geometry, track widths and three sample text
+measurements matched after the file callback. This is not a glyph audit.
+
+| Commits | Graph DOM → callback (ms) | Native ready → continuation (ms) | First file callback (ms) |
+| --- | ---: | ---: | ---: |
+| 20k | 151.5 → 148 | 258 → 259.5 | 985.9 → 1,035.3 |
+| 100k | 141 → 154 | 247 → 271.5 | 1,004.6 → 1,034.9 |
+
+These are separate medians, not compositor paint. At 100k the graph
+interval increased by 7 and 5 ms in the two blocks; first-file callbacks
+were 22 and 48 ms later. The 20k block directions differed. This does
+not measure lookup frequency or support hardcoding one user's font.
+Keep the generic compatibility alias and early status off by default.
+
+Both sizes used 1,000 dirty files, 1920 × 1187 at 1.3×, socket 103:12
+versus live 40:12. Package and font hashes, source, receipts, computed
+styles and replay: `target/local-review/wslg-font-family-ErbFX7/`.
+
 #### Commit-row grid sizing and a delivery stall (#3)
 
 Four graph-callback inventories found 306–320 nonempty grid boxes.
