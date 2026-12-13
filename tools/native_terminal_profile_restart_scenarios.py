@@ -29,6 +29,14 @@ signal.alarm(300)
 count = 0
 for line in sys.stdin:
     if line.strip() == 'exit': break
+    if line.strip() == 'enter':
+        os.chdir('owned repin')
+        print('entered folder', flush=True)
+        continue
+    if line.strip() == 'leave':
+        os.chdir('..')
+        print('left folder', flush=True)
+        continue
     if line.strip() != 'probe': continue
     if count == 0:
         os.environ['GK_OWNED_MARKER'] = os.path.basename(os.getcwd())

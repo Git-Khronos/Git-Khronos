@@ -98,6 +98,23 @@ def terminal_live_restart(driver, repos, report, launch, verify_workspace, verif
             assert baseline.strip()
             driver.click_visible(launch)
             create(alpha)
+            folder = alpha / "owned repin"
+            folder.mkdir()
+            session = driver.script(f"return document.querySelector('{host}').dataset.terminalId")
+            saved = f"JSON.parse(localStorage.getItem({json.dumps('git-khronos.terminal.pins.v1:' + str(alpha))}))"
+            driver.invoke("write_terminal", sessionId=session, data=list(b"enter\r"))
+            driver.wait(f"return {saved}?.tabs[0]?.cwd === {json.dumps(str(folder))}", 10)
+            driver.click_visible(live)
+            driver.wait(f"return !{saved}")
+            driver.invoke("write_terminal", sessionId=session, data=list(b"leave\r"))
+            driver.wait(f"""return document.querySelector('{host} .xterm-rows')?.textContent
+                .replaceAll('\\u00a0', ' ').includes('left folder')""")
+            assert driver.invoke("terminal_working_directory", sessionId=session, repoId=key(alpha)["repoId"]) == str(alpha)
+            driver.click_visible(panel + ".terminal-tab.active.live .terminal-pin")
+            driver.wait(f"return {saved}?.tabs[0]?.cwd === {json.dumps(str(alpha))}", 10)
+            assert driver.script(f"return {saved}.tabs[0].id") == pins[alpha]
+            assert driver.script(f"return document.querySelector('{host}').dataset.terminalId") == session
+            report["scenarios"].append("live-repin-observes-directory-without-further-input")
             driver.click_visible(sessions)
             driver.activate_visible_by_key(panel + ".terminal-detach")
             state(alpha, "running")
