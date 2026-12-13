@@ -13,16 +13,24 @@ interface Watch {
 /** One journal per checkout panel. Never pass terminal bytes or input to IPC. */
 export class TerminalHistoryJournal {
   private readonly watches = new Map<string, Watch>();
-  private queue = Promise.resolve();
+  // A checkout can reopen with a different native ID before the final
+  // snapshot finishes. Share only outstanding work, not terminal state.
+  private static readonly pending = new Map<string, Promise<void>>();
   readonly failed = signal(new Set<string>());
   readonly saved = signal(new Set<string>());
 
-  constructor(private readonly repoId: () => string) {}
+  constructor(private readonly repoId: () => string, private readonly checkout = repoId) {}
 
   // Clear must follow any dispatched snapshot, including one still awaiting IPC.
   private run<T>(action: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(action);
-    this.queue = next.then(() => undefined, () => undefined);
+    const key = this.checkout();
+    const pending = TerminalHistoryJournal.pending;
+    const next = (pending.get(key) ?? Promise.resolve()).then(action);
+    const tail = next.then(() => undefined, () => undefined);
+    pending.set(key, tail);
+    void tail.then(() => {
+      if (pending.get(key) === tail) pending.delete(key);
+    });
     return next;
   }
 
@@ -114,11 +122,11 @@ export class TerminalHistoryJournal {
       flush,
       savePending,
       detach: () => {
-        if (!live || (!dirty && !writing && !retryPending)) return;
+        if (!dirty && !writing && !retryPending) return;
         // The panel disposes xterm synchronously. Freeze the parsed display
         // now, but keep the write ordered before clear or reattachment.
         try {
-          const snapshot = captureTerminalHistory(terminal, limit, true);
+          const snapshot = captureTerminalHistory(terminal, limit, live);
           void this.run(() => save(snapshot)).catch(fail);
         } catch { fail(); }
       },
@@ -141,6 +149,6 @@ export class TerminalHistoryJournal {
   }
 
   destroy(): void {
-    for (const pinId of this.watches.keys()) this.stop(pinId);
+    for (const pinId of this.watches.keys()) this.detach(pinId);
   }
 }

@@ -19,6 +19,35 @@ const prior = { truncated: false, lines: [[{
 afterEach(() => vi.resetAllMocks());
 
 describe('terminal history lifecycle', () => {
+  for (const live of [false, true]) {
+    it(`saves the final ${live ? 'live' : 'ordinary'} display before a reopened checkout reads it`, async () => {
+      const journal = new TerminalHistoryJournal(() => 'repo-A', () => '/checkout');
+      const reopened = new TerminalHistoryJournal(() => 'repo-C', () => '/checkout');
+      const terminal = new Terminal();
+      let stored: TerminalHistory = prior;
+      let release!: () => void;
+      const pending = new Promise<void>(resolve => { release = resolve; });
+      vi.mocked(ipc.read_terminal_history).mockImplementation(async () => stored);
+      vi.mocked(ipc.write_terminal_history).mockImplementation(async ({ history }) => {
+        await pending;
+        stored = history;
+        return null;
+      });
+      await new Promise<void>(resolve => terminal.write('last', resolve));
+      journal.observe('one', terminal, 100, live);
+      journal.destroy();
+      terminal.dispose();
+      const next = reopened.readForDisplay('one');
+      try {
+        // An unrelated checkout must not be blocked by this checkout's save.
+        await new TerminalHistoryJournal(() => 'repo-B').read('one');
+        await vi.waitFor(() => expect(ipc.write_terminal_history).toHaveBeenCalledOnce());
+        expect(ipc.read_terminal_history).toHaveBeenCalledTimes(2);
+      } finally { release(); }
+      expect((await next)?.lines.map(line => line[0].text)).toEqual(['past', 'last']);
+    });
+  }
+
   it('refreshes only the requested pin after an outstanding live save', async () => {
     const journal = new TerminalHistoryJournal(() => 'repo-A');
     const terminal = new Terminal();

@@ -507,7 +507,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
   }
 
   protected readonly historyAvailable = !/^win/i.test(navigator.platform);
-  protected readonly journal = new TerminalHistoryJournal(() => this.repositoryId());
+  protected readonly journal = new TerminalHistoryJournal(() => this.repositoryId(), () => this.repositoryPath());
   private readonly historyId = signal<string | null>(null);
   protected readonly historyTab = computed(() => this.historyId() === this.activeId()
     ? this.tabs().find(tab => tab.id === this.historyId()) : undefined);

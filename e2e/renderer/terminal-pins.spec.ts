@@ -341,6 +341,27 @@ test('saving output requires an explicit choice per pin, and checkout clear stop
   expect(await calls()).toEqual([]);
 });
 
+test('closing a repository keeps the last parsed output for its reopened pin', async ({ page }) => {
+  const { button, panel, calls } = await savedCheckout(page);
+  await button('Pin bash 1').click();
+  await button('Terminal history').click();
+  await button('Keep 100 lines').click();
+  await expect(panel.locator('.history-saved')).toBeVisible();
+  await button('Back to terminal').click();
+  await panel.evaluate(async element => {
+    const scope = window as any;
+    const terminal = scope.ng.getComponent(element).activeTab().terminal;
+    const app = scope.ng.getComponent(document.querySelector('gk-app'));
+    await new Promise<void>(resolve => terminal.write('last before repository close', resolve));
+    app.closeRepository(app.git.activeRepositoryId());
+  });
+  await expect(panel).toHaveCount(0);
+  await page.getByRole('button', { name: /^Reopen terminal-pins\b/ }).click();
+  await button('Terminal history').click();
+  await expect(panel.locator('.history-lines')).toContainText('last before repository close');
+  expect((await calls()).filter(call => call.startsWith('open_terminal:'))).toHaveLength(1);
+});
+
 test('reopening terminal history immediately includes newly parsed output', async ({ page }) => {
   const { button, panel } = await savedCheckout(page);
   await button('Pin bash 1').click();

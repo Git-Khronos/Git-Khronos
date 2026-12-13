@@ -3140,8 +3140,12 @@ save leaves the previous snapshot readable with a warning. The next
 explicit history open or live detach retries the parsed display even
 when the shell has been silent. Only fresh output schedules another
 periodic attempt. A successful write clears that pin's warning. Dormant pins
-only read; opening history never enables retention. Periodic writes are
-not a shutdown durability guarantee.
+only read; opening history never enables retention. Closing a repository
+freezes pending parsed output for its opted-in pins before panel disposal.
+While the app is running, a reopened panel queues history operations behind
+that final save by checkout path, even if its native repository ID changed.
+Other checkouts do not share the queue. This is not a shutdown durability
+guarantee.
 
 The main window uses a registered checkout and pin ID. Unix stores
 bounded records in private application data outside the checkout. Native
