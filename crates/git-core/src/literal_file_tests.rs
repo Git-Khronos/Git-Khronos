@@ -2902,16 +2902,23 @@ fn working_tree_recaps_reap_stalled_git_without_misreporting_counts() {
     fs::write(
         &helper,
         r#"#!/bin/sh
-case "$GIT_KHRONOS_RECAP_FIXTURE_MODE:$3:$5" in
-  status:-c:status)
+# Classify the subcommand after -C <path> and any per-command Git settings.
+# Shift only the function's arguments so the real Git receives the original argv.
+classify() {
+  shift 2
+  while [ "$1" = -c ]; do shift 2; done
+  command_name=$1
+  first_option=$2
+}
+classify "$@"
+case "$GIT_KHRONOS_RECAP_FIXTURE_MODE:$command_name:$first_option" in
+  status:status:*)
     printf '%s\n' "$$" >"$GIT_KHRONOS_RECAP_FIXTURE_MARKER"
     printf ' M tracked.txt\000'
     exec sleep 10 ;;
-  limit:-c:status)
+  limit:status:*)
     printf '%s\n' "$$" >"$GIT_KHRONOS_RECAP_FIXTURE_MARKER"
     exec dd if=/dev/zero bs=1048576 count=5 ;;
-esac
-case "$GIT_KHRONOS_RECAP_FIXTURE_MODE:$3:$4" in
   untracked_grew:config:--type=int)
     dd if=/dev/null of="$2/new.txt" bs=1048576 seek=17 count=0 2>/dev/null || exit
     printf '%s\n' "$$" >"$GIT_KHRONOS_RECAP_FIXTURE_MARKER" ;;
