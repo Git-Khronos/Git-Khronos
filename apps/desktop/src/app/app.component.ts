@@ -12164,24 +12164,33 @@ export class AppComponent implements OnInit, OnDestroy {
     }, { injector: this.injector });
   }
 
-  protected async loadMoreWorkingTreeFiles(button: HTMLButtonElement): Promise<void> {
+  private readonly changedPageFocus = signal<{
+    scope: string; button: HTMLButtonElement; lookingForConflicts: boolean;
+  } | null>(null);
+
+  // The page can render before the load promise resumes its caller. Observe
+  // the render that removes the pager, without waiting for another frame.
+  private readonly restoreChangedPageFocus = afterRenderEffect(() => {
+    const request = this.changedPageFocus();
+    if (!request) return;
+    const current = this.git.activeRepositoryReadScope() === request.scope;
+    if (current && this.git.changesLoading()) return;
+    this.changedPageFocus.set(null);
+    if (!current || request.button.isConnected || this.git.repository()?.status.entriesTruncated
+      || document.activeElement !== document.body) return;
+    const conflicts = request.lookingForConflicts ? this.conflictedSectionHeading()?.nativeElement : null;
+    if (conflicts) conflicts.focus();
+    else this.workingTreeFilterInput()?.nativeElement.focus({ preventScroll: true });
+  });
+
+  protected loadMoreWorkingTreeFiles(button: HTMLButtonElement): void {
     if (this.git.changesLoading()) return;
-    const scope = this.git.activeRepositoryReadScope();
-    const ownedFocus = document.activeElement === button;
-    const lookingForConflicts = !this.fileFilterQuery()
-      && !!this.git.repository()?.status.conflicted && !this.conflictedEntries().length;
-    await this.git.loadMoreChanges();
-    if (ownedFocus && !this.git.repository()?.status.entriesTruncated) {
-      // Focus depends on Angular removing the pager, not on a compositor frame.
-      afterNextRender(() => {
-        if (this.git.activeRepositoryReadScope() === scope
-          && !button.isConnected && document.activeElement === document.body) {
-          const conflicts = lookingForConflicts ? this.conflictedSectionHeading()?.nativeElement : null;
-          if (conflicts) conflicts.focus();
-          else this.workingTreeFilterInput()?.nativeElement.focus({ preventScroll: true });
-        }
-      }, { injector: this.injector });
-    }
+    this.changedPageFocus.set(document.activeElement === button ? {
+      scope: this.git.activeRepositoryReadScope(), button,
+      lookingForConflicts: !this.fileFilterQuery()
+        && !!this.git.repository()?.status.conflicted && !this.conflictedEntries().length,
+    } : null);
+    void this.git.loadMoreChanges();
   }
 
   protected openWorkflowFeatureRebase(request: BranchWorkflowDialogRequest, selection: FeatureRebaseSelection): void {

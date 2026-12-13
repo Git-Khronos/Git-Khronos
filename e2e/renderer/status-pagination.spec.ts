@@ -55,6 +55,32 @@ test('expanded status updates the current worktree change count', async ({ page 
   expect(result).toEqual({ status: 0, worktree: 0 });
 });
 
+test('the last changed-file page restores focus when the pager disappears, before the caller resumes', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#unstaged-files-list')).toBeVisible();
+  await page.evaluate(() => {
+    const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const repo = git.repository();
+    git.repositories.set([{ ...repo, status: {
+      ...repo.status, entryCount: repo.status.entries.length + 1, entriesTruncated: true,
+    } }]);
+    // Let Angular commit the final page while the caller still awaits the read.
+    const load = git.loadMoreChanges.bind(git);
+    git.loadMoreChanges = async () => {
+      await load();
+      await new Promise<void>(resolve => { (window as any).__resumePager = resolve; });
+    };
+  });
+  const more = page.locator('.change-loader button');
+  await more.press('Enter');
+  try {
+    await expect(more).toHaveCount(0);
+    await expect(page.getByRole('searchbox', { name: 'Filter changed files' })).toBeFocused();
+  } finally {
+    await page.evaluate(() => (window as any).__resumePager?.());
+  }
+});
+
 test('loading more changed files preserves keyboard focus and then returns it to the filter', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#unstaged-files-list')).toBeVisible();
