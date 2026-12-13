@@ -40,6 +40,10 @@ async function savedCheckout(page: Page) {
         };
         if (command === 'plugin:event|listen') {
           if (args.event === 'terminal-exit') {
+            if (sessionStorage.getItem('holdExitListener')) {
+              sessionStorage.removeItem('holdExitListener');
+              await new Promise<void>(resolve => { scope.releaseExitListener = resolve; });
+            }
             scope.disconnectClient = (sessionId: string) => {
               if (!attached.delete(sessionId)) throw new Error('No attached client');
               callbacks.get(args.handler)!({ payload: { sessionId } });
@@ -646,6 +650,49 @@ test('a disconnect during history enable preserves the choice on the same live p
   expect(await launches()).toEqual(['attach:checkout-2:' + pinId]);
 });
 
+test('interrupted-probe: hiding during listener registration defers automatic attach until return', async ({ page }) => {
+  const { panel, button, opener, screen, launches, calls, pinId } = await backgroundTab(page);
+  await page.evaluate(() => sessionStorage.setItem('holdExitListener', 'yes'));
+  await page.reload();
+  await page.waitForFunction(() => !!(window as any).releaseExitListener);
+  await button('Hide terminal panel').click();
+  await expect(opener).toBeVisible();
+  await page.evaluate(() => (window as any).releaseExitListener());
+  await expect.poll(() => panel.evaluate(element => (window as any).ng.getComponent(element).opening())).toBe(false);
+  expect(await launches()).toEqual([]);
+  await opener.click();
+  await expect(screen).toBeVisible();
+  expect(await launches()).toEqual(['attach:checkout-2:' + pinId]);
+  expect((await calls()).filter(call => call === 'state:checkout-2:' + pinId)).toHaveLength(2);
+});
+
+for (const survived of [true, false]) {
+  test(`interrupted-probe: restoring a minimized panel rechecks a job that ${survived ? 'survived' : 'ended'}`, async ({ page }) => {
+    const { panel, button, screen, launches, calls, pinId, backend } = await backgroundTab(page);
+    await page.evaluate(() => sessionStorage.setItem('holdBackendCheck', 'yes'));
+    await page.reload();
+    await expect(panel.getByText('Checking background session…')).toBeVisible();
+    await button('Minimize terminal').click();
+    await expect(button('Restore terminal')).toBeVisible();
+    await page.evaluate(() => (window as any).releaseBackendCheck());
+    await expect.poll(() => panel.evaluate((element, pin) =>
+      (window as any).ng.getComponent(element).backend().get(pin) !== 'checking', pinId)).toBe(true);
+    expect(await launches()).toEqual([]);
+    if (!survived) await page.evaluate(key => sessionStorage.removeItem(key), backend);
+    await button('Restore terminal').click();
+    if (survived) {
+      await expect(screen).toBeVisible();
+      await expect(panel.locator('.xterm-helper-textarea:focus')).toHaveCount(0);
+      expect(await launches()).toEqual(['attach:checkout-2:' + pinId]);
+    } else {
+      await expect(panel.locator('.terminal-live-ended')).toBeVisible();
+      await expect(button('Start new shell')).toBeVisible();
+      expect(await launches()).toEqual([]);
+    }
+    expect((await calls()).filter(call => call === 'state:checkout-2:' + pinId)).toHaveLength(2);
+  });
+}
+
 for (const keepViewing of [true, false]) {
   test(`history changes during a live session check preserve ${keepViewing ? 'manual' : 'automatic'} reconnect`, async ({ page }) => {
     const { panel, button, screen, launches, pinId } = await backgroundTab(page);
@@ -703,6 +750,10 @@ test('restarting reconnects the selected live pin once without stealing focus; d
   await expect(panel.locator('.terminal-reattach')).toBeVisible();
   await expect(screen).toHaveCount(0);
   expect(await page.evaluate(key => sessionStorage.getItem(key), backend)).toBe('keep');
+  expect(await launches()).toEqual([attach]);
+  await panel.getByRole('button', { name: 'Minimize terminal' }).click();
+  await panel.getByRole('button', { name: 'Restore terminal' }).click();
+  await expect(panel.locator('.terminal-reattach')).toBeVisible();
   expect(await launches()).toEqual([attach]);
   await panel.locator('.terminal-reattach').click();
   await expect(screen).toBeVisible();

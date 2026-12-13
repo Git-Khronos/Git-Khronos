@@ -3200,7 +3200,11 @@ probed. A pending probe follows the same dormant tab, pin and background
 session across history setting changes. Use the current settings when
 attaching; discard replies for closed or replaced tabs. While the history
 view is open, show the result without attaching underneath it. A running,
-detached session may attach automatically once without focus; a busy or
+detached session may attach automatically once without focus. If its
+initial running result arrives after the pin is deselected or the panel
+is hidden, minimized or inactive, probe again on return before attaching.
+The same applies if visibility changes during listener registration before
+automatic attach is dispatched. Explicit detach stays manual; a busy or
 unavailable server requires an explicit retry. Missing
 offers only a fresh ordinary shell. A profile change does not replace a
 running job. The registry refuses concurrent clients for the same pin.

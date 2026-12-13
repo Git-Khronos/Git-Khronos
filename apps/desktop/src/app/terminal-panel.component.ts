@@ -477,6 +477,12 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     this.backend.update(map => new Map(map).set(id, value));
   }
 
+  private forgetBackend(id: string): void {
+    const states = new Map(this.backend());
+    states.delete(id);
+    this.backend.set(states);
+  }
+
   protected async checkBackground(tab: SavedTab, auto = false): Promise<void> {
     const pinId = tab.liveId;
     if (!pinId || this.backend().get(pinId) === 'checking') return;
@@ -488,6 +494,13 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     // A close or a new dormant instance must still invalidate this reply.
     const current = this.tabs().find(item => item.id === tab.id);
     if (!current?.dormant || current.liveId !== pinId || current.pinId !== tab.pinId) return;
+    // A hidden panel cannot consume its one automatic reconnect. Recheck
+    // when selected again: a job that is running now may have ended by then.
+    if (auto && state === 'running' && (this.activeTab() !== current || this.minimized()
+      || !this.visible() || !this.repositoryActive())) {
+      this.forgetBackend(pinId);
+      return;
+    }
     this.markBackend(pinId, state);
     if (auto && state === 'running' && !this.sessionTab() && !this.historyTab()) this.reconnect(current, true);
   }
@@ -998,6 +1011,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
       if (this.destroyed || (saved && (!this.visible() || !this.repositoryActive() || !this.tabs().includes(saved)))
         || (live === 'restore' && (this.activeTab() !== saved || this.minimized()))) {
         if (live === 'create' && saved?.liveId) this.markBackend(saved.liveId, 'missing');
+        if (live === 'restore' && saved?.liveId && !this.destroyed) this.forgetBackend(saved.liveId);
         return;
       }
       this.pendingRequestId = crypto.randomUUID();
@@ -1288,11 +1302,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     if (!tab.dormant) this.disposeResources([tab.input, tab.titleChange, tab.terminal]);
     const state = terminalTabStateAfterClose(tabs.map((candidate) => candidate.id), this.activeId(), id);
     const remaining = tabs.filter((candidate) => candidate.id !== id);
-    if (tab.liveId) {
-      const states = new Map(this.backend());
-      states.delete(tab.liveId);
-      this.backend.set(states);
-    }
+    if (tab.liveId) this.forgetBackend(tab.liveId);
     this.closingTabs.delete(id);
     this.pendingOutput.delete(id);
     if (tab.pinId && (!cleared || !this.persistPins(remaining, state.activeId))) {
@@ -1361,10 +1371,13 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
 
   protected toggleMinimized(): void {
     this.minimized.update((minimized) => !minimized);
-    if (!this.minimized()) setTimeout(() => {
-      this.fitActive();
-      this.focusActive();
-    });
+    if (!this.minimized()) {
+      const selected = this.activeId();
+      setTimeout(() => {
+        this.fitActive();
+        if (this.activeId() === selected) this.focusActive();
+      });
+    }
   }
 
   protected beginResize(event: PointerEvent): void {
