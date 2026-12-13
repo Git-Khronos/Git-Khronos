@@ -3134,7 +3134,10 @@ with the current screen and scrollback, not with the last save. Keep a
 contiguous suffix of whole rows (at most 4,000 styled runs and 64,000
 UTF-8 text bytes). Show truncation even if no complete row fits. The
 read-only view uses text bindings, never xterm input, markup or link
-targets. Reopening the history view queues a save of that pin's pending
+targets. On window blur, pending parsed output queues a checkpoint even
+if the initial read or a prior write is in flight. Repeated blur events
+share a queued checkpoint; clearing retention cancels it before dispatch.
+Reopening the history view queues a save of that pin's pending
 parsed output after any in-flight write, then reads native storage. A failed
 save leaves the previous snapshot readable with a warning. The next
 explicit history open or live detach retries the parsed display even

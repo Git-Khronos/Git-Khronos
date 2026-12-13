@@ -19,6 +19,62 @@ const prior = { truncated: false, lines: [[{
 afterEach(() => vi.resetAllMocks());
 
 describe('terminal history lifecycle', () => {
+  it('queues a blur checkpoint behind the initial read without waiting for the timer', async () => {
+    const journal = new TerminalHistoryJournal(() => 'repo-A');
+    const terminal = new Terminal();
+    vi.mocked(ipc.read_terminal_history).mockResolvedValue(prior);
+    vi.mocked(ipc.write_terminal_history).mockResolvedValue(null);
+    try {
+      await new Promise<void>(resolve => terminal.write('last', resolve));
+      journal.observe('one', terminal, 100);
+      journal.flush();
+      journal.flush();
+      await journal.read('one');
+      expect(ipc.write_terminal_history).toHaveBeenCalledOnce();
+      const history = vi.mocked(ipc.write_terminal_history).mock.calls[0][0].history;
+      expect(history.lines.map(line => line[0].text)).toEqual(['past', 'last']);
+    } finally { journal.destroy(); terminal.dispose(); }
+  });
+
+  it('cancels a queued blur checkpoint when the user clears history', async () => {
+    const journal = new TerminalHistoryJournal(() => 'repo-A');
+    const terminal = new Terminal();
+    vi.mocked(ipc.read_terminal_history).mockResolvedValue(prior);
+    try {
+      journal.observe('one', terminal, 100);
+      journal.flush();
+      await journal.clear('one');
+      expect(ipc.clear_terminal_history).toHaveBeenCalledOnce();
+      expect(ipc.write_terminal_history).not.toHaveBeenCalled();
+    } finally { journal.destroy(); terminal.dispose(); }
+  });
+
+  it('checkpoints new output on blur even while the previous write is pending', async () => {
+    const journal = new TerminalHistoryJournal(() => 'repo-A');
+    const terminal = new Terminal();
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    vi.mocked(ipc.read_terminal_history).mockResolvedValue(prior);
+    vi.mocked(ipc.write_terminal_history).mockImplementationOnce(async () => {
+      await pending;
+      return null;
+    }).mockResolvedValue(null);
+    try {
+      await new Promise<void>(resolve => terminal.write('first', resolve));
+      journal.observe('one', terminal, 100, true);
+      await journal.read('one');
+      journal.flush();
+      await vi.waitFor(() => expect(ipc.write_terminal_history).toHaveBeenCalledOnce());
+      await new Promise<void>(resolve => terminal.write('\r\x1b[2Klast', resolve));
+      journal.flush();
+      release();
+      await journal.read('one');
+      expect(ipc.write_terminal_history).toHaveBeenCalledTimes(2);
+      const history = vi.mocked(ipc.write_terminal_history).mock.calls[1][0].history;
+      expect(history.lines.map(line => line[0].text)).toEqual(['past', 'first', 'last']);
+    } finally { release(); journal.destroy(); terminal.dispose(); }
+  });
+
   for (const live of [false, true]) {
     it(`saves the final ${live ? 'live' : 'ordinary'} display before a reopened checkout reads it`, async () => {
       const journal = new TerminalHistoryJournal(() => 'repo-A', () => '/checkout');

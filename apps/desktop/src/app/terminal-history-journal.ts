@@ -75,6 +75,7 @@ export class TerminalHistoryJournal {
     let previous: TerminalHistory | null = null;
     let dirty = true;
     let retryPending = false;
+    let queued = false;
     let writing = false;
     let stopped = false;
     const fail = () => this.failed.update(ids => new Set(ids).add(pinId));
@@ -95,6 +96,7 @@ export class TerminalHistoryJournal {
     const savePending = async () => {
       if ((!dirty && !retryPending) || stopped || !previous) return;
       dirty = false;
+      writing = true;
       try {
         await save(captureTerminalHistory(terminal, limit, live));
       } catch {
@@ -102,19 +104,24 @@ export class TerminalHistoryJournal {
         // detach, not on a recurring timer while storage is unavailable.
         retryPending = true;
         if (!stopped) fail();
+      } finally {
+        writing = false;
+        if (dirty) schedule();
       }
     };
     const flush = () => {
-      if (!dirty || stopped || writing || !previous) return;
-      writing = true;
-      void this.run(savePending).finally(() => {
-        writing = false;
-        if (dirty) schedule();
+      // Blur can arrive during the baseline read or a write. Reserve one
+      // follow-up in the checkout queue instead of waiting for another timer.
+      if (!dirty || stopped || queued) return;
+      queued = true;
+      void this.run(async () => {
+        queued = false;
+        if (dirty) await savePending();
       });
     };
     const schedule = () => {
       dirty = true;
-      if (stopped || writing || timer !== undefined || !previous) return;
+      if (stopped || queued || writing || timer !== undefined || !previous) return;
       timer = setTimeout(() => { timer = undefined; flush(); }, 750);
     };
     const parsed = terminal.onWriteParsed(schedule);
