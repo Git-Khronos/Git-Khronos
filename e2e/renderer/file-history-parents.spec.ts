@@ -88,8 +88,12 @@ test('the pinned diff revision distinguishes absent files from unavailable paren
   await control.press('Enter');
   await control.press('Enter');
   await expect(loading).toHaveText('Finding parent versions…');
-  await pane.getByRole('button', { name: 'Reload file history' }).click();
-  await page.evaluate(() => (window as any).__historyFixture.resolveParents());
+  const reload = pane.getByRole('button', { name: 'Reload file history' });
+  // Deliver the old reply immediately after the reload handler, before the next render.
+  await reload.evaluate(button => button.addEventListener('click', () => {
+    (window as any).__historyFixture.resolveParents();
+  }, { once: true }));
+  await reload.click();
   await expect(control).toHaveAttribute('aria-expanded', 'false');
   await expect(anchor).not.toContainText('File absent');
   const calls = await page.evaluate(() => (window as any).__historyFixture.calls);

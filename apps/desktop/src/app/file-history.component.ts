@@ -296,15 +296,22 @@ export class FileHistoryComponent {
   }
 
   reload(): void {
-    if (this.canChangeStart()) void this.history.reloadFile(this.revision(), this.path());
+    if (!this.canChangeStart()) return;
+    // Cancel before replacing the read owner. A reply can settle before the
+    // next render runs the ownership effect.
+    this.retireParentLookup();
+    void this.history.reloadFile(this.revision(), this.path());
   }
 
   applyStartingPoint(): void {
-    if (this.canChangeStart()) void this.history.changeFileStartingPoint(this.revision(), this.path(), this.draft());
+    if (!this.canChangeStart() || !this.draft().trim()) return;
+    this.retireParentLookup();
+    void this.history.changeFileStartingPoint(this.revision(), this.path(), this.draft());
   }
 
   useDiffRevision(): void {
     if (!this.canChangeStart() || !this.alternateStart()) return;
+    this.retireParentLookup();
     this.draft.set('');
     void this.history.changeFileStartingPoint(this.revision(), this.path(), this.revision());
   }
