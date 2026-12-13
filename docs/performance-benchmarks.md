@@ -1273,6 +1273,38 @@ Local archives, source identities, build receipts, harness, raw reports,
 transfer checksum and independent replays:
 `target/local-review/wslg-dev-qualification-UampSS/`.
 
+#### Cold qualification after reserving worktree row space (#3)
+
+The original baseline above and clean `51f2a657` (Debian SHA-256
+`6b8088032d3dac3fc1af8895832312050f0e523696a0fabba05b726485ef196f`)
+ran with the same 71667af7 harness and protocol. Both packages were
+extracted, not installed. Candidate-first balanced blocks yielded 30
+cold restores per archive per size with 1,000 dirty files on WebKitGTK
+2.52.6, 1920 × 1187 at 1.3×, isolated WSLg 103:12 versus live 40:12.
+No diagnostic overrides or profiling. Independent replay confirmed
+the renderer callback gates (not compositor paint) and exit 3.
+
+| Commits | Graph p95 baseline → candidate | First file p95 baseline → candidate | First file limit / miss |
+|---|---:|---:|---:|
+| 20k | 1,289 → 1,212 ms (−6.0%, pass) | 1,605 → 1,395 ms (−13.1%, fail) | 1,203.9 / 191.2 ms |
+| 100k | 1,460 → 1,198 ms (−17.9%, pass) | 1,908 → 1,434 ms (−24.81%, fail) | 1,430.9 / 3.6 ms |
+
+Use unrounded values, not the displayed milliseconds. **Keep early
+status off.** In the 20k file p95 launch (56), the graph callback alone
+was later than the file limit. Status dispatched 11 ms before that
+callback. In the 100k file p95 launch (16), dispatch came 39 ms after
+the graph callback. Maximum native-ready to renderer waits were 52 and
+65 ms respectively. Neither the historical seconds-long wait nor a
+speedup attributable specifically to the row fix is established here.
+
+Separately, a WebKit regression test caught a transient 88 px shift
+with two worktrees when changing deferred views. The fixed package
+kept the first commit at y=163.98 and scroll height at 1,644 px through
+placeholder, empty transition and loaded row in 12 WSLg restores.
+These forced layout reads were **not** part of qualification.
+Evidence under `target/local-review/`: `wip-space-GYZ9YR/` for geometry
+and `wslg-stable-qual-SuRiDi/` for archives, receipts, comparison and replay.
+
 #### Same-package early status off/on on 71667af7 (#3)
 
 The follow-up used the same extracted Debian archive in both arms
