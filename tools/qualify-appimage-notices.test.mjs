@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { appImageInventory, checkInventory } from './appimage-file-inventory.mjs';
 import { checkAssetPayload, configuredNotices, planDigest, verifyAppImageNotices } from './qualify-appimage-notices.mjs';
 
 const linux = { skip: process.platform !== 'linux' };
@@ -78,17 +79,7 @@ test('requires a nonempty static notice mapping and compares original bytes unde
   assert.throws(() => checkAssetPayload(root, plan.assets, { [path]: sha('wrong') }), /changed configured/);
 });
 
-test('checks a real SquashFS at the validated offset and binds its receipt to the exact image', linux, async t => {
-  if (['mksquashfs', 'unsquashfs'].some(cmd => spawnSync(cmd, ['-version']).error?.code === 'ENOENT')) {
-    return t.skip('requires squashfs-tools');
-  }
-  const { root, bundle, plan, put } = fixture(t);
-  const license = 'usr/share/doc/git-khronos/LICENSE';
-  const files = { ['/' + license]: join(bundle, 'source-license') };
-  writeFileSync(files['/' + license], 'project');
-  const verify = () => verifyAppImageNotices(bundle, planDigest(plan), plan, files);
-  const image = join(bundle, 'owned fixture.AppImage');
-  const receipt = image + '.asset-notices.json';
+function imageBuilder(root, bundle, image) {
   // A non-runnable header exercises Type 2 offset validation without a runtime.
   const header = Buffer.alloc(144);
   header.set([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0, 0x41, 0x49, 2]);
@@ -104,6 +95,63 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
     execFileSync('mksquashfs', [root, fs, '-processors', '1', '-noappend', '-no-progress']);
     writeFileSync(image, Buffer.concat([header, readFileSync(fs)]), { mode: 0o755 });
   }
+  return { pack, header };
+}
+
+test('inventories the exact runtime, regular files and internal links without launching', linux, async t => {
+  if (['mksquashfs', 'unsquashfs'].some(cmd => spawnSync(cmd, ['-version']).error?.code === 'ENOENT')) {
+    return t.skip('requires squashfs-tools');
+  }
+  const { root, bundle, put } = fixture(t);
+  const image = join(bundle, 'owned fixture.AppImage');
+  const { pack, header } = imageBuilder(root, bundle, image);
+  put('usr/bin/program', 'binary');
+  put('extra file', 'also bundled');
+  symlinkSync('usr/bin/program', join(root, 'AppRun'));
+  symlinkSync('../AppRun', join(root, 'usr/alias'));
+  pack();
+  const digest = sha(readFileSync(image));
+  await assert.rejects(appImageInventory(image, '0'.repeat(64)), /SHA-256 mismatch/);
+  const result = await appImageInventory(image, digest);
+  assert.equal(result.metadata.component.hashes[0].content, digest);
+  assert.equal(result.compositions[0].aggregate, 'incomplete');
+  const hashes = new Map(result.components.map(c => [c.name, c.hashes[0].content]));
+  assert.equal(hashes.get('outer-runtime.elf'), sha(header));
+  assert.equal(hashes.get('extra file'), sha('also bundled'));
+  assert.equal(hashes.get('usr/bin/program'), sha('binary'));
+  assert.deepEqual(result.metadata.properties.filter(p => p.name === 'gk:symlink').map(p => JSON.parse(p.value)),
+    [['AppRun', 'usr/bin/program'], ['usr/alias', '../AppRun']]);
+  checkInventory(await appImageInventory(image, digest), result);
+  for (const change of [
+    bom => bom.components.pop(),
+    bom => bom.components.push(bom.components[0]),
+    bom => { bom.components[1].hashes[0].content = 'f'.repeat(64); },
+    bom => bom.metadata.properties.pop(),
+  ]) {
+    const edited = structuredClone(result);
+    change(edited);
+    assert.throws(() => checkInventory(result, edited), /inventory differs/);
+  }
+  for (const target of ['../outside', '/absolute', 'missing', 'loop']) {
+    symlinkSync(target, join(root, 'loop'));
+    pack();
+    await assert.rejects(appImageInventory(image, sha(readFileSync(image))), /AppImage link/);
+    rmSync(join(root, 'loop'));
+  }
+});
+
+test('checks a real SquashFS at the validated offset and binds its receipt to the exact image', linux, async t => {
+  if (['mksquashfs', 'unsquashfs'].some(cmd => spawnSync(cmd, ['-version']).error?.code === 'ENOENT')) {
+    return t.skip('requires squashfs-tools');
+  }
+  const { root, bundle, plan, put } = fixture(t);
+  const license = 'usr/share/doc/git-khronos/LICENSE';
+  const files = { ['/' + license]: join(bundle, 'source-license') };
+  writeFileSync(files['/' + license], 'project');
+  const verify = () => verifyAppImageNotices(bundle, planDigest(plan), plan, files);
+  const image = join(bundle, 'owned fixture.AppImage');
+  const receipt = image + '.asset-notices.json';
+  const { pack } = imageBuilder(root, bundle, image);
   pack();
   await assert.rejects(verifyAppImageNotices(bundle, 'f'.repeat(64), plan, files), /inputs changed/);
   await assert.rejects(verify(), /configured AppImage notice/);

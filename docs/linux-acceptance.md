@@ -1688,6 +1688,36 @@ desktop launches and repository/file workflows.
 Evidence: `target/local-review/appimage-review-94-Nw7tfU/` (inventory,
 checksums, versioned package/notice comparison, image IDs and loader logs).
 
+#### Reproduce the AppImage file inventory (#94)
+
+Use an owned Linux builder with `unsquashfs` and mounted `/proc`. Start
+with a trusted local build and its independently recorded SHA-256. Keep
+the original filename. To generate a CycloneDX 1.7 file inventory, then
+compare it with another read of the same archive:
+
+```sh
+node tools/appimage-file-inventory.mjs "$image" "$sha256" > "$image.files.cdx.json" &&
+node tools/appimage-file-inventory.mjs "$image" "$sha256" "$image.files.cdx.json"
+```
+
+The checker hashes the archive before extraction. It reads the outer
+runtime and SquashFS through the same open file, without launching either.
+It records a hash for every regular file and relative link pairs in
+`gk:symlink` properties. Links must resolve through known directories to
+inventoried files. Replay compares the entire generated document, including
+the incomplete composition. Retain the inventory with the notice receipt,
+archive and source identity. This is not a dependency SBOM, a signature
+check or evidence of license coverage.
+
+On the retained `77ece1e7…` archive the new inventory matched all 377
+previously recorded hashes and 33 links. A replay with a missing file
+entry failed. The same historical build also passed a repository restore,
+stage and unstage on Ubuntu 26.04.1 in separate offline KVM snapshots
+using FUSE 3 and `APPIMAGE_EXTRACT_AND_RUN=1`. The process executable
+and mount table distinguished the modes. Native Git confirmed the index
+blob after each click, the restored tree, unchanged HEAD and unchanged
+worktree bytes. These Xvfb checks do not qualify a new build.
+
 #### Replay the AppImage asset notice check
 
 On Linux with `/proc` mounted, use stable, private extraction directories.
