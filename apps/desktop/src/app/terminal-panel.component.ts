@@ -689,9 +689,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     this.height.set(this.clampHeight(saved.height));
   }
 
-  private persistPins(): boolean {
-    const active = this.activeId();
-    const tabs = this.tabs();
+  private persistPins(tabs = this.tabs(), active = this.activeId()): boolean {
     const pins = tabs.flatMap(tab => tab.pinId ? [{
       id: tab.pinId, profileId: tab.profileId, title: tab.fallbackTitle, cwd: tab.cwd, historyLimit: tab.historyLimit,
       ...(tab.liveId ? { background: true as const } : {}),
@@ -1270,9 +1268,6 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
         await ipc.end_live_terminal({ repoId: this.repositoryId(), pinId: requested.liveId });
       }
       if (!requested.dormant) await ipc.close_terminal({ sessionId: id });
-      if (requested.pinId && requested.historyLimit && !await this.clearHistory(requested.pinId)) {
-        throw new Error('Could not clear the saved output. Retry to remove this tab.');
-      }
     } catch (cause: unknown) {
       this.closingTabs.delete(id);
       if (!this.destroyed && this.tabs().some((tab) => tab.id === id)) {
@@ -1281,6 +1276,8 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
       }
       return;
     }
+    const cleared = !requested.pinId || !requested.historyLimit
+      || await this.clearHistory(requested.pinId);
     if (this.destroyed) { this.closingTabs.delete(id); return; }
     // Other tabs may have opened or closed while the native request was in flight.
     // Never restore a snapshot captured before that request.
@@ -1291,7 +1288,6 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     if (!tab.dormant) this.disposeResources([tab.input, tab.titleChange, tab.terminal]);
     const state = terminalTabStateAfterClose(tabs.map((candidate) => candidate.id), this.activeId(), id);
     const remaining = tabs.filter((candidate) => candidate.id !== id);
-    this.tabs.set(remaining);
     if (tab.liveId) {
       const states = new Map(this.backend());
       states.delete(tab.liveId);
@@ -1299,8 +1295,22 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     }
     this.closingTabs.delete(id);
     this.pendingOutput.delete(id);
+    if (tab.pinId && (!cleared || !this.persistPins(remaining, state.activeId))) {
+      // Native cleanup succeeded. Retain only the pin, not a disposed PTY or
+      // an ended background job. Retry must only finish storage cleanup.
+      const pending: SavedTab = {
+        id, dormant: true, ended: false, title: tab.fallbackTitle, fallbackTitle: tab.fallbackTitle,
+        profileId: tab.profileId, cwd: tab.cwd, pinId: tab.pinId, historyLimit: tab.historyLimit,
+      };
+      this.tabs.set(tabs.map(item => item.id === id ? pending : item));
+      this.failedCloseId.set(id);
+      this.error.set(cleared
+        ? 'Could not remove the saved pin. Retry before quitting or the tab may return.'
+        : 'Could not clear the saved output. Retry to remove this tab.');
+      return;
+    }
+    this.tabs.set(remaining);
     this.activeId.set(state.activeId);
-    if (tab.pinId) this.persistPins();
     const active = remaining.find((candidate) => candidate.id === state.activeId) ?? null;
     if (!remaining.length) this.closed.emit();
     else setTimeout(() => {

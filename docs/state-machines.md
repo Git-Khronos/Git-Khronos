@@ -3179,7 +3179,10 @@ or loading old output. If layout storage fails too, report the failure:
 the in-memory stop alone cannot guarantee persistence across restart.
 Clearing the checkout disables
 all its observers, not another checkout's. Explicit close of a live tab
-first requires successful PTY cleanup. See `terminal_history.rs`,
+first requires successful PTY cleanup. If output deletion or layout removal
+then fails, keep a dormant pin and offer retry, even for the last tab.
+Retry finishes storage cleanup without ending the job or closing the PTY
+again. Close-all stops on this retained tab. See `terminal_history.rs`,
 `terminal-history.spec.ts`, `terminal-history-journal.spec.ts` and the packaged terminal-profile restart suite.
 
 **Background pin (F37/N03).** Explicit new background tab → check

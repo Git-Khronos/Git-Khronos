@@ -308,8 +308,19 @@ for line in sys.stdin:
     verify_next_launch(repos[0], profile=0)
     report["scenarios"].append("saved-subdirectory-restore-and-explicit-root-recovery")
     assert driver.script(f"return document.querySelectorAll('{tabs}').length === 1")
-    driver.click_visible("gk-terminal-panel .terminal-tab-close")
+    driver.click_visible(history_button)
+    driver.activate_visible_by_key(".terminal-history .history-enable-100", "Keep 100 lines")
+    driver.wait("return !!document.querySelector('.terminal-history .history-saved')")
+    driver.activate_visible_by_key(".terminal-history .history-back", "Back to terminal")
+    with hold_history():
+        driver.click_visible("gk-terminal-panel .terminal-tab-close")
+        driver.wait("""return document.querySelector('.terminal-error')?.textContent.includes('saved output')
+            && !document.querySelector('gk-terminal-panel .xterm-screen')""")
+    assert saved_output() is not None
+    driver.activate_visible_by_key(".terminal-error button", "Retry closing terminal")
     driver.wait(f"return !document.querySelector('{tabs}')")
+    assert saved_output() is None and launches() == expected
+    report["scenarios"].append("retry-pin-cleanup-after-pty-close-without-another-launch")
     report["profileRestarts"].append(driver.restart_application())
     verify_workspace(repos[0])
     assert driver.script("""return !document.querySelector('gk-terminal-panel')

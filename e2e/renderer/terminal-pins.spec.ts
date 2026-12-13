@@ -501,6 +501,45 @@ test('reopening terminal history immediately includes newly parsed output', asyn
   await expect(panel.locator('.history-lines')).toContainText('just parsed');
 });
 
+for (const failure of ['layout', 'history'] as const) {
+  test('pin-cleanup retry after a refused ' + failure + ' deletion never closes the PTY twice', async ({ page }) => {
+    const { button, calls, panel, opener } = await savedCheckout(page);
+    await button('Pin bash 1').click();
+    if (failure === 'history') {
+      await button('Terminal history').click();
+      await button('Keep 100 lines').click();
+      await expect(panel.locator('.history-saved')).toBeVisible();
+      await button('Back to terminal').click();
+    }
+    await page.evaluate(failure => {
+      const scope = window as any;
+      scope.refuseHistoryClear = failure === 'history';
+      scope.refuseLayoutClear = failure === 'layout';
+      const remove = Storage.prototype.removeItem;
+      Storage.prototype.removeItem = function(key) {
+        if (scope.refuseLayoutClear && key.startsWith('git-khronos.terminal.pins.v1:')) {
+          throw new Error('Storage unavailable');
+        }
+        remove.call(this, key);
+      };
+    }, failure);
+    await button('Close bash 1').click();
+    await expect(button('Retry closing terminal')).toBeVisible();
+    await page.evaluate(() => {
+      (window as any).refuseHistoryClear = false;
+      (window as any).refuseLayoutClear = false;
+    });
+    await button('Retry closing terminal').click();
+    await expect(panel).toHaveCount(0);
+    expect((await calls()).filter(call => call.startsWith('close_terminal:'))).toHaveLength(1);
+    expect(await page.evaluate(() => localStorage.getItem('git-khronos.terminal.pins.v1:/owned/terminal-pins'))).toBeNull();
+    expect(await page.evaluate(() => Object.keys(sessionStorage).filter(k => k.startsWith('test-history:')))).toEqual([]);
+    await page.reload();
+    await expect(opener).toBeVisible();
+    await expect(panel).toHaveCount(0);
+  });
+}
+
 test('a failed history clear never resumes saving on restart and remains retryable', async ({ page }) => {
   const { button, panel } = await savedCheckout(page);
   await button('Pin bash 1').click();
@@ -566,6 +605,25 @@ async function backgroundTab(page: Page) {
   expect(await launches()).toEqual(['open_terminal:checkout-1', 'create:checkout-1:' + pinId]);
   return { ...checkout, sessions, pin, screen, launches, pinId, backend: 'backend:/owned/terminal-pins:' + pinId };
 }
+
+test('pin-cleanup after ending a background job does not repeat End or close a sibling', async ({ page }) => {
+  const { button, calls, panel, sessions, pinId } = await backgroundTab(page);
+  await button('Terminal history').click();
+  await button('Keep 100 lines').click();
+  await expect(panel.locator('.history-saved')).toBeVisible();
+  await button('Back to terminal').click();
+  await page.evaluate(() => { (window as any).refuseHistoryClear = true; });
+  await sessions.click();
+  await panel.locator('.terminal-end-live').click();
+  await panel.locator('.terminal-confirm-end').click();
+  await expect(button('Retry closing terminal')).toBeVisible();
+  await page.evaluate(() => { (window as any).refuseHistoryClear = false; });
+  await button('Retry closing terminal').click();
+  await expect(panel.getByRole('tab')).toHaveCount(1);
+  await expect(button('Pin bash 1')).toBeVisible();
+  expect((await calls()).filter(call => call.startsWith('end:'))).toEqual(['end:checkout-1:' + pinId]);
+  expect((await calls()).filter(call => call.startsWith('close_terminal:'))).toHaveLength(1);
+});
 
 test('a disconnect during history enable preserves the choice on the same live pin', async ({ page }) => {
   const { panel, button, screen, launches, pinId } = await backgroundTab(page);

@@ -7866,8 +7866,10 @@ and check absence in native storage again after the next restart.
 Verify an explicit new shell opens exactly one owned PTY in
 the recorder’s changed subdirectory with the original checkout argument.
 Restart, remove the folder and check that no process launches on failure.
-Choose the repository root explicitly. Close it and restart again to check
-that the pin is gone.
+Choose the repository root explicitly. Enable retention and hold the
+fixture history lock while closing the last pinned tab. The terminal screen
+must disappear but the failed cleanup must remain retryable. Release the
+lock, retry, verify native history removal and restart to check the pin is gone.
 The report retains the process
 transitions and recorder observations. No user's terminal profiles are used.
 
