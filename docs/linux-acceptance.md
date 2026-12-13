@@ -7846,7 +7846,9 @@ Run `tools/native_acceptance.py --suite hosted-reviewers --headless` against
 the reviewed archive and SHA-256. The packaged app uses an owned offline
 GitHub CLI fixture: reviewers must be eligible and belong to the selected
 repository, and the reviewed request must disclose its account, repository,
-PR and exact recipients. The fixture accepts one recipient but loses the
+PR and exact recipients. Moving the head between collaborator and team
+discovery must clear the inspection, eligibility and selection, disable
+preview and send no POST. After reload, the fixture accepts one recipient but loses the
 acknowledgment, then exposes the actual requested set. The test checks a
 single POST, the distinction between requested and unconfirmed recipients,
 and unchanged local repository state. A separate denial control using

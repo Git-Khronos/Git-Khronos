@@ -3590,10 +3590,12 @@ Review events retain their own commit IDs independently of the latest
 decision per reviewer. Both views distinguish the inspected head from
 another commit and from a missing or malformed ID. A comment on the
 new head does not move an earlier approval to that head.
-A native review or merge refusal can mean the head changed. At preview
-or submission, retire the matching PR and head inspection and its list,
-but preserve the draft bound to the original commit. A newer head or
-another PR stays visible. Refusal is not an uncertain write.
+A native refusal during reviewer discovery, preview or submission can
+mean the head changed. Retire the matching PR and head inspection and
+its list, but preserve draft text bound to the original commit. A newer
+head or another PR stays visible. For reviewer requests also clear the
+eligibility page and selection. A mismatched reviewer page has the same
+effect as a refusal. Refusal is not an uncertain write.
 
 Hosted checks are separate from local refresh. Opening the overview or
 selecting repositories starts no provider read. Account discovery is

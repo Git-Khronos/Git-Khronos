@@ -360,6 +360,20 @@ export class HostedWritePanelComponent implements OnDestroy {
     this.reviewerError.set('');
   }
 
+  private errorKind(error: unknown): string {
+    return error && typeof error === 'object' && 'kind' in error ? String(error.kind) : '';
+  }
+
+  private refuseInspection(): void {
+    const kind = this.intent().kind;
+    if (kind === 'createPull') return;
+    if (kind === 'requestReviewers') {
+      this.reviewerPage.set(null);
+      this.reviewerSelection.set([]);
+    }
+    this.inspectionRefused.emit();
+  }
+
   private retireReviewerRead(): void {
     const operation = this.reviewerRead();
     this.reviewerRead.set(null);
@@ -385,12 +399,16 @@ export class HostedWritePanelComponent implements OnDestroy {
         || result.candidates.some(person => person.kind !== kind || person.page !== page)
         || (previous && (previous.accountId !== result.accountId || previous.repositoryId !== result.repositoryId || previous.repository !== result.repository))) {
         this.reviewerError.set('The reviewer page does not match the selected account or pull request. Close and reload the submission.');
+        this.refuseInspection();
         return;
       }
       this.reviewerPage.set(result);
       this.reviewerKind.set(kind);
     } catch (error) {
-      if (owns()) this.reviewerError.set(this.git.formatError(error));
+      if (owns()) {
+        this.reviewerError.set(this.git.formatError(error));
+        if (this.errorKind(error) === 'hostingWriteRefused') this.refuseInspection();
+      }
     } finally {
       operation.finish();
       if (this.reviewerRead() === operation) this.reviewerRead.set(null);
@@ -475,14 +493,11 @@ export class HostedWritePanelComponent implements OnDestroy {
       const outcome = await this.git.run(submitting ? 'Submitting reviewed GitHub action…' : 'Preparing GitHub submission…', async report => {
         try { await action(repoId, operation.id, report); }
         catch (error) {
-          const kind = error && typeof error === 'object' && 'kind' in error ? String(error.kind) : '';
+          const kind = this.errorKind(error);
           const unknown = submitting && !['hostingWriteRefused', 'staleHostedWritePlan', 'hostingAuthentication', 'operationCancelled'].includes(kind);
           if (!this.destroyed && this.context() === key) {
-            const actionKind = this.intent().kind;
             if (unknown) { this.uncertain.set(true); this.unconfirmed.emit(); }
-            else if (kind === 'hostingWriteRefused' && (actionKind === 'review' || actionKind === 'merge')) {
-              this.inspectionRefused.emit();
-            }
+            else if (kind === 'hostingWriteRefused') this.refuseInspection();
           }
           throw error;
         }

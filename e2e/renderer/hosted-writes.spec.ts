@@ -382,6 +382,51 @@ test('fork draft creation previews the account and exact text before a single im
   expect(execution.token).toBe('owned-1');
 });
 
+test('target-refusal keeps the file comment draft but removes stale checks', async ({ page }) => {
+  const dialog = await inspect(page);
+  await dialog.locator('summary').filter({ hasText: 'src/owned.ts' }).click();
+  await dialog.getByRole('button', { name: 'Comment on file src/owned.ts', exact: true }).click();
+  const form = dialog.getByRole('region', { name: 'Hosted submission' });
+  const draft = form.getByLabel('File comment text', { exact: true });
+  await draft.fill('Comment intended for the previous commit');
+  await form.getByRole('button', { name: 'Prepare submission preview' }).click();
+  const publish = form.getByRole('button', { name: 'Publish file comment on #12' });
+  await expect(publish).toBeVisible();
+  await page.evaluate(() => { (window as any).__writes.head = 'b'.repeat(40); });
+  await publish.click();
+  await expect(form.getByRole('alert')).toContainText('changed');
+  await expect(draft).toHaveValue('Comment intended for the previous commit');
+  await expect(dialog.getByRole('region', { name: 'Pull request inspection' })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(0);
+});
+
+for (const stage of ['discover', 'prepare', 'submit']) {
+  test(`target-refusal at reviewer ${stage} retires stale eligibility and inspection`, async ({ page }) => {
+    const dialog = await inspect(page);
+    await dialog.getByRole('button', { name: 'Request reviewers', exact: true }).click();
+    const form = dialog.getByRole('region', { name: 'Hosted submission', exact: true });
+    await form.getByRole('button', { name: 'List eligible collaborators' }).click();
+    await form.getByRole('button', { name: '@alice', exact: true }).click();
+    const prepare = form.getByRole('button', { name: 'Prepare submission preview' });
+    await expect(prepare).toBeEnabled();
+    const submit = form.getByRole('button', { name: 'Request reviewed recipients on #12' });
+    if (stage === 'submit') {
+      await prepare.click();
+      await expect(submit).toBeVisible();
+    }
+    await page.evaluate(() => { (window as any).__writes.head = 'b'.repeat(40); });
+    if (stage === 'discover') await form.getByRole('button', { name: 'List eligible teams' }).click();
+    else if (stage === 'submit') await submit.click();
+    else await prepare.click();
+    await expect(form.getByRole('alert')).toContainText(/changed|does not match/);
+    await expect(dialog.getByRole('region', { name: 'Pull request inspection' })).toHaveCount(0);
+    await expect(form.getByRole('list', { name: 'Eligible reviewers' })).toHaveCount(0);
+    await expect(form.getByRole('list', { name: 'Selected reviewers' })).toHaveCount(0);
+    await expect(prepare).toBeDisabled();
+    expect(await page.evaluate(() => (window as any).__writes.applied)).toBe(0);
+  });
+}
+
 test('head-refusal on an older draft preserves a freshly inspected head', async ({ page }) => {
   const dialog = await inspect(page);
   await dialog.getByRole('button', { name: 'Review pull request', exact: true }).click();
