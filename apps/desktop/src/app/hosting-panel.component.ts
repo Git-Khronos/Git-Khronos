@@ -105,11 +105,17 @@ type PullPageScope = { scope: HostedPullFilterScope; account: string };
         @if (review.sections.reviews) {
           <h4>Latest submitted decisions</h4><p>Latest approval, change request or dismissal per reviewer, after reading every review page. Comment-only reviews do not replace decisions. Provider branch rules still determine merge eligibility.</p>
           <ul aria-label="Latest submitted review decisions">@for (item of review.currentReviews; track item.name) { <li>{{ item.name }} · {{ item.state }} · {{ item.submittedAt }}
-            @if (item.commitOid !== review.headOid) { · Review on another commit: {{ item.commitOid || 'commit not reported' }} }
+            <code class="review-commit">{{ reviewCommitLabel(item.commitOid, review.headOid) }}</code>
           </li> } @empty { <li>No submitted approval or change-request decisions.</li> }</ul>
           <h4>Review history</h4>
           <gk-hosted-pager label="review history" [page]="review.query.reviewsPage" [more]="review.reviewsMayHaveMore" [disabled]="busy() || git.busy()" (pageChange)="reviewPage('reviewsPage', $event)" />
-          @for (item of review.reviews; track $index) { <article><strong>{{ item.name }} · {{ item.state }}</strong><pre>{{ item.body }}</pre></article> } @empty { <p>No review events on this page.</p> }
+          @for (item of review.reviews; track $index) {
+            <article>
+              <strong>{{ item.name }} · {{ item.state }}</strong>
+              <code class="review-commit">{{ reviewCommitLabel(item.commitOid, review.headOid) }}</code>
+              <pre>{{ item.body }}</pre>
+            </article>
+          } @empty { <p>No review events on this page.</p> }
         }
         @if (review.commitRevision; as revision) {
           <gk-hosted-pull-commits [remote]="remote()" [revision]="revision" [disabled]="busy() || git.busy()" />
@@ -158,6 +164,7 @@ type PullPageScope = { scope: HostedPullFilterScope; account: string };
     }
   `,
   styles: [`
+    .review-commit { display: block; margin: 4px 0 8px; }
     h3 { font-size: 15px; } h4 { font-size: 14px; margin: 0 0 8px; } p, label, code, pre, summary { font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
     .tools { display: flex; align-items: end; gap: 10px; flex-wrap: wrap; margin: 12px 0; } .field { flex: 1 1 200px; min-width: 0; } label { display: block; }
     input, select { display: block; box-sizing: border-box; width: 100%; margin-top: 4px; } button, input, select { padding: 7px 10px; min-height: 32px; color: var(--text); background: var(--inspector-row); border: 1px solid var(--inspector-divider); }
@@ -169,6 +176,11 @@ type PullPageScope = { scope: HostedPullFilterScope; account: string };
   `],
 })
 export class HostingPanelComponent implements OnDestroy {
+  protected reviewCommitLabel(commit: string, head: string): string {
+    if (!commit) return 'Review commit unknown';
+    return commit === head.toLowerCase() ? 'Review on inspected head' : 'Review on another commit: ' + commit;
+  }
+
   readonly git = inject(GitKhronosService);
   readonly remote = signal('');
   readonly section = signal<HostingSection>('pullRequests');

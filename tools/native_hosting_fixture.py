@@ -150,6 +150,12 @@ def response(endpoint, config, state=None):
                  "status": "modified", "additions": 1 if page == 1 else 2, "deletions": 1,
                  "patch": "@@ -7 +7 @@\n-old\n+owned" if page == 1 else "@@ -7 +7,2 @@\n-old\n+owned\n+second"}]
     if route == "/pulls/1/reviews":
+        if config.get("priorReviewOid"):
+            return [
+                {"user": {"login": "owned-reviewer"}, "state": "APPROVED", "commit_id": config["priorReviewOid"]},
+                {"user": {"login": "owned-reviewer"}, "state": "COMMENTED", "commit_id": oid},
+                {"user": {"login": "other-reviewer"}, "state": "COMMENTED"},
+            ]
         return [{"user": {"login": "owned-reviewer"}, "state": "APPROVED", "commit_id": oid, "submitted_at": "2026-01-01T00:00:00Z"}]
     if route == "/pulls/comments/31" and config.get("allowInline") and config.get("allowWrites"):
         return {"id": 31, "path": "owned.txt", "body": config.get("parentBody", "<b>owned inline comment</b>"),

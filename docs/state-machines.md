@@ -3565,6 +3565,10 @@ and their responses. Each check run must name that head and the combined
 status must identify it even on an empty page. Missing or different IDs
 withhold the affected section with a warning, not just individual rows.
 The final pull head read still invalidates the entire inspection on drift.
+Review events retain their own commit IDs independently of the latest
+decision per reviewer. Both views distinguish the inspected head from
+another commit and from a missing or malformed ID. A comment on the
+new head does not move an earlier approval to that head.
 
 Hosted checks are separate from local refresh. Opening the overview or
 selecting repositories starts no provider read. Account discovery is

@@ -386,10 +386,11 @@ export type HostedReview = {
 /**
  * Only stable, explicitly unmerged reviews offer a state transition.
  */
-stateAction?: HostedPullStateAction | null; cleanupBranch?: string | null; headOid: string; commitRevision?: HostedCommitRevision | null; baseBranch: string; headBranch: string; files: HostedReviewFile[]; reviews: HostedReviewStatus[]; checks: HostedReviewStatus[]; filesMayHaveMore: boolean; reviewsMayHaveMore: boolean; checksMayHaveMore: boolean; statusesMayHaveMore: boolean; legacyState: string | null; legacyStatuses: HostedReviewStatus[]; currentReviews: HostedReviewDecision[]; query: HostedReviewQuery; sections: HostedReviewSections; warnings: string[] }
+stateAction?: HostedPullStateAction | null; cleanupBranch?: string | null; headOid: string; commitRevision?: HostedCommitRevision | null; baseBranch: string; headBranch: string; files: HostedReviewFile[]; reviews: HostedReviewHistoryEntry[]; checks: HostedReviewStatus[]; filesMayHaveMore: boolean; reviewsMayHaveMore: boolean; checksMayHaveMore: boolean; statusesMayHaveMore: boolean; legacyState: string | null; legacyStatuses: HostedReviewStatus[]; currentReviews: HostedReviewDecision[]; query: HostedReviewQuery; sections: HostedReviewSections; warnings: string[] }
 export type HostedReviewDecision = { name: string; state: string; commitOid: string; submittedAt: string }
 export type HostedReviewEvent = "approve" | "requestChanges" | "comment"
 export type HostedReviewFile = { path: string; state: string; additions: number; deletions: number; patch: string | null; commentBlobOid: string | null; commentLines: HostedCommentLine[] }
+export type HostedReviewHistoryEntry = { name: string; state: string; body: string; commitOid: string }
 export type HostedReviewQuery = { filesPage: number; reviewsPage: number; checksPage: number; statusesPage: number }
 export type HostedReviewSections = { files: boolean; reviews: boolean; checks: boolean; statuses: boolean }
 export type HostedReviewStatus = { name: string; state: string; body: string }

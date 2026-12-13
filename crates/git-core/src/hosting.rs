@@ -78,6 +78,14 @@ pub struct HostedReviewDecision {
 }
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+pub struct HostedReviewHistoryEntry {
+    pub name: String,
+    pub state: String,
+    pub body: String,
+    pub commit_oid: String,
+}
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct HostedReviewSections {
     pub files: bool,
     pub reviews: bool,
@@ -193,7 +201,7 @@ pub struct HostedReview {
     pub base_branch: String,
     pub head_branch: String,
     pub files: Vec<HostedReviewFile>,
-    pub reviews: Vec<HostedReviewStatus>,
+    pub reviews: Vec<HostedReviewHistoryEntry>,
     pub checks: Vec<HostedReviewStatus>,
     pub files_may_have_more: bool,
     pub reviews_may_have_more: bool,
@@ -651,6 +659,14 @@ fn paged_records(value: Value, key: Option<&str>) -> Result<Vec<Value>, AppError
     Ok(records(value)?.clone())
 }
 
+fn review_commit_oid(review: &Value) -> String {
+    review["commit_id"]
+        .as_str()
+        .filter(|oid| valid_oid(oid))
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
 fn review_history(
     repository: &str,
     pull_number: u32,
@@ -683,7 +699,7 @@ fn review_history(
                     HostedReviewDecision {
                         name,
                         state,
-                        commit_oid: text(review, "commit_id"),
+                        commit_oid: review_commit_oid(review),
                         submitted_at: text(review, "submitted_at"),
                     },
                 );
@@ -866,7 +882,8 @@ fn load_review_from(
         reviews: reviews
             .iter()
             .take(LIMIT)
-            .map(|review| HostedReviewStatus {
+            .map(|review| HostedReviewHistoryEntry {
+                commit_oid: review_commit_oid(review),
                 name: review
                     .get("user")
                     .map(|user| text(user, "login"))
@@ -2079,7 +2096,11 @@ mod tests {
         let review = load_review_from("team/repo", 12, &oid, &HostedReviewQuery::default(), |endpoint| {
             endpoints.push(endpoint.to_owned());
             Ok(if endpoint.contains("/files?") { json!([{"filename":"unsafe/../name","status":"modified","additions":1,"deletions":2}]) }
-            else if endpoint.contains("/reviews?") { json!([{"user":{"login":"reviewer"},"state":"CHANGES_REQUESTED","body":"Please test this"}]) }
+            else if endpoint.contains("/reviews?") { json!([
+                {"user":{"login":"reviewer"},"state":"CHANGES_REQUESTED","body":"Please test this","commit_id":"B".repeat(40)},
+                {"user":{"login":"other"},"state":"APPROVED","commit_id":"not a commit"},
+                {"user":{"login":"reviewer"},"state":"COMMENTED"}
+            ]) }
             else if endpoint.contains("/check-runs?") { json!({"check_runs":[{"name":"test","head_sha":oid,"status":"completed","conclusion":"failure"}]}) }
             else { json!({"head":{"sha":oid,"ref":"feature"},"base":{"ref":"main"},"changed_files":60}) })
         }).unwrap();
@@ -2089,6 +2110,11 @@ mod tests {
         assert!(review.files_may_have_more);
         assert!(review.files[0].patch.is_none());
         assert_eq!(review.reviews[0].state, "CHANGES_REQUESTED");
+        assert_eq!(review.reviews[0].commit_oid, "b".repeat(40));
+        assert!(review.reviews[1].commit_oid.is_empty());
+        assert!(review.reviews[2].commit_oid.is_empty());
+        assert!(review.current_reviews[0].commit_oid.is_empty());
+        assert_eq!(review.current_reviews[1].commit_oid, "b".repeat(40));
         assert_eq!(review.checks[0].state, "completed · failure");
         assert_eq!(endpoints.len(), 6);
         assert!(endpoints[3].contains(&format!("commits/{oid}/check-runs")));
@@ -2257,6 +2283,7 @@ mod tests {
             ]
         );
         assert_eq!(result.current_reviews[0].commit_oid, oid);
+        assert_eq!(result.reviews[0].commit_oid, oid);
         assert_eq!(result.legacy_state.as_deref(), Some("failure"));
         assert_eq!(result.legacy_statuses[0].name, "external-ci");
         assert_eq!(result.files[0].path, "second-page.txt");

@@ -63,7 +63,10 @@ test.beforeEach(async ({ page }) => {
           sections: { files: true, reviews: true, checks: !fixture.partial, statuses: !fixture.partial },
           warnings: fixture.partial ? ['Check runs could not be loaded.', 'Commit status contexts could not be loaded.'] : [],
           files: [{ path: query.filesPage === 1 ? 'file.ts' : 'file-page-2.ts', state: 'modified', additions: 1, deletions: 2, patch: null, commentBlobOid: null, commentLines: [] }],
-          reviews: [{ name: 'reviewer', state: 'CHANGES_REQUESTED', body: 'Test the edge case' }],
+          reviews: query.reviewsPage === 1 ? [
+            { name: 'reviewer', state: 'CHANGES_REQUESTED', body: 'Test the edge case', commitOid: args.expectedHeadOid },
+            { name: 'former', state: 'APPROVED', body: 'Old approval', commitOid: 'b'.repeat(40) },
+          ] : [{ name: 'unknown', state: 'APPROVED', body: 'No revision', commitOid: '' }],
           currentReviews: [{ name: 'reviewer', state: 'APPROVED', commitOid: 'b'.repeat(40), submittedAt: '2026-10-31T00:00:00Z' }],
           checks: fixture.partial ? [] : [{ name: 'unit', state: 'completed · failure', body: '' }],
           legacyStatuses: fixture.partial ? [] : [{ name: 'external-ci', state: 'failure', body: 'Owned failed status' }], legacyState: fixture.partial ? null : 'failure',
@@ -391,7 +394,10 @@ test('binds detail pages to the captured head and distinguishes historical decis
   await dialog.getByRole('button', { name: 'Inspect #12', exact: true }).click();
   const inspection = dialog.getByRole('region', { name: 'Pull request inspection', exact: true });
   await expect(inspection.getByRole('list', { name: 'Latest submitted review decisions', exact: true })).toContainText('APPROVED');
-  await expect(inspection).toContainText('Review on another commit');
+  await expect(inspection.getByRole('listitem').filter({ hasText: 'APPROVED' })).toContainText('Review on another commit: ' + 'b'.repeat(40));
+  const history = inspection.getByRole('article');
+  await expect(history.filter({ hasText: 'Old approval' })).toContainText('Review on another commit: ' + 'b'.repeat(40));
+  await expect(history.filter({ hasText: 'Test the edge case' })).toContainText('Review on inspected head');
   await expect(inspection).toContainText('Provider combined commit-status state: failure');
   await expect(inspection).toContainText('external-ci · failure');
   for (const [name, field] of [['changed files', 'filesPage'], ['review history', 'reviewsPage'], ['check runs', 'checksPage'], ['status contexts', 'statusesPage']] as const) {
@@ -403,6 +409,8 @@ test('binds detail pages to the captured head and distinguishes historical decis
     expect(call.args.expectedHeadOid).toBe('a'.repeat(40));
   }
   await expect(inspection).toContainText('file-page-2.ts');
+  await expect(history.filter({ hasText: 'No revision' })).toContainText('Review commit unknown');
+  await expect(history.filter({ hasText: 'Old approval' })).toHaveCount(0);
 });
 
 test('unavailable checks remain explicit while accessible files and review history stay usable', async ({ page }) => {

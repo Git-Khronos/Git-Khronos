@@ -2475,7 +2475,8 @@ def hosted_paging_and_decisions(driver, fixtures, original_repository, report):
             report["scenarios"].append("native-hosted-page-cancellation-reaps-owned-cli")
         finally:
             hold.unlink(missing_ok=True)
-        config.write_text(json.dumps({"repository": "owned-fixture/native-repo", "oid": oid, "partial": True, "allowInline": True}))
+        config.write_text(json.dumps({"repository": "owned-fixture/native-repo", "oid": oid, "partial": True,
+                                      "allowInline": True, "priorReviewOid": previous}))
         partial = driver.invoke("load_hosted_review", repoId=repo_id, remote="origin", pullNumber=1,
                                 expectedHeadOid=oid, operationId=str(uuid.uuid4()))
         assert not partial["sections"]["checks"] and partial["sections"]["statuses"]
@@ -2491,6 +2492,13 @@ def hosted_paging_and_decisions(driver, fixtures, original_repository, report):
         driver.wait("return document.querySelector('gk-hosting-panel')?.textContent.includes('owned-legacy-ci')")
         assert driver.script("return document.querySelector('gk-hosting-panel').textContent.includes('Check runs could not be loaded')")
         assert driver.script("return document.querySelector('gk-hosting-panel').textContent.includes('APPROVED')")
+        assert driver.script("""const inspection = document.querySelector('[data-hosted-review-status]');
+            const labels = [...inspection.querySelectorAll('article .review-commit')].map(node => node.textContent);
+            const historical = 'Review on another commit: ' + arguments[0];
+            return inspection.querySelector('li .review-commit')?.textContent === historical
+                && labels.length === 3 && labels[0] === historical && labels[1] === 'Review on inspected head'
+                && labels[2] === 'Review commit unknown';""", previous)
+        report["scenarios"].append("native-hosted-review-identifies-historical-current-and-unknown-commits")
         driver.click_text('gk-hosting-panel button', 'Next changed files page')
         driver.wait("return document.querySelector('gk-hosting-panel')?.textContent.includes('second.txt')")
         assert not any('/comments?' in line for line in request_log.read_text().splitlines()[request_start:])
