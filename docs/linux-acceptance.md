@@ -650,6 +650,38 @@ No public release or production-key qualification was performed.
 
 ## Manual Windows taskbar pin check
 
+### Installed 0.2.0 launch from the Windows pin (#51)
+
+On 2026-12-13 the user launched Git Khronos from the existing Windows
+taskbar pin with no Git Khronos process running in the DEV WSL distro.
+The user confirmed that a menu opened with a click, Esc dismissed it,
+and resizing, minimizing and restoring the window worked. These are
+manual observations, not synthetic input or a Start menu launch.
+
+The retained local Debian build came from clean commit
+`71667af783ebbd6ddad881b06a28f84d0ab877d2`. Windows `Get-FileHash` and
+Linux SHA-256 agreed on all three files:
+
+| File | SHA-256 |
+|---|---|
+| Installed build's retained Debian archive | `b9ba8e8444ca8899f9b79b339943825589e9003fcc8201e658bd230a8fcefbce` |
+| `/usr/bin/git-khronos` | `62a337b6838b0fd17eade385d13e578fc1cdd63531884b8b0f4b89f21313c438` |
+| `/usr/share/applications/git-khronos.desktop` | `9139aac29a7a8e4013f94938382cdf64a7920447ea1a3f9cd2264e5e637ed6b3` |
+
+The archive matched the retained package receipt and checksum from
+the installation run. Both installed files matched their archive members;
+`task install:linux:status` and `dpkg -V git-khronos` passed. The new
+process in DEV started under a WSL relay and its executable matched
+the installed file by device, inode and digest. Windows shortcut metadata
+included an implicit WSLg link targeting DEV and `git-khronos`. The user
+identified the launch path; shortcut discovery alone cannot prove a click.
+This result applies to this local archive, not the publisher build, a
+native Windows installer or every WSLg pin. Local receipts:
+`target/local-review/windows-pin-live-yieBVo/` and
+`target/local-review/windows-terminal-QlspgD/`.
+
+### Earlier diagnostics and repeat procedure
+
 The qualified `v0.1.6` Debian candidate from GitHub run `46037054803`
 (SHA-256 `b5a0ca5aea4d6cebc04ae6c530a02aa5c093776828ad715620024a97856e6590`)
 was also extracted and launched on WSLg with a disposable profile and

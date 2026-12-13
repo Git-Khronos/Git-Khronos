@@ -89,7 +89,7 @@ qualified.
 | --- | --- |
 | Public signed upgrade | Manual and opt-in automatic installation passed for public 0.1.10 → 0.1.11. Separate [power-cut qualification](specifications/application-updates.md#installed-upgrade-and-interruption-after-dpkg-starts) passed for the signed 0.1.11 → 0.2.0 pair at verified unpack and configuration boundaries on Ubuntu 26.04. Do not extend that result to another archive or platform. |
 | Hosted Git authentication | Verify private HTTPS fetch and SSH fetch/push with an account key or an SSH-enabled test repository. Public hosted HTTPS fetch and authenticated push passed across fresh app sessions. |
-| Real desktop launch | Repeat the user-confirmed Windows-pinned WSLg launch with the exact archive digest recorded, including focus and reopen behavior. The Ubuntu 26.04 desktop-launch journey passed. |
+| Real desktop launch | The [Windows-pinned WSLg launch](linux-acceptance.md#manual-windows-taskbar-pin-check) passed with exact archive identity and manual input on local 0.2.0 build `71667af7`. The Ubuntu 26.04 desktop-launch journey passed separately. Repeat on new release artifacts. |
 | Risky Git actions | Re-run stale-review suites and verify recovery after a full app restart on each supported platform. Prioritize discard, commit rewrite and worktree removal; compare refs, index, working bytes and recovery records, not only dialog text. |
 | Accessibility and runner sunset | The [Linux Orca delete-and-recover journey](feature-reference.md) passed on the rebuilt package. Other screen-reader journeys and Windows/WSLg still need review. The Jammy runtime and publisher lanes already run in pinned containers on Ubuntu 24.04 hosts; keep verifying the installer ABI floor. |
 
@@ -224,7 +224,7 @@ baseline. Both X11 launch paths and renderer recovery passed after the
 upgrade; each dirty fixture's branch, index, staged and unstaged changes,
 and untracked file remained unchanged. See the exact-artifact reports in
 [the package evidence](linux-acceptance.md#latest-016-local-qualification).
-The actual Windows taskbar pin has not been exercised. A prior archive
+The actual Windows taskbar pin was not exercised on this candidate. A prior archive
 passed three WSLg XWayland launches; those results do not qualify the newer
 archive.
 See [the package evidence](linux-acceptance.md#latest-016-local-qualification).

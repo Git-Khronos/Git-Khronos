@@ -653,7 +653,7 @@ Signing success and unavailable SSH key already have evidence; equivalent non-SS
 
 **Record exact archive identity for the Windows-pinned WSLg launcher** · Qualification · P2 · score 21 (impact 3, frequency 4, evidence 3, unblock 1; effort 2/3)
 
-An actual pinned shortcut was observed working, but its Windows-side package digest was not recorded.
+**Verified:** The user launched from the existing pin into DEV and confirmed keyboard, pointer and window behavior. Windows and Linux hashes matched the retained local build and its installed payload. See [the exact archive record](linux-acceptance.md#manual-windows-taskbar-pin-check).
 
 **Acceptance:** Using a noninterrupting approved setup, verify the pinned launch path, distro and installed executable/package identity, and receive trusted keyboard and pointer input.
 

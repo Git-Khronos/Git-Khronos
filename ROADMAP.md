@@ -19,9 +19,9 @@ workflows run in the packaged desktop application—not merely in a browser mock
    preserved the saved checkout. Repeat on future publisher archives;
    this is not qualification of every crash boundary or desktop.
 3. **Finish desktop and hosted authentication qualification.** The installed
-   Ubuntu 26.04 desktop launcher passed, and the user confirmed that the
-   actual Windows-pinned WSLg shortcut drew the app and accepted keyboard and
-   pointer input; the Windows-side archive digest was not recorded. Hosted
+   Ubuntu 26.04 desktop launcher passed. The [Windows-pinned WSLg launch](docs/linux-acceptance.md#manual-windows-taskbar-pin-check)
+   passed with verified archive identity and user keyboard and pointer
+   input on the local `71667af7` build. Hosted
    HTTPS fetch and authenticated push passed in the installed app against a
    dedicated public test repository. SSH and private-remote authentication
    remain open.
@@ -90,7 +90,7 @@ workflows run in the packaged desktop application—not merely in a browser mock
   Ubuntu 22.04, 24.04, 26.04 and Debian 12, 13 containers, including both X11 launch paths and APT removal. Upgrade from public 0.1.5 and renderer
   recovery passed on all five baselines with the final local archive. The next
   publisher build still needs its own exact-archive checks. The Windows-pinned
-  WSLg launch was observed without a Windows-side digest; hardware keys,
+  WSLg launch passed with a Windows-side digest on local build `71667af7`; hardware keys,
   private HTTPS and hosted SSH remain separate gates)
 
 - [x] File, hunk, and line staging with safe discard recovery
