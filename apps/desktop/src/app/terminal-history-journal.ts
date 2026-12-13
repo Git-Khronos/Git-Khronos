@@ -6,6 +6,7 @@ import { captureTerminalHistory, mergeLiveDisplay, mergeTerminalHistory } from '
 interface Watch {
   cancel: () => void;
   flush: () => void;
+  savePending: () => Promise<void>;
   detach: () => void;
 }
 
@@ -27,6 +28,14 @@ export class TerminalHistoryJournal {
 
   read(pinId: string): Promise<TerminalHistory | null> {
     return this.run(() => ipc.read_terminal_history({ repoId: this.repoId(), pinId }));
+  }
+
+  readForDisplay(pinId: string): Promise<TerminalHistory | null> {
+    // Queue behind both the initial read and any in-flight save. Recheck
+    // dirty state there: output can arrive while a prior write is pending.
+    const watch = this.watches.get(pinId);
+    if (watch) void this.run(watch.savePending);
+    return this.read(pinId);
   }
 
   enable(pinId: string): Promise<null> {
@@ -68,14 +77,20 @@ export class TerminalHistoryJournal {
       if (live) previous = history;
       if (!this.saved().has(pinId)) this.saved.update(ids => new Set(ids).add(pinId));
     };
+    const savePending = async () => {
+      if (!dirty || stopped || !previous) return;
+      dirty = false;
+      try {
+        await save(captureTerminalHistory(terminal, limit, live));
+      } catch {
+        // The last successful snapshot is still readable.
+        if (!stopped) fail();
+      }
+    };
     const flush = () => {
       if (!dirty || stopped || writing || !previous) return;
-      dirty = false;
       writing = true;
-      void this.run(async () => {
-        if (stopped) return;
-        await save(captureTerminalHistory(terminal, limit, live));
-      }).catch(() => { if (!stopped) fail(); }).finally(() => {
+      void this.run(savePending).finally(() => {
         writing = false;
         if (dirty) schedule();
       });
@@ -88,6 +103,7 @@ export class TerminalHistoryJournal {
     const parsed = terminal.onWriteParsed(schedule);
     this.watches.set(pinId, {
       flush,
+      savePending,
       detach: () => {
         if (!live || (!dirty && !writing)) return;
         // The panel disposes xterm synchronously. Freeze the parsed display

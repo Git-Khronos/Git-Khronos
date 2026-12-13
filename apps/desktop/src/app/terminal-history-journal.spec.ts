@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { ipc } from '@git-khronos/contracts';
+import { ipc, type TerminalHistory } from '@git-khronos/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TerminalHistoryJournal } from './terminal-history-journal';
 
@@ -19,6 +19,45 @@ const prior = { truncated: false, lines: [[{
 afterEach(() => vi.resetAllMocks());
 
 describe('terminal history lifecycle', () => {
+  it('refreshes only the requested pin after an outstanding live save', async () => {
+    const journal = new TerminalHistoryJournal(() => 'repo-A');
+    const terminal = new Terminal();
+    const other = new Terminal();
+    let stored: TerminalHistory = prior;
+    let release!: () => void;
+    vi.mocked(ipc.read_terminal_history).mockImplementation(async () => stored);
+    vi.mocked(ipc.write_terminal_history).mockImplementationOnce(({ history }) => new Promise(resolve => {
+      release = () => { stored = history; resolve(null); };
+    })).mockImplementation(async ({ history }) => { stored = history; return null; });
+    try {
+      journal.observe('one', terminal, 100, true);
+      await new Promise<void>(resolve => terminal.write('first', resolve));
+      journal.flush();
+      await vi.waitFor(() => expect(ipc.write_terminal_history).toHaveBeenCalledOnce());
+      journal.observe('other', other, 100);
+      await new Promise<void>(resolve => terminal.write('\r\x1b[2Klast', resolve));
+      const refresh = journal.readForDisplay('one');
+      release();
+      const history = await refresh;
+      expect(history?.lines.map(line => line[0].text)).toEqual(['past', 'first', 'last']);
+      await journal.readForDisplay('one');
+      expect(vi.mocked(ipc.write_terminal_history).mock.calls.map(([args]) => args.pinId)).toEqual(['one', 'one']);
+    } finally { journal.destroy(); terminal.dispose(); other.dispose(); }
+  });
+
+  it('shows the prior snapshot and reports failure when the requested save fails', async () => {
+    const journal = new TerminalHistoryJournal(() => 'repo-A');
+    const terminal = new Terminal();
+    vi.mocked(ipc.read_terminal_history).mockResolvedValue(prior);
+    vi.mocked(ipc.write_terminal_history).mockRejectedValueOnce(new Error('Unavailable'));
+    try {
+      journal.observe('one', terminal, 100);
+      expect(await journal.readForDisplay('one')).toEqual(prior);
+      expect(journal.failed().has('one')).toBe(true);
+      expect(ipc.enable_terminal_history).not.toHaveBeenCalled();
+    } finally { journal.destroy(); terminal.dispose(); }
+  });
+
   it('freezes a detached display before disposal even while the initial read is pending', async () => {
     const journal = new TerminalHistoryJournal(() => 'repo-A');
     const terminal = new Terminal();

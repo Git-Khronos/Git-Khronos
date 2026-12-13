@@ -7745,8 +7745,9 @@ ENOENT, without a fallback tab. Restoring only the executable and choosing
 Try again must launch in the same checkout. Pin this tab, add an unpinned
 tab and restart. Only the pinned tab may return, without launching or
 taking focus. Check that the native history store is initially empty, opt
-into 100 lines on the pinned tab before restart, then inspect the read-only
-restored output. Check truncation, bold truecolor text and inert markup.
+into 100 lines on the pinned tab before restart. Reopen history as soon
+as a new recorder response renders and verify it appears in the read-only
+view. After restart check truncation, bold truecolor text and inert markup.
 Clear and disable saving; check absence in native storage again after the
 next restart. Verify an explicit new shell opens exactly one owned PTY in
 the recorder’s changed subdirectory with the original checkout argument.

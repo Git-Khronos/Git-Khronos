@@ -322,6 +322,21 @@ test('saving output requires an explicit choice per pin, and checkout clear stop
   expect(await calls()).toEqual([]);
 });
 
+test('reopening terminal history immediately includes newly parsed output', async ({ page }) => {
+  const { button, panel } = await savedCheckout(page);
+  await button('Pin bash 1').click();
+  await button('Terminal history').click();
+  await button('Keep 100 lines').click();
+  await expect(panel.locator('.history-saved')).toBeVisible();
+  await button('Back to terminal').click();
+  await panel.evaluate(async element => {
+    const terminal = (window as any).ng.getComponent(element).activeTab().terminal;
+    await new Promise<void>(resolve => terminal.write('just parsed', resolve));
+    element.querySelector<HTMLButtonElement>('.terminal-history-button')!.click();
+  });
+  await expect(panel.locator('.history-lines')).toContainText('just parsed');
+});
+
 test('unpin waits for saved output removal and never closes the running tab', async ({ page }) => {
   const { button, panel, calls } = await savedCheckout(page);
   await button('Pin bash 1').click();

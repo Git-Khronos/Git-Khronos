@@ -524,7 +524,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     if (!tab.historyLimit || !tab.pinId) return;
     this.historyBusy.set(true);
     try {
-      const data = await this.journal.read(tab.pinId);
+      const data = await this.journal.readForDisplay(tab.pinId);
       if (this.historyTab()?.pinId === tab.pinId) {
         this.historyData.set(data);
         if (!data) this.historyError.set(true);

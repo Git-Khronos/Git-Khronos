@@ -3134,7 +3134,11 @@ with the current screen and scrollback, not with the last save. Keep a
 contiguous suffix of whole rows (at most 4,000 styled runs and 64,000
 UTF-8 text bytes). Show truncation even if no complete row fits. The
 read-only view uses text bindings, never xterm input, markup or link
-targets. Writes are periodic, not a shutdown durability guarantee.
+targets. Reopening the history view queues a save of that pin's pending
+parsed output after any in-flight write, then reads native storage. A failed
+save leaves the previous snapshot readable with a warning. Dormant pins
+only read; opening history never enables retention. Periodic writes are
+not a shutdown durability guarantee.
 
 The main window uses a registered checkout and pin ID. Unix stores
 bounded records in private application data outside the checkout. Native

@@ -29,6 +29,9 @@ signal.alarm(300)
 count = 0
 for line in sys.stdin:
     if line.strip() == 'exit': break
+    if line.strip() == 'recent':
+        print('GK-REFRESH-READY', flush=True)
+        continue
     if line.strip() == 'enter':
         os.chdir('owned repin')
         print('entered folder', flush=True)
@@ -155,6 +158,17 @@ for line in sys.stdin:
     driver.activate_visible_by_key(".terminal-history .history-enable-100", "Keep 100 lines")
     driver.wait("return !!document.querySelector('.terminal-history .history-saved')")
     driver.activate_visible_by_key(".terminal-history .history-back", "Back to terminal")
+    # Open on the recorder's rendered response, not the echoed input. Do
+    # not wait for a periodic save or include any terminal text in reports.
+    session = driver.script("return document.querySelector('.terminal-host.active').dataset.terminalId")
+    driver.invoke("write_terminal", sessionId=session, data=list(b"recent\r"))
+    driver.wait("""return document.querySelector('.terminal-host.active .xterm-rows')
+        ?.textContent.includes('GK-REFRESH-READY')""")
+    driver.click_visible(history_button)
+    driver.wait("""return document.querySelector('.terminal-history .history-lines')
+        ?.textContent.includes('GK-REFRESH-READY')""")
+    driver.activate_visible_by_key(".terminal-history .history-back", "Back to terminal")
+    report["scenarios"].append("reopened-history-includes-newly-parsed-output")
     driver.click_visible("gk-terminal-panel .new-terminal")
     driver.wait(f"return document.querySelectorAll('{tabs}').length === 2")
     verify_next_launch(repos[0])
