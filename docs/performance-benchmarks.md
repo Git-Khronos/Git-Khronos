@@ -1631,6 +1631,29 @@ to 141.5 ms. Skipping those entries did not consistently improve the
 early status off. Raw archives, computed styles, initial check and replay:
 `target/local-review/wslg-worktree-auto-Cdt4yp/`.
 
+#### References sidebar rendering (#3)
+
+On isolated WSLg, three visible/hidden/hidden/visible blocks varied only
+`content-visibility` on `#repository-reference-panel` in the extracted
+71667af7 package. Both arms used the guarded second-microtask status
+probe. All 24 cold restores passed replay. After the first file callback,
+computed style and branch filter visibility confirmed the intervention.
+
+| Commits | Median graph callback, visible → hidden (ms) | Median first file callback (ms) | First file block changes (ms) |
+|---|---:|---:|---:|
+| 20k | 916.9 → 889.6 | 1,014.4 → 1,014.1 | +13.8, −14.9, +16.2 |
+| 100k | 976.4 → 871.0 | 1,086.4 → 985.0 | +138.3, −60.0, −88.1 |
+
+At 100k, median time to repository activation alone differed by 73 ms.
+From activation to the file callback the medians were 395.5 → 381 ms.
+The sidebar retained 37 worktree entries but its node count changed
+from 1,155 to 1,316. All runs had 40 commit rows and matching viewport
+bounds, but hidden run 3 at 100k placed the first commit 44 px higher
+and reduced scroll height from 1,644 to 1,600 px. This did not isolate
+paint cost or establish a repeatable first-file improvement. Reject the
+override; no production change. Evidence and replay:
+`target/local-review/wslg-reference-panel-K2o2M0/`.
+
 #### File row creation versus observer delivery (#3)
 
 The previous diagnostic's first-file DOM timestamp belongs to the
