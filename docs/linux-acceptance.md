@@ -7882,6 +7882,13 @@ job may stop and withhold Detach. Restore the name in cleanup and verify
 `destroy-unattached` is still on. Retry background mode using the keyboard:
 the option must switch off without changing the recorder or PTY client.
 The subsequent detach and reconnect must keep the original job alive.
+In each checkout leave an unpinned tab open and pin an additional ordinary
+tab using the alternative profile. Enable output retention on that pin,
+enter a nested folder and switch back to the background job. After restart,
+check both layouts, including pin order, selected job, panel height and the
+ordinary tab’s saved folder and output. Opening its history must not start
+a shell. Close it and check that the original live job remains attached.
+
 In the other checkout, start an interactive
 Bash without startup files or persistent history and enter a harmless
 no-op. After restart, check that the terminal did not take focus. Focus

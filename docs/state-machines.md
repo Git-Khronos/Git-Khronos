@@ -3141,7 +3141,12 @@ with the current screen and scrollback, not with the last save. Keep a
 contiguous suffix of whole rows (at most 4,000 styled runs and 64,000
 UTF-8 text bytes). Show truncation even if no complete row fits. The
 read-only view uses text bindings, never xterm input, markup or link
-targets. On window blur, pending parsed output queues a checkpoint even
+targets. Selecting a different terminal queues a checkpoint for the outgoing
+pin without waiting for the periodic save or blocking tab activation.
+Other pins keep their own save schedules. This checkpoint covers only
+parsed output and does not guarantee durability if the process exits
+before native storage completes. On window blur, pending parsed output
+queues a checkpoint even
 if the initial read or a prior write is in flight. Repeated blur events
 share a queued checkpoint; clearing retention cancels it before dispatch.
 Reopening the history view queues a save of that pin's pending

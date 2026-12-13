@@ -151,6 +151,10 @@ export class TerminalHistoryJournal {
     }).catch(() => { if (!stopped) fail(); });
   }
 
+  flushPin(pinId: string): void {
+    this.watches.get(pinId)?.flush();
+  }
+
   flush(): void {
     for (const watch of this.watches.values()) watch.flush();
   }

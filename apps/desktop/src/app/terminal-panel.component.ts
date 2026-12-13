@@ -394,7 +394,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     this.historyId.set(null);
     this.historyData.set(null);
     this.profileLauncherOpen.set(false);
-    this.activeId.set(tab.id);
+    this.selectTab(tab.id);
     this.minimized.set(false);
     this.confirmSession.set(confirm ? 'one' : null);
     this.sessionId.set(tab.id);
@@ -458,7 +458,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
       const selected = this.activeId();
       const prior = this.tabs();
       this.tabs.set([...prior, saved]);
-      this.activeId.set(saved.id);
+      this.selectTab(saved.id);
       // A server may outlive this window. Persist its recovery identity first.
       if (!this.persistPins()) {
         this.tabs.set(prior);
@@ -1071,7 +1071,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
       };
       this.pendingExits.clear();
       this.tabs.update(tabs => saved ? tabs.map(item => item === saved ? tab : item) : [...tabs, tab]);
-      if (!saved || this.activeId() === saved.id) this.activeId.set(tab.id);
+      if (!saved || this.activeId() === saved.id) this.selectTab(tab.id);
       // Mount within this transaction, after Angular has created the host.
       // Destruction resolves the wait too; ngOnDestroy already owns cleanup.
       await new Promise<void>((resolve) => {
@@ -1200,8 +1200,16 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     return `${this.panelId()}-body`;
   }
 
-  private activateTab(id: string, focusTerminal: boolean): void {
+  private selectTab(id: string): void {
+    // A quick switch followed by quit can beat the periodic history save.
+    // Queue only the outgoing pin; never wait for disk before changing tabs.
+    const previous = this.activeTab();
+    if (previous?.pinId && previous.id !== id) this.journal.flushPin(previous.pinId);
     this.activeId.set(id);
+  }
+
+  private activateTab(id: string, focusTerminal: boolean): void {
+    this.selectTab(id);
     this.minimized.set(false);
     setTimeout(() => {
       this.revealTab(id);

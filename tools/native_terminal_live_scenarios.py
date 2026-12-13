@@ -138,6 +138,58 @@ def terminal_live_restart(driver, repos, report, launch, verify_workspace, verif
             .replaceAll('\\u00a0', ' ').includes('Owned terminal ready')""")
         probe(repo, 1)
 
+    layouts = {}
+
+    def add_companion(repo):
+        # Keep the original unpinned tab open as a negative control.
+        folder = repo / "owned repin"
+        folder.mkdir(exist_ok=True)
+        driver.click_visible(panel + ".terminal-profiles-button")
+        driver.wait(f"return !!document.querySelector('{panel}.terminal-profile-launcher select')")
+        driver.script("""const select = document.querySelector(arguments[0]);
+            select.value = [...select.options].find(o => o.textContent === 'Owned alternative').value;
+            select.dispatchEvent(new Event('change', {bubbles:true}));""",
+                      panel + ".terminal-profile-launcher select")
+        driver.activate_visible_by_key(panel + ".terminal-profile-launcher button", "Open terminal")
+        verify_next_launch(repo, profile=0)
+        driver.wait(f"return {tab_count} === 3 && !!document.querySelector('{host} .xterm-screen')")
+        driver.click_visible(panel + ".terminal-tab.active .terminal-pin")
+        driver.wait(f"return !!document.querySelector('{panel}.terminal-tab.active .pinned')")
+        driver.click_visible(history)
+        driver.activate_visible_by_key(panel + ".history-enable-100", "Keep 100 lines")
+        driver.wait(f"return !!document.querySelector('{panel}.history-clear:enabled')")
+        driver.activate_visible_by_key(panel + ".history-back", "Back to terminal")
+        send(b"enter\r")
+        layout = f"JSON.parse(localStorage.getItem({json.dumps('git-khronos.terminal.pins.v1:' + str(repo))}))"
+        driver.wait(f"return {layout}?.tabs[1]?.cwd === {json.dumps(str(folder))}", 10)
+        driver.click_visible(panel + ".terminal-tab.live .terminal-tab-main")
+        attached(repo, 3)
+        driver.script("document.querySelector(arguments[0]).focus()", panel + ".terminal-resizer")
+        driver.key("\ue013" if repo == alpha else "\ue015")
+        layouts[repo] = driver.wait(f"""const pins = {layout};
+            return pins?.activeId === pins?.tabs[0]?.id && pins.height ===
+                Number(document.querySelector('{panel}.terminal-resizer').ariaValueNow) && pins;""")
+        job, companion = layouts[repo]["tabs"]
+        assert job["id"] == pins[repo] and job["profileId"] != companion["profileId"]
+        assert companion["historyLimit"] == 100 and companion["cwd"] == str(folder)
+
+    def verify_companion(repo):
+        layout = layouts[repo]
+        assert driver.script("""return JSON.parse(localStorage.getItem(
+            'git-khronos.terminal.pins.v1:' + arguments[0]))""", str(repo)) == layout
+        assert driver.script(f"""const tabs = document.querySelectorAll('{panel}.terminal-tab');
+            return tabs.length === 2 && tabs[0].matches('.active.live')
+                && tabs[1].textContent.includes('Owned alternative')
+                && Number(document.querySelector('{panel}.terminal-resizer').ariaValueNow) === {layout["height"]};""")
+        driver.click_visible(panel + ".terminal-tab:not(.live) .terminal-tab-main")
+        driver.wait(f"return !!document.querySelector('{host} .terminal-saved')")
+        driver.click_visible(history)
+        driver.wait(f"""return document.querySelector('{panel}.history-lines')
+            ?.textContent.replaceAll('\\u00a0', ' ').includes('entered folder')""")
+        driver.activate_visible_by_key(panel + ".history-back", "Back to terminal")
+        driver.click_visible(panel + ".terminal-tab.active .terminal-tab-close")
+        attached(repo, 1)
+
     def switch(repo):
         driver.click_visible(f'.repo-tab-main[aria-label^="{repo.name}"]')
         verify_workspace(repo)
@@ -246,8 +298,10 @@ def terminal_live_restart(driver, repos, report, launch, verify_workspace, verif
             attached(alpha, 2)
             output(alpha, 1)
             probe(alpha, 2)
+            add_companion(alpha)
             switch(beta)
             create(beta)
+            add_companion(beta)
             assert pids[alpha.name] != pids[beta.name]
             assert driver.invoke("live_terminal_state", repoId=key(beta)["repoId"],
                                  pinId=pins[alpha]) == "missing"
@@ -258,10 +312,11 @@ def terminal_live_restart(driver, repos, report, launch, verify_workspace, verif
             send((command + "\r").encode())
             prompts(command, "")
             restart(beta)
-            attached(beta, 1)
+            attached(beta, 2)
             assert driver.script("""return document.querySelectorAll('gk-terminal-panel').length === 1
                 && !document.activeElement?.closest('gk-terminal-panel')""")
             state(alpha, "running")
+            verify_companion(beta)
             output(beta, 1)
             prompts(command, "")
             driver.script(f"document.querySelector('{host} .xterm-helper-textarea').focus()")
@@ -283,7 +338,9 @@ def terminal_live_restart(driver, repos, report, launch, verify_workspace, verif
             del pins[beta]
 
             switch(alpha)
-            attached(alpha, 1)
+            attached(alpha, 2)
+            verify_companion(alpha)
+            report["scenarios"].append("two-checkouts-restore-live-and-dormant-profiles-with-history")
             output(alpha, 2)
             probe(alpha, 3)
             # Simulate backend loss while retaining the pin. A restart must not
