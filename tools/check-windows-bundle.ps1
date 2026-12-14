@@ -5,6 +5,10 @@ Set-StrictMode -Version Latest
 if ($env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
     throw 'Use an owned, disposable Windows hosted runner'
 }
+if ($env:NSIS_INPUT_SHA256 -notmatch '^[A-F0-9]{64}$' -or
+    (Get-FileHash -LiteralPath 'target/release/git-khronos.exe' -Algorithm SHA256).Hash -ne $env:NSIS_INPUT_SHA256) {
+    throw 'Missing or changed pre-bundle executable identity'
+}
 $bundles = @(Get-ChildItem -LiteralPath 'target/release/bundle/nsis' -File -Filter '*.exe')
 if ($bundles.Count -ne 1) { throw 'Expected exactly one fresh NSIS bundle' }
 $bundle = $bundles[0].FullName
@@ -36,6 +40,7 @@ if ((Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash -ne $before) {
     source = $env:GITHUB_SHA
     installer = $bundles[0].Name
     sha256 = $before
+    applicationInputSha256 = $env:NSIS_INPUT_SHA256
     files = $actual
 } | ConvertTo-Json -Depth 3
 foreach ($name in $expected.Keys) {

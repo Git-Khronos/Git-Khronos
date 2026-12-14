@@ -1,8 +1,8 @@
 # Windows installer release gate
 
 Status: **not qualified**. [Issue #63](https://github.com/Git-Khronos/Git-Khronos/issues/63)
-remains open. The existing Windows CI job tests Git core behavior, not a
-Windows installer. Linux, WSLg and renderer preview runs cannot satisfy this
+remains open. The default Windows CI checks exercise Git core behavior
+and package inputs, not an installed application. Linux, WSLg and renderer preview runs cannot satisfy this
 gate.
 
 ## Proposed first support matrix
@@ -29,14 +29,40 @@ It builds the production renderer on a disposable Windows Server runner,
 fetches locked MSVC target dependencies and runs the same pre-bundle hook
 as Tauri. Check the source revision, Rust host and target, both catalog
 hashes and the WebView2 Rust binding notices in the log. This is a package
-input check only. It creates no installer and does not qualify Windows Server
-as a desktop target.
+input check only by default. It does not qualify Windows Server as a desktop
+target.
 
 Keep the exact notice bytes when checking out on Windows. The source
 availability notice for selectors and retained upstream license files
 are pinned by SHA-256. Do not repair a mismatch by normalizing the notice
 in the verifier. Check the installed payload for the actual notices and
 review the separate loader and runtime terms before signing.
+
+### Disposable NSIS inspection
+
+For an explicit packaging rehearsal, dispatch the same workflow with
+`inspect_nsis=true`. This adds a locked release build without bundling,
+followed by a separate NSIS bundle step. The bundle-only overlay
+`packaging/windows/nsis.conf.json` uses Tauri's
+[resource mapping](https://v2.tauri.app/develop/resources/) to place the
+project license, attribution file and both generated catalogs in `notices/`.
+A plain build without this overlay does not prove that the files shipped.
+
+For this single-format NSIS profile use Tauri's
+[`--no-binary-patching`](https://v2.tauri.app/reference/cli/#bundle)
+when bundling. Otherwise the packager can rewrite the executable to
+indicate the installer type, changing its digest and invalidating an
+existing signature. This selection forgoes per-format updater behavior;
+revisit it before supporting multiple Windows installer formats. Record
+the application hash before bundling, then require both the remaining
+release file and extracted application to match that exact hash.
+
+Only run this on a clean, disposable Windows runner. The inspection reads
+the freshly built unsigned installer with 7-Zip, records its SHA-256 and
+the extracted file hashes, then compares the executable and four notice
+files with the build outputs. It does not run the installer or upload the
+package. A match proves neither installation paths nor a complete SBOM.
+This is not a signing job; never publish the rehearsal output.
 
 ## Identity and signing
 
