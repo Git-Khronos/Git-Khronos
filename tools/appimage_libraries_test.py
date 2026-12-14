@@ -2,16 +2,101 @@
 
 import copy
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
-import runpy
+import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
-audit = runpy.run_path(str(Path(__file__).with_name("reconcile-appimage-libraries.py")))
+spec = importlib.util.spec_from_file_location("audit", Path(__file__).with_name("reconcile-appimage-libraries.py"))
+audit = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(audit)
 sha = lambda data: hashlib.sha256(data).hexdigest()
+
+
+@unittest.skipUnless(shutil.which("minisign"), "requires Minisign for disposable signature fixtures")
+class SignedSetTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.key = root / "test.key"
+        self.public = root / "test.pub"
+        subprocess.run(["minisign", "-G", "-W", "-p", self.public, "-s", self.key],
+                       check=True, stdout=subprocess.DEVNULL)
+        self.directory = root / "owned fixture"
+        self.directory.mkdir()
+        self.name = "Git Khronos_1.2.3_amd64.AppImage"
+        self.files = {self.name + suffix: content for suffix, content in [
+            ("", b"fixture application"), (".cdx.json", b"inventory"),
+            (".asset-notices.json", b"receipt"), (".libraries.cdx.json", b"libraries"),
+        ]}
+        for name, data in self.files.items():
+            (self.directory / name).write_bytes(data)
+        (self.directory / self.name).chmod(0o700)
+        self.manifest = self.directory / "SHA256SUMS"
+        self.sign()
+
+    def sign(self, extra=""):
+        self.manifest.with_suffix(".minisig").unlink(missing_ok=True)
+        self.manifest.write_text("".join(f"{sha(data)}  {name}\n" for name, data in self.files.items()) + extra)
+        subprocess.run(["minisign", "-S", "-W", "-s", self.key, "-m", self.manifest], check=True)
+
+    def check(self):
+        return audit.verify_signed_set("v1.2.3", self.directory, self.public, "owned mirror")
+
+    def test_only_the_complete_authenticated_set_reaches_replay(self):
+        with patch.object(audit, "library_inventory", self.replay):
+            proof = self.check()
+            self.assertEqual(proof["keyFileSha256"], sha(self.public.read_bytes()))
+            self.assertEqual(proof["manifestSha256"], sha(self.manifest.read_bytes()))
+            self.assertEqual(proof["files"], {key: sha(data) for key, data in self.files.items()})
+            for name, content in self.files.items():
+                (self.directory / name).write_bytes(b"other")
+                with self.assertRaisesRegex(ValueError, "complete distribution set"):
+                    self.check()
+                (self.directory / name).write_bytes(content)
+            self.sign("extra entry\n")
+            with self.assertRaisesRegex(ValueError, "complete distribution set"):
+                self.check()
+
+    def replay(self, image, digest, receipt, packages):
+        self.assertNotEqual(image.parent, self.directory)
+        self.assertEqual(image.name, self.name)
+        self.assertEqual(digest, sha(image.read_bytes()))
+        self.assertEqual(receipt, sha(b"receipt"))
+        self.assertEqual(packages, "owned mirror")
+        return b"libraries"
+
+    def test_wrong_trust_anchor_or_tag_rejected(self):
+        other = self.public.with_name("other.pub")
+        subprocess.run(["minisign", "-G", "-W", "-p", other, "-s", other.with_suffix(".key")],
+                       check=True, stdout=subprocess.DEVNULL)
+        with self.assertRaises(subprocess.CalledProcessError):
+            audit.verify_signed_set("v1.2.3", self.directory, other, "owned mirror")
+        with self.assertRaisesRegex(ValueError, "stable AppImage version"):
+            audit.verify_signed_set("v1.2.3/../", self.directory, self.public, "owned mirror")
+
+    def test_authentication_and_replay_are_separate_gates(self):
+        self.manifest.write_bytes(self.manifest.read_bytes() + b"\n")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.check()
+        self.sign()
+        with patch.object(audit, "library_inventory", lambda *_: b"different"):
+            with self.assertRaisesRegex(ValueError, "differs from offline replay"):
+                self.check()
+        image = self.directory / self.name
+        image.chmod(0o600)
+        with self.assertRaisesRegex(ValueError, "executable AppImage"):
+            self.check()
+        image.unlink()
+        image.symlink_to(self.manifest)
+        with self.assertRaises(OSError):
+            self.check()
 
 
 class LibraryTests(unittest.TestCase):
@@ -35,8 +120,9 @@ class LibraryTests(unittest.TestCase):
         archive = root / "fixture.deb"
         subprocess.run(["dpkg-deb", "-b", root / "pkg", archive], check=True, stdout=subprocess.DEVNULL)
         self.manifest = root / "archives.sha256"
+        self.manifest.with_suffix(".minisig").unlink(missing_ok=True)
         self.manifest.write_text(sha(archive.read_bytes()) + "  fixture.deb\n")
-        self.inputs = audit["package_inputs"](root, self.manifest)
+        self.inputs = audit.package_inputs(root, self.manifest)
         self.path = root / self.source
         self.path.parent.mkdir(parents=True)
         self.path.write_bytes(self.original + b"packaging data")
@@ -51,7 +137,7 @@ class LibraryTests(unittest.TestCase):
         self.pin = sha(json.dumps(rows, separators=(",", ":")).encode())
 
     def check(self):
-        return audit["reconcile"](copy.deepcopy(self.inventory), self.root, self.inputs, self.pin)
+        return audit.reconcile(copy.deepcopy(self.inventory), self.root, self.inputs, self.pin)
 
     def test_source_and_notice_are_tied_to_exact_packaged_bytes(self):
         component = self.check()["components"][0]
@@ -64,7 +150,7 @@ class LibraryTests(unittest.TestCase):
             self.check()
         (self.root / "fixture.deb").write_bytes(b"different package")
         with self.assertRaisesRegex(ValueError, "Unreviewed package bytes"):
-            audit["package_inputs"](self.root, self.manifest)
+            audit.package_inputs(self.root, self.manifest)
 
     def test_build_id_alone_cannot_cover_code_or_metadata_changes(self):
         import struct

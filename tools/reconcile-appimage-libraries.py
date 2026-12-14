@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tarfile
@@ -132,7 +133,7 @@ def reconcile(inventory, root, inputs, reviewed=REVIEWED):
     return inventory
 
 
-def main(image, digest, receipt, packages):
+def library_inventory(image, digest, receipt, packages):
     inventory = json.loads(subprocess.check_output([
         "node", TOOLS / "qualify-appimage-notices.mjs", "replay", image, digest, receipt,
     ]))
@@ -148,11 +149,66 @@ def main(image, digest, receipt, packages):
                         "-o", str(offset), "-d", root, f"/proc/self/fd/{file.fileno()}", "usr/lib"],
                        stdout=subprocess.DEVNULL, check=True, pass_fds=(file.fileno(),))
         inputs = package_inputs(Path(packages), PINS / "appimage-library-archives.sha256")
-        json.dump(reconcile(inventory, root, inputs), sys.stdout, indent=2)
-        print()
+        return (json.dumps(reconcile(inventory, root, inputs), indent=2) + "\n").encode()
+
+
+def snapshot(source, target, limit, executable=False):
+    """Hash and replay the same private copy, never a path from the manifest."""
+    digest = hashlib.sha256()
+    with os.fdopen(os.open(source, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit:
+            raise ValueError(f"Expected a bounded regular file: {source.name}")
+        if executable and not info.st_mode & 0o111:
+            raise ValueError("Expected an executable AppImage")
+        with target.open("xb") as copy:
+            while block := stream.read(1024 * 1024):
+                if copy.tell() + len(block) > info.st_size:
+                    raise ValueError("File grew during verification")
+                digest.update(block)
+                copy.write(block)
+            if copy.tell() != info.st_size:
+                raise ValueError("File shrank during verification")
+    if executable:
+        target.chmod(0o700)
+    return digest.hexdigest()
+
+
+def verify_signed_set(tag, directory, public_key, packages):
+    if not re.fullmatch(r"v(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}", tag, re.ASCII):
+        raise ValueError("Expected a stable AppImage version tag")
+    name = f"Git Khronos_{tag[1:]}_amd64.AppImage"
+    source = Path(directory)
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        manifest = root / "SHA256SUMS"
+        signed = snapshot(source / manifest.name, manifest, 4096)
+        snapshot(source / "SHA256SUMS.minisig", root / "signature", 4096)
+        key_digest = snapshot(Path(public_key), root / "trusted.pub", 4096)
+        subprocess.run(["minisign", "-V", "-H", "-q", "-p", root / "trusted.pub",
+                        "-m", manifest, "-x", root / "signature"], check=True, timeout=30)
+        # A signature over another product, version or subset is insufficient.
+        # Reconstruct the entire manifest instead of accepting arbitrary paths.
+        hashes = {}
+        for suffix in ("", ".cdx.json", ".asset-notices.json", ".libraries.cdx.json"):
+            file = name + suffix
+            hashes[file] = snapshot(source / file, root / file, (512 if not suffix else 16) * 1024**2,
+                                    executable=not suffix)
+        expected = "".join(f"{digest}  {file}\n" for file, digest in hashes.items()).encode()
+        if manifest.read_bytes() != expected:
+            raise ValueError("Signed AppImage checksums do not match the complete distribution set")
+        inventory = library_inventory(root / name, hashes[name], hashes[name + ".asset-notices.json"], packages)
+        if inventory != (root / (name + ".libraries.cdx.json")).read_bytes():
+            raise ValueError("Signed AppImage library inventory differs from offline replay")
+        return {"tag": tag, "keyFileSha256": key_digest, "manifestSha256": signed, "files": hashes}
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 5:
-        raise SystemExit("Expected IMAGE ARCHIVE_SHA256 RECEIPT_SHA256 UBUNTU_MIRROR_ROOT")
-    main(*sys.argv[1:])
+    if sys.argv[1:2] == ["--verify-signed-set"]:
+        if len(sys.argv) != 6:
+            raise SystemExit("Expected --verify-signed-set TAG DIRECTORY TRUSTED_PUBLIC_KEY UBUNTU_MIRROR_ROOT")
+        print(json.dumps(verify_signed_set(*sys.argv[2:]), indent=2))
+    else:
+        if len(sys.argv) != 5:
+            raise SystemExit("Expected IMAGE ARCHIVE_SHA256 RECEIPT_SHA256 UBUNTU_MIRROR_ROOT")
+        sys.stdout.buffer.write(library_inventory(*sys.argv[1:]))

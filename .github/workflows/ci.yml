@@ -282,7 +282,7 @@ jobs:
           sources="$(bash tools/ci-ubuntu-sources.sh 24.04)"
           apt_sources=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-)
           sudo apt-get "${apt_sources[@]}" -o APT::Update::Error-Mode=any update
-          sudo apt-get "${apt_sources[@]}" install --yes fakeroot desktop-file-utils libglib2.0-bin openssl binutils curl file dbus dpkg-dev build-essential jq libatomic1
+          sudo apt-get "${apt_sources[@]}" install --yes fakeroot desktop-file-utils libglib2.0-bin openssl binutils curl file dbus dpkg-dev build-essential jq libatomic1 minisign squashfs-tools
       - uses: pnpm/action-setup@v6
         with:
           version: 12.23.0

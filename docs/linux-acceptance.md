@@ -2103,6 +2103,42 @@ passed CycloneDX 1.7 schema validation without format checks. Evidence:
 check, not verification of the full dependency graph, source obligations
 or publisher signature.
 
+#### Check a detached AppImage signature (#94)
+
+Use a separate staging directory for one stable version. With `tag` set
+to that version (including the leading `v`), prepare the exact manifest
+in the staging directory, in this order:
+
+```bash
+name="Git Khronos_${tag#v}_amd64.AppImage"
+sha256sum -- "$name" "$name.cdx.json" "$name.asset-notices.json" \
+  "$name.libraries.cdx.json" > SHA256SUMS
+```
+
+The publisher supplies a detached, prehashed Minisign signature named
+`SHA256SUMS.minisig`. Obtain the raw Minisign public key independently,
+not from the download being checked. This is separate from the Debian
+updater and does not use a base64-encoded Tauri key. From the matching
+trusted checkout, with the Ubuntu package mirror used above, run:
+
+```bash
+python3 -I tools/reconcile-appimage-libraries.py --verify-signed-set \
+  "$tag" "$staging" "$trusted_public_key" "$mirror" > verified-set.json
+```
+
+Require exit zero. The verifier authenticates the manifest before
+unpacking, checks private copies of the four expected files and repeats
+the notice and library checks without launching the AppImage. Keep the
+receipt with the exact files and signature. It records the public key
+file hash, manifest hash and four file hashes. It does not cover unrelated
+files in the directory or subsequent changes to the originals.
+
+A disposable test key over the local `57580a95…` build passed. A different
+key and changes to each of the four files failed. Even after recomputing
+the checksums and signing with a second test key, an altered library
+inventory failed comparison with the regenerated inventory. This exercises
+verification only, not publisher identity or independent notice review.
+
 #### Repository and external terminal host libraries (#94)
 
 The `54be9987…` control passed direct Git startup but still broke the
