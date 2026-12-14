@@ -202,6 +202,31 @@ not a release workflow or signature check. Retained ZIPs and replay:
 `target/local-review/removal-9-tXHMa1/hosted/` and
 `target/local-review/receipt-9-54mQ82/`.
 
+### Publisher candidate 0.2.3 install, launch and removal
+
+[Run 49293279906, attempt 1](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49293279906/attempts/1)
+qualified the unsigned amd64 archive built from
+`ad5def68469df7bb087184b2a5d0175cff6ccf96`. The download verifier accepted
+the publisher preflight and all 53 reports. The
+[notice and source review](debian-candidate-review.md#publisher-candidate-v023)
+used the same bytes.
+
+- Archive SHA-256: `9f5f54df0f5701352c6f7f3b5190631261c525164ba054a8bc1a0d1f64d183f4`.
+- Executable SHA-256: `2673ec01f5fde5bb54e158e6215576f717bfe930cc3073b3ac0e5c00a8f93ad9`.
+
+| Container baseline | Passing reports | ABI and installed identity | Desktop and command launches | Removal and checkout preservation |
+| --- | ---: | --- | --- | --- |
+| Ubuntu 22.04 (Git PPA) | 7 | Pass | Pass | Pass |
+| Ubuntu 24.04 | 38 | Pass | Pass | Pass |
+| Ubuntu 26.04 | 4 | Pass | Pass | Pass |
+| Debian 12 | 2 | Pass | Pass | Pass |
+| Debian 13 | 2 | Pass | Pass | Pass |
+
+Each runtime lane supplied `abi-runtime.json`, `installed-launch.log`
+and `removal.log`. All five removal logs confirmed 11 paths checked and
+the owned repository preserved. These checks do not qualify another
+build of the same version, a signature, or an upgrade from a prior release.
+
 ### Published 0.2.0 install, launch, and removal
 
 The [hosted v0.2.0 candidate run](https://github.com/Git-Khronos/Git-Khronos/actions/runs/47716236498)
@@ -235,7 +260,7 @@ This verifies the lifecycle portion of
 [#9](https://github.com/Git-Khronos/Git-Khronos/issues/9) on the already
 published bytes. Source and notice review under
 [#8](https://github.com/Git-Khronos/Git-Khronos/issues/8) is separate
-and still open; a future publisher archive requires its own checks.
+and was not established by that run. Each future archive needs its own checks.
 
 Desktop CI compiles the pinned Tauri WebDriver bridge once in the same Jammy
 image, in parallel with the package. Each extracted-package lane requires the

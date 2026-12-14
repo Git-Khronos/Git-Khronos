@@ -88,8 +88,10 @@ workflows run in the packaged desktop application—not merely in a browser mock
 - [ ] System-installed Linux desktop acceptance
   (the portable test-key artifact passed the installed matrix in isolated
   Ubuntu 22.04, 24.04, 26.04 and Debian 12, 13 containers, including both X11 launch paths and APT removal. Upgrade from public 0.1.5 and renderer
-  recovery passed on all five baselines with the final local archive. The next
-  publisher build still needs its own exact-archive checks. The Windows-pinned
+  recovery passed on all five baselines with the final local archive. The
+  [0.2.3 publisher candidate](docs/linux-acceptance.md#publisher-candidate-023-install-launch-and-removal)
+  passed all 53 installed reports, including lifecycle checks on those
+  five baselines. Repeat on new bytes. The Windows-pinned
   WSLg launch passed with a Windows-side digest on local build `71667af7`; hardware keys,
   private HTTPS and hosted SSH remain separate gates)
 
