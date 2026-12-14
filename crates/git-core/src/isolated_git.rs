@@ -89,7 +89,7 @@ impl IsolatedGit {
     }
 
     pub(super) fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new("git");
+        let mut command = host_git::command();
         let mut attributes = std::ffi::OsString::from("core.attributesFile=");
         attributes.push(self.path().join("empty-config"));
         command

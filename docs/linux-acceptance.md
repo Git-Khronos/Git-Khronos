@@ -1877,6 +1877,46 @@ configurations, not minimum versions. Local evidence:
 This does not establish a complete dependency SBOM, source obligations
 review (#8), publisher signature or approval to distribute the launcher.
 
+#### Host Git and alternative AppImage launchers (#94)
+
+The local stage/unstage checks above missed a host Git failure. With the
+library path observed in the running `489b5bb4…` application, the system
+`git remote-https` helper failed to load on Ubuntu 26.04.1 (nghttp2 symbol
+missing) and Fedora 44 (OpenSSL 3.2 unavailable). The host environment
+reached the normal usage diagnostic. This probe takes **no arguments**,
+requires no remote, and runs offline. Compare the diagnostic, not just
+the exit code: on Fedora both paths exited 1.
+
+The native Git command builder now excludes bundle library directories
+and empty entries from the child's loader path when the running executable
+matches the AppDir. It leaves WebKit's environment alone. A diagnostic
+image replaced only the application executable with a Rust probe compiled
+with the project's `host_git.rs`. With the original launcher on each
+guest, mounted and extracted, the plain child reproduced the loader error
+and the corrected child reached the usage diagnostic in the same process.
+Probe SHA-256: `deee963d155ca39ccd23a5384b66c7a7a2f4f31e7454af4ff95a8a1e152154c6`.
+This verifies helper startup, not HTTPS transfer or a full rebuilt release.
+
+Separately, experimental repacks retained the runtime and GTK hook:
+
+* Executing the application directly failed to locate WebKitNetworkProcess
+  under the relative `lib` directory. Adding the bundled library search
+  path alone still failed on mounted Ubuntu. Starting in the bundle's
+  `usr` directory alone timed out before UI readiness.
+* Combining both passed all four UI runs but reproduced the Git loader
+  failures. Moving the two WebKit process executables into `usr/lib` and
+  linking their old locations there instead, with the working directory
+  change and **no** library path override, passed all four UI runs and
+  the helper startup checks. GIO proxy module load warnings remain.
+  That layout is not enabled. Reconcile its new paths, module dependencies
+  and notices before considering it for the builder.
+
+Local evidence under `target/local-review/`: `child-94-pA9W4G` (original),
+`git-env-94-pehxaq` (Rust probe), `direct-94-LAC1xk`, `libpath-94-7mSRv9`,
+`cwd-94-Rrvl5e`, `both-94-HQbkzD`, `child-94-iSrwFz` (combined launcher
+helper check) and `isolated-94-xX6snX` (relocated helpers). These are
+diagnostics only; never apply the original receipt to a repacked image.
+
 #### Replay the AppImage asset notice check
 
 On Linux with `/proc` mounted, use stable, private extraction directories.

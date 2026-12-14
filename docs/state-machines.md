@@ -2982,6 +2982,7 @@ under review to disambiguate. Test-only modules are evidence, not owners.
 | `F09` | — | `history_search/file_parents` |
 | `N11`, `N20`, `F36` | `main` | — |
 | `N01`, `N02`, `N04` | `lib` | `lib` |
+| `N02` | — | `host_git` |
 | `F57` | `application_update_model`, `application_updates`, `application_updates/installer`, `application_updates/transport` | — |
 | `N20` | `update_authorization_terminal` | — |
 | `F36`, `N02` | `authentication` | `authentication`, `authentication/diagnostics`, `authentication/lfs_configuration`, `git_failure_hints` |

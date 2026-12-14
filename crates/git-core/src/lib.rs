@@ -263,6 +263,7 @@ pub use hosting_writes::{
     HostedMergeMethod, HostedReviewEvent, HostedWritePlan, HostedWriteReceipt, HostedWriteRequest,
     execute_hosted_write, prepare_hosted_write,
 };
+mod host_git;
 mod isolated_git;
 mod merge_checkout_guard;
 mod rerere_config;
@@ -1190,7 +1191,7 @@ impl AppError {
 }
 
 pub fn detect_git() -> SystemGitInfo {
-    let output = Command::new("git").arg("--version").output();
+    let output = host_git::command().arg("--version").output();
     let Some(version) = output
         .ok()
         .filter(|result| result.status.success())
@@ -11697,7 +11698,7 @@ pub(crate) fn git_in(path: &Path) -> Command {
 }
 
 fn git_command_for(path: &Path, explicit_transport: bool) -> Command {
-    let mut command = Command::new("git");
+    let mut command = host_git::command();
     if no_lazy_fetch::enabled() {
         // Older supported Git understands the environment guard even when it
         // rejects the newer switch. Also deny transport for local readers;
