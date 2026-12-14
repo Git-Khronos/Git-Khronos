@@ -919,6 +919,7 @@ test('task sign wrapper selects one qualified download and rejects ambiguity or 
     cwd: root, encoding: 'utf8', env: { ...process.env, HOME: root, OWNED_QUALIFIED_DIGEST: evidenceDigest, OWNED_MATRIX: matrix, OWNED_INVENTORIES: inventories },
   });
   assert.match(run().stderr, /No unsigned qualified release found/);
+  assert.match(run(['appimage']).stderr, /Usage: task sign -- appimage/);
   const selected = await create('run-1');
   const one = run();
   assert.equal(one.status, 0, one.stderr);

@@ -1,5 +1,7 @@
 """Offline runtime source and Jammy library checks for the exact AppImage."""
 
+import base64
+import getpass
 import hashlib
 import io
 import json
@@ -11,6 +13,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import warnings
 
 
 TOOLS = Path(__file__).resolve().parent
@@ -252,9 +255,11 @@ def runtime_sources(root, pins):
 
 
 def library_inventory(image, digest, receipt, packages):
+    # Replay checks public launch bits inside a private extraction directory.
+    # A publisher's restrictive umask must not mask the image's own permissions.
     inventory = json.loads(subprocess.check_output([
         "node", TOOLS / "qualify-appimage-notices.mjs", "replay", image, digest, receipt,
-    ]))
+    ], umask=0o022))
     runtime = json.loads((PINS / "appimage-launcher.json").read_text())["runtime"]
     offset = runtime["bytes"]
     outer, = [c for c in inventory["components"] if c["bom-ref"] == "runtime"]
@@ -297,7 +302,7 @@ def snapshot(source, target, limit, executable=False):
 
 def verify_native_inventory(image, digest, receipt):
     subprocess.run(["node", TOOLS / "appimage-native-inventory.mjs", image, digest, receipt],
-                   check=True, timeout=180)
+                   check=True, timeout=180, umask=0o022)
 
 
 def image_name(tag):
@@ -338,6 +343,58 @@ def prepare_manifest(tag, directory, packages):
         return expected
 
 
+def sign_with_tauri(tag, manifest):
+    key = Path.home() / ".config/git-khronos-signing/git-khronos.key"
+    if not sys.stdin.isatty() or key.is_symlink() or not key.is_file():
+        raise ValueError("Use a terminal and the existing regular task signer:generate key")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("TAURI_SIGNING_PRIVATE_KEY")}
+    env["TAURI_SIGNING_PRIVATE_KEY_PATH"] = str(key)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        env["TAURI_SIGNING_PRIVATE_KEY_PASSWORD"] = getpass.getpass("Signing key passphrase: ")
+    result = subprocess.run(["pnpm", "exec", "tauri", "signer", "sign", "--app-version", tag[1:], manifest],
+                            env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if result.returncode:
+        raise ValueError("Tauri could not sign the AppImage manifest")
+    return base64.b64decode(manifest.with_suffix(".sig").read_bytes().strip(), validate=True)
+
+
+def sign_manifest(tag, directory, packages, reviewed_digest):
+    """Publisher only. Never sign a caller-provided list of arbitrary files."""
+    name = image_name(tag)
+    source = Path(directory).resolve(strict=True)
+    output = source / "SHA256SUMS.minisig"
+    if output.exists() or output.is_symlink():
+        raise ValueError("Refusing to replace an existing signature")
+    if not re.fullmatch("[a-f0-9]{64}", reviewed_digest):
+        raise ValueError("Expected the independently reviewed manifest SHA-256")
+    with tempfile.TemporaryDirectory(dir=source.parent) as scratch:
+        root = Path(scratch)
+        manifest = root / "SHA256SUMS"
+        if snapshot(source / manifest.name, manifest, 4096) != reviewed_digest:
+            raise ValueError("Manifest differs from the reviewed SHA-256")
+        hashes, expected = snapshot_set(name, source, root)
+        if manifest.read_bytes() != expected or {p.name for p in source.iterdir()} != {*hashes, manifest.name}:
+            raise ValueError("Expected the exact seven reviewed files and SHA256SUMS")
+        replay_set(name, root, hashes, packages)
+        public = root / "publisher.pub"
+        pin = PINS.parent / "debian/updater-publisher.key.pub"
+        public.write_bytes(base64.b64decode(pin.read_bytes().strip(), validate=True))
+        print(f"Signing AppImage {tag} SHA256SUMS: {reviewed_digest}", file=sys.stderr, flush=True)
+        signature = root / output.name
+        signature.write_bytes(sign_with_tauri(tag, manifest))
+        subprocess.run(["minisign", "-V", "-H", "-q", "-p", public, "-m", manifest, "-x", signature],
+                       check=True, timeout=30)
+        if manifest.read_bytes() != expected:
+            raise ValueError("Manifest changed during signing")
+        with tempfile.TemporaryDirectory() as check:
+            current, _ = snapshot_set(name, source, Path(check))
+            if current != hashes or snapshot(source / manifest.name, Path(check) / manifest.name, 4096) != reviewed_digest:
+                raise ValueError("AppImage files changed during signing")
+        os.link(signature, output)
+    print(f"Public signature: {output}")
+
+
 def verify_signed_set(tag, directory, public_key, packages):
     name = image_name(tag)
     source = Path(directory)
@@ -359,7 +416,11 @@ def verify_signed_set(tag, directory, public_key, packages):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["--prepare-manifest"]:
+    if sys.argv[1:2] == ["--sign-manifest"]:
+        if len(sys.argv) != 6:
+            raise SystemExit("Expected --sign-manifest TAG STAGING UBUNTU_MIRROR_ROOT REVIEWED_MANIFEST_SHA256")
+        sign_manifest(*sys.argv[2:])
+    elif sys.argv[1:2] == ["--prepare-manifest"]:
         if len(sys.argv) != 5:
             raise SystemExit("Expected --prepare-manifest TAG TRUSTED_BUILD_DIRECTORY UBUNTU_MIRROR_ROOT")
         sys.stdout.buffer.write(prepare_manifest(*sys.argv[2:]))

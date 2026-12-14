@@ -92,7 +92,7 @@ tasks:
         '
 
   sign:
-    desc: Sign the downloaded qualified Debian release offline (interactive; does not publish)
+    desc: Sign a qualified Debian download or explicit AppImage manifest offline (interactive; does not publish)
     platforms: [linux]
     cmds:
       - bash tools/sign-downloaded-release.sh {{.CLI_ARGS}}

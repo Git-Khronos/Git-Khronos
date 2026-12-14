@@ -1,7 +1,15 @@
 #!/usr/bin/env bash
-# Use only evidence retained by task release:download; never select a local build.
+# Debian discovery uses only evidence retained by task release:download.
 set +x
 set -euo pipefail
+if [[ ${1:-} == appimage ]]; then
+  shift
+  if (( $# != 4 )); then
+    echo 'Usage: task sign -- appimage TAG STAGING UBUNTU_MIRROR_ROOT REVIEWED_MANIFEST_SHA256' >&2
+    exit 2
+  fi
+  exec python3 -I tools/reconcile-appimage-libraries.py --sign-manifest "$@"
+fi
 if (( $# > 1 )); then
   echo 'Usage: task sign [-- TAG | QUALIFIED_RELEASE_DIRECTORY]' >&2
   exit 2

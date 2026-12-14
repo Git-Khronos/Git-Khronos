@@ -2437,11 +2437,32 @@ and rejects any old signature or manifest. It replays the native and library
 checks on private copies before emitting any checksums. Stop on any error.
 This does not authenticate the files or approve redistribution.
 
-The publisher supplies a detached, prehashed Minisign signature named
-`SHA256SUMS.minisig`. Obtain the raw Minisign public key independently,
-not from the download being checked. This is separate from the Debian
-updater and does not use a base64-encoded Tauri key. From the matching
-trusted checkout, with the Ubuntu packages and runtime sources above, run:
+After redistribution review, the authorized publisher can use the existing
+Debian signing task and key. From the trusted checkout on Linux, supply
+the manifest SHA-256 from the independent review, **not** a digest read
+back from staging. Keep the staging directory private and unchanged.
+
+```bash
+task sign -- appimage "$tag" "$staging" "$mirror" "$reviewed_manifest_sha256"
+```
+
+Only the explicit `appimage` mode selects this path. It repeats offline
+replay before prompting for the existing Tauri key passphrase. It signs
+a private copy of SHA256SUMS, decodes the public signature, verifies it
+against the checkout's pinned publisher key and rechecks the input bytes
+before adding `SHA256SUMS.minisig` without replacement. It does not publish,
+submit to the Debian updater or certify redistribution approval.
+
+Recipients need a raw Minisign public key from an independent trusted
+source, not the download being checked. For this signing task decode the
+public pin from the matching trusted checkout, **not** the private key:
+
+```bash
+base64 --decode packaging/debian/updater-publisher.key.pub > "$out/publisher.pub"
+trusted_public_key="$out/publisher.pub"
+```
+
+With the Ubuntu packages and runtime sources above, run:
 
 ```bash
 python3 -I tools/reconcile-appimage-libraries.py --verify-signed-set \

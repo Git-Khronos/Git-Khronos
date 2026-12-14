@@ -1,5 +1,6 @@
 """Offline behavior checks for the AppImage library attribution step."""
 
+import base64
 import copy
 import hashlib
 import importlib.util
@@ -75,6 +76,52 @@ class SignedSetTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "differs from offline replay"):
                 prepare()
             self.assertFalse(self.manifest.exists())
+
+    def test_publisher_signs_only_reviewed_replayed_bytes_and_never_replaces(self):
+        digest = sha(self.manifest.read_bytes())
+        output = self.manifest.with_suffix(".minisig")
+        signature = output.read_bytes()
+        output.unlink()
+        pins = self.directory.parent / "linux"
+        publisher = pins.parent / "debian"
+        publisher.mkdir()
+        (publisher / "updater-publisher.key.pub").write_bytes(base64.b64encode(self.public.read_bytes()))
+
+        def sign(pin=digest):
+            audit.sign_manifest("v1.2.3", self.directory, "owned mirror", pin)
+
+        with patch.object(audit, "PINS", pins), patch.object(audit, "verify_native_inventory") as verify, \
+                patch.object(audit, "library_inventory", self.replay), patch.object(audit, "sign_with_tauri") as signer:
+            with self.assertRaisesRegex(ValueError, "reviewed SHA-256"):
+                sign("0" * 64)
+            verify.assert_not_called()
+            verify.side_effect = ValueError("native mismatch")
+            with self.assertRaisesRegex(ValueError, "native mismatch"):
+                sign()
+            signer.assert_not_called()
+            verify.side_effect = None
+            signer.return_value = b"invalid"
+            with self.assertRaises(subprocess.CalledProcessError):
+                sign()
+            self.assertFalse(output.exists())
+
+            def change_input(tag, manifest):
+                self.assertNotEqual(manifest, self.manifest)
+                self.manifest.write_bytes(b"changed")
+                return signature
+
+            signer.side_effect = change_input
+            original = self.manifest.read_bytes()
+            with self.assertRaisesRegex(ValueError, "changed during signing"):
+                sign()
+            self.assertFalse(output.exists())
+            self.manifest.write_bytes(original)
+            signer.side_effect = None
+            signer.return_value = signature
+            sign()
+            self.assertEqual(self.check()["manifestSha256"], digest)
+            with self.assertRaisesRegex(ValueError, "Refusing to replace"):
+                sign()
 
     def test_only_the_complete_authenticated_set_reaches_replay(self):
         with patch.object(audit, "library_inventory", self.replay), patch.object(audit, "verify_native_inventory") as verify:
