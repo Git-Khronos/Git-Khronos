@@ -578,6 +578,30 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn history_rejects_redirected_application_data() {
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("app");
+        let checkout = temp.path().join("checkout");
+        let other = temp.path().join("other");
+        fs::create_dir(&checkout).unwrap();
+        fs::create_dir(&other).unwrap();
+        let result = std::process::Command::new("cmd.exe")
+            .current_dir(temp.path())
+            .args(["/D", "/C", "mklink", "/J", "app", "other"])
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "Fixture junction failed: {result:?}"
+        );
+        assert!(run(&data, &checkout, Some("pin"), Action::Enable).is_err());
+        assert!(run(&data, &checkout, None, Action::Clear).is_err());
+        assert_eq!(other.read_dir().unwrap().count(), 0);
+        fs::remove_dir(&data).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn encrypted_history_is_bound_to_the_checkout_and_pin() {
         use git_khronos_git_core::draft_recovery::recovery_text_sha256 as hash;
         let temp = tempfile::tempdir().unwrap();

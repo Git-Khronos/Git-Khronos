@@ -59,12 +59,26 @@ jobs:
           grep -F 'terminal_history::tests::retention_requires_explicit_consent_per_pin_per_checkout ... ok' "$log"
       - name: Verify native Windows private history
         if: inputs.platform == 'windows'
-        shell: bash
+        shell: pwsh
         run: |
-          set -o pipefail
           git rev-parse HEAD
-          uname -m
-          log="$(mktemp)"
-          pnpm exec nx exec -p desktop --excludeTaskDependencies -- cargo test --locked -p git-khronos-desktop --lib -- terminal_history:: | tee "$log"
-          grep -F 'terminal_history::tests::encrypted_history_is_bound_to_the_checkout_and_pin ... ok' "$log"
-          grep -F 'terminal_history::tests::retention_requires_explicit_consent_per_pin_per_checkout ... ok' "$log"
+          $log = Join-Path $env:RUNNER_TEMP 'terminal-results.log'
+          pnpm exec nx exec -p desktop --excludeTaskDependencies -- cargo test --locked -p git-khronos-desktop --lib -- terminal_history:: | Tee-Object -FilePath $log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($case in @('encrypted_history_is_bound_to_the_checkout_and_pin', 'history_rejects_redirected_application_data', 'retention_requires_explicit_consent_per_pin_per_checkout')) {
+            if (!(Select-String -Quiet -SimpleMatch "terminal_history::tests::$case ... ok" -Path $log)) {
+              throw "Missing passing history check: $case"
+            }
+          }
+      - name: Identify Windows test loader failures
+        if: failure() && inputs.platform == 'windows'
+        shell: pwsh
+        run: |
+          $events = Get-WinEvent -FilterHashtable @{LogName='Application'; Id=26,1000; StartTime=(Get-Date).AddMinutes(-10)} -ErrorAction SilentlyContinue
+          $events | Where-Object Message -Match 'git_khronos_desktop-' | Select-Object -First 3 -ExpandProperty Message
+          $test = Get-ChildItem target/debug -Filter 'git_khronos_desktop-*.exe' -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if ($test) {
+            $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+            $dumpbin = & $vswhere -latest -products '*' -find 'VC/Tools/MSVC/**/bin/Hostx64/x64/dumpbin.exe' | Select-Object -First 1
+            if ($dumpbin) { & $dumpbin /nologo /dependents $test.FullName }
+          }

@@ -547,6 +547,54 @@ mod tests {
         assert!(server.state().is_err());
     }
 
+    fn wait_for(condition: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !condition() {
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for the owned terminal"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn attach_and_probe(server: &Server, directory: &Path, sequence: usize) -> u32 {
+        use portable_pty::{CommandBuilder, NativePtySystem, PtySize, PtySystem};
+        use std::io::Write;
+        server.require_detached().unwrap();
+        let launch = server.client();
+        let pair = NativePtySystem::default()
+            .openpty(PtySize {
+                rows: 24,
+                cols: 80,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .unwrap();
+        let mut command = CommandBuilder::new(launch.executable);
+        command.args(launch.arguments);
+        crate::configure_terminal_command(&mut command, directory);
+        command.env_remove("TMUX");
+        command.env_remove("TMUX_PANE");
+        let mut writer = pair.master.take_writer().unwrap();
+        let mut client = pair.slave.spawn_command(command).unwrap();
+        drop(pair.slave);
+        wait_for(|| server.state().unwrap() == LiveTerminalState::Attached);
+        assert!(server.require_detached().is_err());
+        server.pin(true).unwrap();
+        writer.write_all(b"probe\r").unwrap();
+        let record = directory.join("probes");
+        wait_for(|| fs::read_to_string(&record).is_ok_and(|text| text.lines().count() >= sequence));
+        crate::stop_terminal_child(client.as_mut()).unwrap();
+        wait_for(|| server.state().unwrap() == LiveTerminalState::Running);
+        let text = fs::read_to_string(record).unwrap();
+        let entries = text.lines().collect::<Vec<_>>();
+        assert_eq!(entries.len(), sequence);
+        let (pid, counter) = entries[sequence - 1].split_once(':').unwrap();
+        assert_eq!(counter, sequence.to_string());
+        pid.parse().unwrap()
+    }
+
     #[test]
     fn owned_tmux_preserves_arguments_and_refuses_duplicate_or_wrong_checkout() {
         if platform::backend().is_err() || !Path::new("/usr/bin/python3").is_file() {
@@ -580,9 +628,12 @@ mod tests {
             "line\nbreak",
         ];
         let recorder = concat!(
-            "import json,sys,time; ",
-            "print(json.dumps(sys.argv[1:]),file=open('argv','x')); ",
-            "time.sleep(20)",
+            "import json,os,signal,sys\n",
+            "signal.alarm(40)\n",
+            "with open('argv','x') as out: print(json.dumps(sys.argv[1:]),file=out)\n",
+            "for index,line in enumerate(sys.stdin,1):\n",
+            "    if line.strip() != 'probe': sys.exit(1)\n",
+            "    with open('probes','a') as out: print(f'{os.getpid()}:{index}',file=out)\n",
         );
         let launch = || TerminalLaunchSpec {
             executable: "/usr/bin/python3".into(),
@@ -629,8 +680,12 @@ mod tests {
         assert!(server.start(launch(), &wd, 24, 80).is_err());
         assert!(linked.end().is_err());
         assert!(linked.require_detached().is_err());
-        server.require_detached().unwrap();
-        server.end().unwrap();
+        let first = attach_and_probe(&server, &wd, 1);
+        // Recreate the client from checkout and pin only, not a retained PTY.
+        let mut restored = Server::new(&root, &wd, "pin").unwrap();
+        restored.socket = fixture(&root).socket;
+        assert_eq!(attach_and_probe(&restored, &wd, 2), first);
+        restored.end().unwrap();
         server.end().unwrap();
         assert_eq!(server.state().unwrap(), LiveTerminalState::Missing);
     }

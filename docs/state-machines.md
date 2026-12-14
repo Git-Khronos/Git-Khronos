@@ -2991,7 +2991,7 @@ under review to disambiguate. Test-only modules are evidence, not owners.
 | `N15` | `repository_watcher` | — |
 | `N14` | `external_terminal` | — |
 | `N03`, `F37` | `terminal_io`, `terminal_directory`, `terminal_live` | — |
-| `F37` | `terminal_history` | — |
+| `F37` | `terminal_history`, `terminal_history/storage/windows` | — |
 | `F37`, `F43` | `terminal_profile_commands` | `configured_tools` |
 | `F55` | `windows_launcher` | — |
 | `F45`, `N16` | `incoming_repository_links`, `repository_link_commands` | `repository_link_inspection`, `repository_links` |
