@@ -9,6 +9,16 @@ if ($env:NSIS_INPUT_SHA256 -notmatch '^[A-F0-9]{64}$' -or
     (Get-FileHash -LiteralPath 'target/release/git-khronos.exe' -Algorithm SHA256).Hash -ne $env:NSIS_INPUT_SHA256) {
     throw 'Missing or changed pre-bundle executable identity'
 }
+node --input-type=module -e "
+    import { checkWindowsLoaderOutput } from './tools/prepare-rust-notices.mjs';
+    import { readFileSync } from 'node:fs';
+    import { gunzipSync } from 'node:zlib';
+    import assert from 'node:assert/strict';
+    const catalog = JSON.parse(gunzipSync(readFileSync('target/package-assets/rust-dependency-notices.json.gz')));
+    const loader = checkWindowsLoaderOutput('target/release/build');
+    assert.deepEqual(loader, catalog.webview2Loader);
+    console.log(loader);"
+if ($LASTEXITCODE) { throw 'Could not verify the WebView2 build input' }
 $bundles = @(Get-ChildItem -LiteralPath 'target/release/bundle/nsis' -File -Filter '*.exe')
 if ($bundles.Count -ne 1) { throw 'Expected exactly one fresh NSIS bundle' }
 $bundle = $bundles[0].FullName

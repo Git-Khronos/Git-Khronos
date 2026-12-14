@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
-import { prepareRustNotices, rustToolchainNotices } from './prepare-rust-notices.mjs';
+import { checkWindowsLoaderOutput, prepareRustNotices, rustToolchainNotices } from './prepare-rust-notices.mjs';
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'git-khronos-notice-preparation-'));
@@ -49,6 +49,32 @@ function fixture(t) {
   };
   return { root, target, run, metadata };
 }
+
+test('requires a separate static loader identity for Windows x64, not just Rust notices', t => {
+  const { root, metadata } = fixture(t);
+  const prepare = () => prepareRustNotices({ repositoryRoot: root, target: 'x86_64-pc-windows-msvc',
+    run: () => JSON.stringify(metadata) });
+  assert.throws(prepare, /WebView2 binding identity/);
+  const pkg = metadata.packages.find(pkg => pkg.id === 'dependency');
+  pkg.name = 'webview2-com-sys';
+  pkg.version = '0.39.1';
+  mkdirSync(join(root, 'dependency/x64'));
+  writeFileSync(join(root, 'dependency/x64/WebView2LoaderStatic.lib'), Buffer.alloc(10500472));
+  assert.throws(prepare, /changed WebView2 static loader/);
+});
+
+test('rejects missing, changed and ambiguous native WebView2 build outputs', t => {
+  const { root } = fixture(t);
+  const check = () => checkWindowsLoaderOutput(root);
+  mkdirSync(join(root, 'webview2-com-sys-fabc'));
+  assert.throws(check, /one WebView2 build output/);
+  const dir = join(root, 'webview2-com-sys-abcd/out/x64');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'WebView2LoaderStatic.lib'), 'changed');
+  assert.throws(check, /changed WebView2 static loader/);
+  mkdirSync(join(root, 'webview2-com-sys-fabc/out'));
+  assert.throws(check, /one WebView2 build output/);
+});
 
 test('prepares deterministic compressed notices for the explicit build target without leaking host paths', t => {
   const f = fixture(t);

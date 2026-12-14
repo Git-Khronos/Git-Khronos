@@ -672,6 +672,28 @@ implementation code was copied. The Rust workspace notice does not establish
 redistribution terms for the Microsoft loader libraries or WebView2 runtime.
 Review these separately against the actual Windows installer before publication.
 
+### Windows x64 WebView2 loader input (#63)
+
+The [binding generator](https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/crates/update-bindings/src/main.rs)
+identifies [Microsoft.Web.WebView2 1.0.3800.47](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47).
+The NuGet archive matched the SHA-512 in its
+[catalog record](https://api.nuget.org/v3/catalog0/data/2026.02.16.08.48.05/microsoft.web.webview2.1.0.3800.47.json).
+Compared as opaque files, all three loader files under `build/native/x64`
+matched `x64` in the Cargo.lock-verified `webview2-com-sys` 0.39.1 archive.
+The [binding's target selection](https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/crates/bindings/src/lib.rs)
+requests the static library on MSVC. No SDK files were added to the repository.
+
+| NuGet input | SHA-256 |
+| --- | --- |
+| Package | `56c9f26bdd07916a2d1949fb58a5c7e434dfa1173577dca879206050c4e718db` |
+| `build/native/x64/WebView2LoaderStatic.lib` | `89c6b872783b8f6c3cedbff618adb42082d455c615453ae10cfc753f1e8f25d8` |
+| `LICENSE.txt` | `0af8f1b807512aae39c2ac1aa4d0cae65cabecb6fd554b8439a5162a0d6eca55` |
+| `NOTICE.txt` | `106423785c5b7eba0a8e61d1837f2132e9c828e20ad530f565d981c1df60dd90` |
+
+These are identities for independent review, not a finding about licensing,
+redistribution, or which library members survived linking. The SDK is
+distinct from the [WebView2 runtime](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution).
+
 ### AppImageKit AppRun attribution (experimental Linux AppImage)
 
 The Tauri packaging toolchain supplies an external launcher, not built

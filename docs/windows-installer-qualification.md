@@ -38,6 +38,15 @@ are pinned by SHA-256. Do not repair a mismatch by normalizing the notice
 in the verifier. Check the installed payload for the actual notices and
 review the separate loader and runtime terms before signing.
 
+For x64 MSVC, the Rust catalog's `webview2Loader` record identifies the
+static library in the binding crate, separately from its MIT notice.
+The NSIS inspection checks the same digest in the single Cargo build
+script output and compares that record with the catalog shipped in the
+installer. Use a fresh release target directory. If the digest changes,
+repeat the [SDK comparison](provenance/third-party-code.md#windows-x64-webview2-loader-input-63)
+and review its terms before updating the pin. Absence of a separate loader
+DLL in the installer does not establish absence of the static library.
+
 ### Disposable NSIS inspection
 
 For an explicit packaging rehearsal, dispatch the same workflow with
