@@ -52,14 +52,14 @@ class NativePerformanceComparisonTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "timing"):
             COMPARE([first], [second])
 
-    def early_status_cohorts(self, *, same_archive=False):
+    def early_status_cohorts(self, *, same_archive=False, dirty_files=1000, largest_first=False):
         cohorts = {"baseline": [], "candidate": []}
         for index, side in enumerate(("baseline", "candidate", "candidate", "baseline") * 15, 1):
             candidate = side == "candidate"
             sample = len(cohorts[side])
             parent = self.root / f"{index:02d}-{side}" / "large-repo-performance-test"
             parent.mkdir(parents=True)
-            counts = [20_000, 100_000]
+            counts = [100_000, 20_000] if largest_first else [20_000, 100_000]
             rows, trace = [], []
             for count in counts:
                 rows.append({
@@ -79,11 +79,19 @@ class NativePerformanceComparisonTest(unittest.TestCase):
                 parent / "report.json", digest=("b" if candidate and not same_archive else "a") * 64, performance=[],
                 platform="Linux-fixture-microsoft-WSL2", startupMilestones=rows, installedExecutable=False,
                 sessionBus={"private": True}, startupGitTrace="startup-git-trace.jsonl",
-                performanceContext={"startupOnly": True, "coldProcessRestore": True, "fixtureOrder": counts,
+                performanceContext={"startupOnly": True, "coldProcessRestore": True, "fixtureOrder": counts, "dirtyFiles": dirty_files,
                                     "display": "existing-session", "backend": "wayland",
                                     "earlyStatusExperimentRequested": candidate or not same_archive},
             ))
         return cohorts
+
+    def test_wslg_gate_rejects_matching_but_light_workloads(self):
+        with self.assertRaisesRegex(ValueError, "1000 dirty files"):
+            COMPARE(**self.early_status_cohorts(dirty_files=2), qualify_early_status_wslg=True)
+
+    def test_wslg_gate_rejects_matching_but_reversed_workloads(self):
+        with self.assertRaisesRegex(ValueError, "20k then 100k"):
+            COMPARE(**self.early_status_cohorts(largest_first=True), qualify_early_status_wslg=True)
 
     def test_wslg_gates_use_nearest_rank_unrounded_p95_for_both_fixtures(self):
         cohorts = self.early_status_cohorts()

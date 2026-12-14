@@ -81,6 +81,8 @@ def main():
             parser.error(f"{mode} cannot be combined with headless or graphics comparison options")
         if same_package and args.qualify_early_status_wslg:
             parser.error(f"{mode} requires distinct package checksums")
+        if args.qualify_early_status_wslg and (args.performance_largest_first or args.performance_dirty_files != 1000):
+            parser.error(f"{mode} requires --performance-dirty-files 1000 and the default 20k then 100k order")
         if not same_package and args.compare_early_status_wslg:
             parser.error(f"{mode} requires the same package checksum in both cohorts")
         args.startup_only = True

@@ -139,7 +139,7 @@ class NativePerformanceRunnerTest(unittest.TestCase):
             result = '{"qualification":{"passed":false}}\n'
             with self.assertRaises(SystemExit) as exit:
                 self.exercise(root, emit, result, options=("--qualify-early-status-wslg", display,
-                                                            "--samples-per-variant", "30"))
+                                                            "--samples-per-variant", "30", "--performance-dirty-files", "1000"))
             self.assertEqual(exit.exception.code, 3)
             self.assertEqual(sides, ["baseline", "candidate", "candidate", "baseline"] * 15)
             self.assertEqual((root / "result/comparison.json").read_text(), result)
@@ -151,7 +151,11 @@ class NativePerformanceRunnerTest(unittest.TestCase):
             root = Path(directory)
             for value, options, code in (
                 ("/mnt/wslg/owned-test/wayland-0", (), 2),
-                ("wayland-0", ("--samples-per-variant", "30"), 1),
+                ("/mnt/wslg/owned-test/wayland-0", ("--samples-per-variant", "30"), 2),
+                ("/mnt/wslg/owned-test/wayland-0", ("--samples-per-variant", "30", "--performance-dirty-files", "2"), 2),
+                ("/mnt/wslg/owned-test/wayland-0", ("--samples-per-variant", "30", "--performance-dirty-files", "1000",
+                                                 "--performance-largest-first"), 2),
+                ("wayland-0", ("--samples-per-variant", "30", "--performance-dirty-files", "1000"), 1),
             ):
                 with self.assertRaises(SystemExit) as exit:
                     self.exercise(root, lambda *_args, **_kwargs: self.fail("unexpected launch"), "{}",

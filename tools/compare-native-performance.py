@@ -532,6 +532,10 @@ def compare(baseline, candidate, *, large_diff=False, interaction_suite=None, gr
     if before_context != after_context:
         raise ValueError("cohorts do not share the same platform, Git, display or diagnostic context"
                          + (" (including measured viewport)" if wslg else ""))
+    if qualify_early_status_wslg:
+        workload = before_context[3]
+        if workload.get("dirtyFiles") != 1000 or workload.get("fixtureOrder") != [20_000, 100_000]:
+            raise ValueError("WSLg qualification requires 1000 dirty files and the 20k then 100k order")
     if before_rows.keys() != after_rows.keys():
         raise ValueError("cohorts do not share the same fixture")
     def summarize(values):

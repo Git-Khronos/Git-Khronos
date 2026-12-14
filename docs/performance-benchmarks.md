@@ -412,6 +412,10 @@ python3 tools/run-native-performance-comparison.py \
   --output "$NEW_EVIDENCE_DIRECTORY"
 ```
 
+The runner and receipt comparison both require 1,000 dirty files and
+20k then 100k for qualification. Reversing the order or reducing the
+workload is for diagnostics only, even when both arms match.
+
 Qualification requires matching cold-process diagnostics and actual GTK
 Wayland windows, stable measured renderer viewport and scale, and Git
 Trace2 corroboration of anchored first status only in the candidate. It
