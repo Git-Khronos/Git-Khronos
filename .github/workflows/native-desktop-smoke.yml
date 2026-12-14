@@ -58,6 +58,7 @@ jobs:
           if [[ "$RUNNER_OS" == macOS ]]; then
             sw_vers
             uname -m
+            swiftc -typecheck tools/smoke-macos-app.swift
           else
             pwsh -NoProfile -Command 'Get-CimInstance Win32_OperatingSystem | Format-List Caption,Version,BuildNumber; [Runtime.InteropServices.RuntimeInformation]::OSArchitecture'
           fi
@@ -80,7 +81,7 @@ jobs:
         run: |
           set -euo pipefail
           binary="$PWD/target/release/git-khronos"
-          lipo -verify_arch "$(uname -m)" "$binary"
+          test "$(lipo -archs "$binary")" = "$(uname -m)"
           shasum -a 256 "$binary" | tee "$RUNNER_TEMP/application.sha256"
           swift tools/smoke-macos-app.swift "$binary"
           shasum -a 256 -c "$RUNNER_TEMP/application.sha256"
