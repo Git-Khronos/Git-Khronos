@@ -106,7 +106,7 @@ main() {
     GIT_KHRONOS_LTO_CACHE="$(realpath -m -- "${CARGO_TARGET_DIR:-target}/release/incremental/launcher-thinlto")"
     runner=(--runner "$root/tools/cargo-local-deb.sh")
   fi
-  if [[ "$flavor" == ubuntu-jammy && -n "${GIT_KHRONOS_LINK_EVIDENCE:-}" ]]; then
+  if [[ "$flavor" != local && -n "${GIT_KHRONOS_LINK_EVIDENCE:-}" ]]; then
     runner=(--runner "$root/tools/cargo-jammy-evidence.sh")
   fi
   pnpm exec tauri build --bundles "$bundle" --config "$tauri_config" "${extra_config[@]}" "${runner[@]}"
@@ -116,21 +116,21 @@ main() {
     printf '%s\n' 'Git Khronos: the Linux packaging script changed during the build. No completed package receipt was written; rerun after the checkout is stable.' >&2
     exit 1
   fi
+  # Collect before this job prunes the rlibs and dep-info. The report
+  # includes host paths and must stay outside the release assets.
+  if [[ "$flavor" != local && -n "${GIT_KHRONOS_LINK_EVIDENCE:-}" ]]; then
+    evidence="$GIT_KHRONOS_LINK_EVIDENCE"
+    node tools/report-thin-link.mjs "$root" "${CARGO_TARGET_DIR:-target}/release/git-khronos" \
+      "$evidence/artifacts.jsonl" "$evidence/final.map" > "$evidence/report.json"
+    # Replay only the current builder's trusted LLD inputs. Never run
+    # the replay in download, signing or publication jobs.
+    python3 -I tools/report-launcher-lines.py "$evidence" > "$evidence/launcher-lines.json"
+  fi
   if [[ "$bundle" == deb ]]; then
     tools/manage-linux-package.sh name "$flavor"
     if [[ "$flavor" == ubuntu-jammy ]]; then
       package_file="$(tools/manage-linux-package.sh print-package)"
       node tools/check-linux-abi.mjs "$package_file"
-      # Collect before this job prunes the rlibs and dep-info. The report
-      # includes host paths and must stay outside the release assets.
-      if [[ -n "${GIT_KHRONOS_LINK_EVIDENCE:-}" ]]; then
-        evidence="$GIT_KHRONOS_LINK_EVIDENCE"
-        node tools/report-thin-link.mjs "$root" "${CARGO_TARGET_DIR:-target}/release/git-khronos" \
-          "$evidence/artifacts.jsonl" "$evidence/final.map" > "$evidence/report.json"
-        # Replay only the current builder's trusted LLD inputs. Never run
-        # the replay in download, signing or publication jobs.
-        python3 -I tools/report-launcher-lines.py "$evidence" > "$evidence/launcher-lines.json"
-      fi
     fi
     node tools/package-build-receipt.mjs complete "$checksum"
   else

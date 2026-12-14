@@ -45,26 +45,39 @@ export function noticeCoverageDigest({ artifactInventorySha256, ...evidence }) {
 // coverage report. Do not copy scanner locations, private paths or raw inputs.
 export function withDebianBuildEvidence(inventory, archiveName, coverage, outputs, frontend, startupPins, projectDocs) {
   const scoped = scopeDebianArtifactInventory(inventory, archiveName, coverage.archiveSha256);
-  const { link, embeddedRenderer } = coverage;
-  const properties = fields => Object.entries(fields).map(([name, value]) => ({
-    name: 'gk:debian:' + name, value: String(value),
-  }));
   const file = (name, digest) => ({
     type: 'file', name, 'bom-ref': 'payload:' + name, hashes: [{ alg: 'SHA-256', content: digest }],
   });
-  const executable = file('/usr/bin/git-khronos', link.installedSha256);
-  executable.properties = properties({
+  const executable = file('/usr/bin/git-khronos', coverage.link.installedSha256);
+  const projectFile = name => file('/usr/share/doc/git-khronos/' + name,
+    createHash('sha256').update(projectDocs[name]).digest('hex'));
+  const notices = projectFile('THIRD_PARTY_NOTICES.md');
+  const rust = file('/usr/share/doc/git-khronos/rust-dependency-notices.json.gz', outputs.rustNotices.sha256);
+  const npm = file('/usr/share/doc/git-khronos/frontend-dependency-notices.txt.gz', outputs.frontendNotices.sha256);
+  const additions = [executable, rust, npm, notices, projectFile('copyright')];
+  const files = { executable, rust, npm, notices };
+  additions.push(...linkedLibraries(files, coverage, frontend, startupPins, projectDocs['THIRD_PARTY_NOTICES.md'], 'debian'));
+  return appendLibraries(scoped, additions);
+}
+
+// File references differ between package formats. Keep those references and
+// their verified hashes intact while sharing notice and origin checks.
+export function linkedLibraries({ executable, rust, npm, notices }, coverage, frontend, startupPins, noticeBytes, scope) {
+  const additions = [];
+  const { link, embeddedRenderer } = coverage;
+  const properties = fields => Object.entries(fields).map(([name, value]) => ({
+    name: 'gk:' + scope + ':' + name, value: String(value),
+  }));
+  executable.properties ??= [];
+  executable.properties.push(...properties({
     'notice-coverage-sha256': noticeCoverageDigest(coverage),
     'source-inventory-sha256': coverage.sourceInventorySha256,
     'link-map-sha256': link.mapSha256,
     'unattributed-text-ranges': link.unattributedRanges,
     'renderer-chunks': embeddedRenderer.chunks,
     'renderer-inventory-sha256': embeddedRenderer.sha256,
-  });
-  const projectFile = name => file('/usr/share/doc/git-khronos/' + name,
-    createHash('sha256').update(projectDocs[name]).digest('hex'));
-  const notices = projectFile('THIRD_PARTY_NOTICES.md');
-  const sections = projectDocs['THIRD_PARTY_NOTICES.md'].toString('utf8').split(/^(?=#{2,3} )/m);
+  }));
+  const sections = noticeBytes.toString('utf8').split(/^(?=#{2,3} )/m);
   // Only object code was linked. Don't inventory the development packages
   // as installed files or imply their copyright texts ship in the archive.
   for (const origin of link.startupOrigins) {
@@ -94,9 +107,6 @@ export function withDebianBuildEvidence(inventory, archiveName, coverage, output
       [prefix + 'copyright-sha256']: pin.copyrightSha256,
     }));
   }
-  const rust = file('/usr/share/doc/git-khronos/rust-dependency-notices.json.gz', outputs.rustNotices.sha256);
-  const npm = file('/usr/share/doc/git-khronos/frontend-dependency-notices.txt.gz', outputs.frontendNotices.sha256);
-  const additions = [executable, rust, npm, notices, projectFile('copyright')];
   for (const [kind, ids, notice, evidence] of [
     ['cargo', link.positiveRegistryOrigins, rust, 'positive-linker-text-range'],
     ['npm', [...frontend].sort(), npm, 'production-renderer-input'],
@@ -108,7 +118,7 @@ export function withDebianBuildEvidence(inventory, archiveName, coverage, output
       const attribution = { evidence, executable: executable['bom-ref'], notice: notice['bom-ref'] };
       // A credited port inside this crate, not a separately linked Cargo package.
       if (kind === 'cargo' && id === 'gix-utils@0.5.1') {
-        const sections = projectDocs['THIRD_PARTY_NOTICES.md'].toString('utf8').split(/^## /m)
+        const sections = noticeBytes.toString('utf8').split(/^## /m)
           .filter(section => section.startsWith('btoi 0.4.3 (port in gix-utils 0.5.1)\n'));
         if (sections.length !== 1 || createHash('sha256').update('## ' + sections[0].trimEnd() + '\n').digest('hex')
             !== 'f3db7beb760cf8e7eb7187b5b9aae00a65f8b903d0538c63856b9e01b2f2ef9a') {
@@ -125,6 +135,10 @@ export function withDebianBuildEvidence(inventory, archiveName, coverage, output
       });
     }
   }
+  return additions;
+}
+
+export function appendLibraries(scoped, additions) {
   const seen = new Set([scoped.metadata.component['bom-ref']]);
   for (const component of scoped.components) {
     seen.add(component['bom-ref']);

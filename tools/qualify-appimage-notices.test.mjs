@@ -7,7 +7,28 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { appImageInventory, checkInventory } from './appimage-file-inventory.mjs';
+import { verifyTransformation } from './check-appimage-link.mjs';
 import { checkAssetPayload, configuredNotices, planDigest, replayAppImageNotices, verifyAppImageNotices } from './qualify-appimage-notices.mjs';
+
+test('AppImage packaging replay binds every byte and requires a unique original marker', () => {
+  const raw = Buffer.from('before__TAURI_BUNDLE_TYPE_VAR_UNKafter');
+  const marked = Buffer.from('before__TAURI_BUNDLE_TYPE_VAR_APPafter');
+  const installed = Buffer.concat([marked, Buffer.from('runpath')]);
+  function transform(bytes) {
+    assert.deepEqual(bytes, marked);
+    return Buffer.concat([bytes, Buffer.from('runpath')]);
+  }
+  verifyTransformation(raw, installed, null, transform);
+  for (const bad of [marked, Buffer.concat([raw, raw])]) {
+    assert.throws(() => verifyTransformation(bad, installed, null, transform), /one unbundled marker/);
+  }
+  for (const pos of [0, installed.length - 1]) {
+    const changed = Buffer.from(installed);
+    changed[pos] ^= 1;
+    assert.throws(() => verifyTransformation(raw, changed, null, transform), /differs from packaging replay/);
+  }
+  assert.throws(() => verifyTransformation(raw, installed, fileURLToPath(import.meta.url)), /Unreviewed linuxdeploy/);
+});
 
 const linux = { skip: process.platform !== 'linux' };
 const sha = value => createHash('sha256').update(value).digest('hex');

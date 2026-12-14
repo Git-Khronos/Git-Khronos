@@ -2246,6 +2246,79 @@ index after staging and unstaging. This is not a hosted transfer,
 complete native or static dependency review, or signed release.
 Private evidence: `target/local-review/v023-94-XXrX1l/`.
 
+#### Attribute the application inside the AppImage (#94)
+
+Use an isolated, trusted Jammy builder. Before the forced AppImage build,
+export `GIT_KHRONOS_LINK_EVIDENCE` as a fresh absolute directory name under
+a private parent. The Cargo runner creates it. Keep the builder, renderer
+outputs, installed build dependencies and original executable until review
+finishes. Never run the linker replay on a downloaded evidence directory.
+The map, compiler messages, reproduction archive and line tables are private.
+This does not use or create a Debian build receipt.
+
+Generate a CycloneDX source inventory with the release workflow's pinned
+Syft and source scan options, excluding the private evidence directory.
+Use Python 3.11+ for the Cargo source comparison. From the same checkout,
+with the [reviewed linuxdeploy input](provenance/sources.md#appimage-link-replay)
+and a new private output directory:
+
+```bash
+set -euo pipefail
+printf '%s  %s\n' bd9521cd5ff3ca351fecb78cd9b236a4e37b3621014ac05cac0c2d767ffa0474 "$linuxdeploy" | sha256sum -c -
+unsquashfs -o 944632 -cat "$linuxdeploy" usr/bin/patchelf > "$out/patchelf"
+node tools/check-appimage-link.mjs "$image" "$archive_sha256" "$receipt_sha256" \
+  "$source_inventory" "$GIT_KHRONOS_LINK_EVIDENCE/report.json" \
+  "${CARGO_TARGET_DIR:-target}/release/git-khronos" "$out/patchelf" \
+  "$out/native.cdx.json" > "$out/coverage.json"
+```
+
+The verifier repeats notice replay and reproduces the complete packaged
+executable from the original link, changing one bundle marker and setting
+the runpath with a private copy of the pinned builder tool. It checks the
+link map against the original executable and embedded renderer ranges
+against the packaged executable. A matching build ID or text section alone
+is insufficient. The native inventory lists positive Cargo text origins
+and production npm inputs; no separate range does not mean a crate was
+absent after ThinLTO. Keep the conservative notice catalogs.
+
+Keep both outputs with the source inventory. They supplement rather than
+replace the offline library inventory. The four-file signature check below
+does **not** authenticate this additional builder evidence.
+
+For the 2026-12-14 isolated review, the build used `19a75aa7` plus the
+two-file builder patch (SHA-256
+`23e2fb46255c12f20c299a5b7acafd02be011d6398a5dd3db3b105b6e45e35c3`).
+The three inventory checkers ran after packaging in that same offline
+builder. Private evidence: `target/local-review/appimage-link-94-txcI9a/`.
+This is a different local 0.2.3 build from the earlier unsigned review.
+
+| Unsigned link review | SHA-256 |
+| --- | --- |
+| AppImage | `74e82c296b132031c72faebd5babd5d55fcf4e4a69f2a86c9b16423419270733` |
+| Original executable | `69594e70eb42f47f4ee517f44bad63b4123c78c4d3a7e5fc11e14a858725506c` |
+| Packaged executable | `8bf8ee13a25c4b3f00c66fd195ea9d349a7347a7583f6fec47dbbeff45cbda35` |
+| Source inventory | `3146858b224aa985a6154c8e09b8abd14c528447d807c15da6a0d6a64754d5d5` |
+| Native inventory | `0f1671d87fb57e52333b8a966ce6c348daf866abbfe6c25e8a35a0049e0cb773` |
+| Coverage | `9dda4d146304511ce3f954edcfcdcbdb4f664cf642765c319ce5faef745be680` |
+| Offline library inventory | `16027a7101fd7d4d25d9d6a42a4cecb4ea4d1e44479b1895b78c339bf80f3a91` |
+
+Two native replays agreed byte for byte. An extra byte appended to a
+private copy of the input executable failed packaging replay. Both the
+native and offline library inventories passed CycloneDX 1.7 schema
+validation without format checks. Of 459 catalogued registry crates,
+166 had direct text ranges and 239 more were archive inputs without
+separate ranges. The 115 launcher ranges (321,651 bytes) traced to two
+compilation units; 11,795 bytes lacked line observations. This is not
+per-crate ownership. Both startup objects and 13 toolchain archives
+matched. All 111 embedded renderer chunks, 87 reviewed input files and
+24 production npm identities passed.
+
+Offline KVM snapshots of Ubuntu 26.04.1 and Fedora 44 each passed
+mounted and extracted launches on this image. All four live application
+hashes matched the packaged executable above. Each restored the index
+after staging and unstaging and passed the local Git helper, opener and
+editor checks. This did not test a private remote or a publisher signature.
+
 #### Check a detached AppImage signature (#94)
 
 Use a separate staging directory for one stable version. With `tag` set

@@ -297,8 +297,7 @@ export function registryOriginGroups(catalog, inputs, positive) {
 
 // The private report is generated inside the trusted build, not accepted
 // from a downloaded candidate. Emit only hashes, counts and registry names.
-function reconcileLink(report, executable, bundled, rust, toolchainPins, source) {
-  const installedSha256 = sha256(bundled);
+function debianLinkedBytes(executable, bundled) {
   const marker = Buffer.from('__TAURI_BUNDLE_TYPE_VAR_DEB');
   const offset = bundled.indexOf(marker);
   if (offset < 0 || bundled.indexOf(marker, offset + 1) !== -1) {
@@ -309,6 +308,12 @@ function reconcileLink(report, executable, bundled, rust, toolchainPins, source)
   Buffer.from('__TAURI_BUNDLE_TYPE_VAR_UNK').copy(bundled, offset);
   const executableSha256 = sha256(bundled);
   checkOutput(executable, bundled.length, executableSha256);
+  return bundled;
+}
+
+function reconcileLink(report, linked, bundled, rust, toolchainPins, source) {
+  const installedSha256 = sha256(bundled);
+  const executableSha256 = sha256(linked);
   if (report.executableSha256 !== executableSha256
       || ![report.mapSha256, report.messagesSha256].every(hash => /^[a-f0-9]{64}$/.test(hash))) {
     throw new Error('Link evidence does not match the packaged executable');
@@ -382,7 +387,7 @@ function reconcileLink(report, executable, bundled, rust, toolchainPins, source)
   }
   return { installedSha256, executableSha256, mapSha256: report.mapSha256,
     messagesSha256: report.messagesSha256, textRanges: report.ranges.length,
-    textBytes: textCoverage(report, bundled.length),
+    textBytes: textCoverage(report, linked.length),
     workspaceArchives: workspace.size, toolchainOrigins, startupOrigins,
     unattributedRanges: remaining.size, ...registryOriginGroups(catalog, registryInputs, registry) };
 }
@@ -582,6 +587,28 @@ export function verifyEmbeddedRenderer(directory, statsSha256, ranges, bundled) 
   return { chunks: names.length, sha256: sha256(JSON.stringify(records)) };
 }
 
+// Each caller must first reproduce the exact packaging transformation.
+// Replay linker addresses against the original ELF, but verify renderer
+// bytes against the installed one. The two need not have the same size.
+export function verifyLinuxLink({ linkPath, linked, bundled, rust, source }, pins = releasePins,
+  platform = { compilerLibraries, debianStartupOrigins, registrySources, verifyFrontendSources, verifyEmbeddedRenderer }) {
+  const reportBytes = boundedFile(linkPath, 64 * MiB);
+  const report = JSON.parse(utf8.decode(reportBytes));
+  const coverage = { link: reconcileLink(report, linked, bundled, rust, pins.toolchain.linuxX64Archives, source) };
+  const records = verifyLinkInputs(report, dirname(linkPath), platform, linked, pins.adapter);
+  const lines = JSON.parse(utf8.decode(boundedFile(join(dirname(linkPath), 'launcher-lines.json'), MiB)));
+  coverage.link.launcherLines = launcherLines(lines, sha256(reportBytes), coverage.link, records,
+    platform.repositoryRoot ?? resolve(import.meta.dirname, '..'), pins.toolchain.commit);
+  coverage.link.textSha256 = report.section.sha256;
+  coverage.registrySources = platform.registrySources(rust, pins.registrySourcesSha256);
+  const root = resolve(import.meta.dirname, '..');
+  const directory = join(root, 'dist/apps/desktop');
+  const inputs = platform.verifyFrontendSources(directory, root, pins.frontend);
+  coverage.frontendSources = inputs;
+  coverage.embeddedRenderer = platform.verifyEmbeddedRenderer(directory, inputs.statsSha256, report.renderer, bundled);
+  return coverage;
+}
+
 export async function checkDebianNoticeInventory(archive, receiptPath, sourcePath, pins = releasePins, linkPath,
   platform = { compilerLibraries, debianStartupOrigins, registrySources, verifyFrontendSources, verifyEmbeddedRenderer },
   artifactPath) {
@@ -617,23 +644,10 @@ export async function checkDebianNoticeInventory(archive, receiptPath, sourcePat
   const frontend = payload('frontend-dependency-notices.txt.gz', receipt.outputs.frontendNotices, 2 * MiB);
   const coverage = reconcileNotices(source, version, rust, frontend, pins);
   if (linkPath !== undefined) {
-    const reportBytes = boundedFile(linkPath, 64 * MiB);
-    const report = JSON.parse(utf8.decode(reportBytes));
     const bundled = member('./usr/bin/git-khronos', 128 * MiB);
-    coverage.link = reconcileLink(report, receipt.outputs.executable,
-      Buffer.from(bundled), rust, pins.toolchain.linuxX64Archives, source);
-    const records = verifyLinkInputs(report, dirname(linkPath), platform, bundled, pins.adapter);
-    const lines = JSON.parse(utf8.decode(boundedFile(join(dirname(linkPath), 'launcher-lines.json'), MiB)));
-    coverage.link.launcherLines = launcherLines(lines, sha256(reportBytes), coverage.link, records,
-      platform.repositoryRoot ?? resolve(import.meta.dirname, '..'), pins.toolchain.commit);
-    coverage.link.textSha256 = report.section.sha256;
-    coverage.registrySources = platform.registrySources(rust, pins.registrySourcesSha256);
-    const root = resolve(import.meta.dirname, '..');
-    const directory = join(root, 'dist/apps/desktop');
-    const inputs = platform.verifyFrontendSources(directory, root, pins.frontend);
-    checkOutput(receipt.outputs.frontendStats, inputs.statsBytes, inputs.statsSha256);
-    coverage.frontendSources = inputs;
-    coverage.embeddedRenderer = platform.verifyEmbeddedRenderer(directory, inputs.statsSha256, report.renderer, bundled);
+    const linked = debianLinkedBytes(receipt.outputs.executable, Buffer.from(bundled));
+    Object.assign(coverage, verifyLinuxLink({ linkPath, linked, bundled, rust, source }, pins, platform));
+    checkOutput(receipt.outputs.frontendStats, coverage.frontendSources.statsBytes, coverage.frontendSources.statsSha256);
   }
   const result = { archiveSha256, sourceInventorySha256: sha256(sourceBytes), ...coverage };
   if (artifactPath !== undefined) {

@@ -2932,6 +2932,18 @@ against Sources and the descriptor's SHA-256 list. Compare the original
 `debian/copyright` with the binary package's copyright file. The pins
 identify these inputs, not a corresponding-source or licensing verdict.
 
+### AppImage link replay
+
+The Jammy builder used `linuxdeploy-07333c6-x86_64.AppImage` from the
+[linuxdeploy project](https://github.com/linuxdeploy/linuxdeploy)
+(SHA-256 `bd9521cd5ff3ca351fecb78cd9b236a4e37b3621014ac05cac0c2d767ffa0474`).
+Its `usr/bin/patchelf` reported 0.19.1, SHA-256
+`2967f749b3c3e584cc413e6859c31a0c0a2e533db5dc1f8f32f94da3822e348a`.
+Observed on our own executable: setting the bundle kind to APP and using
+that tool to set the runpath to `$ORIGIN/../lib` reproduced the packaged
+file exactly. Jammy's 0.14.3 did not. No builder binary or upstream
+implementation was added to the repository.
+
 ### AppImage static inputs
 
 The [x86-64 build job](https://github.com/AppImage/type2-runtime/actions/runs/39320578745/job/118293253809)
