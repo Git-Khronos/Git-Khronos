@@ -108,8 +108,8 @@ const packagedScenarios = new Map([
   ['tools/native_git_documentation_scenarios.py', ['native-git-documentation']],
   ['tools/native_gitlab_scenarios.py', ['native-gitlab', 'native-gitlab-fork-ui']],
   ['tools/native_gitlab_clone_scenarios.py', ['native-gitlab']],
-  ['tools/native_gitlab_ssh_fixture.py', ['native-gitlab']],
-  ['tools/native_gitlab_ssh_scenarios.py', ['native-gitlab']],
+  ['tools/native_gitlab_ssh_fixture.py', ['native-gitlab', 'native-ssh-host-trust']],
+  ['tools/native_gitlab_ssh_scenarios.py', ['native-gitlab', 'native-ssh-host-trust']],
   ['tools/native_repository_open_scenarios.py', ['native-repository-open-scope']],
   ['tools/native_repository_creation_scenarios.py', ['native-repository-creation-scope']],
   ['tools/native_repository_navigation.py', [

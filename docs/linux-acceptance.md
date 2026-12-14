@@ -5938,6 +5938,30 @@ The post-shutdown check covered 151 files. WebDriver launched the
 verified installed executable; the desktop entry was compared, not
 clicked. Evidence: `target/local-review/installed-https-15-rovVrM/`.
 
+The `desktop:native-ssh-host-trust` profile uses the catalogue's
+read-only loopback OpenSSH fixture, without an agent or personal SSH
+configuration. Run as an unprivileged user with an OpenSSH client and
+the [fixture server prerequisites](authentication.md):
+
+```sh
+pnpm nx run desktop:native-ssh-host-trust --output-style=stream -- \
+  --package "$archive" --expect-package-sha256 "$sha256"
+```
+
+With the fixture's private known-hosts file empty, then with a different
+fixture key, the native Fetch command must report `sshHostTrustRequired`.
+The visible Fetch control must also show host verification guidance for
+the mismatch. Neither case may emit an authentication prompt, rewrite
+the trust file, reach Git upload-pack or alter the checkout.
+
+All three checks passed on extracted Debian 0.2.3 and with `--installed`
+in a fresh offline Ubuntu 26.04.1 KVM snapshot (same archive hash as the
+HTTPS check above, OpenSSH 10.2p1). The positive control was separate:
+the extracted package's GitLab catalogue suite cloned with the pinned
+fixture key and recorded one upload-pack request. This does not establish
+private hosted SSH access, agent use or an installed push.
+Evidence: `target/local-review/installed-ssh-16-GxhwDM/`.
+
 The GitLab catalogue suite needs OpenSSH server or `GIT_KHRONOS_SSHD`;
 fork-only edits use the fork UI suite without SSH.
 Changes to the shared restored-repository navigation helper select both

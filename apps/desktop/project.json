@@ -62,6 +62,11 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite authentication-prompt --headless" }
     },
+    "native-ssh-host-trust": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite ssh-host-trust --headless" }
+    },
     "native-application-update-release-link": {
       "executor": "nx:run-commands",
       "cache": false,

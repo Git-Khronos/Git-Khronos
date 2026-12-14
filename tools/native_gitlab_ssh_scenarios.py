@@ -92,3 +92,54 @@ def gitlab_ssh_clone(driver, fixtures, original_repository, report, connection,
     finally:
         config.write_bytes(previous)
         (gate / "project-overrides.json").unlink(missing_ok=True)
+
+
+def ssh_host_trust(driver, fixtures, report):
+    """Refuse an unknown or mismatched server before a credential prompt."""
+    import uuid
+    from native_acceptance import open_ui
+    from native_worktree_scenarios import checkout_footprint
+
+    repo = fixtures.repository("ssh-host-trust", commits=2)
+    fixtures.git(repo, "remote", "add", "origin", fixtures.gitlab_ssh_url)
+    journal = fixtures.gitlab_ssh_journal
+    hosts = journal.parent / "known_hosts"
+    pinned = hosts.read_text()
+    # Use a second, unrelated fixture public key for the mismatched entry.
+    other = " ".join((journal.parent / "client.pub").read_text().split()[:2])
+    changed = pinned.split()[0] + " " + other + "\n"
+    assert changed != pinned
+    hosts.write_text("")
+    before = checkout_footprint(fixtures, repo)
+    repo_id = open_ui(driver, repo)
+    event = "git-authentication-prompt"
+    callback = driver.script("""
+        window.__trustPrompts = 0;
+        return window.__TAURI_INTERNALS__.transformCallback(() => window.__trustPrompts++);
+    """)
+    listener = driver.invoke("plugin:event|listen", event=event, target={"kind": "Any"}, handler=callback)
+    try:
+        for case, entry in (("unknown", ""), ("changed", changed)):
+            hosts.write_text(entry)
+            try:
+                driver.invoke("fetch_repository", repoId=repo_id, remote="origin", operationId=str(uuid.uuid4()))
+            except RuntimeError as error:
+                assert json.loads(str(error))["kind"] == "sshHostTrustRequired"
+            else:
+                raise AssertionError("Untrusted SSH fetch unexpectedly succeeded")
+            assert driver.invoke("pending_authentication") == []
+            assert driver.script("return window.__trustPrompts") == 0
+            assert hosts.read_text() == entry and not journal.exists()
+            assert checkout_footprint(fixtures, repo) == before
+            report["scenarios"].append(f"native-ssh-{case}-host-refused-before-authentication")
+        driver.click_visible('button[aria-label="Fetch all remotes"]')
+        driver.wait("return document.querySelector('.error-toast')?.textContent.includes('SSH host verification failed')")
+        assert driver.invoke("pending_authentication") == []
+        assert driver.script("return window.__trustPrompts") == 0
+        assert hosts.read_text() == changed and not journal.exists()
+        assert checkout_footprint(fixtures, repo) == before
+        report["scenarios"].append("native-ssh-fetch-shows-host-trust-guidance")
+    finally:
+        driver.invoke("plugin:event|unlisten", event=event, eventId=listener)
+        driver.script("window.__TAURI_INTERNALS__.unregisterCallback(arguments[0])", callback)
+    return repo, repo_id

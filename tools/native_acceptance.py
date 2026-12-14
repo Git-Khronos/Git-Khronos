@@ -1928,7 +1928,7 @@ def main():
     suites = (
         "smoke", "full", "environment", "performance", "large-repo-performance", "recovery", "integrity-ui", "gitlab", "gitlab-connect", "gitlab-connect-after-smoke",
         "gitlab-connect-refused", "gitlab-fork-ui", "gitlab-fork-remote", "gitlab-merge-requests", "catalogue-clone-batch", "file-tools", "historical-rename-diff", "configured-tools", "terminal-profile-restart", "git-documentation", "file-manager-launch",
-        "worktrees", "stale-worktree-reviews", "stale-branch-delete-reviews", "setup-keyboard", "remote-reviews", "push-reconciliation", "replay-restart", "mainline-replay", "merge-parent-inspector", "graph-filter-worktree", "combined-history-search", "sparse-changed-line-paging", "large-history-search-responsiveness", "large-history-search-cancellation", "paged-stage-feedback", "transport-error-guidance", "authentication-prompt", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
+        "worktrees", "stale-worktree-reviews", "stale-branch-delete-reviews", "setup-keyboard", "remote-reviews", "push-reconciliation", "replay-restart", "mainline-replay", "merge-parent-inspector", "graph-filter-worktree", "combined-history-search", "sparse-changed-line-paging", "large-history-search-responsiveness", "large-history-search-cancellation", "paged-stage-feedback", "transport-error-guidance", "authentication-prompt", "ssh-host-trust", "incoming-links", "application-updates", "application-update-consent", "application-update-release-link",
         "lfs-counts", "lfs-diagnostics", "lfs-diagnostic-deadlines", "lfs-file-availability", "lfs-transfer", "lfs-retention-verification", "lfs-image-preview", "lfs-snapshot-timeout", "watcher-refresh", "file-media", "gitlink-range", "workspace-restore", "editor-close", "working-file-editor", "editor-rewrite-reviews",
         "identity-scope", "workspace-batch", "workspace-overview-parallel", "motion-control", "reduced-motion", "workspace-clone", "workspace-clone-options", "workspace-clone-recipe", "workspace-layout", "workspace-saved-removal", "workspace-saved-status", "workspace-locate", "workspace-bulk-locate",
         "workspace-pull-upstreams", "pull-submodule-scope", "merge-preview", "reference-hover", "reference-copy",
@@ -2302,7 +2302,7 @@ def main():
                       for line in dynamic.splitlines() if "Shared library: [" in line]
             assert {"libssl.so.3", "libcrypto.so.3"} <= set(needed), needed
             report["nativeTlsPackage"] = {"depends": dependencies, "neededLibraries": needed}
-        if args.suite == "gitlab":
+        if args.suite in ("gitlab", "ssh-host-trust"):
             from native_gitlab_ssh_fixture import preflight_sshd
             preflight_sshd(fixtures.env)
         if args.suite in ("full", "environment", "lfs-counts"):
@@ -2455,6 +2455,9 @@ def main():
             if args.suite == "hard-reset-recovery":
                 from native_hard_reset_scenarios import hard_reset_environment
                 application_env.update(hard_reset_environment(fixtures))
+            if args.suite == "ssh-host-trust":
+                from native_gitlab_ssh_fixture import start_gitlab_ssh
+                application_env.update(start_gitlab_ssh(fixtures, fixtures.root, children, report))
             if args.suite in ("first-status", "first-status-visits"):
                 from native_first_status_scenarios import first_status_environment
                 application_env.update(first_status_environment(fixtures))
@@ -2854,6 +2857,9 @@ def main():
             elif args.suite == "kernel-submission":
                 from native_kernel_submission_scenarios import kernel_submission
                 repository, repo_id = kernel_submission(driver, fixtures, report)
+            elif args.suite == "ssh-host-trust":
+                from native_gitlab_ssh_scenarios import ssh_host_trust
+                repository, repo_id = ssh_host_trust(driver, fixtures, report)
             elif args.suite == "authentication-prompt":
                 from native_authentication_scenarios import https_prompt_fetch
                 from native_scenarios import authentication_prompt_recovery
