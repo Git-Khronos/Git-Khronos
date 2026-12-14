@@ -5,6 +5,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { isDeepStrictEqual } from 'node:util';
 import { compilerLibraries, debianStartupOrigins, linkRanges, toolchainOrigins } from './report-thin-link.mjs';
+import { verifyFrontendSources } from './prepare-frontend-notices.mjs';
 import { isCliEntry } from './cli-entry.mjs';
 
 const MiB = 1024 * 1024;
@@ -416,7 +417,7 @@ function verifyLinkInputs(report, directory, platform) {
 }
 
 export async function checkDebianNoticeInventory(archive, receiptPath, sourcePath, pins = releasePins, linkPath,
-  platform = { compilerLibraries, debianStartupOrigins, registrySources }) {
+  platform = { compilerLibraries, debianStartupOrigins, registrySources, verifyFrontendSources }) {
   const receipt = JSON.parse(utf8.decode(boundedFile(receiptPath, MiB)));
   const sourceBytes = boundedFile(sourcePath, 64 * MiB);
   const source = JSON.parse(utf8.decode(sourceBytes));
@@ -452,6 +453,10 @@ export async function checkDebianNoticeInventory(archive, receiptPath, sourcePat
       member('./usr/bin/git-khronos', 128 * MiB), rust, pins.toolchain.linuxX64Archives, source);
     verifyLinkInputs(report, dirname(linkPath), platform);
     coverage.registrySources = platform.registrySources(rust, pins.registrySourcesSha256);
+    const root = resolve(import.meta.dirname, '..');
+    const inputs = platform.verifyFrontendSources(join(root, 'dist/apps/desktop'), root, pins.frontend);
+    checkOutput(receipt.outputs.frontendStats, inputs.statsBytes, inputs.statsSha256);
+    coverage.frontendSources = inputs;
   }
   await checkArchive(archive, receipt.outputs.package);
   return { archiveSha256, sourceInventorySha256: sha256(sourceBytes), ...coverage };

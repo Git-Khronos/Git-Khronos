@@ -1,4 +1,5 @@
 {
+  "sourcesSha256": "0f26e9a3603d60cdbbaeddfb377b1af8fe78e14682354a179a571b4a7794df0d",
   "packages": {
     "@angular/common@22.3.0": {
       "license": "MIT",

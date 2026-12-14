@@ -96,6 +96,7 @@ async function outputDigests() {
     changelog: join(root, 'target/package-assets/changelog.gz'), manual: join(root, 'target/package-assets/git-khronos.1.gz'),
     rustNotices: join(root, 'target/package-assets/rust-dependency-notices.json.gz'),
     frontendNotices: join(root, 'target/package-assets/frontend-dependency-notices.txt.gz'),
+    frontendStats: join(root, 'dist/apps/desktop/browser-stats.json'),
     frontendLicenses: join(root, 'dist/apps/desktop/3rdpartylicenses.txt'), renderer: join(root, 'dist/apps/desktop/browser/index.html'),
   };
   const outputs = {};

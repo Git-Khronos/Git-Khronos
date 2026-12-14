@@ -4319,6 +4319,26 @@ adds, removes or changes an emitted package requires a fresh review:
    license files. The digest covers the complete appended supplement
    including its two leading newlines and final newline, but not the
    subsequent version inventory.
+4. On the release builder, retain the exact `browser-stats.json` recorded
+   as `outputs.frontendStats` in the package receipt. For each npm input
+   with positive `bytesInOutput`, compare the installed source bytes with
+   the corresponding member of the integrity-verified upstream tarball.
+   Use the package root after the final `node_modules/`, not the pnpm
+   peer directory. Check every physical copy; reject differences even
+   between two installations of one version.
+5. Derive `sourcesSha256` from the upstream bytes. For each distinct
+   `name@version/package-relative-path` write that key, one space,
+   lowercase SHA-256 of the unmodified member and LF. Sort by key
+   (JavaScript string order), concatenate the UTF-8 lines and hash with
+   SHA-256. Review changes even when versions are unchanged: importing a
+   different submodule can change the set of attributions.
+
+The private-link invocation checks that source digest and the receipt's
+metadata hash together. A rebuild with the same dependencies is not a
+substitute for the original metadata. Older receipts without that hash
+can still be used for artifact-only comparison, not for this builder
+check. This checks files on disk against reported contributions, not
+the complete transformation from source to machine code.
 
 The checker accepts reordered whole package blocks. It does not infer a
 new version from a matching license or treat a matching hash as approval

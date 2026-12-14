@@ -356,6 +356,7 @@ test('reads exact archive members and rejects a substituted archive or stale not
       record.sha256 = expected;
     }
     const linkPath = join(root, 'report.json');
+    outputs.frontendStats = digest('fixture stats');
     outputs.executable = digest(unbundled);
     writeFileSync(receipt, JSON.stringify({ version: 1, outputs }));
     const startup = [
@@ -385,6 +386,11 @@ test('reads exact archive members and rejects a substituted archive or stale not
     const file = join(root, 'libstd-abc.rlib');
     writeFileSync(file, 'library archive');
     const platform = {
+      verifyFrontendSources: (renderer, root, reviewed) => {
+        assert.equal(renderer, join(root, 'dist/apps/desktop'));
+        assert.equal(reviewed, pins.frontend);
+        return { files: 2, sha256: sha256('verified sources'), statsBytes: 13, statsSha256: sha256('fixture stats') };
+      },
       registrySources: (catalog, pin) => {
         assert.deepEqual(catalog.packages, rust.packages);
         assert.equal(pin, pins.registrySourcesSha256);
@@ -409,6 +415,10 @@ test('reads exact archive members and rejects a substituted archive or stale not
       return checkDebianNoticeInventory(deb, receipt, inventory, pins, linkPath, platform);
     };
     const coverage = await linked();
+    assert.equal(coverage.frontendSources.files, 2);
+    writeFileSync(receipt, JSON.stringify({ version: 1, outputs: { ...outputs, frontendStats: digest('changed stats') } }));
+    await assert.rejects(linked(), /build receipt/);
+    writeFileSync(receipt, JSON.stringify({ version: 1, outputs }));
     assert.equal(coverage.registrySources.sha256, pins.registrySourcesSha256);
     assert.equal(coverage.link.registryInputs, 1);
     // Both private records agree on a compiler input with no direct text range.

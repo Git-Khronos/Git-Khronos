@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { frontendPackageIdentities, prepareFrontendNotices } from './prepare-frontend-notices.mjs';
+import { frontendPackageIdentities, prepareFrontendNotices, verifyFrontendSources } from './prepare-frontend-notices.mjs';
 
 const notice = 'Package: owned-fixture\r\nLicense: "MIT"\r\n\r\nCopyright owned fixture contributors\r\nOwned fixture license terms.\n';
 function fixture(t) {
@@ -73,6 +73,34 @@ function emittedFixture(t) {
   const read = () => frontendPackageIdentities(f.root, f.root, names).toString();
   return { ...f, inputs, writeStats, names, read };
 }
+
+test('builder checks positive renderer inputs across copies of the same npm version', t => {
+  const f = emittedFixture(t);
+  const input = join(f.root, 'node_modules/.pnpm/tslib@2.9.1/node_modules/tslib/tslib.es6.mjs');
+  writeFileSync(input, 'fixture source');
+  const hash = text => createHash('sha256').update(text).digest('hex');
+  const pins = {
+    packages: { 'tslib@2.9.1': {}, '@tauri-apps/api@2.12.5': {} },
+    sourcesSha256: hash(
+      '@tauri-apps/api@2.12.5/external/tslib/tslib.es6.js ' + hash('Owned fixture vendored helper') + '\n' +
+      'tslib@2.9.1/tslib.es6.mjs ' + hash('fixture source') + '\n'),
+  };
+  const verify = () => verifyFrontendSources(f.root, f.root, pins);
+  const stats = readFileSync(join(f.root, 'browser-stats.json'));
+  assert.deepEqual(verify(), { files: 2, sha256: pins.sourcesSha256, statsBytes: stats.length, statsSha256: hash(stats) });
+  writeFileSync(input, 'changed source');
+  assert.throws(verify, /differ from reviewed archives/);
+  writeFileSync(input, 'fixture source');
+  const copy = join(f.root, 'node_modules/tslib');
+  mkdirSync(copy);
+  writeFileSync(join(copy, 'package.json'), JSON.stringify({ name: 'tslib', version: '2.9.1' }));
+  writeFileSync(join(copy, 'tslib.es6.mjs'), 'other source');
+  f.inputs['node_modules/tslib/tslib.es6.mjs'] = { bytesInOutput: 1 };
+  f.writeStats();
+  assert.throws(verify, /Conflicting frontend source copies/);
+  writeFileSync(join(copy, 'tslib.es6.mjs'), 'fixture source');
+  assert.equal(verify().files, 2);
+});
 
 test('records only emitted npm versions and distinguishes a vendored helper', t => {
   const f = emittedFixture(t);

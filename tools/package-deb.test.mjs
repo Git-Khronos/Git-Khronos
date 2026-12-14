@@ -132,6 +132,7 @@ const outputs = [
   'target/package-assets/frontend-dependency-notices.txt.gz',
   'dist/apps/desktop/3rdpartylicenses.txt',
   'dist/apps/desktop/browser/index.html',
+  'dist/apps/desktop/browser-stats.json',
 ];
 
 test('detects an owned running executable replaced on disk without stopping it', {

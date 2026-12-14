@@ -239,6 +239,7 @@ tasks:
       - target/package-assets/frontend-dependency-notices.txt.gz
       - dist/apps/desktop/3rdpartylicenses.txt
       - dist/apps/desktop/browser/index.html
+      - dist/apps/desktop/browser-stats.json
     status:
       - node tools/package-build-receipt.mjs check-local "{{.CHECKSUM}}" >/dev/null 2>&1
     cmds:
