@@ -618,6 +618,9 @@ fn classify_output(output: Output, args: &[&str]) -> Result<Output, AppError> {
 fn diagnostic_lines(stderr: &str) -> impl Iterator<Item = &str> {
     stderr.split(['\r', '\n']).filter_map(|line| {
         let line = line.trim_start();
+        if line.starts_with("fatal: credential helper '") && line.ends_with("' told us to quit") {
+            return Some("authentication failed");
+        }
         // These Git messages quote an arbitrary target, not a failure cause.
         // Match their framing rather than attempt to parse quotes inside paths.
         if (line.starts_with("fatal: '")

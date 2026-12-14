@@ -353,7 +353,7 @@ enum LineRoute {
     Constant(DiagnosticFacts),
     Common {
         scanner: FactScanner,
-        missing: Option<(&'static [u8], Tail)>,
+        framing: Option<(&'static [u8], Tail, u16)>,
     },
     Detail(DetailScanner),
 }
@@ -398,16 +398,19 @@ impl LineRoute {
         if bytes.starts_with(b"error: failed to push some refs to '") {
             return Self::Constant(DiagnosticFacts(PUSH_REJECTED));
         }
-        let suffix = if bytes.starts_with(b"fatal: '") {
-            Some(b"' does not appear to be a git repository".as_slice())
+        let framing = if bytes.starts_with(b"fatal: '") {
+            Some((b"' does not appear to be a git repository".as_slice(), 0))
         } else if bytes.starts_with(b"fatal: repository '") {
-            Some(b"' not found".as_slice())
+            Some((b"' not found".as_slice(), 0))
+        } else if bytes.starts_with(b"fatal: credential helper '") {
+            // The quoted helper can itself contain arbitrary diagnostic text.
+            Some((b"' told us to quit".as_slice(), AUTHENTICATION))
         } else {
             None
         };
         let mut routed = Self::Common {
             scanner: FactScanner::new(),
-            missing: suffix.map(|suffix| (suffix, Tail::default())),
+            framing: framing.map(|(suffix, flags)| (suffix, Tail::default(), flags)),
         };
         for &byte in bytes {
             routed.push(byte);
@@ -424,9 +427,9 @@ impl LineRoute {
                     *self = routed;
                 }
             }
-            Self::Common { scanner, missing } => {
+            Self::Common { scanner, framing } => {
                 scanner.push(byte);
-                if let Some((_, tail)) = missing {
+                if let Some((_, tail, _)) = framing {
                     tail.push(byte);
                 }
             }
@@ -444,13 +447,12 @@ impl LineRoute {
             Self::Pending(prefix) => Self::routed(prefix.as_bytes()).finish(),
             Self::Ignore => DiagnosticFacts::default(),
             Self::Constant(facts) => facts,
-            Self::Common { scanner, missing } => {
-                if missing.is_some_and(|(suffix, tail)| tail.ends_with(suffix, false)) {
-                    DiagnosticFacts::default()
-                } else {
-                    scanner.finish()
+            Self::Common { scanner, framing } => match framing {
+                Some((suffix, tail, flags)) if tail.ends_with(suffix, false) => {
+                    DiagnosticFacts(flags)
                 }
-            }
+                _ => scanner.finish(),
+            },
             Self::Detail(scanner) => scanner.finish(),
         }
     }

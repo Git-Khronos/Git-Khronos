@@ -16,7 +16,10 @@ Cancel or Escape requests cancellation. Requests also expire after 110 seconds.
 Accepted cancellation terminates the Git process tree using the existing platform runner;
 it does not roll back remote changes or promise to remove partial clone data.
 Repository mutations retain the existing failure/cancellation refresh lifecycle.
-Retry the original operation after a rejected credential.
+Retry the original operation after a rejected credential. If a Git credential
+helper explicitly stops the request, check that helper before retrying.
+Git Khronos reports an authentication problem rather than a network error
+and does not display the helper command.
 
 A credential prompt alone does not imply that authentication failed. If Git
 authenticates and then rejects a push, the error directs you to inspect remote
@@ -72,6 +75,39 @@ an independently verified host key, then push a disposable branch and check
 the server-side tip. Repeat from a new process and remove only the test ref.
 Retain the archive checksum, transport, expected and actual OIDs and results,
 not the contents of the credential helper or agent.
+
+### Private HTTPS verification (#15)
+
+Two fresh processes launched through the installed desktop entry on
+Ubuntu 26.04, using a disposable dpkg root, private mount namespace,
+D-Bus session, display and application profile. The local Debian 0.2.3
+archive SHA-256 was
+`89840cbb358a58995cde7534450f8c5e920d3afb2e7135250fb86265fa3e6e08`.
+The running executable matched the installed archive in each session.
+The test used Git 2.56.1, the GitHub CLI credential helper for the host
+and a private repository containing only synthetic data.
+
+- Without the helper, cancelling the private Fetch challenge preserved
+  the checkout. A helper returning `quit=true` stopped the request with
+  `authenticationRequired` and no pending prompt. Before the fix the same
+  refusal produced `gitTransportFailure`. The separate loopback test
+  exercised server rejection without sending invalid credentials to GitHub.
+- With the helper, the tracking tip matched the remote-only commit. A
+  native push to a new disposable branch and a subsequent LFS commit each
+  matched the independently queried server ref. Removal required the
+  expected final tip. Only the original main ref remained.
+- After shutdown no credential markers appeared in the 24 owned files
+  checked per session, including profile files, Git configuration and
+  driver log. The check covered recognizable token, URL, password and
+  authorization-header forms, not arbitrary encodings or external stores.
+- Git LFS 3.7.1 restored a 4,096-byte object after cancelling a fetch
+  while Git LFS was running. A fresh review and retry matched the original
+  SHA-256 and preserved a separate local control. This does not establish
+  how many bytes had transferred before cancellation, or qualify SSH.
+
+Private evidence: `target/local-review/hosted-git-eawR6D/patched/`
+(`verify1`, `verify2`, package receipt and cleanup checks). Do not publish
+profile files or helper output.
 
 ## Background fetch
 

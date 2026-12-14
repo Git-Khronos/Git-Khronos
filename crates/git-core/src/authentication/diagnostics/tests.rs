@@ -38,6 +38,36 @@ fn equivalent(bytes: &[u8], width: usize, command: &str, stdout: &[u8]) {
 }
 
 #[test]
+fn helper_refusal_uses_authentication_guidance_without_exposing_helper_text() {
+    let line = format!(
+        "fatal: credential helper 'fixture-secret {} host key verification failed' told us to quit",
+        "x".repeat(MAX_RETAINED_STDERR + 1)
+    );
+    for (message, expected) in [
+        (
+            "fatal: credential helper 'cache' told us to quit",
+            "authenticationRequired",
+        ),
+        (line.as_str(), "authenticationRequired"),
+        (
+            "fatal: credential helper 'cache' exited",
+            "gitTransportFailure",
+        ),
+        (
+            "fatal: repository 'credential helper told us to quit' not found",
+            "gitTransportFailure",
+        ),
+    ] {
+        for width in [1, 37, 4096] {
+            equivalent(message.as_bytes(), width, "fetch", b"");
+        }
+        let error = classify_output(output(message.as_bytes(), b""), &["fetch"]).unwrap_err();
+        assert_eq!(error.kind, expected);
+        assert!(!format!("{error:?}").contains("fixture-secret"));
+    }
+}
+
+#[test]
 fn streaming_diagnostics_match_full_output_priority_and_framing() {
     let mut cases: Vec<Vec<u8>> = CONTAINS
         .iter()
