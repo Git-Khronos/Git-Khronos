@@ -5,7 +5,7 @@ from pathlib import Path
 
 from native_folder_picker import respond_to_owned_picker
 from native_gitlab_git_fixture import prepare_git_https
-from native_repository_navigation import open_repository_dialog
+from native_repository_navigation import open_clone_tab, open_repository_dialog
 from native_worktree_scenarios import checkout_footprint
 
 
@@ -48,9 +48,7 @@ def repository_creation_scope(driver, fixtures, report):
         return [json.loads(line) for line in (gate / 'git-requests.jsonl').read_text().splitlines()]
 
     try:
-        open_repository_dialog(driver)
-        driver.wait('return !!document.querySelector("#repository-tab-clone")?.getClientRects().length')
-        driver.click_navigation('gk-repository-dialog [role=tab]', 'Clone')
+        open_clone_tab(driver)
         form = 'gk-repository-dialog form[aria-labelledby="repository-tab-clone"]'
         driver.wait('return !!document.querySelector("gk-repository-dialog input[name=cloneRemote]")')
         fill('cloneRemote', remote)
@@ -127,8 +125,8 @@ def repository_creation_scope(driver, fixtures, report):
         fixtures.git(monorepo, 'commit', '-m', 'Add monorepo directories')
         fixtures.git(monorepo, 'config', 'uploadpack.allowFilter', 'true')
         footprints = checkout_footprint(fixtures, monorepo)
-        open_repository_dialog(driver)
-        driver.click_navigation('gk-repository-dialog [role=tab]', 'Clone')
+        open_clone_tab(driver)
+        driver.wait('return !!document.querySelector("gk-repository-dialog input[name=cloneRemote]")')
         fill('cloneRemote', monorepo.as_uri())
         fill('cloneFolder', 'sparse-partial-copy')
         driver.click_scrolled_text(form + ' summary', 'Large repository options', wait_for_ready=True)
