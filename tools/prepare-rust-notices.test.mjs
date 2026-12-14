@@ -66,13 +66,16 @@ test('requires a separate static loader identity for Windows x64, not just Rust 
 test('rejects missing, changed and ambiguous native WebView2 build outputs', t => {
   const { root } = fixture(t);
   const check = () => checkWindowsLoaderOutput(root);
-  mkdirSync(join(root, 'webview2-com-sys-fabc'));
+  const units = join(root, 'webview2-com-sys');
+  mkdirSync(join(units, 'fabc/out'), { recursive: true });
+  mkdirSync(join(units, 'bcde/out'), { recursive: true });
   assert.throws(check, /one WebView2 build output/);
-  const dir = join(root, 'webview2-com-sys-abcd/out/x64');
+  const dir = join(units, 'abcd/out/x64');
   mkdirSync(dir, { recursive: true });
+  mkdirSync(join(units, 'abcd/run'));
   writeFileSync(join(dir, 'WebView2LoaderStatic.lib'), 'changed');
   assert.throws(check, /changed WebView2 static loader/);
-  mkdirSync(join(root, 'webview2-com-sys-fabc/out'));
+  mkdirSync(join(units, 'fabc/run'));
   assert.throws(check, /one WebView2 build output/);
 });
 

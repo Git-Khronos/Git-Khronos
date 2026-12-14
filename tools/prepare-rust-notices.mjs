@@ -117,10 +117,14 @@ function windowsLoader(metadata, catalog) {
 
 // Only for the clean, single-target MSVC rehearsal. Refuse stale alternatives.
 export function checkWindowsLoaderOutput(build) {
-  const outputs = readdirSync(build, { withFileTypes: true })
-    .filter(entry => entry.isDirectory() && /^webview2-com-sys-[a-f0-9]+$/.test(entry.name))
-    .map(entry => join(build, entry.name))
-    .filter(path => readdirSync(path).includes('out'));
+  // Cargo 1.100.1 gives the script compiler, script execution and library
+  // separate unit directories, each with its own out/. Only execution has run/.
+  const root = join(build, 'webview2-com-sys');
+  const outputs = readdirSync(root, { withFileTypes: true })
+    .filter(entry => entry.isDirectory())
+    .map(entry => join(root, entry.name))
+    .filter(path => readdirSync(path, { withFileTypes: true })
+      .some(entry => entry.name === 'run' && entry.isDirectory()));
   if (outputs.length !== 1) throw new Error('Expected one WebView2 build output');
   return checkLoader(join(outputs[0], 'out'));
 }
