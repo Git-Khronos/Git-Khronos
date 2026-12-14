@@ -12456,6 +12456,19 @@ fn version_at_least(actual: &str, minimum: &str) -> bool {
     parts(actual) >= parts(minimum)
 }
 
+// The rustix *at constructors for FIFOs are not available on macOS.
+#[cfg(all(test, unix))]
+fn create_test_fifo(path: &std::path::Path) {
+    assert!(
+        std::process::Command::new("mkfifo")
+            .args(["-m", "600"])
+            .arg(path)
+            .status()
+            .expect("run mkfifo for an owned fixture")
+            .success()
+    );
+}
+
 #[cfg(test)]
 mod tests {
     #[cfg(target_os = "linux")]
@@ -20529,12 +20542,7 @@ exec "$KHRONOS_REVIEWED_PUSH_REAL_GIT" "$@"
             let result =
                 ignore_rules::update_with_hook(&root, "/secret.log", "secret.log", true, || {
                     fs::rename(&ignore, &original).unwrap();
-                    rustix::fs::mkfifoat(
-                        rustix::fs::CWD,
-                        &ignore,
-                        rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
-                    )
-                    .unwrap();
+                    crate::create_test_fifo(&ignore);
                 });
             send.send(result).unwrap();
         });

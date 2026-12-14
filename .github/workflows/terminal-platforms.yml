@@ -38,7 +38,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           prefix-key: ${{ inputs.platform }}-terminal-v1
-      - name: Record native host and prepare the disposable job
+      - name: Record native host
         if: runner.os == 'macOS'
         run: |
           git rev-parse HEAD
@@ -46,8 +46,6 @@ jobs:
           uname -m
           test "$(uname -m)" = "${{ inputs.platform == 'macos-intel' && 'x86_64' || 'arm64' }}"
           /usr/bin/python3 --version
-          command -v tmux || brew install tmux
-          tmux -V
       - run: pnpm install --frozen-lockfile
       - name: Verify native checkout, graph, index and working files
         shell: bash
@@ -59,11 +57,25 @@ jobs:
           log="$(mktemp)"
           pnpm nx run desktop:git-core-unit-test --output-style=static -- tests::snapshots_and_mutates_a_real_repository --exact | tee "$log"
           grep -F 'tests::snapshots_and_mutates_a_real_repository ... ok' "$log"
+      - name: Verify native FIFO fixtures
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          cases=(
+            missing_parent_is_absent_but_fifo_and_directory_are_not_read_as_files
+            no_lazy_fetch_cancellable_composition_stops_a_blocked_git_reader_without_releasing_input
+            ignore_refuses_ignore_file_swapped_to_fifo_without_blocking
+          )
+          log="$(mktemp)"
+          pnpm nx run desktop:git-core-unit-test --output-style=static -- "${cases[@]}" | tee "$log"
+          for case_name in "${cases[@]}"; do grep -F "::$case_name ... ok" "$log"; done
       - run: pnpm nx run desktop:generate-native-icons
       - name: Verify native tmux lifecycle and private history
         if: runner.os == 'macOS'
         run: |
           set -o pipefail
+          command -v tmux || brew install tmux
+          tmux -V
           log="$RUNNER_TEMP/terminal-results.log"
           pnpm exec nx exec -p desktop --excludeTaskDependencies -- cargo test --locked -p git-khronos-desktop --lib -- terminal_live:: terminal_history:: | tee "$log"
           grep -F 'terminal_live::tests::owned_tmux_preserves_arguments_and_refuses_duplicate_or_wrong_checkout ... ok' "$log"

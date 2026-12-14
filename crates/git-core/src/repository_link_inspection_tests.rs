@@ -522,14 +522,7 @@ fn no_lazy_fetch_cancellable_composition_stops_a_blocked_git_reader_without_rele
     let f = Fixture::new();
     f.commit();
     let fifo = f.dir.join("owned-held-config");
-    rustix::fs::mknodat(
-        rustix::fs::CWD,
-        &fifo,
-        rustix::fs::FileType::Fifo,
-        rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
-        0,
-    )
-    .unwrap();
+    crate::create_test_fifo(&fifo);
     f.git(&["config", "include.path", fifo.to_str().unwrap()]);
     let cancellation = CancellationToken::default();
     let token = cancellation.clone();

@@ -477,14 +477,7 @@ fn missing_parent_is_absent_but_fifo_and_directory_are_not_read_as_files() {
         FileContentKind::Absent
     );
     fs::create_dir(repo.0.join("directory")).unwrap();
-    rustix::fs::mknodat(
-        rustix::fs::CWD,
-        repo.0.join("pipe"),
-        rustix::fs::FileType::Fifo,
-        rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
-        0,
-    )
-    .unwrap();
+    crate::create_test_fifo(&repo.0.join("pipe"));
     for file in ["directory", "pipe"] {
         assert!(
             read_file_content(
