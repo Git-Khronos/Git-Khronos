@@ -28,9 +28,9 @@ Run **Windows package notice preflight** on the exact candidate revision.
 It builds the production renderer on a disposable Windows Server runner,
 fetches locked MSVC target dependencies and runs the same pre-bundle hook
 as Tauri. Check the source revision, Rust host and target, both catalog
-hashes and the WebView2 Rust binding notices in the log. This is a package
-input check only by default. It does not qualify Windows Server as a desktop
-target.
+hashes and the WebView2 Rust binding notices in the log. The separate
+signature job tests the verifier on a fixture. Neither job qualifies
+Windows Server as a desktop target.
 
 Keep the exact notice bytes when checking out on Windows. The source
 availability notice for selectors and retained upstream license files
@@ -111,6 +111,14 @@ to the [upstream release files](provenance/sources.md#windows-installer-input-id
 by SHA-256. That package predates the four added installer notices and
 does not satisfy the expanded check.
 
+The [expanded rehearsal](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49241593553/job/151489193162)
+at `578a8efd` passed the 16-file check, including all four additional
+notices. The unsigned installer SHA-256 was
+`2d8e2cecf5b3273c5bd82818c2aa2955bd59ddf717a388861e6695a23787411b`.
+The original, post-bundle and extracted executable hashes all matched
+`9622d729b53c732d602b85baa5dc48147543198309bc776663dcda3e59578e47`.
+These are not publisher pins or results for a later build.
+
 ## Identity and signing
 
 1. Build on a pinned Windows runner from a reviewed commit and locked
@@ -129,6 +137,39 @@ does not satisfy the expanded check.
 4. Record the installed executable hashes and compare them to the signed
    payload manifest. A matching version number or a valid signature from an
    unapproved signer is not an identity check.
+
+### Read-only identity check
+
+From a trusted checkout on Windows, use the absolute path to the
+installer and then repeat for each signed installed executable. For
+each file obtain its approved SHA-256 and the SHA-256 of the publisher's
+DER-encoded leaf certificate independently of the download. Supply the
+version of the trusted x64 Windows SDK installed on the test machine.
+Use a new receipt path for each run:
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$receipt = & ./tools/check-windows-signature.ps1 -FilePath $exe `
+    -FileSha256 $approvedFileHash -SignerCertificateSha256 $approvedCertificateHash `
+    -SdkVersion $sdkVersion -Verbose 4> $verificationLog
+$receipt | Set-Content -LiteralPath $receiptPath -Encoding utf8
+```
+
+Require success, retain the verbose SDK log and check the receipt against
+the release record. The script holds the file open for reading, checks
+its digest and the embedded signer selected by Windows, requires a
+timestamp certificate, runs SignTool for all signatures and rejects
+warnings. It rejects catalog results. It does not pin every additional
+signer on a multiply signed file: review every signature in the log and
+stop on any unapproved identity. It neither installs nor launches the
+file. Recheck if the file or path changes after the handle closes.
+
+The [Windows Server 2025 fixture](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49312810056/job/151734643810)
+at `105133f8` verified the runner's signed Git for Windows executable
+using SDK 10.0.26100.0 with zero warnings and errors. It rejected a wrong
+file hash, wrong certificate hash, missing SDK and unsigned file. The
+fixture derives its own expectations solely to exercise the checker;
+it supplies no independent publisher evidence for Git Khronos.
 
 ## Owned native install journey
 

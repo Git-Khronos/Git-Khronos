@@ -2984,6 +2984,13 @@ of package installation. See [retained notices](third-party-code.md#static-input
 
 ## Windows installer input identification
 
+[Microsoft SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool)
+defines the verification policy, multiple-signature and timestamp checks
+and warning exit status used in the read-only Windows identity check.
+[Get-AuthenticodeSignature](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.security/get-authenticodesignature)
+documents the preference for catalog signatures when both types exist;
+the release check requires an embedded signature result.
+
 - [NSIS licensing](https://nsis.sourceforge.io/License) and the
   [NSIS 3.13 archive](https://github.com/tauri-apps/binary-releases/releases/tag/nsis-3.13):
   compare the four DLLs in `Plugins/x86-unicode/` (NSISdl, nsDialogs,
