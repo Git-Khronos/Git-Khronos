@@ -2,6 +2,13 @@
 # Debian discovery uses only evidence retained by task release:download.
 set +x
 set -euo pipefail
+if (( $# == 1 )) && [[ $1 == windows ]]; then
+  exec python3 -I tools/windows_candidate.py sign
+fi
+if (( $# == 1 )) && [[ $1 == macos ]]; then
+  echo 'No approved DMG: macOS packaging is blocked by 13 missing Rust notices and SDK review (#93). No path or key is needed.' >&2
+  exit 2
+fi
 if [[ ${1:-} == windows || ${1:-} == macos ]]; then
   exec python3 -I tools/project_signing.py sign "$@"
 fi

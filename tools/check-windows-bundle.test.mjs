@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -38,4 +39,8 @@ test('the unsigned Windows rehearsal rejects missing, substituted and additional
   }
   assert.throws(() => checkWindowsBundle({ ...files, extra: hash('extra') }, inputs), /Unreviewed/);
   assert.throws(() => checkWindowsBundle(files, {}), /Missing/);
+});
+
+test('private Windows handoff checks the source, encrypted artifact and cached installer', { skip: process.platform !== 'linux' }, () => {
+  execFileSync('python3', ['-I', 'tools/windows_candidate_test.py']);
 });

@@ -45,14 +45,15 @@ foreach ($item in Get-ChildItem -LiteralPath $payload -Recurse -Force) {
 if ((Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash -ne $before) {
     throw 'Bundle changed during inspection'
 }
-[ordered]@{
+$inspection = [ordered]@{
     scope = 'Unsigned Windows packaging rehearsal, not release acceptance'
     source = $env:GITHUB_SHA
     installer = $bundles[0].Name
     sha256 = $before
     applicationInputSha256 = $env:NSIS_INPUT_SHA256
     files = $actual
-} | ConvertTo-Json -Depth 3
+}
+$inspection | ConvertTo-Json -Depth 3
 $inputs = [ordered]@{}
 foreach ($name in $expected.Keys) {
     $inputs.Add($name, (Get-FileHash -LiteralPath $expected[$name] -Algorithm SHA256).Hash)
@@ -60,3 +61,9 @@ foreach ($name in $expected.Keys) {
 if ($inputs['git-khronos.exe'] -ne $env:NSIS_INPUT_SHA256) { throw 'Application changed during inspection' }
 @{ files = $actual; inputs = $inputs } | ConvertTo-Json -Compress -Depth 3 | node tools/check-windows-bundle.mjs
 if ($LASTEXITCODE) { throw 'Could not reconcile NSIS inputs' }
+
+# Only after all payload checks. No executable is included in this receipt.
+$inspection['run'] = $env:GITHUB_RUN_ID
+$inspection['attempt'] = $env:GITHUB_RUN_ATTEMPT
+$inspection['inputs'] = $inputs
+$inspection | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath 'inspection.json' -Encoding utf8NoBOM

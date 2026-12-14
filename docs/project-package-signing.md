@@ -20,19 +20,52 @@ is not sufficient. In particular, do not sign a DMG while its notice review
 is blocked. The signer checks the file name, a basic format marker and the
 digest; it cannot establish that the review took place.
 
-Run one command in a terminal:
+### Windows: no paths or checksums to enter
+
+Use a clean checkout matching the reviewed GitHub `main` revision. You
+need GitHub CLI access to dispatch Actions, a recent `gh` that returns the
+run URL and supports binary API downloads, Node and OpenSSL 3 with CMS.
+Run:
 
 ```bash
 task sign -- windows
-task sign -- macos
 ```
 
-Paste the package path without quotes, then the approved lowercase SHA-256.
-Enter the signing passphrase only at the hidden prompt. Alternatively,
-supply the path and digest as arguments, for example:
+With no prepared candidate this requests a new build, waits for completion
+and verifies the handoff below. Leave the terminal open. Only enter the
+publisher passphrase at the local hidden prompt after reviewing the run.
+To do all the preparation without using a signing key, run
+`task release:prepare-windows` first. The signing command rechecks that
+candidate instead of dispatching another build.
+
+- The workflow checks the x64 NSIS contents, launches the matching build
+  executable (not the installer) and closes it from the welcome screen.
+- The checkout sends only a one-time **public** delivery certificate.
+  GitHub stores an encrypted installer and a public inspection receipt for
+  seven days. The local transport key is temporary and unrelated to the
+  project signer. An interrupted preparation may require another build.
+- The downloader checks the repository, workflow, commit, successful
+  first attempt, artifact SHA-256, exact archive entries, receipt and
+  payload pins, then compares the decrypted installer with its recorded
+  digest. This trusts the reviewed workflow and GitHub, not an arbitrary
+  download or a checksum supplied by an installer.
+- The local directory is `target/local-review/windows-signing/<commit>/`.
+  Reuse requires network access to the matching unexpired artifact metadata.
+  If expired, preserve the complete old directory elsewhere before preparing
+  a fresh build. Never combine files from different runs.
+
+This is a private project checksum candidate, not an approved public
+release. No publisher key or passphrase goes to Actions.
+
+### macOS and manual inputs
+
+`task sign -- macos` reports the packaging blocker without prompting.
+There is no approved DMG download while #93 is unresolved. For previously
+reviewed, independently supplied packages, use the explicit form:
 
 ```bash
 task sign -- windows "$package" "$approved_sha256"
+task sign -- macos "$package" "$approved_sha256"
 ```
 
 Keep the directory private and unchanged. Supported names (replace the

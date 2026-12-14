@@ -154,6 +154,8 @@ const packageSourceTests = new Map([
   ['tools/run-focused-installed-acceptance.mjs', 'tools/run-focused-installed-acceptance.test.mjs'],
   ['tools/verify-signed-debian-installer.sh', 'tools/package-deb.test.mjs'],
   ['tools/sign-qualified-debian.sh', 'tools/package-deb.test.mjs'],
+  ['tools/windows_candidate.py', 'tools/check-windows-bundle.test.mjs'],
+  ['tools/windows_candidate_test.py', 'tools/check-windows-bundle.test.mjs'],
   ['tools/project_signing.py', 'tools/package-deb.test.mjs'],
   ['tools/project_signing_test.py', 'tools/package-deb.test.mjs'],
   ['tools/sign-downloaded-release.sh', 'tools/package-deb.test.mjs'],

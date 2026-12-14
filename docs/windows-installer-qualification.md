@@ -134,6 +134,12 @@ static dependencies or SDK terms. It does not run the installer or upload the
 package. A match proves neither installation paths nor a complete SBOM.
 This is not a signing job; never publish the rehearsal output.
 
+The separate [private project handoff](project-package-signing.md#windows-no-paths-or-checksums-to-enter)
+uses an explicit one-time delivery certificate on main. Only that mode
+adds application launch checks and uploads encrypted bytes plus a receipt;
+no plaintext installer is uploaded. A normal inspection still discards
+its outputs. Neither mode invokes the installer or grants release approval.
+
 #### Verified rehearsal, not Windows 11 acceptance
 
 The [Windows Server 2025 x64 rehearsal](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49209871260)

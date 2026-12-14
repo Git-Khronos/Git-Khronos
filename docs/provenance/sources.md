@@ -3138,3 +3138,13 @@ and a separate SDK review. Local comparison receipts:
   ([Vim license](https://github.com/macvim-dev/macvim/blob/release-184/LICENSE)):
   checksum-pinned disk image for native signature and ticket validation.
   Only the outer image is checked, without mounting or redistribution.
+
+## Windows private candidate delivery (#63)
+
+- [GitHub workflow artifact access](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/download-workflow-artifacts)
+  and [Actions artifact metadata](https://docs.github.com/en/rest/actions/artifacts):
+  public-repository visibility, archive digest and expiration checks.
+- [OpenSSL CMS](https://docs.openssl.org/3.5/man1/openssl-cms/):
+  binary authenticated encryption with AES-256-GCM and a temporary recipient
+  certificate. Only the installed command-line tool is used. No upstream
+  code or new application dependency is included.

@@ -4,9 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       inspect_nsis:
-        description: Build and inspect a disposable unsigned NSIS payload (never install or publish)
+        description: Build and inspect an unsigned NSIS payload (never install or publish)
         type: boolean
         default: false
+      delivery_certificate:
+        description: Optional one-time public delivery certificate for private project checksum review (base64 DER)
+        type: string
+        required: false
   push:
     branches: [dev]
     paths:
@@ -104,3 +108,32 @@ jobs:
       - name: Compare exact NSIS payload without executing it
         if: inputs.inspect_nsis
         run: ./tools/check-windows-bundle.ps1
+
+      - name: Confirm the inspected application opens and closes
+        if: inputs.inspect_nsis && inputs.delivery_certificate != ''
+        run: ./tools/smoke-windows-app.ps1
+      - name: Encrypt only the inspected candidate for the requesting checkout
+        if: inputs.inspect_nsis && inputs.delivery_certificate != ''
+        shell: bash
+        env:
+          DELIVERY_CERTIFICATE: ${{ inputs.delivery_certificate }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          mkdir delivery
+          printf '%s' "$DELIVERY_CERTIFICATE" | openssl base64 -d -A | openssl x509 -inform DER -out recipient.pem
+          bundle="target/release/bundle/nsis/$(jq -ber .installer inspection.json)"
+          test "$(sha256sum "$bundle" | cut -d' ' -f1)" = "$(jq -ber '.sha256 | ascii_downcase' inspection.json)"
+          openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$bundle" -out delivery/windows.cms recipient.pem
+          cp inspection.json delivery/
+          sha256sum delivery/*
+      - uses: actions/upload-artifact@v6
+        if: inputs.inspect_nsis && inputs.delivery_certificate != ''
+        with:
+          name: windows-review-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            delivery/windows.cms
+            delivery/inspection.json
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
