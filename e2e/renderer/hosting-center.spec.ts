@@ -68,7 +68,11 @@ test.beforeEach(async ({ page }) => {
             { name: 'former', state: 'APPROVED', body: 'Old approval', commitOid: 'b'.repeat(40) },
           ] : [{ name: 'unknown', state: 'APPROVED', body: 'No revision', commitOid: '' }],
           currentReviews: [{ name: 'reviewer', state: 'APPROVED', commitOid: 'b'.repeat(40), submittedAt: '2026-10-31T00:00:00Z' }],
-          checks: fixture.partial ? [] : [{ name: 'unit', state: 'completed · failure', body: '' }],
+          checks: fixture.partial ? [] : [
+            { name: 'unit', state: 'completed · failure', body: 'Check #42 · Suite #8 · Started 2026-11-30T12:00:00Z' },
+            { name: 'unit', state: 'completed · success', body: 'Check #41 · Suite #7' },
+            { name: 'lint', state: 'queued', body: '' },
+          ],
           legacyStatuses: fixture.partial ? [] : [{ name: 'external-ci', state: 'failure', body: 'Owned failed status' }], legacyState: fixture.partial ? null : 'failure',
           filesMayHaveMore: query.filesPage < 2, reviewsMayHaveMore: query.reviewsPage < 2, checksMayHaveMore: query.checksPage < 2, statusesMayHaveMore: query.statusesPage < 2 };
       }
@@ -423,6 +427,10 @@ test('binds detail pages to the captured head and distinguishes historical decis
   const history = inspection.getByRole('article');
   await expect(history.filter({ hasText: 'Old approval' })).toContainText('Review on another commit: ' + 'b'.repeat(40));
   await expect(history.filter({ hasText: 'Test the edge case' })).toContainText('Review on inspected head');
+  await expect(inspection).toContainText('Run history for this commit');
+  await expect(inspection.locator('p').filter({ hasText: 'unit · completed · failure' })).toContainText('Check #42 · Suite #8');
+  await expect(inspection.locator('p').filter({ hasText: 'unit · completed · success' })).toContainText('Check #41 · Suite #7');
+  await expect(inspection.locator('p').filter({ hasText: 'lint · queued' })).toContainText('Run details unavailable');
   await expect(inspection).toContainText('Provider combined commit-status state: failure');
   await expect(inspection).toContainText('external-ci · failure');
   for (const [name, field] of [['changed files', 'filesPage'], ['review history', 'reviewsPage'], ['check runs', 'checksPage'], ['status contexts', 'statusesPage']] as const) {

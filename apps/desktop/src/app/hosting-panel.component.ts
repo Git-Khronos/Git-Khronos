@@ -131,7 +131,12 @@ type PullPageScope = { scope: HostedPullFilterScope; account: string };
         <h4>Checks at this head commit</h4>
         @if (review.sections.checks) {
           <gk-hosted-pager label="check runs" [page]="review.query.checksPage" [more]="review.checksMayHaveMore" [disabled]="busy() || git.busy()" (pageChange)="reviewPage('checksPage', $event)" />
-          @for (item of review.checks; track $index) { <p>{{ item.name }} · {{ item.state }}</p> } @empty { <p>No check runs returned. This does not establish that CI passed.</p> }
+          @if (review.checks.length) {
+            <p>Run history for this commit. Different suites can report different results for the same check.</p>
+          }
+          @for (item of review.checks; track $index) {
+            <p>{{ item.name }} · {{ item.state }}<br><small>{{ item.body || 'Run details unavailable' }}</small></p>
+          } @empty { <p>No check runs returned. This does not establish that CI passed.</p> }
         }
         <h4>Commit status contexts</h4>
         @if (review.sections.statuses) {

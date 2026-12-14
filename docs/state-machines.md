@@ -3613,6 +3613,9 @@ In the pull request inspector, the captured head scopes both CI requests
 and their responses. Each check run must name that head and the combined
 status must identify it even on an empty page. Missing or different IDs
 withhold the affected section with a warning, not just individual rows.
+Check names are not unique on a head. Keep every returned run with its
+own conclusion, check ID, suite ID and start time when supplied. Neither
+provider ordering nor the name identifies a single current verdict.
 The final pull head read still invalidates the entire inspection on drift.
 Review events retain their own commit IDs independently of the latest
 decision per reviewer. Both views distinguish the inspected head from

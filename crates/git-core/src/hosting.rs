@@ -650,6 +650,22 @@ fn require_review_commit(sha: &Value, head: &str) -> Result<(), AppError> {
     }
 }
 
+// GitHub can return multiple suites with conflicting results for the same
+// name and head even with filter=latest. Keep the provider's run identities.
+fn check_run_details(check: &Value) -> String {
+    let mut details = Vec::new();
+    if let Some(id) = check["id"].as_u64().filter(|id| *id > 0) {
+        details.push(format!("Check #{id}"));
+    }
+    if let Some(id) = check["check_suite"]["id"].as_u64().filter(|id| *id > 0) {
+        details.push(format!("Suite #{id}"));
+    }
+    if let Some(started) = check["started_at"].as_str().filter(|s| !s.is_empty()) {
+        details.push(format!("Started {started}"));
+    }
+    details.join(" · ")
+}
+
 fn paged_records(value: Value, key: Option<&str>) -> Result<Vec<Value>, AppError> {
     let value = key
         .map_or(Some(&value), |key| value.get(key))
@@ -905,7 +921,7 @@ fn load_review_from(
                         format!("{} · {conclusion}", text(check, "status"))
                     }
                 },
-                body: String::new(),
+                body: check_run_details(check),
             })
             .collect(),
         legacy_statuses: statuses
@@ -2087,6 +2103,39 @@ mod tests {
                 assert!(result.warnings[0].contains("head commit"));
             }
         }
+    }
+
+    #[test]
+    fn matching_check_names_do_not_collapse_conflicting_suites_on_one_head() {
+        let oid = "a".repeat(40);
+        let review = load_review_from(
+            "team/repo", 12, &oid, &HostedReviewQuery::default(), |endpoint| {
+                Ok(if endpoint.contains("/check-runs?") {
+                    json!({"check_runs": [
+                        {"id": 42, "check_suite": {"id": 8}, "name": "build", "head_sha": oid,
+                         "status": "completed", "conclusion": "failure", "started_at": "2026-11-30T12:00:00Z"},
+                        {"id": 41, "check_suite": {"id": 7}, "name": "build", "head_sha": oid,
+                         "status": "completed", "conclusion": "success"},
+                        {"id": null, "check_suite": null, "name": "build", "head_sha": oid, "status": "queued"}
+                    ]})
+                } else if endpoint.contains("/status?") {
+                    json!({"sha": oid, "state": "pending", "statuses": []})
+                } else if endpoint.contains('?') {
+                    json!([])
+                } else {
+                    json!({"head": {"sha": oid}})
+                })
+            },
+        ).unwrap();
+        assert_eq!(review.checks.len(), 3);
+        assert_eq!(review.checks[0].state, "completed · failure");
+        assert_eq!(
+            review.checks[0].body,
+            "Check #42 · Suite #8 · Started 2026-11-30T12:00:00Z"
+        );
+        assert_eq!(review.checks[1].state, "completed · success");
+        assert_eq!(review.checks[1].body, "Check #41 · Suite #7");
+        assert!(review.checks[2].body.is_empty());
     }
 
     #[test]
