@@ -300,10 +300,46 @@ def verify_native_inventory(image, digest, receipt):
                    check=True, timeout=180)
 
 
-def verify_signed_set(tag, directory, public_key, packages):
+def image_name(tag):
     if not re.fullmatch(r"v(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}", tag, re.ASCII):
         raise ValueError("Expected a stable AppImage version tag")
-    name = f"Git Khronos_{tag[1:]}_amd64.AppImage"
+    return f"Git Khronos_{tag[1:]}_amd64.AppImage"
+
+
+def snapshot_set(name, source, root):
+    hashes = {}
+    for suffix in ("", ".cdx.json", ".asset-notices.json", ".libraries.cdx.json",
+                   ".source.cdx.json", ".coverage.json", ".native.cdx.json"):
+        file = name + suffix
+        hashes[file] = snapshot(source / file, root / file, (512 if not suffix else 16) * 1024**2,
+                                executable=not suffix)
+    expected = "".join(f"{digest}  {file}\n" for file, digest in hashes.items()).encode()
+    return hashes, expected
+
+
+def replay_set(name, root, hashes, packages):
+    receipt = hashes[name + ".asset-notices.json"]
+    verify_native_inventory(root / name, hashes[name], receipt)
+    inventory = library_inventory(root / name, hashes[name], receipt, packages)
+    if inventory != (root / (name + ".libraries.cdx.json")).read_bytes():
+        raise ValueError("AppImage library inventory differs from offline replay")
+
+
+def prepare_manifest(tag, directory, packages):
+    """Builder only: replay trusted local outputs before requesting a signature."""
+    name = image_name(tag)
+    source = Path(directory)
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        hashes, expected = snapshot_set(name, source, root)
+        if {path.name for path in source.iterdir()} != set(hashes):
+            raise ValueError("Expected only the seven unsigned AppImage files")
+        replay_set(name, root, hashes, packages)
+        return expected
+
+
+def verify_signed_set(tag, directory, public_key, packages):
+    name = image_name(tag)
     source = Path(directory)
     with tempfile.TemporaryDirectory() as scratch:
         root = Path(scratch)
@@ -315,25 +351,19 @@ def verify_signed_set(tag, directory, public_key, packages):
                         "-m", manifest, "-x", root / "signature"], check=True, timeout=30)
         # A signature over another product, version or subset is insufficient.
         # Reconstruct the entire manifest instead of accepting arbitrary paths.
-        hashes = {}
-        for suffix in ("", ".cdx.json", ".asset-notices.json", ".libraries.cdx.json",
-                       ".source.cdx.json", ".coverage.json", ".native.cdx.json"):
-            file = name + suffix
-            hashes[file] = snapshot(source / file, root / file, (512 if not suffix else 16) * 1024**2,
-                                    executable=not suffix)
-        expected = "".join(f"{digest}  {file}\n" for file, digest in hashes.items()).encode()
+        hashes, expected = snapshot_set(name, source, root)
         if manifest.read_bytes() != expected:
             raise ValueError("Signed AppImage checksums do not match the complete distribution set")
-        receipt = hashes[name + ".asset-notices.json"]
-        verify_native_inventory(root / name, hashes[name], receipt)
-        inventory = library_inventory(root / name, hashes[name], receipt, packages)
-        if inventory != (root / (name + ".libraries.cdx.json")).read_bytes():
-            raise ValueError("Signed AppImage library inventory differs from offline replay")
+        replay_set(name, root, hashes, packages)
         return {"tag": tag, "keyFileSha256": key_digest, "manifestSha256": signed, "files": hashes}
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["--verify-signed-set"]:
+    if sys.argv[1:2] == ["--prepare-manifest"]:
+        if len(sys.argv) != 5:
+            raise SystemExit("Expected --prepare-manifest TAG TRUSTED_BUILD_DIRECTORY UBUNTU_MIRROR_ROOT")
+        sys.stdout.buffer.write(prepare_manifest(*sys.argv[2:]))
+    elif sys.argv[1:2] == ["--verify-signed-set"]:
         if len(sys.argv) != 6:
             raise SystemExit("Expected --verify-signed-set TAG DIRECTORY TRUSTED_PUBLIC_KEY UBUNTU_MIRROR_ROOT")
         print(json.dumps(verify_signed_set(*sys.argv[2:]), indent=2))

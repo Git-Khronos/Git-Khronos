@@ -53,6 +53,29 @@ class SignedSetTests(unittest.TestCase):
     def check(self):
         return audit.verify_signed_set("v1.2.3", self.directory, self.public, "owned mirror")
 
+    def test_builder_replays_before_producing_exact_manifest_without_signature(self):
+        expected = self.manifest.read_bytes()
+        self.manifest.unlink()
+
+        def prepare():
+            return audit.prepare_manifest("v1.2.3", self.directory, "owned mirror")
+
+        with patch.object(audit, "verify_native_inventory") as verify, patch.object(audit, "library_inventory", self.replay):
+            with self.assertRaisesRegex(ValueError, "only the seven"):
+                prepare()  # stale signature
+            verify.assert_not_called()
+            self.manifest.with_suffix(".minisig").unlink()
+            self.assertEqual(prepare(), expected)
+            verify.assert_called_once()
+            verify.side_effect = ValueError("native mismatch")
+            with self.assertRaisesRegex(ValueError, "native mismatch"):
+                prepare()
+            verify.side_effect = None
+            (self.directory / (self.name + ".libraries.cdx.json")).write_bytes(b"wrong")
+            with self.assertRaisesRegex(ValueError, "differs from offline replay"):
+                prepare()
+            self.assertFalse(self.manifest.exists())
+
     def test_only_the_complete_authenticated_set_reaches_replay(self):
         with patch.object(audit, "library_inventory", self.replay), patch.object(audit, "verify_native_inventory") as verify:
             proof = self.check()

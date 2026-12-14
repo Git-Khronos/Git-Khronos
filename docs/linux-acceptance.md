@@ -2378,25 +2378,64 @@ copyright file). Each restored the index after stage and unstage and
 verified the local Git helper, opener and editor. This does not replace
 redistribution review, authorization or final publisher acceptance.
 
+#### Unsigned AppImage publisher handoff (#94)
+
+The private `target/local-review/publisher-ready-94-YFxq3d/unsigned/`
+directory contains seven files and a checksum manifest, **not a release**.
+The isolated Jammy build used an unpatched export of
+`609b100a7ec110e96acb403fae8c850db1b82e06` (0.2.3). The builder was
+offline during compilation. Compared with the preceding Jammy build,
+only libwavpack1 changed in the builder package list; the 408 inventory
+entries differed only in the application and outer runtime hashes.
+The runtime differed from the pinned input only within its 16-byte
+digest field.
+
+| Item | SHA-256 |
+| --- | --- |
+| AppImage | `b9f990f9b2c2f593a6520982303941e7795c121d47dbde98f641dca0765f1343` |
+| Packaged executable | `26a5c6f04904dea64c3f3404a77b912a9c83e86bc132e95e236ec00606d9c093` |
+| SHA256SUMS | `eaa1533281643db93a43fb091c4513cab59eb4337465c0297ee670dabc07e7f3` |
+
+Two native replays produced identical coverage and inventory bytes.
+The checks covered 459 Rust packages, 835 Rust notices, 13 toolchain
+notices and 24 frontend packages. Both native and library inventories
+passed CycloneDX 1.7 JSON schema checks (formats excluded). The builder
+manifest step below replayed the reports and all seven checksums matched.
+
+Offline Ubuntu 26.04.1 and Fedora 44 Xfce snapshots passed mounted and
+extracted launches. All four matched the live executable and 18 supporting
+files, restored the index after staging and unstaging, and checked the
+local Git helper, opener and editor. Both Fedora paths also verified
+editing and saving a preview without committing. No hosted transfer was
+tested. Redistribution review and a publisher signature over this exact
+manifest are outstanding. A rebuild requires fresh evidence.
+
 #### Check a detached AppImage signature (#94)
 
-Use a separate staging directory for one stable version. Start with the
-unchanged image, raw inventory and asset notice receipt. With `tag` set
+Use a new private staging directory for one stable version. Start with the
+unchanged locally built image, raw inventory and asset notice receipt. With `tag` set
 to that version (including the leading `v`), copy the exact review outputs
-without reformatting JSON. Use absolute input paths. From the staging
-directory, prepare the manifest in this order:
+without reformatting JSON. Use absolute input paths. From the trusted
+checkout, prepare the manifest **only for your own build**. Never use
+this unsigned builder step to check downloaded files.
 
 ```bash
 set -euo pipefail
 name="Git Khronos_${tag#v}_amd64.AppImage"
-cp -- "$library_inventory" "$name.libraries.cdx.json"
-cp -- "$source_inventory" "$name.source.cdx.json"
-cp -- "$out/coverage.json" "$name.coverage.json"
-cp -- "$out/native.cdx.json" "$name.native.cdx.json"
-sha256sum -- "$name" "$name.cdx.json" "$name.asset-notices.json" \
-  "$name.libraries.cdx.json" "$name.source.cdx.json" "$name.coverage.json" \
-  "$name.native.cdx.json" > SHA256SUMS
+cp -- "$library_inventory" "$staging/$name.libraries.cdx.json"
+cp -- "$source_inventory" "$staging/$name.source.cdx.json"
+cp -- "$out/coverage.json" "$staging/$name.coverage.json"
+cp -- "$out/native.cdx.json" "$staging/$name.native.cdx.json"
+python3 -I tools/reconcile-appimage-libraries.py --prepare-manifest \
+  "$tag" "$staging" "$mirror" > "$out/unsigned-manifest"
+cp -- "$out/unsigned-manifest" "$staging/SHA256SUMS"
+(cd "$staging" && sha256sum --check --strict SHA256SUMS)
 ```
+
+Keep `out` outside staging. Preparation accepts only the seven inputs
+and rejects any old signature or manifest. It replays the native and library
+checks on private copies before emitting any checksums. Stop on any error.
+This does not authenticate the files or approve redistribution.
 
 The publisher supplies a detached, prehashed Minisign signature named
 `SHA256SUMS.minisig`. Obtain the raw Minisign public key independently,
