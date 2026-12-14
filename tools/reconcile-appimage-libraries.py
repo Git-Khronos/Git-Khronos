@@ -1,22 +1,23 @@
 """Offline runtime source and Jammy library checks for the exact AppImage."""
 
 import base64
-import getpass
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
 import re
-import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
-import warnings
 
 
 TOOLS = Path(__file__).resolve().parent
+# Isolated Python (-I) does not include the trusted script directory.
+sys.path.insert(0, str(TOOLS))
+from project_signing import sign_with_tauri, snapshot, verify_minisign
+
 PINS = TOOLS.parent / "packaging/linux"
 # Reviewed destination, patched bytes, package/version, source path/bytes,
 # build ID and notice digest. Build IDs alone do not identify patched files.
@@ -278,28 +279,6 @@ def library_inventory(image, digest, receipt, packages):
         return (json.dumps(reconcile(inventory, root, inputs), indent=2) + "\n").encode()
 
 
-def snapshot(source, target, limit, executable=False):
-    """Hash and replay the same private copy, never a path from the manifest."""
-    digest = hashlib.sha256()
-    with os.fdopen(os.open(source, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), "rb") as stream:
-        info = os.fstat(stream.fileno())
-        if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= limit:
-            raise ValueError(f"Expected a bounded regular file: {source.name}")
-        if executable and not info.st_mode & 0o111:
-            raise ValueError("Expected an executable AppImage")
-        with target.open("xb") as copy:
-            while block := stream.read(1024 * 1024):
-                if copy.tell() + len(block) > info.st_size:
-                    raise ValueError("File grew during verification")
-                digest.update(block)
-                copy.write(block)
-            if copy.tell() != info.st_size:
-                raise ValueError("File shrank during verification")
-    if executable:
-        target.chmod(0o700)
-    return digest.hexdigest()
-
-
 def verify_native_inventory(image, digest, receipt):
     subprocess.run(["node", TOOLS / "appimage-native-inventory.mjs", image, digest, receipt],
                    check=True, timeout=180, umask=0o022)
@@ -343,22 +322,6 @@ def prepare_manifest(tag, directory, packages):
         return expected
 
 
-def sign_with_tauri(tag, manifest):
-    key = Path.home() / ".config/git-khronos-signing/git-khronos.key"
-    if not sys.stdin.isatty() or key.is_symlink() or not key.is_file():
-        raise ValueError("Use a terminal and the existing regular task signer:generate key")
-    env = {k: v for k, v in os.environ.items() if not k.startswith("TAURI_SIGNING_PRIVATE_KEY")}
-    env["TAURI_SIGNING_PRIVATE_KEY_PATH"] = str(key)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", getpass.GetPassWarning)
-        env["TAURI_SIGNING_PRIVATE_KEY_PASSWORD"] = getpass.getpass("Signing key passphrase: ")
-    result = subprocess.run(["pnpm", "exec", "tauri", "signer", "sign", "--app-version", tag[1:], manifest],
-                            env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if result.returncode:
-        raise ValueError("Tauri could not sign the AppImage manifest")
-    return base64.b64decode(manifest.with_suffix(".sig").read_bytes().strip(), validate=True)
-
-
 def sign_manifest(tag, directory, packages, reviewed_digest):
     """Publisher only. Never sign a caller-provided list of arbitrary files."""
     name = image_name(tag)
@@ -383,8 +346,7 @@ def sign_manifest(tag, directory, packages, reviewed_digest):
         print(f"Signing AppImage {tag} SHA256SUMS: {reviewed_digest}", file=sys.stderr, flush=True)
         signature = root / output.name
         signature.write_bytes(sign_with_tauri(tag, manifest))
-        subprocess.run(["minisign", "-V", "-H", "-q", "-p", public, "-m", manifest, "-x", signature],
-                       check=True, timeout=30)
+        verify_minisign(public, manifest, signature)
         if manifest.read_bytes() != expected:
             raise ValueError("Manifest changed during signing")
         with tempfile.TemporaryDirectory() as check:
@@ -404,8 +366,7 @@ def verify_signed_set(tag, directory, public_key, packages):
         signed = snapshot(source / manifest.name, manifest, 4096)
         snapshot(source / "SHA256SUMS.minisig", root / "signature", 4096)
         key_digest = snapshot(Path(public_key), root / "trusted.pub", 4096)
-        subprocess.run(["minisign", "-V", "-H", "-q", "-p", root / "trusted.pub",
-                        "-m", manifest, "-x", root / "signature"], check=True, timeout=30)
+        verify_minisign(root / "trusted.pub", manifest, root / "signature")
         # A signature over another product, version or subset is insufficient.
         # Reconstruct the entire manifest instead of accepting arbitrary paths.
         hashes, expected = snapshot_set(name, source, root)

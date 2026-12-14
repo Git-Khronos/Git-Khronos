@@ -2,6 +2,9 @@
 # Debian discovery uses only evidence retained by task release:download.
 set +x
 set -euo pipefail
+if [[ ${1:-} == windows || ${1:-} == macos ]]; then
+  exec python3 -I tools/project_signing.py sign "$@"
+fi
 if [[ ${1:-} == appimage ]]; then
   shift
   if (( $# != 4 )); then

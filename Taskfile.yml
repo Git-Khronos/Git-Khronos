@@ -92,10 +92,16 @@ tasks:
         '
 
   sign:
-    desc: Sign a qualified Debian download or explicit AppImage manifest offline (interactive; does not publish)
+    desc: Sign a Debian download or AppImage, Windows or macOS checksum offline (interactive; does not publish)
     platforms: [linux]
     cmds:
       - bash tools/sign-downloaded-release.sh {{.CLI_ARGS}}
+
+  verify:
+    desc: Verify a Windows or macOS project checksum signature (not OS certification)
+    platforms: [linux, darwin]
+    cmds:
+      - python3 -I tools/project_signing.py verify {{.CLI_ARGS}}
 
   release:preflight:
     desc: Check GitHub signed-release setup without making changes

@@ -5,6 +5,9 @@ remains open. The default Windows CI checks exercise Git core behavior
 and package inputs, not an installed application. Linux, WSLg and renderer preview runs cannot satisfy this
 gate.
 
+See [project checksum signatures](project-package-signing.md) for independent
+verification. They do not satisfy the Authenticode gate below.
+
 ## Hosted application checks
 
 The [native desktop smoke workflow](../.github/workflows/native-desktop-smoke.yml)

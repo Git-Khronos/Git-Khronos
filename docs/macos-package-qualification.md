@@ -5,6 +5,9 @@
 image per architecture. This does not declare support. Add a clean run
 for every other advertised OS and architecture before claiming it.
 
+See [project checksum signatures](project-package-signing.md) for independent
+verification. They do not satisfy the Developer ID or notarization gates.
+
 ## Checking the Rust notices
 
 Run [macOS notice diagnostics](../.github/workflows/macos-notice-review.yml)

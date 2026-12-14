@@ -891,6 +891,13 @@ if [ "$FIXTURE_MUTATE" = true ]; then printf '%s' 'changed' > "$7"; fi
   assert.equal(await readFile(archive, 'utf8'), fixture);
 });
 
+test('desktop project signatures bind exact package names, architectures and reviewed bytes', t => {
+  if (process.platform !== 'linux' || spawnSync('minisign', ['-v']).status !== 0) {
+    return t.skip('requires Linux and Minisign');
+  }
+  execFileSync('python3', ['-I', join(repositoryRoot, 'tools/project_signing_test.py')]);
+});
+
 test('task sign wrapper selects one qualified download and rejects ambiguity or mismatched evidence', async t => {
   const root = await mkdtemp(join(tmpdir(), 'gk-sign-download-'));
   t.after(() => rm(root, { recursive: true, force: true }));
