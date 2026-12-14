@@ -3,10 +3,12 @@
 import copy
 import hashlib
 import importlib.util
+import io
 import json
 from pathlib import Path
 import shutil
 import subprocess
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -97,6 +99,68 @@ class SignedSetTests(unittest.TestCase):
         image.symlink_to(self.manifest)
         with self.assertRaises(OSError):
             self.check()
+
+
+class RuntimeSourceTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def recipe(self, name):
+        first = hashlib.sha512(b"archive").hexdigest()
+        second = hashlib.sha512(b"extra").hexdigest()
+        data = f'sha512sums="\n{first}  source.gz\n{second}  {name}\n"\n'.encode()
+        (self.root / "APKBUILD").write_bytes(data)
+        return {"recipeSha256": sha(data)}
+
+    def test_recipe_covers_archive_and_secondary_input(self):
+        pin = self.recipe("extra.patch")
+        extra = self.root / "extra.patch"
+        with self.assertRaises(FileNotFoundError):
+            audit.alpine_inputs(self.root, b"archive", pin)
+        extra.write_bytes(b"extra")
+        self.assertEqual(audit.alpine_inputs(self.root, b"archive", pin),
+                         {"source.gz": sha(b"archive"), "extra.patch": sha(b"extra")})
+        with self.assertRaisesRegex(ValueError, "source.gz"):
+            audit.alpine_inputs(self.root, b"other", pin)
+        extra.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "extra.patch"):
+            audit.alpine_inputs(self.root, b"archive", pin)
+        self.recipe("replacement.patch")
+        with self.assertRaisesRegex(ValueError, "Unreviewed"):
+            audit.alpine_inputs(self.root, b"archive", pin)
+
+    def test_unsafe_or_duplicate_input_name(self):
+        for name in ("../outside", "source.gz"):
+            with self.assertRaisesRegex(ValueError, "Invalid Alpine"):
+                audit.alpine_inputs(self.root, b"archive", self.recipe(name))
+
+    def test_mount_patch_and_result_must_both_match(self):
+        delta = b"--- old\n+++ new\n@@ -1 +1 @@\n-before\n+after\n"
+        (self.root / "mount.c.diff").write_bytes(delta)
+        pin = {"patchSha256": sha(delta), "originalSha256": sha(b"before\n"),
+               "patchedSha256": sha(b"after\n")}
+        audit.verify_mount_patch(self.root, b"before\n", pin)
+        for key in pin:
+            with self.assertRaises(ValueError):
+                audit.verify_mount_patch(self.root, b"before\n", {**pin, key: sha(b"wrong")})
+
+    def test_notice_substitution_in_reviewed_archive(self):
+        pins = json.loads((audit.PINS / "appimage-launcher.json").read_text())["runtime"]["inputs"]
+        with self.assertRaisesRegex(ValueError, "input list"):
+            audit.runtime_sources(self.root, {**pins, "extra": {}})
+        directory = self.root / "libfuse"
+        directory.mkdir()
+        path = directory / "source.tar"
+        with tarfile.open(path, "w:gz") as archive:
+            for name in ("LGPL2.txt", "LICENSE"):
+                member = tarfile.TarInfo("fuse-" + pins["libfuse"]["version"] + "/" + name)
+                member.size = 5
+                archive.addfile(member, io.BytesIO(b"wrong"))
+        pins["libfuse"]["sourceSha256"] = sha(path.read_bytes())
+        with self.assertRaisesRegex(ValueError, "notice differs"):
+            audit.runtime_sources(self.root, pins)
 
 
 class LibraryTests(unittest.TestCase):

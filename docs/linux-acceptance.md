@@ -2149,10 +2149,22 @@ review and the launcher decision remain open. Local evidence:
 
 For distribution review, run this **additional** check after the builder
 has produced the inventory and receipt. Use a private, stable Linux amd64
-directory, Python 3.10+, Node, binutils, squashfs-tools and dpkg. Obtain
+directory, Python 3.10+, Node, binutils, GNU patch, squashfs-tools and dpkg. Obtain
 the exact Ubuntu packages in `packaging/linux/appimage-library-archives.sha256`
 from independently verified Jammy indexes, keeping the listed `pool/…`
 paths under `$mirror`. This is an offline check, not a downloader.
+
+Also populate `$mirror/runtime/<input>/` from the reviewed URLs and
+digests in `packaging/linux/appimage-launcher.json` under `runtime.inputs`:
+
+- For libfuse, squashfuse, mimalloc, musl, zlib and zstd, store the
+  original compressed archive as `source.tar` without recompression.
+- For libfuse, add `mount.c.diff`. Replay checks the original source,
+  applies the pinned diff privately without fuzz or offsets and checks
+  the result.
+- For mimalloc, musl, zlib and zstd, add the pinned `APKBUILD` and every
+  file after the archive in its SHA-512 list, using the listed basenames
+  from the same recipe directory. Recipes are read as data, never run.
 
 ```sh
 python3 -I tools/reconcile-appimage-libraries.py \
@@ -2199,7 +2211,15 @@ the enriched inventory. The original file inventory remains unchanged.
 | AppImage | `7af76b7f152e519474d92b62a76b170ab80c4ee758895c31e3e646157bdbe379` |
 | File inventory | `3e080a021b14969f60a00b705be5b335af64fdba7a16e6c5e3bb021538571559` |
 | Notice receipt | `93a89195ae2ca4716bc7a6ead2154851a1847a75d01b1afcd712e5b3c6a152ad` |
-| Enriched library inventory | `37755a488320cc3edc85b8adadb1a3078b72fc96fc24902a64c38cb31f46c35c` |
+| Earlier library inventory without source replay | `37755a488320cc3edc85b8adadb1a3078b72fc96fc24902a64c38cb31f46c35c` |
+| Library inventory with runtime source replay | `5e3ba979e632950ba81095d1feb91a0cdaa9eaa741801c374d5b0a69a02d3149` |
+
+Offline replay matched seven notices in six archives, the libfuse patch
+and its result, and all four Alpine recipes including 12 patches and
+five auxiliary files. Only 28 runtime properties were added. The result
+passed CycloneDX 1.7 schema validation without format checks. This does
+not demonstrate a reproducible build or satisfy relinking obligations
+by itself. Evidence: `target/local-review/static-replay-94-AY89ig/`.
 
 For `projectNotices` in `packaging/linux/appimage-launcher.json`, the
 two text files matched the tag. Both gzip files matched the independently
@@ -2242,7 +2262,7 @@ The publisher supplies a detached, prehashed Minisign signature named
 `SHA256SUMS.minisig`. Obtain the raw Minisign public key independently,
 not from the download being checked. This is separate from the Debian
 updater and does not use a base64-encoded Tauri key. From the matching
-trusted checkout, with the Ubuntu package mirror used above, run:
+trusted checkout, with the Ubuntu packages and runtime sources above, run:
 
 ```bash
 python3 -I tools/reconcile-appimage-libraries.py --verify-signed-set \

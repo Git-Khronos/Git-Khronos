@@ -2940,7 +2940,11 @@ versions, archive checks and linker inputs. Matched libfuse and
 squashfuse archive SHA-256 values against the [dependency script](https://github.com/AppImage/type2-runtime/blob/fedfad51acc2860b2916a1eef32ba4a500ff31ef/scripts/common/install-dependencies.sh)
 and the other four source archives against the SHA-512 entries in
 [Alpine 3.21 recipes](https://github.com/alpinelinux/aports/tree/8f01bd5af18e4f66b7df105bdd7cab10de2ee1fa)
-for the observed versions. These are source checks, not binary reproducibility claims.
+for the observed versions. The offline review also checks the remaining
+recipe inputs and the [libfuse mount patch](https://github.com/AppImage/type2-runtime/blob/fedfad51acc2860b2916a1eef32ba4a500ff31ef/patches/libfuse/mount.c.diff)
+against pinned original and resulting file digests. Only hashes and
+references were added, not upstream patch or recipe code. These are
+source checks, not binary reproducibility claims.
 
 The [paired debug asset](https://api.github.com/repos/AppImage/type2-runtime/releases/assets/657374685)
 (SHA-256 `193dd7abf4af95a5cb930ff9b7989524bf625049b1274ad03c702aba77326cc3`)

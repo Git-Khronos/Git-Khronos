@@ -1,4 +1,4 @@
-"""Offline Jammy library attribution after replaying the exact AppImage receipt."""
+"""Offline runtime source and Jammy library checks for the exact AppImage."""
 
 import hashlib
 import io
@@ -133,11 +133,100 @@ def reconcile(inventory, root, inputs, reviewed=REVIEWED):
     return inventory
 
 
+def source_bytes(path):
+    # Keep verification offline. Only inspect the bytes we hashed, never
+    # unpack a source tree on disk or evaluate an upstream build recipe.
+    with tempfile.TemporaryDirectory() as scratch:
+        copy = Path(scratch) / "input"
+        snapshot(path, copy, 32 * 1024**2)
+        return copy.read_bytes()
+
+
+def alpine_inputs(directory, archive, pin):
+    recipe = source_bytes(directory / "APKBUILD")
+    if sha(recipe) != pin["recipeSha256"]:
+        raise ValueError("Unreviewed Alpine recipe")
+    text = recipe.decode()
+    # Only the literal checksum block used by the four pinned recipes.
+    block, = re.findall(r'^sha512sums="\n([^"]+)^"$', text, re.M)
+    rows = {}
+    for line in block.splitlines():
+        digest, name = line.split()
+        if (not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.+-]*", name) or name in rows
+                or not re.fullmatch(r"[0-9a-f]{128}", digest)):
+            raise ValueError("Invalid Alpine source record")
+        data = archive if not rows else source_bytes(directory / name)
+        if hashlib.sha512(data).hexdigest() != digest:
+            raise ValueError(f"Alpine input differs from recipe: {name}")
+        rows[name] = sha(data)
+    if not rows:
+        raise ValueError("Missing Alpine inputs")
+    return rows
+
+
+def verify_mount_patch(directory, original, pin):
+    patch = source_bytes(directory / "mount.c.diff")
+    if sha(patch) != pin["patchSha256"] or sha(original) != pin["originalSha256"]:
+        raise ValueError("Unexpected libfuse input or patch")
+    with tempfile.TemporaryDirectory() as scratch:
+        source = Path(scratch) / "mount.c"
+        source.write_bytes(original)
+        result = subprocess.run(["patch", "--force", "--fuzz=0", "--output=patched", "mount.c"],
+                                cwd=scratch, input=patch, capture_output=True, check=True,
+                                env={**os.environ, "LC_ALL": "C"}, timeout=30)
+        if (b"offset" in result.stdout or result.stderr
+                or sha((source.parent / "patched").read_bytes()) != pin["patchedSha256"]):
+            raise ValueError("Unexpected patched libfuse source")
+
+
+def runtime_sources(root, pins):
+    """Reconcile the six static source inputs with the runtime's notice pins."""
+    members = {"libfuse": ("LGPL2.txt", "LICENSE"), "squashfuse": ("LICENSE",),
+               "musl": ("COPYRIGHT",), "mimalloc": ("LICENSE",), "zlib": ("LICENSE",), "zstd": ("LICENSE",)}
+    if pins.keys() != members.keys():
+        raise ValueError("Review changed AppImage static input list")
+    properties = []
+    for name, files in members.items():
+        pin = pins[name]
+        stem = ("fuse" if name == "libfuse" else name) + "-" + pin["version"]
+        directory = root / name
+        data = source_bytes(directory / "source.tar")
+        if sha(data) != pin["sourceSha256"]:
+            raise ValueError(f"Unexpected runtime source: {name}")
+        with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+            notices = {}
+            for file in files:
+                member = archive.getmember(stem + "/" + file)
+                if not member.isfile():
+                    raise ValueError(f"Expected regular notice: {file}")
+                notices[f"AppImage-{stem}-{file.removesuffix('.txt')}.txt"] = sha(archive.extractfile(member).read())
+            if notices != pin["notices"]:
+                raise ValueError(f"Runtime notice differs from source: {name}")
+            if name == "libfuse":
+                mount = archive.getmember(stem + "/lib/mount.c")
+                if not mount.isfile():
+                    raise ValueError("Expected regular libfuse source")
+                verify_mount_patch(directory, archive.extractfile(mount).read(), pin)
+        prefix = "gk:runtime:input:" + name + ":"
+        if name == "libfuse":
+            for key in ("patchSha256", "originalSha256", "patchedSha256"):
+                properties.append({"name": prefix + key, "value": pin[key]})
+        elif name != "squashfuse":
+            records = alpine_inputs(directory, data, pin)
+            properties.append({"name": prefix + "recipeSha256", "value": pin["recipeSha256"]})
+            for file, digest in records.items():
+                properties.append({"name": prefix + "source-file:" + file, "value": digest})
+    return properties
+
+
 def library_inventory(image, digest, receipt, packages):
     inventory = json.loads(subprocess.check_output([
         "node", TOOLS / "qualify-appimage-notices.mjs", "replay", image, digest, receipt,
     ]))
-    offset = json.loads((PINS / "appimage-launcher.json").read_text())["runtime"]["bytes"]
+    runtime = json.loads((PINS / "appimage-launcher.json").read_text())["runtime"]
+    offset = runtime["bytes"]
+    outer, = [c for c in inventory["components"] if c["bom-ref"] == "runtime"]
+    outer["properties"].extend(runtime_sources(Path(packages) / "runtime", runtime["inputs"]))
     with tempfile.TemporaryDirectory() as scratch, open(image, "rb") as file:
         check = hashlib.sha256()
         for block in iter(lambda: file.read(1024 * 1024), b""):
