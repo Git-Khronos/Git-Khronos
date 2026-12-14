@@ -1,3 +1,12 @@
+git-khronos (0.2.3) unstable; urgency=medium
+
+  * Verify the launcher objects behind the Debian link coverage report,
+    including code without source line information.
+  * Retain the module notices, startup terms and source references
+    prepared for 0.2.2.
+
+ -- Maurizio Casciano <maurizio.casciano@eng.it>  Mon, 14 Dec 2026 14:05:21 +0100
+
 git-khronos (0.2.2) unstable; urgency=medium
 
   * Include module-level dependency notices and Ubuntu startup terms.
