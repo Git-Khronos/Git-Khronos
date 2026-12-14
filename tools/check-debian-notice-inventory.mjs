@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
+import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { compilerLibraries, debianStartupOrigins, linkRanges, toolchainOrigins } from './report-thin-link.mjs';
 import { frontendIdentities, verifyFrontendSources } from './prepare-frontend-notices.mjs';
@@ -156,6 +157,55 @@ function checkOutput(record, bytes, digest) {
   if (record?.bytes !== String(bytes) || record.sha256 !== digest) {
     throw new Error('Debian archive or notice payload differs from the build receipt');
   }
+}
+
+// Account for every regular data member, including assets the package scanner
+// does not identify. Do not turn unexpected paths into public SBOM entries.
+export function reconcileDebianPayload(archive, outputs, inventory,
+  iconDirectory = resolve(import.meta.dirname, '../apps/desktop/src-tauri/icons')) {
+  const script = fileURLToPath(new URL('./debian-payload-hashes.py', import.meta.url));
+  const entries = JSON.parse(execFileSync('bash', ['-o', 'pipefail', '-c',
+    'dpkg-deb --fsys-tarfile "$1" | python3 -I "$2"', 'payload-check', resolve(archive), script],
+    { maxBuffer: MiB, timeout: 60000 }));
+  const files = new Map(Object.entries(entries));
+  function take(path) {
+    const record = files.get(path);
+    if (!files.delete(path)) throw new Error('Missing Debian payload file: ' + path);
+    return record;
+  }
+  for (const component of inventory.components) {
+    if (component['bom-ref'] !== 'payload:' + component.name) continue;
+    if (take(component.name).sha256 !== component.hashes[0].content) {
+      throw new Error('Debian payload hash differs from build evidence: ' + component.name);
+    }
+  }
+  const additions = [];
+  function add(name) {
+    const record = take(name);
+    additions.push({ type: 'file', name, 'bom-ref': 'payload:' + name,
+      hashes: [{ alg: 'SHA-256', content: record.sha256 }] });
+    return record;
+  }
+  const launcher = add('/usr/share/applications/git-khronos.desktop');
+  const template = new URL('../packaging/linux/git-khronos.desktop.hbs', import.meta.url);
+  if (launcher.sha256 !== sha256(boundedFile(template, MiB))) {
+    throw new Error('Debian launcher differs from the static desktop template');
+  }
+  for (const [path, expected] of [
+    ['/usr/share/doc/git-khronos/changelog.gz', outputs.changelog],
+    ['/usr/share/man/man1/git-khronos.1.gz', outputs.manual],
+  ]) {
+    const record = add(path);
+    checkOutput(expected, record.bytes, record.sha256);
+  }
+  for (const [size, input] of [['32x32', '32x32.png'], ['128x128', '128x128.png'], ['256x256@2', '128x128@2x.png']]) {
+    const record = add('/usr/share/icons/hicolor/' + size + '/apps/git-khronos.png');
+    if (record.sha256 !== sha256(boundedFile(join(iconDirectory, input), MiB))) {
+      throw new Error('Debian icon differs from generated input: ' + input);
+    }
+  }
+  if (files.size) throw new Error('Unreviewed Debian payload files');
+  return { ...inventory, components: [...inventory.components, ...additions] };
 }
 
 async function checkArchive(path, record) {
@@ -472,18 +522,24 @@ export async function checkDebianNoticeInventory(archive, receiptPath, sourcePat
     coverage.frontendSources = inputs;
     coverage.embeddedRenderer = platform.verifyEmbeddedRenderer(directory, inputs.statsSha256, report.renderer, bundled);
   }
-  await checkArchive(archive, receipt.outputs.package);
   const result = { archiveSha256, sourceInventorySha256: sha256(sourceBytes), ...coverage };
   if (artifactPath !== undefined) {
     if (!result.link || resolve(artifactPath) !== resolve(archive).replace(/\.deb$/, '.cdx.json')) {
       throw new Error('Expected private link evidence and the matching Debian artifact inventory path');
     }
     const inventory = JSON.parse(utf8.decode(boundedFile(artifactPath, 64 * MiB)));
+    if ([inventory.metadata?.component, ...inventory.components].some(c => c?.['bom-ref']?.startsWith('payload:'))) {
+      throw new Error('Overlapping Debian artifact payload references');
+    }
     const enriched = withDebianBuildEvidence(inventory, basename(archive), result, receipt.outputs,
       frontendIdentities(frontend, pins.frontend), pins.startup, projectDocs);
-    const bytes = Buffer.from(JSON.stringify(enriched, null, 2) + '\n');
+    const payload = reconcileDebianPayload(archive, receipt.outputs, enriched, platform.iconDirectory);
+    await checkArchive(archive, receipt.outputs.package);
+    const bytes = Buffer.from(JSON.stringify(payload, null, 2) + '\n');
     writeFileSync(artifactPath, bytes);
     result.artifactInventorySha256 = sha256(bytes);
+  } else {
+    await checkArchive(archive, receipt.outputs.package);
   }
   return result;
 }

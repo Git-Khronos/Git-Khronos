@@ -5770,6 +5770,27 @@ the incomplete assembly and passed the CycloneDX 1.7 JSON schema check
 directly to the enrichment step. This is a local replay, not publisher
 evidence. Retained checks: `target/local-review/port-8-tuNMZO/`.
 
+### Debian data file coverage (#8)
+
+The builder now reads the Debian data stream without installing the
+package. It matches the executable and four notice files against the
+previous evidence, the launcher against the static desktop template,
+three icons against the generated PNGs, and the compressed changelog
+and manual against the build receipt. An unexpected file, missing path,
+duplicate file or link stops enrichment. Review new package paths before
+adding them. This covers regular data files, not control metadata or
+the provenance of every instruction in the executable.
+
+On the same local `13114b54…` archive, the replay preserved all 197
+existing components and added six file records. GNU tar independently
+confirmed all eleven paths and hashes. The result passed CycloneDX 1.7
+schema validation (formats excluded). The six additional files also
+matched the inputs on [Desktop CI](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49233293763)
+archive `e62fab67…` (compared uncompressed documentation). This does
+not transfer local linker evidence to CI. The inventory remains
+incomplete pending source and linkage review on a publisher build.
+Evidence: `target/local-review/payload-8-1xKDVD/`.
+
 ### Native terminal checks on macOS (#104)
 
 Dispatch **Native terminal verification** on the exact candidate revision.

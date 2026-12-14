@@ -4,10 +4,10 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
-import { checkDebianNoticeInventory, reconcileNotices, verifyEmbeddedRenderer } from './check-debian-notice-inventory.mjs';
+import { checkDebianNoticeInventory, reconcileDebianPayload, reconcileNotices, verifyEmbeddedRenderer } from './check-debian-notice-inventory.mjs';
 import { rendererRanges } from './report-thin-link.mjs';
 
 const version = '0.2.0';
@@ -324,6 +324,22 @@ test('reads exact archive members and rejects a substituted archive or stale not
       'Package: git-khronos', 'Version: 0.2.0', 'Architecture: amd64',
       'Maintainer: Test <test@example.invalid>', 'Description: Notice fixture', '',
     ].join('\n'));
+    const extraFiles = new Map([
+      ['/usr/share/applications/git-khronos.desktop',
+        readFileSync(new URL('../packaging/linux/git-khronos.desktop.hbs', import.meta.url))],
+      ['/usr/share/doc/git-khronos/changelog.gz', gzipSync('changes')],
+      ['/usr/share/man/man1/git-khronos.1.gz', gzipSync('manual')],
+    ]);
+    const iconDirectory = join(root, 'icons');
+    mkdirSync(iconDirectory);
+    for (const [size, file] of [['32x32', '32x32.png'], ['128x128', '128x128.png'], ['256x256@2', '128x128@2x.png']]) {
+      writeFileSync(join(iconDirectory, file), size);
+      extraFiles.set('/usr/share/icons/hicolor/' + size + '/apps/git-khronos.png', Buffer.from(size));
+    }
+    for (const [file, bytes] of extraFiles) {
+      mkdirSync(dirname(join(payload, file)), { recursive: true });
+      writeFileSync(join(payload, file), bytes);
+    }
     const binary = join(payload, 'usr/bin/git-khronos');
     mkdirSync(join(payload, 'usr/bin'));
     const text = Buffer.alloc(30);
@@ -358,6 +374,8 @@ test('reads exact archive members and rejects a substituted archive or stale not
       await assert.rejects(verify(), /build receipt/);
       record.sha256 = expected;
     }
+    outputs.changelog = digest(extraFiles.get('/usr/share/doc/git-khronos/changelog.gz'));
+    outputs.manual = digest(extraFiles.get('/usr/share/man/man1/git-khronos.1.gz'));
     const linkPath = join(root, 'report.json');
     outputs.frontendStats = digest('fixture stats');
     outputs.executable = digest(unbundled);
@@ -392,6 +410,7 @@ test('reads exact archive members and rejects a substituted archive or stale not
     const file = join(root, 'libstd-abc.rlib');
     writeFileSync(file, 'library archive');
     const platform = {
+      iconDirectory,
       verifyEmbeddedRenderer: (directory, hash, renderer, bytes) => {
         assert.equal(hash, sha256('fixture stats'));
         assert.deepEqual(bytes, bundled);
@@ -456,7 +475,35 @@ test('reads exact archive members and rejects a substituted archive or stale not
     const published = JSON.parse(readFileSync(artifact));
     assert.deepEqual(published.components[0], scanner);
     assert.deepEqual(published.compositions, [{ aggregate: 'incomplete', assemblies: ['archive'] }]);
-    const [, exe, rustFile, npmFile, notices, copyright, ...libraries] = published.components;
+    const [, exe, rustFile, npmFile, notices, copyright, ...libraries] = published.components.slice(0, -6);
+    const files = published.components.slice(-6);
+    assert.deepEqual(files.map(c => [c['bom-ref'], c.hashes[0].content]),
+      [...extraFiles].map(([path, bytes]) => ['payload:' + path, sha256(bytes)]));
+    const base = { ...published, components: published.components.slice(0, -6) };
+    const recheck = () => reconcileDebianPayload(deb, outputs, base, iconDirectory);
+    const stale = structuredClone(base);
+    stale.components[1].hashes[0].content = sha256('different');
+    assert.throws(() => reconcileDebianPayload(deb, outputs, stale, iconDirectory), /hash differs/);
+    assert.throws(() => reconcileDebianPayload(deb, { ...outputs, manual: outputs.changelog }, base, iconDirectory),
+      /build receipt/);
+    const large = join(iconDirectory, '128x128@2x.png');
+    writeFileSync(large, 'different');
+    assert.throws(recheck, /icon differs/);
+    writeFileSync(large, '256x256@2');
+    const unreviewed = join(payload, 'usr/bin/unreviewed');
+    writeFileSync(unreviewed, 'another input');
+    const other = join(root, 'other.deb');
+    execFileSync('dpkg-deb', ['--build', payload, other]);
+    assert.throws(() => reconcileDebianPayload(other, outputs, base, iconDirectory), /Unreviewed Debian payload/);
+    rmSync(unreviewed);
+    const entry = '/usr/share/applications/git-khronos.desktop';
+    writeFileSync(join(payload, entry), 'old desktop entry');
+    execFileSync('dpkg-deb', ['--build', payload, other]);
+    assert.throws(() => reconcileDebianPayload(other, outputs, base, iconDirectory), /launcher differs/);
+    rmSync(join(payload, entry));
+    execFileSync('dpkg-deb', ['--build', payload, other]);
+    assert.throws(() => reconcileDebianPayload(other, outputs, base, iconDirectory), /Missing Debian payload file/);
+    writeFileSync(join(payload, entry), extraFiles.get(entry));
     for (const doc of [notices, copyright]) {
       assert.equal(doc.hashes[0].content, sha256(projectDocs[doc.name.split('/').at(-1)]));
     }
