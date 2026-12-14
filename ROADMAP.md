@@ -332,7 +332,10 @@ workflows run in the packaged desktop application—not merely in a browser mock
 
 - Signed Windows installers
 - [Notarized Intel and Apple Silicon macOS packages](docs/macos-package-qualification.md)
-- Linux AppImage, Debian, and RPM packages
+- Linux AppImage, Debian, and RPM packages. The
+  [Fedora 44 x86-64 Xfce/X11 RPM baseline](docs/linux-acceptance.md#fedora-rpm-acceptance)
+  covers installation, version upgrade, desktop launch, checkout restore,
+  file staging and removal. Signed distribution remains separate.
 - Community translations, security review, performance qualification, and
   packaged acceptance on every supported operating system
 

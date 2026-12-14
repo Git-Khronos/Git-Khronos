@@ -1638,12 +1638,51 @@ reports to this archive, the build receipt, and the test public key.
 The newer commit-rewrite worker change was verified only on the separate
 local package above.
 
-## Experimental RPM acceptance (#95)
+## Fedora RPM acceptance
 
-Use an owned Fedora 44 x86-64 guest for this development check, not
-the user's installation. Fedora is a test target, not a supported release
-baseline. Retain the source identity, package hashes, raw RPM requirements,
-transaction logs and executable and launcher hashes for each build.
+The supported RPM baseline is **Fedora 44 x86-64 with Xfce on X11**,
+limited to DNF installation and upgrade, desktop launch, opening and
+restoring a local checkout, staging and unstaging a file, and removal.
+This does not extend to other desktops, Wayland, other distributions,
+automatic updates or signed distribution. Recheck the exact RPM before
+release. No publisher-signed RPM was tested or published here.
+
+### Version upgrade verified on 2026-12-14 (#95)
+
+The offline KVM snapshot ran LightDM, Xfce 4.20.3, Git 2.53.0,
+GTK 3.24.52, WebKitGTK 2.52.1 and OpenSSL 3.5.5 with SELinux enforcing.
+The new RPM was bundled from the Jammy build of
+[`v0.2.3`](https://github.com/Git-Khronos/Git-Khronos/commit/ad5def68469df7bb087184b2a5d0175cff6ccf96).
+Both decompressed notice catalogs matched the reviewed Debian candidate;
+the RPM and executable identities below are specific to this run.
+
+| Version-release | RPM SHA-256 | Installed and running executable SHA-256 |
+| --- | --- | --- |
+| 0.2.0-1 | `b94c46c518eacb1abd7a385430d01d9e91a0a8722f0b0cb93c4e30ed33401421` | `154f7b9e64d50138ccc0ce7e30dad896e6824b1ca922299e22cfd997a846ea51` |
+| 0.2.3-1 | `6e066e77f8086da08cd2088295b45c83a0208c8fbae29fbbd45f11024fa94dc0` | `7c074cc33f986e7b9af73fde742e7e2c2fcbf7c47ab21687f115944ece135ede` |
+
+With repositories and weak dependencies disabled, DNF installed the
+new RPM on its own, then, after removal, installed the old RPM and
+upgraded it to the new version. All three transactions passed the
+nine-file identity check, desktop file validation and shared library
+resolution. Prerequisites were already installed in the guest.
+
+The desktop entry launched both versions as an ordinary user. A window
+kept open through the upgrade failed the new executable check as expected;
+the relaunched window passed. Separate WebDriver sessions staged and
+unstaged the owned change on both versions. The second session restored
+the checkout. Removal left no package record or payload files and
+preserved HEAD, the index tree, the modified file and an untracked file.
+Virtual GPU initialization warnings appeared; hardware acceleration
+was not assessed. Private receipts and logs:
+`target/local-review/migration-95-OT1Zcf/` (`evidence.sha256`,
+`inputs.sha256`, `migrate1.log`, `migrate1.audit`).
+
+### Repeating the RPM checks
+
+Use an owned Fedora 44 x86-64 guest, not the user's installation. Retain
+the source identity, package hashes, raw RPM requirements, transaction
+logs and executable and launcher hashes for each build.
 
 1. Before installing test tools, record whether Git, GTK and WebKitGTK
    are present. Inspect the built RPM, not just its JSON configuration:
@@ -1749,7 +1788,8 @@ also failed with **only** the Rust notice catalog replaced by release
 1's. The matched inputs passed both installed checks, the mapped-window
 and stale-process controls, stage/unstage, checkout restore and removal.
 Evidence: `target/local-review/assets-95-D0ggTW-all/` (`inputs.sha256`,
-`check2.log`, `audit.py`). This does not declare Fedora supported.
+`check2.log`, `audit.py`). That earlier check covered two builds of one
+version, not the version upgrade above.
 
 On Fedora 44 (RPM 6.0.1), the previous archive check accepted only the
 first 100,000 bytes of the release 3 RPM when supplied the checksum of
