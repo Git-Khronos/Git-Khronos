@@ -5676,6 +5676,28 @@ local link report to CI or a publisher candidate. Local evidence:
 `target/local-review/jammy-link-8-ht07QH/` (including `evidence.sha256`,
 `startup-archives.json`, `desktop-link/`, `release-assets/` and `hosted/`).
 
+### Jammy diagnostic relink and renderer bytes (#8)
+
+An offline build of `8a04c7a595bc0da451738e3f06ff65df835f4821` with
+only a private LLD reproduction flag produced Debian archive
+`0dfdb8b54d72a8cba583b75ebcdfccfa5828a21ac3addadeb35b0a81d6e60839`.
+Replaying the captured inputs with the same linker reproduced the
+30,057,576-byte pre-bundle executable exactly. All 115 unattributed text
+ranges matched two objects from the launcher compilation (112 ranges
+and three ranges respectively). Omitting them individually left unresolved
+references to main and the Rust allocator. This identifies physical inputs,
+not the sources of inlined code. Keep those ranges unattributed.
+
+On that same build, changing one byte of the main script preserved its
+reported size and passed the source check. A post-build replay with the
+extended checker matched 108 scripts and one standalone stylesheet against
+the packaged executable and rejected the edited copy. The original report
+and coverage fields were unchanged. This is a local diagnostic, not a
+publisher package or independent obligations review. Private evidence:
+`target/local-review/link-repro-8-W3nTgq/` (see `evidence.sha256`,
+`diagnostic.patch`, `relink/summary.json` and `recheck-coverage.json`).
+Do not distribute the linker input archive.
+
 ### Native terminal checks on macOS (#104)
 
 Dispatch **Native terminal verification** on the exact candidate revision.

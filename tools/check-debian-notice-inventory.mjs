@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, lstatSync, readFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
-import { gunzipSync } from 'node:zlib';
+import { createReadStream, lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { basename, dirname, extname, join, resolve } from 'node:path';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { isDeepStrictEqual } from 'node:util';
 import { compilerLibraries, debianStartupOrigins, linkRanges, toolchainOrigins } from './report-thin-link.mjs';
 import { frontendIdentities, verifyFrontendSources } from './prepare-frontend-notices.mjs';
@@ -367,8 +367,41 @@ function verifyLinkInputs(report, directory, platform, bundled) {
   }
 }
 
+// Compare the complete set of standalone scripts and styles by content.
+// Angular also reports component styles that aren't standalone browser files.
+export function verifyEmbeddedRenderer(directory, statsSha256, ranges, bundled) {
+  const stats = boundedFile(join(directory, 'browser-stats.json'), 2 * MiB);
+  if (sha256(stats) !== statsSha256) throw new Error('Renderer metadata changed during verification');
+  const { outputs } = JSON.parse(utf8.decode(stats));
+  const browser = join(directory, 'browser');
+  const names = readdirSync(browser).filter(name => /\.(js|css)$/.test(name)).sort();
+  if (!names.some(name => name.endsWith('.js')) || names.length !== ranges?.length
+      || Object.keys(outputs).some(name => name.endsWith('.js') && !names.includes(name))) {
+    throw new Error('Incomplete embedded renderer inventory');
+  }
+  const expected = names.map(name => {
+    const bytes = boundedFile(join(browser, name), 2 * MiB);
+    if (outputs[name]?.bytes !== bytes.length) throw new Error('Unconfirmed renderer output');
+    return extname(name) + ':' + sha256(bytes);
+  });
+  let end = 0;
+  const actual = ranges.map(({ extension, offset, size, sha256: digest }) => {
+    if (!Number.isSafeInteger(offset) || offset < end || !Number.isSafeInteger(size)
+        || size < 1 || offset + size > bundled.length) throw new Error('Invalid embedded renderer range');
+    end = offset + size;
+    const blob = bundled.subarray(offset, end);
+    if (sha256(blob) !== digest) throw new Error('Packaged renderer chunk differs from link input');
+    return extension + ':' + sha256(brotliDecompressSync(blob, { maxOutputLength: 2 * MiB }));
+  });
+  if (!isDeepStrictEqual(actual.sort(), [...expected].sort())) {
+    throw new Error('Packaged renderer differs from browser output');
+  }
+  const records = names.map((name, i) => [name, expected[i]]);
+  return { chunks: names.length, sha256: sha256(JSON.stringify(records)) };
+}
+
 export async function checkDebianNoticeInventory(archive, receiptPath, sourcePath, pins = releasePins, linkPath,
-  platform = { compilerLibraries, debianStartupOrigins, registrySources, verifyFrontendSources }) {
+  platform = { compilerLibraries, debianStartupOrigins, registrySources, verifyFrontendSources, verifyEmbeddedRenderer }) {
   const receipt = JSON.parse(utf8.decode(boundedFile(receiptPath, MiB)));
   const sourceBytes = boundedFile(sourcePath, 64 * MiB);
   const source = JSON.parse(utf8.decode(sourceBytes));
@@ -407,9 +440,11 @@ export async function checkDebianNoticeInventory(archive, receiptPath, sourcePat
     coverage.link.textSha256 = report.section.sha256;
     coverage.registrySources = platform.registrySources(rust, pins.registrySourcesSha256);
     const root = resolve(import.meta.dirname, '..');
-    const inputs = platform.verifyFrontendSources(join(root, 'dist/apps/desktop'), root, pins.frontend);
+    const directory = join(root, 'dist/apps/desktop');
+    const inputs = platform.verifyFrontendSources(directory, root, pins.frontend);
     checkOutput(receipt.outputs.frontendStats, inputs.statsBytes, inputs.statsSha256);
     coverage.frontendSources = inputs;
+    coverage.embeddedRenderer = platform.verifyEmbeddedRenderer(directory, inputs.statsSha256, report.renderer, bundled);
   }
   await checkArchive(archive, receipt.outputs.package);
   return { archiveSha256, sourceInventorySha256: sha256(sourceBytes), ...coverage };

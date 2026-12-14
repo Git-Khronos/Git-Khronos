@@ -4319,6 +4319,15 @@ source and corresponding cached `.crate` files. Missing sources, archive
 hash changes and unpacked file differences fail the check. Only the
 regular root `.cargo-ok` marker is exempt from file comparison.
 
+The fourth argument also requires a fresh report with renderer ranges.
+Collect it before pruning the Tauri build outputs; older reports without
+these ranges cannot qualify. Keep the matching browser directory and stats
+through verification. The checker reads the compressed ranges from the
+packaged executable and compares the decompressed bytes by file type,
+digest and multiplicity with the standalone top-level JS and CSS outputs.
+It does not prove runtime URL mappings, cover rewritten HTML or inventory
+other asset types. Three-argument archive replay does not run this check.
+
 To update `releasePins.registrySourcesSha256`, independently obtain the
 reviewed archive bytes for each catalog entry and compare their SHA-256
 values to the crates.io entries in the root Cargo.lock. Sort compact

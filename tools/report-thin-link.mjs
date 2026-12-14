@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isCliEntry } from './cli-entry.mjs';
 
@@ -191,6 +191,31 @@ export function compilerLibraries(workspace) {
   });
 }
 
+// Capture positions before the isolated builder can prune Cargo's build
+// directory. The notice replay reads the bytes from the Debian payload.
+export function rendererRanges(records, packageId, release, binary) {
+  const outputs = records.filter(record => record.reason === 'build-script-executed'
+    && record.package_id === packageId);
+  const out = outputs[0]?.out_dir;
+  if (outputs.length !== 1 || typeof out !== 'string' || resolve(out) !== out
+      || dirname(dirname(out)) !== join(release, 'build/git-khronos-desktop')
+      || !/^[a-f0-9]{16}$/.test(basename(dirname(out))) || basename(out) !== 'out') {
+    throw new Error('Expected one desktop build script output');
+  }
+  const assets = join(out, 'tauri-codegen-assets');
+  const ranges = [];
+  for (const name of readdirSync(assets).sort()) {
+    const extension = extname(name);
+    if (extension !== '.js' && extension !== '.css') continue;
+    const bytes = read(join(assets, name));
+    const offset = binary.indexOf(bytes);
+    if (offset < 0) throw new Error('Generated renderer chunk missing from fresh executable');
+    ranges.push({ extension, offset, size: bytes.length, sha256: sha(bytes) });
+  }
+  if (!ranges.length) throw new Error('No embedded renderer chunks');
+  return ranges.sort((a, b) => a.offset - b.offset);
+}
+
 export function reportThinLink(workspace, executable, messages, mapPath) {
   const cargo = read(messages);
   const records = utf8.decode(cargo).trimEnd().split('\n').map(line => JSON.parse(line));
@@ -217,8 +242,10 @@ export function reportThinLink(workspace, executable, messages, mapPath) {
   const launcher = basename(executable).replaceAll('-', '_');
   const ranges = linkRanges(utf8.decode(map), archives, section, launcher, binary);
   const toolchain = toolchainOrigins(ranges, launcher, compilerLibraries(workspace));
+  const renderer = bins[0].target.name === 'git-khronos'
+    ? rendererRanges(records, bins[0].package_id, dirname(executable), binary) : undefined;
   return { executableSha256: sha(binary), messagesSha256: sha(cargo), mapSha256: sha(map),
-    section, archives, ranges, toolchain };
+    section, archives, ranges, toolchain, renderer };
 }
 
 if (isCliEntry(import.meta)) {

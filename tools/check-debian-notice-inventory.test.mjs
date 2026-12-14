@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import test from 'node:test';
-import { gzipSync } from 'node:zlib';
-import { checkDebianNoticeInventory, reconcileNotices } from './check-debian-notice-inventory.mjs';
+import { brotliCompressSync, gzipSync } from 'node:zlib';
+import { checkDebianNoticeInventory, reconcileNotices, verifyEmbeddedRenderer } from './check-debian-notice-inventory.mjs';
+import { rendererRanges } from './report-thin-link.mjs';
 
 const version = '0.2.0';
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -388,6 +389,11 @@ test('reads exact archive members and rejects a substituted archive or stale not
     const file = join(root, 'libstd-abc.rlib');
     writeFileSync(file, 'library archive');
     const platform = {
+      verifyEmbeddedRenderer: (directory, hash, renderer, bytes) => {
+        assert.equal(hash, sha256('fixture stats'));
+        assert.deepEqual(bytes, bundled);
+        return { chunks: 1, sha256: sha256('chunk') };
+      },
       verifyFrontendSources: (renderer, root, reviewed) => {
         assert.equal(renderer, join(root, 'dist/apps/desktop'));
         assert.equal(reviewed, pins.frontend);
@@ -417,6 +423,7 @@ test('reads exact archive members and rejects a substituted archive or stale not
       return checkDebianNoticeInventory(deb, receipt, inventory, pins, linkPath, platform);
     };
     const coverage = await linked();
+    assert.equal(coverage.embeddedRenderer.chunks, 1);
     assert.equal(coverage.frontendSources.files, 2);
     writeFileSync(receipt, JSON.stringify({ version: 1, outputs: { ...outputs, frontendStats: digest('changed stats') } }));
     await assert.rejects(linked(), /build receipt/);
@@ -524,3 +531,43 @@ test('reads exact archive members and rejects a substituted archive or stale not
     outputs.frontendNotices = digest(missingTerms);
     await assert.rejects(verify(), /pinned upstream package/);
   });
+
+test('standalone browser outputs match the compressed scripts and styles in the package', t => {
+  const root = mkdtempSync(join(tmpdir(), 'renderer-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const out = join(root, 'build/git-khronos-desktop/0123456789abcdef/out');
+  const assets = join(out, 'tauri-codegen-assets');
+  const browser = join(root, 'browser');
+  mkdirSync(assets, { recursive: true });
+  mkdirSync(browser);
+  const outputs = { 'component.css': { bytes: 42 } };
+  function chunk(name, content) {
+    const blob = brotliCompressSync(content);
+    outputs[name] = { bytes: Buffer.byteLength(content) };
+    writeFileSync(join(browser, name), content);
+    writeFileSync(join(assets, name), blob);
+    return blob;
+  }
+  const binary = Buffer.concat([chunk('styles-X.css', 'p{color:red}'), chunk('fixture.js', 'run(1)')]);
+  const stats = JSON.stringify({ outputs });
+  writeFileSync(join(root, 'browser-stats.json'), stats);
+  const record = { reason: 'build-script-executed', package_id: 'desktop', out_dir: out };
+  const collect = (records, bytes = binary) => rendererRanges(records, 'desktop', root, bytes);
+  assert.throws(() => collect([record, record]), /one desktop/);
+  assert.throws(() => collect([{ ...record, out_dir: root }]), /one desktop/);
+  assert.throws(() => collect([record], binary.subarray(1)), /chunk missing/);
+  const ranges = collect([record]);
+  assert.deepEqual(ranges.map(range => range.extension), ['.css', '.js']);
+  const verify = (entries = ranges, bytes = binary, hash = sha256(stats)) =>
+    verifyEmbeddedRenderer(root, hash, entries, bytes);
+  assert.equal(verify().chunks, 2);
+  assert.throws(() => verify(ranges, binary, sha256('other')), /metadata changed/);
+  assert.throws(() => verify(undefined, Buffer.alloc(binary.length)), /differs from link input/);
+  assert.throws(() => verify([]), /Incomplete/);
+  assert.throws(() => verify([...ranges, ranges[0]]), /Incomplete/);
+  for (const offset of [-1, 0, 1.5, binary.length]) {
+    assert.throws(() => verify([ranges[0], { ...ranges[1], offset }]), /Invalid embedded/);
+  }
+  writeFileSync(join(browser, 'fixture.js'), 'run(2)');
+  assert.throws(() => verify(), /differs from browser output/);
+});
