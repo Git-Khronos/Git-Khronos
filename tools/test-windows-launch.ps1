@@ -63,3 +63,17 @@ Reject { Assert-LaunchRemoved $hostExe $link } 'Application or launcher still pr
 Reject { Assert-LaunchRemoved (Join-Path $root 'pwsh.exe') $link } 'Application process still present'
 Assert-LaunchRemoved $absent $link
 Write-Output 'Confirmed absence of both temporary paths and matching processes'
+
+# Check the public removal command against known-absent paths, without
+# creating a Start menu entry or claiming an uninstall took place.
+$record = Join-Path $root 'observation.json'
+$proof.executable = Join-Path $root 'git-khronos.exe'
+$proof.shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) ("absent " + [guid]::NewGuid() + ".lnk")
+$proof | ConvertTo-Json | Set-Content -LiteralPath $record -Encoding utf8
+$pin = (Get-FileHash -LiteralPath $record -Algorithm SHA256).Hash
+$removed = & $gate -LaunchReceipt $record -ReceiptSha256 $pin | ConvertFrom-Json
+if ($removed.receiptSha256 -ne $pin -or $removed.executable -cne $proof.executable) {
+    throw 'Removal evidence did not match the recorded observation'
+}
+Add-Content -LiteralPath $record -Value ' '
+Reject { & $gate -LaunchReceipt $record -ReceiptSha256 $pin } 'Launch receipt hash mismatch'
