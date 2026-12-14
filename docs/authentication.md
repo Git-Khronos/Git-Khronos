@@ -150,6 +150,38 @@ remained. See `target/local-review/hosted-git-eawR6D/ssh-current/`
 (`hosted2`, `hosted2-repeat` and `evidence.sha256`). These checks do
 not qualify personal agents, MFA, proxies or other hosts.
 
+### Private Git LFS transfers (#76)
+
+The four installed sessions above used Git LFS 3.7.1 with the same
+private GitHub repository. Each push used the normal pre-push hook.
+The HTTPS runs used the GitHub CLI helper scoped to the host. An earlier
+repository-path-specific helper attempt timed out; its cause was not
+established. SSH runs used only the scoped deploy key for Git access,
+with no HTTPS Git credential helper. These are Git remote transports;
+an SSH remote does not imply that LFS object bytes traveled over SSH.
+
+| Git remote | Bytes | SHA-256 verified after download |
+| --- | ---: | --- |
+| HTTPS | 4,096 | `30c547acd57337327b197638b30f434a52adf279232a30f4fc5c5140cf654645` |
+| SSH | 3,968 | `cd2bf39b58acd55286cc368af8d3dba0f4f1f6399ed5fc3986f2b730f853cb31` |
+
+For each run, check the committed pointer and published tip, remove
+only that fixture object's local cache entry, then cancel a reviewed
+fetch. The HTTPS check observed a live Git LFS process; the SSH check
+observed a live SSH child. Neither left a complete cache entry. A fresh
+review and retry restored the exact bytes without changing the working
+file or unrelated cached object. These cancellations do not establish
+a byte offset. The [loopback checks](linux-acceptance.md#git-lfs-transfer-cancellation-and-retry)
+separately exercised a partial download, withheld upload acknowledgement
+and HTTP 403 responses.
+
+After SSH key removal and branch cleanup, an independent Git LFS client
+with a new empty cache retrieved both synthetic objects over HTTPS. Both
+sizes and hashes matched, including the earlier HTTPS object after the
+SSH test. Removing a branch does not remove hosted LFS data. See
+`ssh-current/oracle.sha256` under the private evidence directory.
+Hosted locking, other providers and other platforms were not tested.
+
 ## Background fetch
 
 Background fetch never opens the authentication modal. It uses available saved
