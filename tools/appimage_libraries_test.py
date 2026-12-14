@@ -36,6 +36,8 @@ class SignedSetTests(unittest.TestCase):
         self.files = {self.name + suffix: content for suffix, content in [
             ("", b"fixture application"), (".cdx.json", b"inventory"),
             (".asset-notices.json", b"receipt"), (".libraries.cdx.json", b"libraries"),
+            (".source.cdx.json", b"source"), (".coverage.json", b"coverage"),
+            (".native.cdx.json", b"native"),
         ]}
         for name, data in self.files.items():
             (self.directory / name).write_bytes(data)
@@ -52,8 +54,12 @@ class SignedSetTests(unittest.TestCase):
         return audit.verify_signed_set("v1.2.3", self.directory, self.public, "owned mirror")
 
     def test_only_the_complete_authenticated_set_reaches_replay(self):
-        with patch.object(audit, "library_inventory", self.replay):
+        with patch.object(audit, "library_inventory", self.replay), patch.object(audit, "verify_native_inventory") as verify:
             proof = self.check()
+            verify.assert_called_once()
+            image, digest, receipt = verify.call_args.args
+            self.assertNotEqual(image.parent, self.directory)
+            self.assertEqual((image.name, digest, receipt), (self.name, sha(b"fixture application"), sha(b"receipt")))
             self.assertEqual(proof["keyFileSha256"], sha(self.public.read_bytes()))
             self.assertEqual(proof["manifestSha256"], sha(self.manifest.read_bytes()))
             self.assertEqual(proof["files"], {key: sha(data) for key, data in self.files.items()})
@@ -65,6 +71,12 @@ class SignedSetTests(unittest.TestCase):
             self.sign("extra entry\n")
             with self.assertRaisesRegex(ValueError, "complete distribution set"):
                 self.check()
+            # A signed legacy manifest does not authorize adjacent native evidence.
+            self.files = dict(list(self.files.items())[:4])
+            self.sign()
+            with self.assertRaisesRegex(ValueError, "complete distribution set"):
+                self.check()
+            verify.assert_called_once()
 
     def replay(self, image, digest, receipt, packages):
         self.assertNotEqual(image.parent, self.directory)
@@ -88,7 +100,10 @@ class SignedSetTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.check()
         self.sign()
-        with patch.object(audit, "library_inventory", lambda *_: b"different"):
+        with patch.object(audit, "verify_native_inventory", side_effect=ValueError("native mismatch")):
+            with self.assertRaisesRegex(ValueError, "native mismatch"):
+                self.check()
+        with patch.object(audit, "verify_native_inventory"), patch.object(audit, "library_inventory", lambda *_: b"different"):
             with self.assertRaisesRegex(ValueError, "differs from offline replay"):
                 self.check()
         image = self.directory / self.name

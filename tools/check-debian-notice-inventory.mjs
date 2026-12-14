@@ -28,7 +28,7 @@ function verifyTexts(notices) {
 
 // Keep the reference independent of both the archive and its build receipt.
 // Offline review must not use the reviewer's currently active Rust installation.
-const releasePins = {
+export const releasePins = {
   registrySourcesSha256: 'ee70038efcb5ae30b5ad670b2b0f88117b752fc6c73d3fd1f8aabda1a69661d5',
   adapter: {
     name: 'faster-hex', version: '0.10.1+git-khronos.1', license: 'GPL-3.0-only',

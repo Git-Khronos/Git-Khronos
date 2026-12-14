@@ -2282,8 +2282,8 @@ and production npm inputs; no separate range does not mean a crate was
 absent after ThinLTO. Keep the conservative notice catalogs.
 
 Keep both outputs with the source inventory. They supplement rather than
-replace the offline library inventory. The four-file signature check below
-does **not** authenticate this additional builder evidence.
+replace the offline library inventory. Include all three in the signed
+set below. Do not include private link inputs.
 
 For the 2026-12-14 isolated review, the build used `19a75aa7` plus the
 two-file builder patch (SHA-256
@@ -2321,14 +2321,22 @@ editor checks. This did not test a private remote or a publisher signature.
 
 #### Check a detached AppImage signature (#94)
 
-Use a separate staging directory for one stable version. With `tag` set
-to that version (including the leading `v`), prepare the exact manifest
-in the staging directory, in this order:
+Use a separate staging directory for one stable version. Start with the
+unchanged image, raw inventory and asset notice receipt. With `tag` set
+to that version (including the leading `v`), copy the exact review outputs
+without reformatting JSON. Use absolute input paths. From the staging
+directory, prepare the manifest in this order:
 
 ```bash
+set -euo pipefail
 name="Git Khronos_${tag#v}_amd64.AppImage"
+cp -- "$library_inventory" "$name.libraries.cdx.json"
+cp -- "$source_inventory" "$name.source.cdx.json"
+cp -- "$out/coverage.json" "$name.coverage.json"
+cp -- "$out/native.cdx.json" "$name.native.cdx.json"
 sha256sum -- "$name" "$name.cdx.json" "$name.asset-notices.json" \
-  "$name.libraries.cdx.json" > SHA256SUMS
+  "$name.libraries.cdx.json" "$name.source.cdx.json" "$name.coverage.json" \
+  "$name.native.cdx.json" > SHA256SUMS
 ```
 
 The publisher supplies a detached, prehashed Minisign signature named
@@ -2343,17 +2351,22 @@ python3 -I tools/reconcile-appimage-libraries.py --verify-signed-set \
 ```
 
 Require exit zero. The verifier authenticates the manifest before
-unpacking, checks private copies of the four expected files and repeats
-the notice and library checks without launching the AppImage. Keep the
-receipt with the exact files and signature. It records the public key
-file hash, manifest hash and four file hashes. It does not cover unrelated
-files in the directory or subsequent changes to the originals.
+unpacking, checks private copies of all seven files and repeats the
+notice and library checks without launching the AppImage. It matches
+the packaged executable hash, checks the notice catalogs against the
+source inventory and reconstructs the native inventory byte for byte
+using the signed builder observations. It does not rerun the linker,
+patchelf or renderer build. The publisher remains responsible for the
+private build evidence. Keep the receipt with the exact files and
+signature. It records the public key file hash, manifest hash and seven
+file hashes, not unrelated files or later changes to the originals.
 
-A disposable test key over the local `57580a95…` build passed. A different
-key and changes to each of the four files failed. Even after recomputing
-the checksums and signing with a second test key, an altered library
-inventory failed comparison with the regenerated inventory. This exercises
-verification only, not publisher identity or independent notice review.
+A disposable test key over the local `74e82c29…` set passed. The old
+four-file manifest failed even with the three additional files present.
+Separate test signatures over changed source inventory bytes, a different
+link map digest and changed native inventory bytes also failed replay.
+Evidence: `target/local-review/native-set-94-49t70M/`. This tested the
+verification procedure, not publisher identity or release approval.
 
 #### Repository and external terminal host libraries (#94)
 

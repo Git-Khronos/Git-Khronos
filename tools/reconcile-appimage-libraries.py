@@ -263,6 +263,11 @@ def snapshot(source, target, limit, executable=False):
     return digest.hexdigest()
 
 
+def verify_native_inventory(image, digest, receipt):
+    subprocess.run(["node", TOOLS / "appimage-native-inventory.mjs", image, digest, receipt],
+                   check=True, timeout=180)
+
+
 def verify_signed_set(tag, directory, public_key, packages):
     if not re.fullmatch(r"v(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}", tag, re.ASCII):
         raise ValueError("Expected a stable AppImage version tag")
@@ -279,14 +284,17 @@ def verify_signed_set(tag, directory, public_key, packages):
         # A signature over another product, version or subset is insufficient.
         # Reconstruct the entire manifest instead of accepting arbitrary paths.
         hashes = {}
-        for suffix in ("", ".cdx.json", ".asset-notices.json", ".libraries.cdx.json"):
+        for suffix in ("", ".cdx.json", ".asset-notices.json", ".libraries.cdx.json",
+                       ".source.cdx.json", ".coverage.json", ".native.cdx.json"):
             file = name + suffix
             hashes[file] = snapshot(source / file, root / file, (512 if not suffix else 16) * 1024**2,
                                     executable=not suffix)
         expected = "".join(f"{digest}  {file}\n" for file, digest in hashes.items()).encode()
         if manifest.read_bytes() != expected:
             raise ValueError("Signed AppImage checksums do not match the complete distribution set")
-        inventory = library_inventory(root / name, hashes[name], hashes[name + ".asset-notices.json"], packages)
+        receipt = hashes[name + ".asset-notices.json"]
+        verify_native_inventory(root / name, hashes[name], receipt)
+        inventory = library_inventory(root / name, hashes[name], receipt, packages)
         if inventory != (root / (name + ".libraries.cdx.json")).read_bytes():
             raise ValueError("Signed AppImage library inventory differs from offline replay")
         return {"tag": tag, "keyFileSha256": key_digest, "manifestSha256": signed, "files": hashes}

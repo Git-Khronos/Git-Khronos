@@ -8,7 +8,40 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { appImageInventory, checkInventory } from './appimage-file-inventory.mjs';
 import { verifyTransformation } from './check-appimage-link.mjs';
+import { verifyNativeOrigins } from './appimage-native-inventory.mjs';
 import { checkAssetPayload, configuredNotices, planDigest, replayAppImageNotices, verifyAppImageNotices } from './qualify-appimage-notices.mjs';
+
+test('AppImage native coverage must match the installed executable, notice groups and reviewed inputs', () => {
+  const binary = Buffer.from('installed');
+  const hash = createHash('sha256').update(binary).digest('hex');
+  const pins = { registrySourcesSha256: hash, frontend: { sourcesSha256: hash },
+    startup: { crt: {} }, toolchain: { linuxX64Archives: { lib: hash } } };
+  const rust = { packages: ['one', 'two', 'three'].map(name => ({ name, version: '1' })) };
+  const coverage = {
+    registrySources: { archives: 3, files: 4, sha256: hash },
+    frontendSources: { files: 5, sha256: hash, statsSha256: hash },
+    embeddedRenderer: { chunks: 2, sha256: hash },
+    link: {
+      installedSha256: hash, executableSha256: hash, messagesSha256: hash, mapSha256: hash,
+      textSha256: hash, textRanges: 5, registryInputs: 2, positiveRegistryOrigins: ['one@1'],
+      registryInputsWithoutRange: ['two@1'], registryNoticesWithoutArchive: ['three@1'],
+      startupOrigins: [{ name: 'crt', textRanges: 1 }],
+      toolchainOrigins: [{ name: 'lib', sha256: hash, textRanges: 1 }],
+    },
+  };
+  const check = (report, bytes = binary) => verifyNativeOrigins(report, bytes, rust, pins);
+  check(coverage);
+  assert.throws(() => check(coverage, Buffer.from('changed')), /executable/);
+  for (const change of [
+    { registryInputs: 1 }, { positiveRegistryOrigins: ['one@1', 'one@1'] },
+    { registryNoticesWithoutArchive: [] }, { registryInputsWithoutRange: ['other@1'] },
+    { startupOrigins: [] }, { startupOrigins: [...coverage.link.startupOrigins, ...coverage.link.startupOrigins] },
+    { toolchainOrigins: [{ name: 'lib', sha256: '0'.repeat(64), textRanges: 1 }] },
+    { mapSha256: null },
+  ]) {
+    assert.throws(() => check({ ...coverage, link: { ...coverage.link, ...change } }), /AppImage|Registry archive/);
+  }
+});
 
 test('AppImage packaging replay binds every byte and requires a unique original marker', () => {
   const raw = Buffer.from('before__TAURI_BUNDLE_TYPE_VAR_UNKafter');

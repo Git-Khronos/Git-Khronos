@@ -2946,6 +2946,15 @@ implementation was added to the repository.
 
 ### AppImage static inputs
 
+The [Type 2 runtime source archive](https://codeload.github.com/AppImage/type2-runtime/tar.gz/fedfad51acc2860b2916a1eef32ba4a500ff31ef)
+retained for this review has SHA-256
+`e27ea3c837e9c660e1a9a2993b673ae93bbb53077330efba8654031e302d4e8e`.
+All 23 files matched the [revision's Git tree](https://api.github.com/repos/AppImage/type2-runtime/git/trees/fedfad51acc2860b2916a1eef32ba4a500ff31ef?recursive=1)
+by blob ID and executable bit. The license, libfuse patch, dependency
+script, runtime build script, Makefile and workflow also matched the
+prior review inputs. Private evidence: `target/local-review/runtime-relink-94-EG69AL/`.
+This verifies the source snapshot, not a relink of the distributed binary.
+
 The [x86-64 build job](https://github.com/AppImage/type2-runtime/actions/runs/39320578745/job/118293253809)
 at `fedfad51acc2860b2916a1eef32ba4a500ff31ef` identifies Alpine package
 versions, archive checks and linker inputs. Matched libfuse and
