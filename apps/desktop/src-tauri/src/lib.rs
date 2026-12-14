@@ -5429,7 +5429,14 @@ fn terminal_error(action: &str, error: impl std::fmt::Display) -> AppError {
 }
 
 fn configure_terminal_command(command: &mut CommandBuilder, repository: &Path) {
+    use git_khronos_git_core::HostLibraryPath;
+
     command.cwd(repository);
+    match HostLibraryPath::current() {
+        HostLibraryPath::Inherit => {}
+        HostLibraryPath::Remove => command.env_remove("LD_LIBRARY_PATH"),
+        HostLibraryPath::Set(paths) => command.env("LD_LIBRARY_PATH", paths),
+    }
     for variable in git_khronos_git_core::GIT_CONTEXT_ENVIRONMENT_VARIABLES {
         command.env_remove(variable);
     }

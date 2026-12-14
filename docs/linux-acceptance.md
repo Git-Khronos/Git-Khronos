@@ -2039,6 +2039,46 @@ passed CycloneDX 1.7 schema validation without format checks. Evidence:
 check, not verification of the full dependency graph, source obligations
 or publisher signature.
 
+#### Repository and external terminal host libraries (#94)
+
+The `54be9987…` control passed direct Git startup but still broke the
+system HTTPS helper inside terminals. In offline KVM snapshots, use a
+temporary `SHELL` program for the repository terminal and a separate
+`TERMINAL` program for the system-terminal button. Check that the former
+has a PTY and that both run in the selected checkout with the verified
+application as parent. In each, run the same no-argument system Git helper
+probe as above. Require the Git usage diagnostic, not just status 1.
+
+| Guest (mounted and extracted) | Control, both terminal paths | Rebuild, both terminal paths |
+|---|---|---|
+| Ubuntu 26.04.1 | nghttp2 symbol missing | Git usage |
+| Fedora 44 | OpenSSL 3.2 unavailable | Git usage |
+
+The rebuild applied the Git child library policy to the PTY, external
+terminal and private tmux command builder. All four launches also passed
+direct Git startup and stage/unstage with index restoration. Fedora passed
+preview/edit/save and checkout restore. These checks cover the launcher
+handoff to an owned program, not a graphical terminal emulator, surviving
+tmux jobs, a remote transfer or release approval.
+
+The disconnected Jammy build used `361d128f32cd2f09af4406f45f7a5e51b356db6f`
+plus production patch SHA-256
+`92e78ce8feda41b218958ed5ae1d4d5d789d2a397129e0a98d1874ef8c89135c`
+(before the regression test and documentation). The package list, tool
+versions and bundler hashes matched the control. Library reconciliation
+and CycloneDX 1.7 JSON schema validation passed (formats excluded).
+
+| File | SHA-256 |
+| --- | --- |
+| AppImage | `bc9c64c244fe294d4f2da9d86c2948561dff72acb4bb2fc8e3b1160153f50227` |
+| Inventory | `662f7c58aa8030c8222e785f49a9a2550b9af8a3fb58f1257282bc3f0f32b5e9` |
+| Asset receipt | `d14704d214ae8ad9980bad90479fa6949ec680897f3314c6833371f7a8ac963f` |
+| Live executable | `7950cb7756224a248a12902afa5258fabf2bcee8bf7f4f59f73b25880cf67aa5` |
+
+Retained under `target/local-review/`: `terminal-both-94-kUrjBm/`
+(control) and `pty-jammy-94-cRo5kO/` (rebuild), including `evidence.txt`,
+`guest.sh`, `child.py` and `assert-child`.
+
 #### Replay the AppImage asset notice check
 
 On Linux with `/proc` mounted, use stable, private extraction directories.

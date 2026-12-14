@@ -58,6 +58,50 @@ mod tests {
     use portable_pty::{CommandBuilder, NativePtySystem, PtySize, PtySystem};
     use std::path::PathBuf;
 
+    #[test]
+    fn appimage_terminal_keeps_only_host_libraries() {
+        // Re-enter this test at the packaged executable path. Never change the
+        // process-wide loader environment of the parallel test runner.
+        let exe = std::env::current_exe().unwrap();
+        if exe.ends_with("usr/bin/git-khronos") {
+            let mut command = CommandBuilder::new("/bin/sh");
+            configure_terminal_command(&mut command, exe.parent().unwrap());
+            assert_eq!(
+                command.get_env("LD_LIBRARY_PATH"),
+                std::env::var_os("EXPECTED_HOST_LIB").as_deref()
+            );
+            assert!(std::env::var_os("LD_LIBRARY_PATH").is_some());
+            println!("terminal library policy checked");
+            return;
+        }
+
+        let fixture = tempfile::tempdir_in(exe.parent().unwrap()).unwrap();
+        let root = fixture.path().join("AppDir");
+        let binary = root.join("usr/bin/git-khronos");
+        std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
+        std::fs::hard_link(exe, &binary).unwrap();
+        let host = fixture.path().join("host");
+        for preserve in [false, true] {
+            let mut child = std::process::Command::new(&binary);
+            let mut paths = vec![root.join("usr/lib")];
+            child.env_remove("EXPECTED_HOST_LIB");
+            if preserve {
+                paths.push(host.clone());
+                child.env("EXPECTED_HOST_LIB", &host);
+            }
+            let result = child
+                .env("APPDIR", &root)
+                .env("LD_LIBRARY_PATH", std::env::join_paths(paths).unwrap())
+                .args(["--nocapture", "appimage_terminal_keeps_only_host_libraries"])
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{result:?}");
+            assert!(
+                String::from_utf8_lossy(&result.stdout).contains("terminal library policy checked")
+            );
+        }
+    }
+
     struct Fixture(PathBuf);
     impl Fixture {
         fn new() -> Self {

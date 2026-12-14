@@ -1,25 +1,48 @@
-//! System Git and its helpers must load host libraries, not the WebKit bundle.
+//! Host programs must load system libraries, not the WebKit bundle.
+use std::ffi::OsString;
 use std::process::Command;
 
 pub(super) fn command() -> Command {
-    let command = Command::new("git");
-    #[cfg(target_os = "linux")]
-    if let Some(dir) = std::env::var_os("APPDIR")
-        && let Some(paths) = std::env::var_os("LD_LIBRARY_PATH")
-        && let Ok(exe) = std::env::current_exe()
-    {
-        return host_libraries(command, dir.as_ref(), &exe, &paths);
-    }
+    let mut command = Command::new("git");
+    HostLibraryPath::current().apply(&mut command);
     command
+}
+
+/// Child-only policy shared by Git, terminal launchers and PTYs.
+#[derive(Debug, PartialEq, Eq)]
+pub enum HostLibraryPath {
+    Inherit,
+    Remove,
+    Set(OsString),
+}
+
+impl HostLibraryPath {
+    pub fn current() -> Self {
+        #[cfg(target_os = "linux")]
+        if let Some(dir) = std::env::var_os("APPDIR")
+            && let Some(paths) = std::env::var_os("LD_LIBRARY_PATH")
+            && let Ok(exe) = std::env::current_exe()
+        {
+            return host_libraries(dir.as_ref(), &exe, &paths);
+        }
+        Self::Inherit
+    }
+
+    pub fn apply(self, command: &mut Command) {
+        match self {
+            Self::Inherit => return,
+            Self::Remove => command.env_remove("LD_LIBRARY_PATH"),
+            Self::Set(paths) => command.env("LD_LIBRARY_PATH", paths),
+        };
+    }
 }
 
 #[cfg(target_os = "linux")]
 fn host_libraries(
-    mut command: Command,
     root: &std::path::Path,
     executable: &std::path::Path,
     paths: &std::ffi::OsStr,
-) -> Command {
+) -> HostLibraryPath {
     use std::os::unix::ffi::OsStrExt;
     use std::path::Path;
 
@@ -28,7 +51,7 @@ fn host_libraries(
         || root.parent().is_none()
         || executable != root.join("usr/bin/git-khronos")
     {
-        return command;
+        return HostLibraryPath::Inherit;
     }
     // The Linux loader accepts both separators. Preserve non-UTF-8 host entries.
     let mut changed = false;
@@ -41,17 +64,14 @@ fn host_libraries(
             !bundled && !part.is_empty()
         })
         .collect();
-    if changed {
-        if host.is_empty() {
-            command.env_remove("LD_LIBRARY_PATH");
-        } else {
-            command.env(
-                "LD_LIBRARY_PATH",
-                std::ffi::OsStr::from_bytes(&host.join(&b':')),
-            );
-        }
+    if !changed {
+        HostLibraryPath::Inherit
+    } else if host.is_empty() {
+        HostLibraryPath::Remove
+    } else {
+        use std::os::unix::ffi::OsStringExt;
+        HostLibraryPath::Set(OsString::from_vec(host.join(&b':')))
     }
-    command
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -62,12 +82,9 @@ mod tests {
     use std::path::Path;
 
     fn override_for(root: &str, exe: &str, paths: &[u8]) -> Option<Option<OsString>> {
-        let command = host_libraries(
-            Command::new("git"),
-            Path::new(root),
-            Path::new(exe),
-            OsStr::from_bytes(paths),
-        );
+        let mut command = Command::new("git");
+        host_libraries(Path::new(root), Path::new(exe), OsStr::from_bytes(paths))
+            .apply(&mut command);
         command
             .get_envs()
             .find(|(k, _)| *k == "LD_LIBRARY_PATH")

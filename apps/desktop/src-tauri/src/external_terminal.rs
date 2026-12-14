@@ -325,6 +325,7 @@ fn terminal_command(
     repository: &Path,
 ) -> Command {
     let mut command = Command::new(executable);
+    git_khronos_git_core::HostLibraryPath::current().apply(&mut command);
     command
         .args(&candidate.arguments)
         .current_dir(repository)

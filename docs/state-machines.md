@@ -197,6 +197,13 @@ sanitization. System/global configuration and command-count policy remain user
 authority, not application-owned defaults. This is process-context isolation,
 not a lock against concurrent external configuration edits.
 
+For Linux AppImage launches, the system Git command, repository PTY,
+private tmux commands and external terminal also use the host library
+path. Remove bundle directories only when the running binary matches
+the AppDir. Preserve other host entries and leave the parent WebKit
+environment untouched. This applies when creating children; attaching
+must not restart a surviving terminal job to change its environment.
+
 Bare repository selection has a separate process lifetime. On a successful
 explicit bare-root probe, `resolve_repository` remembers the canonical root.
 Subsequent Git commands for that path set an explicit `GIT_DIR` **after**
