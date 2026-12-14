@@ -148,6 +148,7 @@ const packageSourceTests = new Map([
   ['tools/debian-payload-hashes.py', 'tools/check-debian-notice-inventory.test.mjs'],
   ['tools/check-hosted-debian-release.sh', 'tools/check-debian-update-evidence.test.mjs'],
   ['tools/cargo-jammy-evidence.sh', 'tools/report-thin-link.test.mjs'],
+  ['tools/report-launcher-lines.py', 'tools/report-thin-link.test.mjs'],
   ['tools/finish-linux-package-cache.mjs', 'tools/finish-linux-package-cache.test.mjs'],
   ['tools/run-focused-installed-acceptance.mjs', 'tools/run-focused-installed-acceptance.test.mjs'],
   ['tools/verify-signed-debian-installer.sh', 'tools/package-deb.test.mjs'],

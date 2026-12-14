@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
-import { checkDebianNoticeInventory, reconcileDebianPayload, reconcileNotices, registryOriginGroups, verifyEmbeddedRenderer } from './check-debian-notice-inventory.mjs';
+import { launcherLines, checkDebianNoticeInventory, reconcileDebianPayload, reconcileNotices, registryOriginGroups, verifyEmbeddedRenderer } from './check-debian-notice-inventory.mjs';
 import { rendererRanges } from './report-thin-link.mjs';
 
 const version = '0.2.0';
@@ -465,6 +465,10 @@ test('reads exact archive members and rejects a substituted archive or stale not
           .map((range, i) => ({ line: i + 3, start: [101, 102, 104, 107, 111, 116, 124][i],
             size: i + 1, ...range, ...(i === 6 ? last : {}) })),
       }));
+      writeFileSync(join(root, 'launcher-lines.json'), JSON.stringify({
+        bytes: { single: 1, inline: 1, unknown: 1 }, rangesWithoutLines: 0,
+        files: [join(root, 'apps/desktop/src-tauri/src/main.rs')], reportSha256: sha256(readFileSync(linkPath)),
+      }));
       return checkDebianNoticeInventory(deb, receipt, inventory, { ...pins, startup: startupPins }, linkPath, platform, artifact);
     };
     const coverage = await linked();
@@ -746,4 +750,24 @@ test('browser inventory matches the packaged scripts, styles, rewritten HTML and
   assert.throws(() => verify(), /browser inventory/);
   writeFileSync(join(assets, 'extra.txt'), 'extra');
   assert.throws(() => collect([record]), /asset type/);
+});
+
+test('launcher line evidence binds exact coverage without exposing private paths or equating inline frames with archives', () => {
+  const link = { textBytes: { unattributed: 20 }, unattributedRanges: 3,
+    positiveRegistryOrigins: [], registryInputsWithoutRange: ['helper@1.2.3'] };
+  const helper = '/private/registry/helper-1.2.3';
+  const record = { reason: 'compiler-artifact', manifest_path: helper + '/Cargo.toml',
+    package_id: 'registry+https://github.com/rust-lang/crates.io-index#helper@1.2.3' };
+  const files = ['/private/app/apps/desktop/src-tauri/src/main.rs', helper + '/src/lib.rs',
+    '/rustc/abc/library/core/src/../../stdarch/sse2.rs', '/cargo/registry/25cdd57fae9f0462/hashbrown-0.17.1/src/lib.rs'];
+  const bytes = { single: 7, inline: 11, unknown: 2 };
+  const check = changes => launcherLines({ files, bytes, reportSha256: 'expected', rangesWithoutLines: 1, ...changes },
+    'expected', link, [record], '/private/app', 'abc');
+  assert.deepEqual(check(), { bytes, rangesWithoutLines: 1, files: 4, registry: ['helper@1.2.3'],
+    workspace: 1, standardLibrary: 1, compilerHashbrown: 1 });
+  for (const mismatch of [{ files: [] }, { files: [...files, files[0]] }, { reportSha256: 'other' },
+    { rangesWithoutLines: 3 }, { bytes: { ...bytes, unknown: 1 } }, { files: ['/rustc/other/library/lib.rs'] },
+    { files: [helper + '/../elsewhere/file.rs'] }, { files: [helper + '-other/src/lib.rs'] }]) {
+    assert.throws(() => check(mismatch), /launcher/);
+  }
 });

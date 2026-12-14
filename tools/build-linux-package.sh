@@ -127,6 +127,9 @@ main() {
         evidence="$GIT_KHRONOS_LINK_EVIDENCE"
         node tools/report-thin-link.mjs "$root" "${CARGO_TARGET_DIR:-target}/release/git-khronos" \
           "$evidence/artifacts.jsonl" "$evidence/final.map" > "$evidence/report.json"
+        # Replay only the current builder's trusted LLD inputs. Never run
+        # the replay in download, signing or publication jobs.
+        python3 -I tools/report-launcher-lines.py "$evidence" > "$evidence/launcher-lines.json"
       fi
     fi
     node tools/package-build-receipt.mjs complete "$checksum"

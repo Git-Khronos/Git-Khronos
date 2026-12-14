@@ -4846,6 +4846,24 @@ source and corresponding cached `.crate` files. Missing sources, archive
 hash changes and unpacked file differences fail the check. Only the
 regular root `.cargo-ok` marker is exempt from file comparison.
 
+The fourth argument also requires `launcher-lines.json` beside the private
+report. The Jammy evidence runner requests line tables for the final Rust
+target and a private LLD reproduction archive. The build replays only its
+**own fresh inputs**: never pass downloaded or untrusted linker arguments
+to `report-launcher-lines.py`. The first link must reproduce the pre-bundle
+executable byte for byte. Removing only the strip option must preserve the
+address, size and digest of the entire text section. Only then does
+`addr2line` inspect the remaining ranges. Keep the archive, paths, private
+reports and debug data out of release assets.
+
+`link.launcherLines` partitions the existing unattributed byte count by
+the number of Rust source lines reported per address: one, multiple
+(inline frames), or none. It reports source file counts and registry
+identities, not host paths. Do not add these bytes to the other coverage
+categories, infer authorship, or remove notices based on missing frames.
+File-only guesses, zero line numbers and symbol names are not source lines.
+Review changes to the compiler's remapped source paths on toolchain updates.
+
 The fourth argument also requires a fresh report with renderer ranges.
 Collect it before pruning the Tauri build outputs; older reports without
 these ranges cannot qualify. Keep the matching browser directory and stats

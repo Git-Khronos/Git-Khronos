@@ -137,3 +137,40 @@ reviewers (automated, not legal approval):
 
 The five successful OS lifecycle checks cover the rejected bytes only.
 Preserve the tag and repeat qualification and review for a new candidate.
+
+### Follow-up: local Ubuntu line-table diagnostic, 2026-12-14
+
+This is **not** the tag or a replacement qualification. An isolated Ubuntu
+22.04 build of `e0c957cc4b4c5311c6288ceb61a6f311f8457110` added only the
+final target's line-table and LLD reproduction flags. The unsigned package
+SHA-256 was `407a84816a283af07f886859d2fe15bac289389776f8e7450bb83f719f4967ca`.
+It passed the builder checks for 835 Rust notice records, both startup
+notices and 24 frontend identities. Rechecking that same package with the
+new line-table verifier produced coverage SHA-256
+`2213c50f2a8712d1d723b89b94db28590b6552b4e279ac5183f0ac0dbe428f53`.
+
+The exact LLD replay matched the pre-bundle executable. The second replay
+retained debug information and matched all 22,996,454 text bytes, including
+addresses. Two versions of addr2line agreed after excluding file-only
+guesses. Of 321,667 bytes in 115 ranges without a package assignment:
+
+| Rust lines observed at a byte address | Bytes |
+| --- | ---: |
+| One | 96,432 |
+| Multiple frames | 213,440 |
+| No positive line number | 11,795 |
+
+The 108 paths with positive line numbers resolved to one workspace file,
+92 Rust library files, eight compiler-remapped hashbrown files and seven
+files from glob, serde_json, tauri, tauri-utils and url. The observed line
+numbers were within the corresponding source files. The Rust distribution
+also pins hashbrown 0.17.1. Do not assign compiler-remapped frames to a
+separate application dependency on the strength of the matching version.
+
+Four ranges (410 bytes) lacked line numbers throughout. The map labels
+them as three allocator shims and main; that does not prove authorship.
+The other 11,385 bytes without lines occur within partially covered
+ranges. Keep all 115 ranges visible in the original accounting. This
+supplements the conservative notice catalog; it is not legal clearance.
+Rerun the diagnostics on the exact next candidate. Older artifacts without
+line tables cannot be assigned the new observations.

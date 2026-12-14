@@ -462,6 +462,48 @@ function verifyLinkInputs(report, directory, platform, bundled, adapter) {
   if (!isDeepStrictEqual(platform.debianStartupOrigins(ranges), report.startup)) {
     throw new Error('Debian startup attribution disagrees with builder packages');
   }
+  return records;
+}
+
+// Supplement the object-level accounting; never promote line-table hits
+// to ownership of a whole range or remove a crate with no reported lines.
+export function launcherLines(result, reportHash, link, records, root, commit) {
+  const { bytes, rangesWithoutLines, files, reportSha256 } = result;
+  const { single, inline, unknown } = bytes ?? {};
+  if (reportSha256 !== reportHash || !Array.isArray(files) || !files.length
+      || new Set(files).size !== files.length
+      || ![single, inline, unknown, rangesWithoutLines].every(n => Number.isSafeInteger(n) && n >= 0)
+      || single + inline + unknown !== link.textBytes.unattributed || !(single + inline)
+      || rangesWithoutLines >= link.unattributedRanges || rangesWithoutLines > unknown) {
+    throw new Error('Inconsistent launcher line evidence');
+  }
+  const inputs = new Set([...link.positiveRegistryOrigins, ...link.registryInputsWithoutRange]);
+  const roots = new Map();
+  for (const { reason, package_id: id, manifest_path: manifest } of records) {
+    if (reason !== 'compiler-artifact' || !id.startsWith(cratesIo + '#') || !manifest) continue;
+    const identity = id.slice(cratesIo.length + 1);
+    if (inputs.has(identity)) roots.set(dirname(manifest), identity);
+  }
+  const registry = new Set();
+  let standardLibrary = 0, compilerHashbrown = 0, workspace = 0;
+  for (const path of files) {
+    if (typeof path !== 'string' || !path.startsWith('/') || !path.endsWith('.rs')) {
+      throw new Error('Invalid launcher source path');
+    }
+    const file = resolve(path);
+    if (file === join(root, 'apps/desktop/src-tauri/src/main.rs')) workspace++;
+    else if (file.startsWith('/rustc/' + commit + '/library/')) standardLibrary++;
+    // Rust 1.100.1 library/Cargo.lock also pins hashbrown 0.17.1. Do not
+    // confuse its remapped paths with this project's Cargo registry.
+    else if (file.startsWith('/cargo/registry/25cdd57fae9f0462/hashbrown-0.17.1/src/')) compilerHashbrown++;
+    else {
+      const matches = [...roots].filter(([directory]) => file.startsWith(directory + '/'));
+      if (matches.length !== 1) throw new Error('Unreviewed launcher line origin');
+      registry.add(matches[0][1]);
+    }
+  }
+  return { bytes: { single, inline, unknown }, rangesWithoutLines, files: files.length,
+    standardLibrary, compilerHashbrown, workspace, registry: [...registry].sort() };
 }
 
 // Reproduce only the observed packaging changes for our current Angular
@@ -553,11 +595,15 @@ export async function checkDebianNoticeInventory(archive, receiptPath, sourcePat
   const frontend = payload('frontend-dependency-notices.txt.gz', receipt.outputs.frontendNotices, 2 * MiB);
   const coverage = reconcileNotices(source, version, rust, frontend, pins);
   if (linkPath !== undefined) {
-    const report = JSON.parse(utf8.decode(boundedFile(linkPath, 64 * MiB)));
+    const reportBytes = boundedFile(linkPath, 64 * MiB);
+    const report = JSON.parse(utf8.decode(reportBytes));
     const bundled = member('./usr/bin/git-khronos', 128 * MiB);
     coverage.link = reconcileLink(report, receipt.outputs.executable,
       Buffer.from(bundled), rust, pins.toolchain.linuxX64Archives, source);
-    verifyLinkInputs(report, dirname(linkPath), platform, bundled, pins.adapter);
+    const records = verifyLinkInputs(report, dirname(linkPath), platform, bundled, pins.adapter);
+    const lines = JSON.parse(utf8.decode(boundedFile(join(dirname(linkPath), 'launcher-lines.json'), MiB)));
+    coverage.link.launcherLines = launcherLines(lines, sha256(reportBytes), coverage.link, records,
+      platform.repositoryRoot ?? resolve(import.meta.dirname, '..'), pins.toolchain.commit);
     coverage.link.textSha256 = report.section.sha256;
     coverage.registrySources = platform.registrySources(rust, pins.registrySourcesSha256);
     const root = resolve(import.meta.dirname, '..');

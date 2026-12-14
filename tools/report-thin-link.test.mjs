@@ -112,6 +112,22 @@ strip = true
   const report = collect();
   assert.ok(report.toolchain.some(lib => lib.name.startsWith('libstd-') && lib.lines.length));
   assert.ok(report.ranges.some(row => row.packageId === report.archives[0].packageId));
+  // Use only inputs from this fresh fixture. No downloaded candidate is
+  // ever allowed to supply a linker response file.
+  const replay = ['-I', fileURLToPath(new URL('./report-launcher-lines.py', import.meta.url)), evidence];
+  const privateReport = join(evidence, 'report.json');
+  const run = overrides => {
+    writeFileSync(privateReport, JSON.stringify({ ...report, startup: [], ...overrides }));
+    return spawnSync('python3', replay, options);
+  };
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+  const lines = JSON.parse(result.stdout);
+  assert.ok(lines.files.some(path => path.endsWith('/src/main.rs')));
+  assert.ok(lines.bytes.single + lines.bytes.inline > 0);
+  assert.equal(lines.reportSha256, createHash('sha256').update(readFileSync(privateReport)).digest('hex'));
+  assert.match(run({ executableSha256: '0'.repeat(64) }).stderr, /did not reproduce/);
+  assert.match(run({ section: { ...report.section, sha256: '0'.repeat(64) } }).stderr, /changed executable text/);
   writeFileSync(messages, cargo.replaceAll('"fresh":false', '"fresh":true'));
   assert.throws(collect, /fresh/);
   writeFileSync(messages, cargo + cargo);

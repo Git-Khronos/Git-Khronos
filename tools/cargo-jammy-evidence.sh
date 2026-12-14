@@ -9,4 +9,5 @@ shift
 [[ "$out" == /* ]] || { echo 'Expected an absolute evidence path.' >&2; exit 1; }
 mkdir -m 700 -- "$out"
 cargo rustc "$@" --locked --message-format=json-render-diagnostics -- \
-  -Clink-arg=-Xlinker "-Clink-arg=-Map=$out/final.map" > "$out/artifacts.jsonl"
+  -Clink-arg=-Xlinker "-Clink-arg=-Map=$out/final.map" \
+  -Cdebuginfo=line-tables-only -Clink-arg=-Xlinker "-Clink-arg=--reproduce=$out/link.tar" > "$out/artifacts.jsonl"
