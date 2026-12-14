@@ -491,7 +491,7 @@ mod platform {
     }
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests {
     use super::*;
     use std::fs;
@@ -549,11 +549,16 @@ mod tests {
 
     #[test]
     fn owned_tmux_preserves_arguments_and_refuses_duplicate_or_wrong_checkout() {
-        if !Path::new("/usr/bin/tmux").is_file() || !Path::new("/usr/bin/python3").is_file() {
+        if platform::backend().is_err() || !Path::new("/usr/bin/python3").is_file() {
+            assert!(
+                std::env::var_os("GIT_KHRONOS_REQUIRE_LIVE_FIXTURE").is_none(),
+                "The platform check requires a supported tmux and /usr/bin/python3"
+            );
             eprintln!("Needs tmux and Python 3 for the live PTY fixture");
             return;
         }
-        let temp = tempfile::tempdir().unwrap();
+        // The default Darwin temp directory can exceed the Unix socket path limit.
+        let temp = tempfile::tempdir_in("/tmp").unwrap();
         let root = temp.path().canonicalize().unwrap();
         let wd = root.join("fixture #{session_name} ;");
         fs::create_dir(&wd).unwrap();

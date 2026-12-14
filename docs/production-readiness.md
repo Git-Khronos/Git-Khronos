@@ -5625,3 +5625,14 @@ This is a point-in-time comparison on the builder, not a reconstruction
 of compiler reads or a publisher review. Retained local evidence:
 `target/local-review/registry-inputs-8-e8DVqg/`. See the
 [maintenance procedure](linux-acceptance.md) before changing either pin.
+
+### Native terminal checks on macOS (#104)
+
+Dispatch **Native terminal verification** on the exact candidate revision.
+Record its source hash, macOS version, CPU architecture and tmux version.
+The job uses the native desktop library with isolated temporary directories
+and a private tmux socket. It requires the real job and saved-history tests
+to run, even though a developer without tmux can skip the live fixture.
+Review the job lifecycle, checkout isolation, output limits, deletion and
+permission results. This does not test a packaged window, application
+restart, signing, notarization or a second CPU architecture.
