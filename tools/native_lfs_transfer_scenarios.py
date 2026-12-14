@@ -13,6 +13,7 @@ def digest(data):
 
 class TransferGate:
     def __init__(self):
+        self.allow = threading.Event()
         self.started = threading.Event()
         self.closed = threading.Event()
         self.resume = threading.Event()
@@ -42,6 +43,18 @@ def cancel_transfer(driver, command, arguments, gate):
     assert gate.closed.wait(5), f"Cancelled {command} remained connected"
 
 
+def refused_transfer(driver, command, **arguments):
+    try:
+        driver.invoke(command, operationId=str(uuid.uuid4()), **arguments)
+    except RuntimeError as error:
+        result = json.loads(str(error))
+        assert "owned-lfs-private-detail" not in str(error)
+        assert driver.invoke("pending_authentication") == []
+        assert result["kind"] == "authenticationRequired"
+        return
+    raise AssertionError("LFS batch refusal unexpectedly succeeded")
+
+
 @contextmanager
 def transfer_server(payload, control):
     oid = digest(payload)
@@ -68,6 +81,15 @@ def transfer_server(payload, control):
             if (op not in ("upload", "download") or len(entries) != 1
                     or entries[0]["oid"] != oid or entries[0]["size"] != len(payload)):
                 self.send_error(400)
+                return
+            gate = upload if op == "upload" else download
+            if not gate.allow.is_set():
+                body = json.dumps({"message": "Access denied: owned-lfs-private-detail"}).encode()
+                self.send_response(403)
+                self.send_header("Content-Type", "application/vnd.git-lfs+json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
                 return
             entry = {"oid": oid, "size": len(payload), "actions": {op: {"href": url + "/" + oid}}}
             body = json.dumps({"transfer": "basic", "objects": [entry]}).encode()
@@ -155,16 +177,29 @@ def lfs_transfer(driver, fixtures, report):
         git("config", "lfs.transfer.maxretries", "0")
         repo_id = driver.invoke("open_repository", path=str(repo))["id"]
         push = dict(repoId=repo_id, remote="origin", branch="main", expectedHeadOid=head)
+        index = (repo / ".git/index").read_bytes()
+
+        def verify_not_pushed():
+            assert git("rev-parse", "HEAD") == head
+            assert fixtures.git(remote, "rev-parse", "refs/heads/main").strip() == seed
+            assert (repo / ".git/index").read_bytes() == index
+            assert objects == {digest(control): control}
+            assert target.read_bytes() == payload and cache(oid).read_bytes() == payload
+            assert unrelated.read_bytes() == control
+
+        refused_transfer(driver, "push_repository", **push)
+        assert requests == [("upload", [oid])]
+        verify_not_pushed()
+        report["scenarios"].append("native-lfs-denied-upload-preserves-remote-tip")
+        upload.allow.set()
         cancel_transfer(driver, "push_repository", push, upload)
-        assert fixtures.git(remote, "rev-parse", "refs/heads/main").strip() == seed
-        assert objects == {digest(control): control}
-        assert cache(oid).read_bytes() == payload and unrelated.read_bytes() == control
+        verify_not_pushed()
         report["scenarios"].append("native-lfs-cancel-before-upload-ack-preserves-remote-tip")
         upload.resume.set()
         driver.invoke("push_repository", operationId=str(uuid.uuid4()), **push)
         assert fixtures.git(remote, "rev-parse", "refs/heads/main").strip() == head
         assert objects == {oid: payload, digest(control): control}
-        uploads = [("upload", [oid])] * 2
+        uploads = [("upload", [oid])] * 3
         assert requests == uploads
         report["scenarios"].append("native-lfs-pre-push-publishes-exact-object-and-tip")
 
@@ -182,6 +217,12 @@ def lfs_transfer(driver, fixtures, report):
             return driver.invoke("lfs_fetch_preview", repoId=repo_id, remote="origin",
                                  file=target.name, expectedOid=oid, expectedSize=len(payload))
 
+        refused_transfer(driver, "lfs_fetch_object", repoId=repo_id, preview=review())
+        assert requests == uploads + [("download", [oid])]
+        assert not cache(oid).exists()
+        verify_unchanged()
+        report["scenarios"].append("native-lfs-denied-download-preserves-cache")
+        download.allow.set()
         cancel_transfer(driver, "lfs_fetch_object", dict(repoId=repo_id, preview=review()), download)
         assert not cache(oid).exists()
         verify_unchanged()
@@ -189,7 +230,7 @@ def lfs_transfer(driver, fixtures, report):
         download.resume.set()
         driver.invoke("lfs_fetch_object", repoId=repo_id, preview=review(), operationId=str(uuid.uuid4()))
         assert cache(oid).read_bytes() == payload
-        assert requests == uploads + [("download", [oid])] * 2
+        assert requests == uploads + [("download", [oid])] * 3
         verify_unchanged()
         report["scenarios"].append("native-lfs-reviewed-retry-restores-only-approved-object")
         report["localLfsTransfer"] = {"oid": oid, "size": len(payload), "tip": head,

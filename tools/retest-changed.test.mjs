@@ -513,13 +513,15 @@ test('changes to the release download handoff select only its candidate-attempt 
   assert.doesNotMatch(plan, /"desktop:package-test"|desktop:check|desktop:e2e/);
 });
 
-test('an edited LFS lock fixture selects its packaged suite with an explicit archive', t => {
+test('edited LFS lock and transfer fixtures select their packaged suites with an explicit archive', t => {
   const f = fixture(t);
   f.write('.gitignore', 'artifacts/\n');
   f.commit();
   f.write('artifacts/check.deb');
   f.write('tools/native_lfs_lock_ui_scenarios.py');
+  f.write('tools/native_lfs_transfer_scenarios.py');
   const plan = f.run('--native-package', 'artifacts/check.deb');
+  assert.match(plan, /"desktop:native-lfs-transfer" "--output-style=stream" "--" "--package".*"--expect-package-sha256"/);
   assert.match(plan, /"desktop:native-lfs-lock-actions" "--output-style=stream" "--" "--package"/);
   assert.doesNotMatch(plan, /desktop:e2e|--installed/);
 });

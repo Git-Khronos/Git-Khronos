@@ -8943,10 +8943,21 @@ intervening edit. This does not qualify global path handling on Windows/macOS.
 
 ### Git LFS transfer cancellation and retry
 
-Run `tools/native_acceptance.py --suite lfs-transfer --headless` with
-`--package` and `--expect-package-sha256`. This exercises packaged native
+Run the focused suite against an extracted archive:
+
+```sh
+pnpm nx run desktop:native-lfs-transfer --output-style=stream -- \
+  --package "$archive" --expect-package-sha256 "$sha256"
+```
+
+Append `--installed` only in a disposable environment with the exact
+package already installed. This exercises packaged native
 commands through WebKitGTK, not button navigation. A disposable bare Git
 remote and loopback HTTP batch server isolate real Git LFS transfers.
+Before each direction, refuse the batch with HTTP 403. Require an
+authentication error without the server's private message, no pending
+prompt and unchanged refs, index, working bytes and object contents.
+Then allow that direction and check cancellation and retry:
 
 1. Hold the pre-push upload after reading and hashing the object but before
    acknowledging it. Cancel and require a client disconnect and unchanged
@@ -8956,9 +8967,15 @@ remote and loopback HTTP batch server isolate real Git LFS transfers.
    review again and retry. Verify the SHA-256, unrelated local and server
    objects, checkout, index and tips.
 
-Both runs against the extracted 0.2.3 Debian archive (SHA-256
-`9f5f54df0f5701352c6f7f3b5190631261c525164ba054a8bc1a0d1f64d183f4`)
-passed all four scenarios with Git LFS 3.7.1. The fixture deliberately
+All six scenarios passed with Git LFS 3.7.1 against both extracted and
+installed Debian 0.2.3 (SHA-256
+`9f5f54df0f5701352c6f7f3b5190631261c525164ba054a8bc1a0d1f64d183f4`).
+The installed run used an offline Ubuntu 26.04.1 KVM snapshot, Git 2.53.0
+and WebKitGTK 2.52.6. Both runs transferred the same 262,144-byte
+object (`2312394bd99545d9de131c24efb781e765ac1aec243f2ed9347597a793a415e9`).
+Evidence: `target/local-review/installed-lfs-76-JRqVd5/`.
+
+The fixture deliberately
 defers storage until retry; cancellation does not guarantee deletion of
 bytes already received by a real host. This does not qualify private
 HTTPS or SSH access (see [hosted checks](authentication.md)).

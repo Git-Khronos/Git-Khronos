@@ -100,6 +100,7 @@ const packagedScenarios = new Map([
     'native-watcher-refresh', 'native-watcher-checkout', 'native-watcher-reftable', 'native-watcher-worktree-reopen', 'native-watcher-shallow-history',
   ]],
   ['tools/native_lfs_snapshot_scenarios.py', ['native-lfs-snapshot-timeout']],
+  ['tools/native_lfs_transfer_scenarios.py', ['native-lfs-transfer']],
   ['tools/native_lfs_diagnostics_scenarios.py', ['native-lfs-diagnostics', 'native-lfs-diagnostic-deadlines']],
   ['tools/native_lfs_lock_ui_scenarios.py', ['native-lfs-lock-actions']],
   ['tools/native_feature_rebase_scenarios.py', ['native-feature-rebase', 'native-merge-rebase-review']],

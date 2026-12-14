@@ -212,6 +212,11 @@
       "cache": false,
       "options": { "command": "python3 tools/native_acceptance.py --suite merge-rebase-review --headless" }
     },
+    "native-lfs-transfer": {
+      "executor": "nx:run-commands",
+      "cache": false,
+      "options": { "command": "python3 tools/native_acceptance.py --suite lfs-transfer --headless" }
+    },
     "native-lfs-diagnostics": {
       "executor": "nx:run-commands",
       "cache": false,
