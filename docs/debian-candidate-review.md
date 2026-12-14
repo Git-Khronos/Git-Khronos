@@ -1,0 +1,93 @@
+# Independent Debian candidate review (#8)
+
+**Decision requested:** identify any remaining notice or source-access gaps
+for one exact candidate. The reviewer should be independent of the person
+who prepared the evidence. A successful CI run is not approval. No private
+key, installation or execution of the package is needed.
+
+## Handoff
+
+The maintainer runs `task release:download -- TAG RUN-ID` after a successful
+qualification. Provide a copy of the archive, both CycloneDX inventories,
+`SHA256SUMS` and `candidate.json` in `candidate/`, plus
+`candidate-notices/debian-notice-coverage.json`. Include the link to the
+specific workflow attempt. Retain the full download privately. Do not send
+a signing directory, linker inputs, private paths or raw application logs.
+
+From the verified directory, using the matching source checkout for the
+tools, set `repo` to its absolute path and run:
+
+```bash
+set -euo pipefail
+tag=$(jq -er '.tag' candidate/candidate.json)
+deb="candidate/Git-Khronos_${tag#v}_amd64.deb"
+coverage=candidate-notices/debian-notice-coverage.json
+jq '{repository, tag, commit, runId, attempt}' candidate/candidate.json
+node "$repo/tools/check-debian-candidate-run.mjs" --inventories candidate "$coverage" "$tag"
+sha256sum "$deb" "$coverage"
+```
+
+Record the tag, source commit, run ID, attempt and hashes. Match these
+to the qualification, not just the version printed on the package.
+Compare both CycloneDX inventories with the extracted notice records.
+A replacement archive or new attempt needs a new review.
+
+## Rust review worksheet
+
+Run in the same shell. The columns are evidence group, exact crate,
+declared license, source location and number of notice records. This
+reads the package without installing it. A missing group on an older
+report is not an empty group.
+
+```bash
+dpkg-deb --fsys-tarfile "$deb" |
+  tar -xOf - ./usr/share/doc/git-khronos/rust-dependency-notices.json.gz |
+  gzip -dc |
+  jq -r --slurpfile report "$coverage" '
+    $report[0].link as $link |
+    ([$link.positiveRegistryOrigins[] | [., "text-range"]] +
+     [$link.registryInputsWithoutRange[] | [., "archive-no-range"]] +
+     [$link.registryNoticesWithoutArchive[] | [., "catalog-no-archive"]]) as $rows |
+    ($rows | map({key: .[0], value: .[1]}) | from_entries) as $groups |
+    if ($groups | keys) != ([.packages[] | .name + "@" + .version] | sort)
+        or ($groups | length) != ($rows | length)
+    then error("Catalog and evidence groups disagree")
+    else .packages[] | (.name + "@" + .version) as $id |
+      [$groups[$id], $id, .license, .source, (.notices | length)] | @tsv
+    end'
+```
+
+- **text-range:** a positive linker range; compare these identities to
+  the artifact inventory's Cargo components.
+- **archive-no-range:** Cargo emitted an rlib but the map did not assign
+  it a separate range. Check possible inlining and embedded origins.
+- **catalog-no-archive:** the conservative catalog names the dependency
+  but the report did not observe a corresponding rlib. Review build-time
+  use and generated code separately.
+
+Neither of the last two groups proves inclusion or exclusion. Do not add
+them wholesale to the artifact inventory.
+
+## Questions to resolve
+
+1. Do the versioned source locations, upstream notices and checksums
+   correspond to the actual inputs? Check supplemental records and
+   project-authored source notices, including selectors. Review the
+   embedded btoi port separately from its gix-utils parent and distinguish
+   the local Git hex adapter from the registry package of the same name.
+2. Are the Rust toolchain, Jammy startup objects and remaining unattributed
+   ranges accounted for? Compare source archives and notices with the
+   pinned distribution records. Record any unknown origins explicitly.
+3. Do the emitted frontend dependencies, embedded helpers, assets and
+   supplemental texts match the renderer inputs? Check the dialog plugin
+   and vendored helpers even when the parent package is already listed.
+4. Can a recipient actually obtain the relevant source versions, local
+   modifications and build instructions? Record retrieval evidence and
+   any additional delivery or attribution work the reviewer identifies.
+
+See [Linux evidence checks](linux-acceptance.md#prerequisites) and
+[third-party provenance](provenance/third-party-code.md) for the inputs.
+Return a dated review with the reviewer, exact candidate identity above,
+evidence consulted, unresolved items, owners and disposition. A missing
+source, uncertain attribution or unresolved obligation stays open for
+independent follow-up. This record does not sign or publish anything.

@@ -4701,6 +4701,18 @@ components are expected. The checker verifies Rust registry and toolchain
 notice text hashes; it does not treat the toolchain or an embedded frontend
 helper as another registry package. Retain the output digests and counts
 alongside the separate linkage and source-availability review for #8.
+Use the [independent review worksheet](debian-candidate-review.md) to
+join the exact packaged catalog to the builder's path-free evidence.
+
+The link report names registry crates in three disjoint groups:
+`positiveRegistryOrigins`, `registryInputsWithoutRange` and
+`registryNoticesWithoutArchive`. Only the first group contributes Cargo
+components to the artifact inventory. Replaying the archived compiler
+messages, maps, packaged executables and catalogs for local builds
+`13114b54…` and `34416b14…` yielded the same 166, 239 and 54 identities
+respectively. The older `8e09c187…` report lacks the required text-section
+digest and offset and was not used. Logs and offline worksheet rehearsal:
+`target/local-review/reviewer-8-CzZMhj/`. This is not a publisher review.
 
 For the Cargo registry catalog, the checker compares a single SHA-256
 over the reviewed package and notice records. A changed dependency,

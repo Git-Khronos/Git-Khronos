@@ -271,6 +271,30 @@ function workspaceInputs(report, source) {
   return inputs;
 }
 
+// Only the first group belongs in the artifact inventory. The other
+// groups let reviewers locate specific inputs without publishing build
+// paths or treating a missing linker range as proof of absence.
+export function registryOriginGroups(catalog, inputs, positive) {
+  for (const id of positive) {
+    if (!inputs.has(id)) throw new Error('Cargo archive list lacks a linked registry input');
+  }
+  const withoutRange = [];
+  const withoutArchive = [];
+  for (const id of inputs) {
+    if (!catalog.has(id)) throw new Error('Registry archive missing from the Debian notice catalog');
+    if (!positive.has(id)) withoutRange.push(id);
+  }
+  for (const id of catalog) {
+    if (!inputs.has(id)) withoutArchive.push(id);
+  }
+  return {
+    registryInputs: inputs.size,
+    positiveRegistryOrigins: [...positive].sort(),
+    registryInputsWithoutRange: withoutRange.sort(),
+    registryNoticesWithoutArchive: withoutArchive.sort(),
+  };
+}
+
 // The private report is generated inside the trusted build, not accepted
 // from a downloaded candidate. Emit only hashes, counts and registry names.
 function reconcileLink(report, executable, bundled, rust, toolchainPins, source) {
@@ -317,10 +341,8 @@ function reconcileLink(report, executable, bundled, rust, toolchainPins, source)
   const registryInputs = new Set();
   for (const { packageId } of report.archives) {
     if (workspace.has(packageId)) continue;
-    if (!packageId.startsWith(prefix) || !catalog.has(packageId.slice(prefix.length))) {
-      throw new Error('Registry archive missing from the Debian notice catalog');
-    }
-    registryInputs.add(packageId);
+    if (!packageId.startsWith(prefix)) throw new Error('Unexpected registry archive source');
+    registryInputs.add(packageId.slice(prefix.length));
   }
   const toolchainOrigins = [];
   if (!report.toolchain?.length) throw new Error('Missing Rust toolchain link evidence');
@@ -361,8 +383,8 @@ function reconcileLink(report, executable, bundled, rust, toolchainPins, source)
   return { installedSha256, executableSha256, mapSha256: report.mapSha256,
     messagesSha256: report.messagesSha256, textRanges: report.ranges.length,
     textBytes: textCoverage(report, bundled.length),
-    workspaceArchives: workspace.size, registryInputs: registryInputs.size, toolchainOrigins, startupOrigins,
-    unattributedRanges: remaining.size, positiveRegistryOrigins: [...registry].sort() };
+    workspaceArchives: workspace.size, toolchainOrigins, startupOrigins,
+    unattributedRanges: remaining.size, ...registryOriginGroups(catalog, registryInputs, registry) };
 }
 
 // Use fresh locked metadata for local paths. Never follow paths supplied

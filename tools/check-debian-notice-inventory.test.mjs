@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
-import { checkDebianNoticeInventory, reconcileDebianPayload, reconcileNotices, verifyEmbeddedRenderer } from './check-debian-notice-inventory.mjs';
+import { checkDebianNoticeInventory, reconcileDebianPayload, reconcileNotices, registryOriginGroups, verifyEmbeddedRenderer } from './check-debian-notice-inventory.mjs';
 import { rendererRanges } from './report-thin-link.mjs';
 
 const version = '0.2.0';
@@ -301,6 +301,20 @@ test('builder checks the reviewed lock, compressed crate and unpacked sources se
     assert.throws(check, /Missing or unexpected/);
   });
 
+test('partitions the reviewed catalog by archive and range evidence, not by crate name', () => {
+  const positive = new Set(['sample@2.0.0']);
+  const inputs = new Set(['tool@0.1.0', 'sample@1.0.0+build', ...positive]);
+  const catalog = new Set(['tool@0.2.0', ...inputs, 'extra@1.0.0']);
+  assert.deepEqual(registryOriginGroups(catalog, inputs, positive), {
+    registryInputs: 3,
+    positiveRegistryOrigins: ['sample@2.0.0'],
+    registryInputsWithoutRange: ['sample@1.0.0+build', 'tool@0.1.0'],
+    registryNoticesWithoutArchive: ['extra@1.0.0', 'tool@0.2.0'],
+  });
+  assert.throws(() => registryOriginGroups(catalog, inputs, new Set(['tool@0.2.0'])), /archive list/);
+  assert.throws(() => registryOriginGroups(positive, inputs, positive), /Registry archive missing/);
+});
+
 test('reads exact archive members and rejects a substituted archive or stale notice receipt',
   { skip: process.platform !== 'linux' }, async t => {
     const { source, rust, frontend } = fixture();
@@ -550,6 +564,8 @@ test('reads exact archive members and rejects a substituted archive or stale not
     writeFileSync(join(root, 'artifacts.jsonl'), messages);
     assert.equal(coverage.link.installedSha256, sha256(bundled));
     assert.deepEqual(coverage.link.positiveRegistryOrigins, ['sample@1.0.0+build']);
+    assert.deepEqual(coverage.link.registryInputsWithoutRange, []);
+    assert.deepEqual(coverage.link.registryNoticesWithoutArchive, []);
     assert.equal(coverage.link.workspaceArchives, 2);
     // Even matching compiler and archive reports must identify the reviewed checkout.
     for (const archives of [inputs.filter(a => a !== adapterArchive),
