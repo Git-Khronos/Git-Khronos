@@ -127,9 +127,10 @@ workflows run in the packaged desktop application—not merely in a browser mock
   staging are implemented. The public signed feed and manual installed
   upgrade from public 0.1.10 to 0.1.11 passed on Ubuntu 26.04. An uncached
   Ubuntu 22.04 AppImage build task checks the ELF runtime and the embedded SquashFS payload bounds;
-  the experimental archive opened a window offline and contains the audited
-  library notices. Redistribution review, release checksums/SBOM/signatures
-  and full packaged runtime qualification remain)
+  the [publisher-signed 0.2.3 AppImage set](docs/linux-acceptance.md#publisher-verification-for-the-023-appimage-94)
+  passed checksum, notice and SBOM replay, with mounted and extracted
+  runtime checks on Ubuntu and Fedora. This does not establish redistribution
+  clearance, public AppImage delivery or signed AppImage updates)
 - [ ] English accessibility review and externalized UI strings
   (an automated structural audit covers names, labels, dialogs, ARIA references,
   focusability and reading order in 17 preview states and open overlays;

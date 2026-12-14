@@ -2381,7 +2381,8 @@ redistribution review, authorization or final publisher acceptance.
 #### Unsigned AppImage publisher handoff (#94)
 
 The private `target/local-review/publisher-ready-94-YFxq3d/unsigned/`
-directory contains seven files and a checksum manifest, **not a release**.
+directory originally held seven files and a checksum manifest. It now
+also holds the publisher's detached signature. This is **not a release**.
 The isolated Jammy build used an unpatched export of
 `609b100a7ec110e96acb403fae8c850db1b82e06` (0.2.3). The builder was
 offline during compilation. Compared with the preceding Jammy build,
@@ -2407,8 +2408,31 @@ extracted launches. All four matched the live executable and 18 supporting
 files, restored the index after staging and unstaging, and checked the
 local Git helper, opener and editor. Both Fedora paths also verified
 editing and saving a preview without committing. No hosted transfer was
-tested. Redistribution review and a publisher signature over this exact
-manifest are outstanding. A rebuild requires fresh evidence.
+tested. Both guests had Git 2.53.0 and FUSE 3.18.2 with accessible
+`/dev/fuse`. Ubuntu had WebKitGTK 4.1 (2.52.6) without `libfuse2t64`;
+Fedora had WebKitGTK 4.1 (2.52.1) without `fuse` or `fuse-libs`.
+These are observed configurations, not minimum versions.
+
+#### Publisher verification for the 0.2.3 AppImage (#94)
+
+Using the trusted public pin at `229becd9`, Minisign verified the
+prehashed signature and trusted comment for `SHA256SUMS`, version
+`0.2.3`. The signed manifest matched the reviewed digest above.
+`--verify-signed-set` passed on all seven files, including offline
+notice, library and native inventory replay. The signed AppImage hash
+matches the archive tested in all four guest paths. The receipt is in
+`publisher-verification-BQTyM5/verified-set.json` beside the staging
+directory, separate from disposable-key rehearsals.
+
+| Item | SHA-256 |
+| --- | --- |
+| Decoded publisher public key file | `4acf2c4b3a13182739f6279cb6a55ae495dad7057ae879b17f37fbf2070668bf` |
+| SHA256SUMS.minisig | `9ba1a130f373dd09b5422a3e938cf1f05eed79f5eed4333db9bc92448facfc85` |
+| verified-set.json | `6e6a87a804f397976d06f623662d29a24c411da7c5b7332148a61a527ef74e57` |
+
+This qualifies only these bytes. It does not publish an artifact,
+establish redistribution clearance or enable AppImage updates.
+A rebuild requires fresh evidence.
 
 #### Check a detached AppImage signature (#94)
 
