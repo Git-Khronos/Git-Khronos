@@ -954,3 +954,73 @@ test('close all ends only the current checkout even with an identical pin ID els
     'attach:checkout-2:' + pinId, 'attach:second-2:' + pinId,
   ]);
 });
+
+test('pinned names survive shell titles, restart and fresh launch without storing commands', async ({ page }) => {
+  const { panel, button } = await savedCheckout(page);
+  const sessions = panel.locator('.terminal-sessions-button:visible');
+  const name = panel.getByRole('textbox', { name: 'Pinned tab name' });
+  const title = () => panel.evaluate(element => new Promise<void>(resolve => {
+    (window as any).ng.getComponent(element).activeTab().terminal.write('\x1b]2;private command\x07', resolve);
+  }));
+  await button('Pin bash 1').click();
+  await title();
+  await sessions.click();
+  await expect(name).toHaveValue('bash 1');
+  await name.fill('  API   logs  ');
+  await name.press('Enter');
+  await expect(button('Unpin API logs')).toBeVisible();
+  await title();
+  await expect(button('Unpin API logs')).toBeVisible();
+  const saved = () => page.evaluate(() => localStorage.getItem('git-khronos.terminal.pins.v1:/owned/terminal-pins')!);
+  expect(await saved()).not.toContain('private command');
+  const before = await saved();
+  await page.reload();
+  await expect(button('Unpin API logs')).toBeVisible();
+  await expect(panel.locator('.xterm')).toHaveCount(0);
+  await sessions.click();
+  await name.fill('discarded');
+  await name.press('Escape');
+  expect(await saved()).toBe(before);
+  await button('Start new shell').click();
+  await expect(panel.locator('.xterm-screen')).toBeVisible();
+  await title();
+  await expect(button('Unpin API logs')).toBeVisible();
+  await sessions.click();
+  await button('Use automatic name').click();
+  await expect(button('Unpin bash 1')).toBeVisible();
+  expect(await saved()).not.toContain('API logs');
+});
+
+test('pinned names reject blank or conflicting labels and can retry a refused save', async ({ page }) => {
+  const { panel, button } = await savedCheckout(page);
+  await button('Pin bash 1').click();
+  await button('New terminal tab').click();
+  await button('Pin bash 2').click();
+  await panel.locator('.terminal-sessions-button:visible').click();
+  const name = panel.getByRole('textbox', { name: 'Pinned tab name' });
+  await name.fill('   ');
+  await button('Save name').click();
+  await expect(panel.getByText('Enter a tab name.')).toBeVisible();
+  await name.fill('bash  1');
+  await button('Save name').click();
+  await expect(panel.getByText(/Choose a different name/)).toBeVisible();
+  await page.evaluate(() => {
+    const save = Storage.prototype.setItem;
+    Storage.prototype.setItem = function(key, value) {
+      if (key.startsWith('git-khronos.terminal.pins.v1:')) {
+        Storage.prototype.setItem = save;
+        throw new Error('Storage unavailable');
+      }
+      save.call(this, key, value);
+    };
+  });
+  await name.fill('Tests');
+  await button('Save name').click();
+  await expect(panel.getByText(/Could not save this name/)).toBeVisible();
+  await expect(button('Unpin bash 2')).toBeVisible();
+  await button('Save name').click();
+  await expect(button('Unpin Tests')).toBeVisible();
+  await page.reload();
+  await expect(button('Unpin Tests')).toBeVisible();
+  await expect(button('Unpin bash 1')).toBeVisible();
+});

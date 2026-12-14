@@ -1429,6 +1429,12 @@ inside that checkout when the terminal produced output. Otherwise the
 launch folder is used. If the saved folder is gone, dismiss the error and
 choose **Start at repository root**. Starting a new shell does not resume a job.
 
+To label a pinned tab, open **Terminal sessions**, edit **Pinned tab name**
+and choose **Save name**. The name stays with that pin across restarts and
+reconnections. **Use automatic name** restores the generated label and lets
+the shell update the title again. Names are saved locally even when output
+history is off, so keep sensitive information out of them.
+
 **Terminal history** is off by default, even for pins. On Linux and WSL,
 pin a tab, open the history button and choose **Keep 100 lines** or
 **Keep 500 lines**. Saving includes the current screen and recent output.

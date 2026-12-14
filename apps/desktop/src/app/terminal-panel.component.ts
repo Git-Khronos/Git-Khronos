@@ -36,6 +36,7 @@ import {
   type TerminalCursorStyle,
 } from './terminal-appearance';
 import {
+  customTerminalTabName,
   normalizeTerminalTabTitle,
   numberedTerminalTabTitle,
   terminalShortcutForEvent,
@@ -55,6 +56,7 @@ const TERMINAL_EXIT_MESSAGE = '\r\n\x1b[38;5;245m[Process exited]\x1b[0m\r\n';
 interface TabMetadata {
   title: string;
   fallbackTitle: string;
+  customName?: string;
   profileId: string | null;
   pinId: string | null;
   historyLimit?: TerminalPin['historyLimit'];
@@ -160,11 +162,11 @@ interface TerminalTab extends TerminalInfo, TabMetadata {
                 <strong>End all {{ tabs().length }} terminals in {{ repositoryLabel() }}?</strong>
                 <p>Stops jobs in these tabs, including detached sessions. Removes their pins and saved output. Other checkouts are not affected.</p>
               } @else if (choice === 'forget') {
-                <strong>Forget {{ tab.fallbackTitle }}?</strong>
+                <strong>Forget {{ tab.customName ?? tab.fallbackTitle }}?</strong>
                 <p>This removes the pin and saved output without stopping any jobs. The session may still be running.
                   Git Khronos will no longer be able to reconnect to it.</p>
               } @else {
-                <strong>End {{ tab.fallbackTitle }}?</strong>
+                <strong>End {{ tab.customName ?? tab.fallbackTitle }}?</strong>
                 <p>Stops this session and its running jobs, closes the tab and removes its pin and saved output.</p>
               }
               <div class="history-actions">
@@ -191,6 +193,19 @@ interface TerminalTab extends TerminalInfo, TabMetadata {
                 }
                 <button type="button" class="terminal-close-all" (click)="confirmSession.set('all')">Close all in checkout…</button>
               </div>
+              @if (tab.pinId) {
+                <form class="history-actions terminal-name" (submit)="$event.preventDefault(); nameTab(tab, name.value)">
+                  <label>Pinned tab name
+                    <input #name maxlength="96" autocomplete="off" spellcheck="false"
+                      [value]="tab.customName ?? tab.fallbackTitle" (input)="nameError.set(null)" />
+                  </label>
+                  <button type="submit">Save name</button>
+                  @if (tab.customName) {
+                    <button type="button" (click)="nameTab(tab, null)">Use automatic name</button>
+                  }
+                  @if (nameError()) { <span role="alert">{{ nameError() }}</span> }
+                </form>
+              }
               @if (historyAvailable) {
                 <p>A new pinned tab runs {{ tools.defaultTerminal()?.name ?? 'the system shell' }} in {{ repositoryPath() }} using tmux.
                   Jobs and the terminal screen stay in memory after you quit, until the session ends or the host shuts down.
@@ -206,7 +221,7 @@ interface TerminalTab extends TerminalInfo, TabMetadata {
           <section class="terminal-history" aria-label="Saved terminal output" tabindex="-1" #historyView
             (keydown.escape)="$event.stopPropagation(); closeHistory()">
             <div class="history-actions">
-              <strong>Terminal history · {{ tab.fallbackTitle }}</strong>
+              <strong>Terminal history · {{ tab.customName ?? tab.fallbackTitle }}</strong>
               <button type="button" class="history-back" (click)="closeHistory()">Back to terminal</button>
               @if (!historyAvailable) {
                 <span>Saving terminal output is not available on Windows.</span>
@@ -400,6 +415,32 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
   @ViewChild('sessionsView') private sessionsView?: ElementRef<HTMLElement>;
   @ViewChild('sessionsButton') private sessionsButton?: ElementRef<HTMLButtonElement>;
 
+  protected readonly nameError = signal<string | null>(null);
+
+  protected nameTab(tab: PanelTab, value: string | null): void {
+    if (!tab.pinId || tab !== this.sessionTab() || this.opening() || this.sessionBusy()
+        || this.historyBusy() || this.closingTabs.size) return;
+    const customName = customTerminalTabName(value);
+    if (value !== null && !customName) {
+      this.nameError.set('Enter a tab name.');
+      return;
+    }
+    const title = customName ?? tab.fallbackTitle;
+    const tabs = this.tabs();
+    if (tabs.some(other => other !== tab && (other.fallbackTitle === title || other.customName === title))) {
+      this.nameError.set('Choose a different name from the other tabs in this checkout.');
+      return;
+    }
+    const renamed = tabs.map(item => item === tab ? { ...item, title, customName } : item);
+    if (!this.persistPins(renamed)) {
+      this.nameError.set('Could not save this name. Try again.');
+      return;
+    }
+    this.tabs.set(renamed);
+    this.dismissSessions();
+    afterNextRender(() => this.revealTab(tab.id), { injector: this.injector });
+  }
+
   protected canForget(tab: PanelTab): boolean {
     return tab.dormant && !!tab.liveId && tab.pinId === tab.liveId && this.backend().get(tab.liveId) === 'unavailable';
   }
@@ -411,6 +452,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     this.historyData.set(null);
     this.profileLauncherOpen.set(false);
     this.selectTab(tab.id);
+    this.nameError.set(null);
     this.minimized.set(false);
     this.confirmSession.set(confirm ? (this.canForget(tab) ? 'forget' : 'one') : null);
     this.sessionId.set(tab.id);
@@ -448,7 +490,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
 
   private nextTabTitle(label: string): string {
     // A restart restores a sparse subset of the original tab numbers.
-    const taken = new Set(this.tabs().map(tab => tab.fallbackTitle));
+    const taken = new Set(this.tabs().flatMap(tab => [tab.fallbackTitle, tab.customName]));
     let title: string;
     do { title = numberedTerminalTabTitle(label, this.nextTabNumber++); } while (taken.has(title));
     return title;
@@ -551,7 +593,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     this.journal.detach(current.pinId);
     this.disposeResources([current.input, current.titleChange, current.terminal]);
     const saved: SavedTab = {
-      id: 'saved-' + crypto.randomUUID(), dormant: true, ended: false, title: current.fallbackTitle,
+      id: 'saved-' + crypto.randomUUID(), dormant: true, ended: false, title: current.customName ?? current.fallbackTitle, customName: current.customName,
       fallbackTitle: current.fallbackTitle, cwd: current.cwd, profileId: current.profileId,
       pinId: current.pinId, liveId: current.liveId, historyLimit: current.historyLimit,
     };
@@ -709,7 +751,8 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     if (!saved) return;
     this.hadPins = true;
     const tabs = saved.tabs.map((pin): SavedTab => ({
-      ...pin, liveId: pin.background ? pin.id : undefined, id: 'saved-' + crypto.randomUUID(), pinId: pin.id, fallbackTitle: pin.title, dormant: true, ended: false,
+      ...pin, title: pin.customName ?? pin.title, liveId: pin.background ? pin.id : undefined,
+      id: 'saved-' + crypto.randomUUID(), pinId: pin.id, fallbackTitle: pin.title, dormant: true, ended: false,
     }));
     this.tabs.set(tabs);
     this.nextTabNumber = tabs.length + 1;
@@ -721,7 +764,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
 
   private persistPins(tabs = this.tabs(), active = this.activeId()): boolean {
     const pins = tabs.flatMap(tab => tab.pinId ? [{
-      id: tab.pinId, profileId: tab.profileId, title: tab.fallbackTitle, cwd: tab.cwd, historyLimit: tab.historyLimit,
+      id: tab.pinId, profileId: tab.profileId, title: tab.fallbackTitle, customName: tab.customName, cwd: tab.cwd, historyLimit: tab.historyLimit,
       ...(tab.liveId ? { background: true as const } : {}),
     }] : []);
     if (!pins.length && !this.hadPins) return true;
@@ -855,7 +898,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     const prior = this.tabs();
     const title = this.nextTabTitle(profile?.name ?? 'Shell');
     this.tabs.set(prior.map(item => item === tab
-      ? { ...tab, profileId: profile?.id ?? null, title, fallbackTitle: title } : item));
+      ? { ...tab, profileId: profile?.id ?? null, title: tab.customName ?? title, fallbackTitle: title } : item));
     if (!this.persistPins()) {
       this.tabs.set(prior);
       return;
@@ -1102,7 +1145,8 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
       const tab: TerminalTab = {
         ...info, dormant: false, liveId: live ? saved?.liveId : undefined,
         profileId: saved?.profileId ?? selectedProfile?.id ?? null, pinId: saved?.pinId ?? null, historyLimit: saved?.historyLimit,
-        title: fallbackTitle, fallbackTitle, terminal, fit, input, cancelQueuedInput: () => { inputEpoch += 1; },
+        title: saved?.customName ?? fallbackTitle, customName: saved?.customName, fallbackTitle,
+        terminal, fit, input, cancelQueuedInput: () => { inputEpoch += 1; },
         titleChange, ended: this.pendingExits.has(info.id),
       };
       this.pendingExits.clear();
@@ -1262,7 +1306,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
   private updateTabTitle(id: string, title: string): void {
     let changed = false;
     this.tabs.update((tabs) => tabs.map((tab) => {
-      if (tab.dormant || tab.id !== id) return tab;
+      if (tab.dormant || tab.customName || tab.id !== id) return tab;
       const nextTitle = normalizeTerminalTabTitle(title, tab.fallbackTitle);
       if (nextTitle === tab.title) return tab;
       changed = true;
@@ -1326,7 +1370,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
       // A refused forget must preserve recovery for a possibly running job.
       // After a successful end, retry only storage cleanup, never the PTY.
       const pending: SavedTab = confirmed === 'forget' && tab.dormant ? tab : {
-        id, dormant: true, ended: false, title: tab.fallbackTitle, fallbackTitle: tab.fallbackTitle,
+        id, dormant: true, ended: false, title: tab.customName ?? tab.fallbackTitle, customName: tab.customName, fallbackTitle: tab.fallbackTitle,
         profileId: tab.profileId, cwd: tab.cwd, pinId: tab.pinId, historyLimit: tab.historyLimit,
       };
       if (tab.liveId && !pending.liveId) this.forgetBackend(tab.liveId);

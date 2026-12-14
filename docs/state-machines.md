@@ -3101,7 +3101,12 @@ session ID. Unpinning leaves the current tab alone. Hiding or switching
 repositories is not closing. Explicit close forgets a pin after native
 close succeeds, or immediately for a dormant ordinary tab. Panel destruction may
 release live sessions, never the saved layout. A shell title can contain
-commands; only the stable fallback label belongs in local storage.
+commands; never seed the name editor or saved layout from that title.
+A pinned tab may have an explicit display name alongside its generated
+fallback. Save only after normalization and a successful layout write.
+It follows the pin through profile repair, detach and reconnect, including
+history and end prompts. Returning to automatic naming removes the override
+and allows subsequent shell title events. Neither action writes to the PTY.
 New background and ordinary tabs skip fallback labels already in the
 panel, including dormant pins. Long profile names truncate before the
 number so the saved label still distinguishes jobs in end prompts.

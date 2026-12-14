@@ -113,3 +113,9 @@ header > button.terminal-profiles-button { width: 58px; flex-basis: 58px; font-s
 .history-italic { font-style: italic; }
 .history-underline { text-decoration: underline; }
 .external-terminal-error.lifetime-warning { position: static; }
+
+.terminal-name {
+  margin-block: 8px;
+  label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  input { min-width: 0; padding: 4px 6px; border: 1px solid var(--terminal-border); border-radius: 3px; color: inherit; background: var(--terminal-header); }
+}

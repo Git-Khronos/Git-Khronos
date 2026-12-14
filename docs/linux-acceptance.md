@@ -7964,8 +7964,9 @@ message in saved output.
 The subsequent detach and reconnect must keep the original job alive.
 In each checkout leave an unpinned tab open and pin an additional ordinary
 tab using the alternative profile. Enable output retention on that pin,
-enter a nested folder and switch back to the background job. After restart,
-check both layouts, including pin order, selected job, panel height and the
+enter a nested folder and switch back to the background job. Save a
+different name for each job in Terminal sessions. After restart, check
+both layouts, including displayed names, pin order, selected job, height and the
 ordinary tab’s saved folder and output. Opening its history must not start
 a shell. Close it and check that the original live job remains attached.
 

@@ -46,13 +46,14 @@ describe('pinned terminal metadata', () => {
     const path = 'C:\\work\\project';
     const tab = {
       ...pins.tabs[0], cwd: path, title: '\u001b\u202e' + '🚀'.repeat(120),
+      customName: '  API\u202e   logs\u001b ',
       command: 'not persisted', output: 'not persisted', env: { KEY: 'not persisted' },
     };
     const panel = { ...pins, tabs: [tab], activeId: tab.id, sessionId: 'not persisted' };
     expect(writeTerminalPins(path, panel)).toBe(true);
     expect([...records.values()][0]).not.toContain('not persisted');
     expect(readTerminalPins(path)?.tabs).toEqual([
-      { ...pins.tabs[0], cwd: path, title: '🚀'.repeat(95) + '…' },
+      { ...pins.tabs[0], cwd: path, title: '🚀'.repeat(95) + '…', customName: 'API logs' },
     ]);
   });
 

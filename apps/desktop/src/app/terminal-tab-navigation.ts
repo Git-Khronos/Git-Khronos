@@ -56,6 +56,12 @@ function cleanTerminalTabTitle(value: string): string {
     .trim();
 }
 
+export function customTerminalTabName(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length > 1024) return undefined;
+  const name = cleanTerminalTabTitle(value);
+  return name ? normalizeTerminalTabTitle(name, '') : undefined;
+}
+
 export function normalizeTerminalTabTitle(value: string, fallback: string): string {
   const title = cleanTerminalTabTitle(value) || cleanTerminalTabTitle(fallback) || 'Terminal';
   const characters = Array.from(title);

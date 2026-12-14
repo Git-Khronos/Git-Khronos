@@ -1,4 +1,4 @@
-import { normalizeTerminalTabTitle } from './terminal-tab-navigation';
+import { customTerminalTabName, normalizeTerminalTabTitle } from './terminal-tab-navigation';
 
 /** Display metadata only: neither a PTY handle nor permission to start a program. */
 export interface TerminalPin {
@@ -6,6 +6,7 @@ export interface TerminalPin {
   profileId: string | null;
   /** Use a stable label, never a shell-supplied title that can include the current command. */
   title: string;
+  customName?: string;
   cwd: string;
   /** Only a numeric limit permits saving. A failed deletion must remain retryable. */
   historyLimit?: 100 | 500 | 'clear-pending';
@@ -52,7 +53,9 @@ function metadata(value: unknown): TerminalPins | null {
       || typeof title !== 'string' || title.length > 1024) return null;
     ids.add(id);
     const historyLimit = tab.historyLimit;
+    const customName = customTerminalTabName(tab.customName);
     pins.push({ id, profileId, title: normalizeTerminalTabTitle(title, 'Terminal'), cwd,
+      ...(customName ? { customName } : {}),
       ...(tab.background === true ? { background: true as const } : {}),
       ...(historyLimit === 100 || historyLimit === 500 || historyLimit === 'clear-pending' ? { historyLimit } : {}) });
   }

@@ -180,6 +180,13 @@ def terminal_live_restart(driver, repos, report, launch, verify_workspace, verif
         driver.wait(f"return {layout}?.tabs[1]?.cwd === {json.dumps(str(folder))}", 10)
         driver.click_visible(panel + ".terminal-tab.live .terminal-tab-main")
         attached(repo, 3)
+        driver.click_visible(sessions)
+        driver.wait(f"return !!document.querySelector('{panel}.terminal-name input')")
+        driver.script("""const input = document.querySelector(arguments[0]);
+            input.value = arguments[1]; input.dispatchEvent(new Event('input', {bubbles:true}));""",
+                      panel + ".terminal-name input", "Job " + repo.name)
+        driver.activate_visible_by_key(panel + ".terminal-name button", "Save name")
+        driver.wait(f"return {layout}?.tabs[0]?.customName === {json.dumps('Job ' + repo.name)}")
         driver.script("document.querySelector(arguments[0]).focus()", panel + ".terminal-resizer")
         driver.key("\ue013" if repo == alpha else "\ue015")
         layouts[repo] = driver.wait(f"""const pins = {layout};
@@ -195,6 +202,7 @@ def terminal_live_restart(driver, repos, report, launch, verify_workspace, verif
             'git-khronos.terminal.pins.v1:' + arguments[0]))""", str(repo)) == layout
         assert driver.script(f"""const tabs = document.querySelectorAll('{panel}.terminal-tab');
             return tabs.length === 2 && tabs[0].matches('.active.live')
+                && tabs[0].querySelector('.terminal-tab-main span').textContent === {json.dumps('Job ' + repo.name)}
                 && tabs[1].textContent.includes('Owned alternative')
                 && Number(document.querySelector('{panel}.terminal-resizer').ariaValueNow) === {layout["height"]};""")
         driver.click_visible(panel + ".terminal-tab:not(.live) .terminal-tab-main")
