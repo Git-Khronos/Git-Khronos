@@ -1,0 +1,69 @@
+name: macOS notice diagnostics (not release acceptance)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths:
+      - .github/workflows/macos-notice-review.yml
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            arch: arm64
+            target: aarch64-apple-darwin
+          - runner: macos-26-intel
+            arch: x86_64
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      TAURI_ENV_TARGET_TRIPLE: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - name: Identify native host and SDK
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          sw_vers
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          rustc -vV | grep -Fx "host: $TAURI_ENV_TARGET_TRIPLE"
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
+          cargo fetch --locked --target "$TAURI_ENV_TARGET_TRIPLE"
+      - name: Report missing Rust notices without writing package assets
+        run: |
+          node --input-type=module <<'JS'
+          import { appendFileSync } from 'node:fs';
+          import { MissingRustNotices } from './tools/collect-rust-notices.mjs';
+          import { prepareRustNotices, rustToolchainNotices } from './tools/prepare-rust-notices.mjs';
+          const repositoryRoot = process.cwd();
+          const target = process.env.TAURI_ENV_TARGET_TRIPLE;
+          const toolchain = rustToolchainNotices(repositoryRoot);
+          let result;
+          try {
+            prepareRustNotices({ repositoryRoot, target, toolchain });
+            result = 'Rust catalog collected. SDK review and distribution checks still required.';
+          } catch (error) {
+            if (!(error instanceof MissingRustNotices)) throw error;
+            console.log('::warning::Packaging blocked by missing Rust notices');
+            result = 'Packaging blocked: ' + error.message;
+          }
+          console.log(target, result);
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, '### ' + target + '\n\n' + result + '\n');
+          JS

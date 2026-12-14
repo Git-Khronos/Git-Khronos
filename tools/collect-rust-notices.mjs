@@ -205,7 +205,7 @@ function packageNotices(pkg, budget, policy, noticeRoot, pins) {
   if (pkg.license_file) add(resolve(root, pkg.license_file));
   if (!paths.size) {
     if (policy && !pins) return reviewedNotice(pkg, root, budget, policy, noticeRoot);
-    throw new Error('No upstream license or notice files were found');
+    return null;
   }
   if (policy) throw new Error('Reviewed notice exception no longer matches a missing-notice package');
   for (const file of pins?.keys() ?? []) {
@@ -242,6 +242,16 @@ function packageNotices(pkg, budget, policy, noticeRoot, pins) {
   });
 }
 
+export class MissingRustNotices extends Error {
+  constructor(missing, checked) {
+    const packages = [...missing].sort();
+    super(`No upstream license or notice files were found for ${packages.length} of ${checked} packages: ` +
+      packages.slice(0, 32).join(', ') + (packages.length > 32 ? ', …' : ''));
+    this.packages = packages;
+    this.checked = checked;
+  }
+}
+
 /** Conservative normal/build closure, including proc-macro tooling. Not an artifact SBOM. */
 export function collectRustNotices(metadata, { rootPackage, target, reviewedNotices = [], supplementalNotices = [], noticeRoot }) {
   if (!target || !/^[A-Za-z0-9_.-]+$/.test(target)) throw new Error('An explicit metadata target is required');
@@ -258,6 +268,7 @@ export function collectRustNotices(metadata, { rootPackage, target, reviewedNoti
   const policies = new Map(reviewedNotices.map(policy => [`${policy.name}@${policy.version}`, policy]));
   if (policies.size !== reviewedNotices.length) throw new Error('Duplicate reviewed notice exceptions');
   const supplements = supplementalPins(supplementalNotices);
+  const missing = [];
   const budget = { remaining: 32 * 1024 * 1024 };
   while (queue.length) {
     const id = queue.pop();
@@ -278,10 +289,17 @@ export function collectRustNotices(metadata, { rootPackage, target, reviewedNoti
       if (!CRATES_IO.has(pkg.source)) throw new Error('Unreviewed package source');
       assertReviewedLicense(pkg.license);
       const key = `${pkg.name}@${pkg.version}`;
+      const notices = packageNotices(pkg, budget, policies.get(key), noticeRoot, supplements.get(key));
+      // Report every ordinary omission in one pass. Malformed declarations,
+      // changed pins and filesystem errors still stop collection immediately.
+      if (notices === null) {
+        missing.push(key);
+        continue;
+      }
       result.push({
         name: pkg.name, version: pkg.version, license: pkg.license,
         source: `https://static.crates.io/crates/${pkg.name}/${pkg.name}-${pkg.version}.crate`,
-        notices: packageNotices(pkg, budget, policies.get(key), noticeRoot, supplements.get(key)),
+        notices,
       });
     } catch (error) {
       // Do not echo unreviewed URLs, absolute paths, or file contents.
@@ -289,6 +307,7 @@ export function collectRustNotices(metadata, { rootPackage, target, reviewedNoti
       throw new Error(`Cannot collect upstream notices for ${label}: ${error.code ?? error.message}`);
     }
   }
+  if (missing.length) throw new MissingRustNotices(missing, result.length + missing.length);
   result.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : a.version < b.version ? -1 : a.version > b.version ? 1 : 0);
   return {
     schemaVersion: 1, target, rootPackage,

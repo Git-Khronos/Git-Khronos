@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { assertReviewedLicense, collectRustNotices } from './collect-rust-notices.mjs';
+import { assertReviewedLicense, collectRustNotices, MissingRustNotices } from './collect-rust-notices.mjs';
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'git-khronos-notice-test-'));
@@ -164,6 +164,32 @@ test('never substitutes a license identifier for missing upstream terms', t => {
   const f = fixture(t);
   f.add('missing', { text: null });
   assert.throws(f.collect, /No upstream license or notice files/);
+});
+
+test('reports all missing notices without returning a partial catalog or exposing local paths', t => {
+  const f = fixture(t);
+  f.add('build-only', { kind: 'build', text: null });
+  f.add('present');
+  f.add('dev-only', { kind: 'dev', text: null });
+  f.add('absent', { text: null });
+  f.metadata.resolve.nodes[1].deps.push({ pkg: 'absent', dep_kinds: [{ kind: null }] });
+  assert.throws(f.collect, error => {
+    assert.ok(error instanceof MissingRustNotices);
+    assert.equal(error.checked, 3);
+    assert.deepEqual(error.packages, ['absent@1.2.3', 'build-only@1.2.3']);
+    assert.ok(!error.message.includes(f.root));
+    assert.ok(!JSON.stringify(error).includes('Copyright'));
+    return true;
+  });
+});
+
+test('ordinary omissions never mask a broken notice or an unreviewed declaration', t => {
+  const f = fixture(t);
+  const { pkg } = f.add('broken', { text: '' });
+  f.add('absent', { text: null });
+  assert.throws(f.collect, /Empty or oversized/);
+  pkg.license = 'unreviewed';
+  assert.throws(f.collect, /Unreviewed license/);
 });
 
 test('rejects unreviewed registries without exposing embedded credentials', t => {
