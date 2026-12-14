@@ -23,8 +23,8 @@ before reviewing replacement versions or proposing any notice exception.
 ## Before distribution
 
 - Resolve the [objc2 notice and SDK review](https://github.com/Git-Khronos/Git-Khronos/issues/93)
-  first. Do not remove the
-  packaging hook or use a catalog from another platform. Check that the
+  first. Do not remove the packaging hook or use a catalog from another
+  platform. Check that the
   actual application contains the reviewed notices, source information
   and license, not just that those files exist on the builder.
 - On the same commit, run both [native preflights](production-readiness.md#native-terminal-checks-on-macos-104).
@@ -35,6 +35,37 @@ before reviewing replacement versions or proposing any notice exception.
   submission record. Review the notary result and resolve warnings.
   Record the final DMG SHA-256 **after** stapling. Do not assume it
   equals the digest submitted to the notary.
+
+## Automated identity checks
+
+Use a reviewed copy of [the verifier](../tools/check_macos_identity.py)
+outside the download, with Xcode tools available. Supply the Team ID,
+target, version and both lowercase SHA-256 values from the approved release
+record, **not** from the download. Run the first command before opening
+the DMG. Run the second after copying the app and ejecting the volume,
+before launching it. Stop on any error.
+
+```bash
+/usr/bin/python3 -I tools/check_macos_identity.py image "$dmg" \
+  --team "$team" --arch "$arch" --sha256 "$dmg_sha256"
+
+/usr/bin/python3 -I tools/check_macos_identity.py app "$app" \
+  --team "$team" --arch "$arch" --sha256 "$executable_sha256" --version "$version"
+```
+
+The first check verifies the signed image and stapled ticket, not its
+contents. The second requires a signed Git Khronos bundle with the expected
+version and a single executable architecture matching the test process.
+Neither command launches the app, changes quarantine, checks the notary
+submission record or proves that Gatekeeper permits first launch.
+
+The [native fixture run](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49316820908)
+on Intel macOS 26.7.3 with Xcode 26.6 accepted the signed universal
+CMake app but rejected its unsigned disk image. It also rejected wrong
+team, digest, version, identifier and architecture inputs. The separate
+MacVim image passed signature and stapled ticket checks and failed with
+a different Team ID. These [test inputs](provenance/sources.md#macos-identity-fixture-93)
+exercise the verifier, not the Git Khronos release or first launch.
 
 ## First launch
 
