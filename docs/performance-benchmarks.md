@@ -443,6 +443,63 @@ viewport and native Trace2 evidence (an anchor only in the candidate).
 This diagnostic reports comparable p95s without issuing a rollout verdict
 or replacing the original two-package qualification.
 
+#### WSLg qualification at 5c6dc96f (#3)
+
+**All four gates passed** (exit 0). The runner used `--candidate-first`
+with 30 cold restores per archive per size, 20k then 100k, 1,000 dirty
+files and no profiling or style overrides. The disposable Ubuntu 26.04
+WSL2 distro had its own WSLg socket (device:inode 92:12 versus 40:12 on
+the live display), Git 2.53.0 and WebKitGTK 2.52.6. The viewport was
+1920 × 1187 CSS pixels at 1.3×. Times are renderer callbacks, not paint.
+
+| Commits | First graph p95 (ms) | First file p95 (ms) | First file median (ms) |
+|---:|---:|---:|---:|
+| 20,000 | 1,219 → 1,140 (−6.5%) | 2,924 → 1,361 (−53.5%) | 1,352 → 1,177 |
+| 100,000 | 1,350 → 1,254 (−7.1%) | 2,992 → 1,432 (−52.1%) | 1,374 → 1,148 |
+
+At 100k, phase p95s (baseline → candidate, ms) were native status
+186 → 54, native-ready to renderer continuation 1,470 → 152,
+continuation to file DOM 50 → 41 and DOM to callback 834 → 110.
+These quantiles are not additive. First file exceeded two seconds in
+4/30 baseline restores at 20k and 10/30 at 100k, versus none in either
+candidate group. The slow baseline matters: this qualifies the **package
+pair**, not the flag in isolation. Earlier comparisons below varied in
+direction. Keep the default off pending same-package confirmation; the
+result does not establish that intermittent renderer stalls are gone.
+
+Both Debian archives were checksum-pinned and extracted, not installed:
+
+- Baseline: `145d60d595161538cf24e26544c7fd3a5b39a645` plus retained
+  `baseline-source.patch`; SHA-256
+  `782de013510e12e9b3afde781d57eeb9999f2243ab11702c000414276eb52811`.
+- Candidate: [CI run 49248500432](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49248500432)
+  at `5c6dc96fe09eeeac0c3b369f170f2b8065df8bc7`; SHA-256
+  `7675ebf64af45006b607c5e5523094945f0b41f9a9e711609452ad4dd26558d6`.
+
+The harness at `71667af783ebbd6ddad881b06a28f84d0ab877d2` produced
+60 paired-size reports. Both executable hashes matched their archive
+contents. Replaying all reports with the comparator at `5c6dc96f`
+reproduced `comparison.json` byte for byte. Local receipts, archives,
+Trace2 logs and replay: `target/local-review/wslg-order-WW9RNg-qual-repeat/`
+(`qualification.tar.gz` SHA-256
+`52be106e918f715b3d388e8ae4109c0a991be42362e80672c7543a552b43a599`).
+The sibling `-qual` directory retains CI provenance and a pre-launch
+driver lookup failure. No restore was dropped from the completed run.
+
+Separate private Xvfb checks passed on the same candidate bytes:
+`first-status`, `first-status-visits`, `graph-filter-worktree` and graph
+wheel paging and readable selection in plain and combined filter modes
+at both sizes. None contributed to the qualification timings.
+
+Separate order diagnostics on the older `da4bf09e` archive were
+inconclusive. Guest provisioning overlapped the first run; a clean retry
+timed out at 100k after graph delivery. Native status was ready in 36 ms
+but the missing renderer report prevents attributing the timeout.
+Both attempts are retained under the same evidence prefix (unsuffixed
+and `-clean`).
+
+#### Earlier comparisons
+
 With four interleaved runs per archive in private Xvfb (2496 × 1664,
 1,000 dirty files), Git traces confirmed the anchored path was exercised.
 The first comparison did not forward the opt-in variable and is not
