@@ -1786,6 +1786,30 @@ and mount table distinguished the modes. Native Git confirmed the index
 blob after each click, the restored tree, unchanged HEAD and unchanged
 worktree bytes. These Xvfb checks do not qualify a new build.
 
+#### Replay versioned AppImage asset provenance (#94)
+
+Record the final `.asset-notices.json` SHA-256 separately in the trusted
+build record. With that digest and the archive digest from the same build:
+
+```sh
+node tools/qualify-appimage-notices.mjs replay "$image" "$sha256" "$receipt_sha256" > asset-provenance.cdx.json
+```
+
+Use a new output file and accept it only on exit zero. Replay checks both
+sidecar digests and regenerates the base inventory from the image. It checks
+configured notice bytes and links each bundled typelib and schema input to
+its Debian package, version, architecture, source path and inventoried
+copyright file. Package identity comes from the independently pinned receipt.
+The generated schema cache, application and runtime are not attributed to
+those packages. The composition stays incomplete: this is neither a complete
+dependency graph nor signature verification.
+
+On the retained inert image `553bf12567cc…` and receipt `4cfc47c317f6…`,
+the enriched output `438989c65d2f…` passed the CycloneDX 1.7 JSON schema
+check (formats not evaluated). An independent offline comparison against
+19 checksum-pinned Ubuntu archives matched the package metadata, all 76
+asset hashes and the corresponding copyright bytes. No image was run.
+
 #### Replay the AppImage asset notice check
 
 On Linux with `/proc` mounted, use stable, private extraction directories.

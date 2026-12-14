@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { groups, reader, withDirectory } from './appimage-asset-notices.mjs';
-import { appImageInventory } from './appimage-file-inventory.mjs';
+import { appImageInventory, checkInventory } from './appimage-file-inventory.mjs';
 import { checkAppImage } from './check-linux-appimage.mjs';
 import { isCliEntry } from './cli-entry.mjs';
 import { planAppImageNotices } from './plan-appimage-notices.mjs';
@@ -111,6 +111,68 @@ export async function verifyAppImageNotices(bundle, expectedDigest, plan, files)
   return artifact;
 }
 
+// The archive cannot establish package versions. Require a separate trusted
+// receipt digest and keep the raw file inventory independently reproducible.
+function pinnedJson(path, expected, label) {
+  const bytes = readFileSync(path);
+  if (createHash('sha256').update(bytes).digest('hex') !== expected) {
+    throw new Error('AppImage ' + label + ' SHA-256 mismatch');
+  }
+  return JSON.parse(bytes);
+}
+
+export async function replayAppImageNotices(image, archiveSha256, receiptSha256) {
+  const proof = pinnedJson(image + '.asset-notices.json', receiptSha256, 'receipt');
+  if (proof.schema !== 1 || proof.archiveSha256 !== archiveSha256) {
+    throw new Error('Unsupported receipt or different archive');
+  }
+  const recorded = pinnedJson(image + '.cdx.json', proof.inventorySha256, 'inventory');
+  const actual = await appImageInventory(image, archiveSha256);
+  checkInventory(actual, recorded);
+  const files = new Map(actual.components.map(c => [c['bom-ref'], c]));
+  const match = (path, hash) => {
+    const file = files.get('payload:' + path);
+    if (!file || file.hashes[0].content !== hash) throw new Error('Missing or unmatched AppImage file: ' + path);
+    return file;
+  };
+  if (!Object.keys(proof.configured).length) throw new Error('Empty AppImage notice configuration');
+  for (const [path, hash] of Object.entries(proof.configured)) {
+    if (!noticePath.test(path)) throw new Error('Invalid configured AppImage notice destination');
+    match(path.slice(1), hash);
+  }
+
+  const pending = new Map();
+  for (const { name } of actual.components) {
+    const group = groups.find(g => dirname(name) === g.payload);
+    if (!group || name === 'usr/share/glib-2.0/schemas/gschemas.compiled') continue;
+    if (!group.suffix.test(basename(name))) throw new Error('Unrecognized AppImage asset: ' + name);
+    pending.set(name, group.source + '/' + basename(name));
+  }
+  const owners = new Map();
+  for (const [source, { owner, version, arch, dest, sha256, copyrightSha256 }] of Object.entries(proof.assets)) {
+    const previous = owners.get(owner);
+    if (typeof owner !== 'string' || !/^[a-z0-9][a-z0-9+.-]{1,127}$/.test(owner)
+        || typeof version !== 'string' || !/^[0-9][A-Za-z0-9.+:~-]{0,255}$/.test(version)
+        || !['amd64', 'all'].includes(arch) || pending.get(dest) !== source
+        || (previous && (previous.version !== version || previous.arch !== arch))) {
+      throw new Error('Invalid or inconsistent AppImage owner or asset');
+    }
+    pending.delete(dest);
+    owners.set(owner, { version, arch });
+    const notice = match('usr/share/doc/' + owner + '/copyright', copyrightSha256);
+    match(dest, sha256).properties = [
+      { name: 'gk:deb:package', value: owner },
+      { name: 'gk:deb:version', value: version },
+      { name: 'gk:deb:architecture', value: arch },
+      { name: 'gk:deb:source-path', value: source },
+      { name: 'gk:deb:copyright', value: notice['bom-ref'] },
+    ];
+  }
+  if (!owners.size || pending.size) throw new Error('Unattributed AppImage asset');
+  actual.metadata.properties.push({ name: 'gk:asset-receipt:sha256', value: receiptSha256 });
+  return actual;
+}
+
 if (isCliEntry(import.meta)) {
   try {
     const [mode, expected, bundle] = process.argv.slice(2);
@@ -120,7 +182,10 @@ if (isCliEntry(import.meta)) {
     } else if (mode === 'verify' && process.argv.length === 5 && bundle) {
       const config = JSON.parse(readFileSync('packaging/linux/appimage-notices.conf.json', 'utf8'));
       console.log(await verifyAppImageNotices(bundle, expected, planAppImageNotices(), config.bundle.linux.appimage.files));
-    } else throw new Error('Expected plan or verify PLAN_SHA256 BUNDLE_DIRECTORY');
+    } else if (mode === 'replay' && process.argv.length === 6) {
+      const [, image, archiveHash, receiptHash] = process.argv.slice(2);
+      console.log(JSON.stringify(await replayAppImageNotices(image, archiveHash, receiptHash), null, 2));
+    } else throw new Error('Expected plan, verify PLAN_SHA256 BUNDLE_DIRECTORY or replay IMAGE ARCHIVE_SHA256 RECEIPT_SHA256');
   } catch (error) {
     console.error('Git Khronos: ' + error.message);
     process.exitCode = 1;

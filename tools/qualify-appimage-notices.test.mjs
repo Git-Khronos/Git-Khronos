@@ -6,11 +6,12 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { appImageInventory, checkInventory } from './appimage-file-inventory.mjs';
-import { checkAssetPayload, configuredNotices, planDigest, verifyAppImageNotices } from './qualify-appimage-notices.mjs';
+import { checkAssetPayload, configuredNotices, planDigest, replayAppImageNotices, verifyAppImageNotices } from './qualify-appimage-notices.mjs';
 
 const linux = { skip: process.platform !== 'linux' };
 const sha = value => createHash('sha256').update(value).digest('hex');
 const typ = 'usr/lib/girepository-1.0/Test.typelib';
+const typSource = 'usr/lib/x86_64-linux-gnu/girepository-1.0/Test.typelib';
 const schema = 'usr/share/glib-2.0/schemas/one.xml';
 const notice = 'usr/share/doc/example/copyright';
 
@@ -27,7 +28,7 @@ function fixture(t) {
   put(notice, 'terms');
   const item = (dest, data) => ({ owner: 'example', arch: 'all', version: '1',
     copyrightSha256: sha('terms'), dest, sha256: sha(data) });
-  const assets = { [schema]: item(schema, 'schema'), [typ]: item(typ, 'typelib') };
+  const assets = { [schema]: item(schema, 'schema'), [typSource]: item(typ, 'typelib') };
   return { root, bundle, put, plan: { assets }, check: () => checkAssetPayload(root, assets) };
 }
 
@@ -167,6 +168,41 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
   const recorded = JSON.parse(inventory);
   checkInventory(await appImageInventory(image, proof.archiveSha256), recorded);
   assert.equal(recorded.components.find(c => c.name === 'usr/bin/program').hashes[0].content, sha('application'));
+
+  const pinned = sha(readFileSync(receipt));
+  const replay = () => replayAppImageNotices(image, proof.archiveSha256, pinned);
+  const enriched = await replay();
+  for (const path of [schema, typ]) {
+    const component = enriched.components.find(c => c.name === path);
+    assert.deepEqual(Object.fromEntries(component.properties.map(p => [p.name, p.value])), {
+      'gk:deb:package': 'example', 'gk:deb:version': '1', 'gk:deb:architecture': 'all',
+      'gk:deb:source-path': path === typ ? typSource : schema,
+      'gk:deb:copyright': 'payload:' + notice,
+    });
+  }
+  assert.equal(enriched.components.find(c => c.name === 'usr/bin/program').properties, undefined);
+  assert.equal(enriched.compositions[0].aggregate, 'incomplete');
+  const original = readFileSync(receipt);
+  writeFileSync(receipt, original + ' ');
+  await assert.rejects(replay(), /receipt SHA-256/);
+  const altered = async (change, message) => {
+    const value = structuredClone(proof);
+    change(value);
+    writeFileSync(receipt, JSON.stringify(value));
+    await assert.rejects(replayAppImageNotices(image, proof.archiveSha256, sha(readFileSync(receipt))), message);
+  };
+  await altered(p => p.archiveSha256 = 'f'.repeat(64), /different archive/);
+  await altered(p => p.assets[typSource].version = '2', /inconsistent AppImage owner/);
+  await altered(p => p.assets[typSource].arch = 'arm64', /inconsistent AppImage owner/);
+  await altered(p => { p.assets[typ] = p.assets[typSource]; delete p.assets[typSource]; }, /inconsistent AppImage owner/);
+  await altered(p => delete p.assets[typSource], /Unattributed AppImage asset/);
+  await altered(p => p.assets[typSource].sha256 = '0'.repeat(64), /unmatched AppImage file/);
+  await altered(p => p.configured['/' + license] = 'f'.repeat(64), /unmatched AppImage file/);
+  await altered(p => Object.values(p.assets).forEach(a => a.copyrightSha256 = 'f'.repeat(64)), /unmatched AppImage file/);
+  writeFileSync(receipt, original);
+  writeFileSync(inventoryPath, inventory + ' ');
+  await assert.rejects(replay(), /inventory SHA-256/);
+  writeFileSync(inventoryPath, inventory);
 
   // The notice trees are intact, but a broken launcher must block both receipts.
   symlinkSync('missing', join(root, 'AppRun'));
