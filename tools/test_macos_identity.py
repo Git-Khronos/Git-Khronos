@@ -1,7 +1,6 @@
 """Native tool exercise against a pinned third-party fixture, never a release."""
 import hashlib
 import plistlib
-import re
 import subprocess
 import sys
 import tempfile
@@ -57,12 +56,10 @@ class NativeIdentity(unittest.TestCase):
 
     def test_signed_image(self):
         image = Path("signed.dmg").absolute()
-        sha = "28492c5535570020179150b2871b3c54abd032cbb8cdee2f1b3fa7c46cdba43e"
-        identity.check_digest(image, sha)
-        details = subprocess.run(["/usr/bin/codesign", "-dv", "--verbose=4", image],
-                                 check=True, stderr=subprocess.PIPE, text=True).stderr
-        team = re.search(r"^TeamIdentifier=(\w{10})$", details, re.M)[1]
-        identity.check_image(image, team, sha)
+        sha = "9e980b758b3855deb8dca78b05335c85bfd3592a79d5d52ce104b3f20ed4f6e8"
+        identity.check_image(image, "WG3S88DD2E", sha)
+        with self.assertRaises(subprocess.CalledProcessError):
+            identity.check_image(image, "W38PE5Y733", sha)
 
 
 if __name__ == "__main__":

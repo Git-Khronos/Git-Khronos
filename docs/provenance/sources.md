@@ -3070,5 +3070,10 @@ the missing notices. No dependency versions changed for this check.
   the product or uploaded as a workflow artifact.
 - [KeePassXC 2.8.0-1 x86-64 disk image](https://github.com/keepassxreboot/keepassxc/releases/tag/2.8.0)
   ([GPL v2 or v3 and accompanying notices](https://github.com/keepassxreboot/keepassxc/blob/2.8.0/COPYING)):
-  separate test input for disk image signature and ticket validation only.
+  exploratory input only. Native signature inspection failed, so it was
+  not retained as a positive fixture.
   No mounting, execution, linking, code reuse or redistribution.
+- [MacVim release 184](https://github.com/macvim-dev/macvim/releases/tag/release-184)
+  ([Vim license](https://github.com/macvim-dev/macvim/blob/release-184/LICENSE)):
+  checksum-pinned disk image for native signature and ticket validation.
+  Only the outer image is checked, without mounting or redistribution.
