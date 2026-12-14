@@ -2967,6 +2967,13 @@ against pinned original and resulting file digests. Only hashes and
 references were added, not upstream patch or recipe code. These are
 source checks, not binary reproducibility claims.
 
+The [runtime build workflow](https://github.com/AppImage/type2-runtime/blob/fedfad51acc2860b2916a1eef32ba4a500ff31ef/.github/workflows/build.yaml),
+the [build environment](https://github.com/AppImage/type2-runtime/blob/fedfad51acc2860b2916a1eef32ba4a500ff31ef/scripts/docker/Dockerfile)
+and the x86-64 job log above supplied the compiler, linker and packaging
+parameters for the [isolated relink check](../linux-acceptance.md#relink-the-type-2-runtime-with-modified-libfuse-94).
+The check builds separate objects locally and compares two links. No
+upstream implementation, object files or patched sources were vendored.
+
 The [paired debug asset](https://api.github.com/repos/AppImage/type2-runtime/releases/assets/657374685)
 (SHA-256 `193dd7abf4af95a5cb930ff9b7989524bf625049b1274ad03c702aba77326cc3`)
 matches both the runtime build ID `ef655b05ac26feebfd3bc24ec7ccb30389cefc33`

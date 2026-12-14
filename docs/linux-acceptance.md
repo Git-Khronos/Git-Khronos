@@ -2497,6 +2497,88 @@ schema check (formats excluded) passed for 405 entries. Evidence:
 audit, source or relinking offer, publisher signature or launch test.
 Repeat acceptance on the exact new publisher build.
 
+#### Relink the Type 2 runtime with modified libfuse (#94)
+
+This is a **builder-only experiment**, not an installer or release
+verifier. It compiles open-source inputs and runs two new local readers.
+Never use an installed image, run it as root or put these diagnostic
+images in the distribution directory. They have different runtimes,
+offsets and hashes; neither inherits the publisher's evidence.
+
+1. Start an isolated Alpine x86-64 builder with no host mounts. The test
+   used `alpine@sha256:ce64758a109eb420d874a118f87920e625e12d3634e03b4a5573fd9f6e5d3507`.
+   In that disposable builder only, install the following from the
+   distribution repositories and retain the resolved package list:
+
+   ```sh
+   apk add --no-cache bash alpine-sdk util-linux strace file autoconf automake \
+     libtool xz eudev-dev gettext-dev linux-headers meson zstd-dev zstd-static \
+     zlib-dev zlib-static clang musl-dev mimalloc-dev
+   apk info -v > /tmp/relink-packages.txt
+   ```
+
+2. Disconnect the network. Give an unprivileged user a new private
+   directory such as `/work`. Copy in the [relink check](../tools/check-appimage-relink.sh),
+   the [runtime source snapshot](provenance/sources.md#appimage-static-inputs)
+   as `inputs/runtime.tar.gz`, and the two verified archives from
+   `$mirror/runtime/{libfuse,squashfuse}/source.tar` as `inputs/fuse.tar.xz`
+   and `inputs/squash.tar.gz` respectively. Do not copy caches or keys.
+3. Use a separate private copy of the exact reviewed archive. After
+   verifying its SHA-256 and runtime layout, copy only the SquashFS
+   bytes into the builder as `payload`. For the `74e82c29…` review,
+   `tail -c +944633 "$image" > payload` skips the 944,632-byte runtime.
+   The following command uses that payload's SHA-256 and the expected
+   application hash from the native review. Run it in the new directory:
+
+   ```bash
+   bash check-appimage-relink.sh \
+     6cda8df06b16c9307b3e873d2c98e6d9be99d7fa85b4588b035bda9ca38fd161 \
+     8bf8ee13a25c4b3f00c66fd195ea9d349a7347a7583f6fec47dbbeff45cbda35
+   ```
+
+The check verifies source archives before extraction, applies the
+reviewed mount patch, then builds libfuse, SquashFS libraries and one
+runtime object. It links once, adds an inert retained marker to libfuse's
+mount translation unit, rebuilds that library and links again. Require
+the marker only in the second reader, unchanged hashes for all other
+linker inputs, identical payload bytes at each reported offset and the
+same extracted application hash. Keep both maps and hash lists under
+`review/{control,modified}/`. A changed libfuse archive failed before
+the build directory was created.
+
+The local control and modified readers both measured 870,904 bytes.
+Fifteen of sixteen linker inputs were identical. The distribution
+repositories had moved from musl-dev 1.2.5-r11 to r12, zlib-static
+1.3.2-r1 to 1.4-r0 and zstd-static 1.5.6-r2 to 1.6.0-r1 despite the
+unchanged base image digest. This demonstrates replacement, **not**
+byte reproduction of the pinned runtime. Do not change its pins or
+distribute these test images. Evidence:
+`target/local-review/relink-build-94-Ftl0RL/`.
+
+| Private relink diagnostic | SHA-256 |
+| --- | --- |
+| Control reader | `56dfe63b2f46d14532b76ff8b503ecdf64d021cc17b6a34e5cded644eb255ab1` |
+| Modified reader | `5978ca44f7c3b95ff10b639d9d314bdf967381f8b6d3d78e1d91d3debcc71d01` |
+| Modified reader plus unchanged SquashFS | `5cb6eea5a1ace8d9c039045b79d24a4f913ef0a162868dfa0985b218e9ef8405` |
+
+In a separate acceptance step, the modified image above passed mounted
+and extracted launches on offline Ubuntu 26.04.1 and Fedora 44 KVM
+snapshots. All four live application hashes matched `8bf8ee13…` and all
+four runs restored the index after staging and unstaging and passed the
+local Git helper, opener and editor checks. These results apply to the
+diagnostic image only.
+
+A separate experiment used the earlier verified source archives and
+Alpine patches for musl, zlib and zstd instead of those three current
+static libraries. All nine zstd training tests passed. Both links again
+extracted the expected application, but the control was 944,776 bytes
+(SHA-256 `f521e9c9430453afb832b030472d43527ee2ac319e38acae7b3fc9a1cc567ced`),
+144 bytes larger than upstream. Comparing the two debug symbol tables
+by text symbol name and size found 244 differences, 218 with compression
+prefixes. This does not isolate a cause. The original signed Alpine
+package inputs and profile data were not recovered. Neither experiment
+is a source offer or approval to redistribute the pinned build.
+
 #### Host Python and desktop settings (#94)
 
 The Git and GIO probes above did not exercise the host interpreter
