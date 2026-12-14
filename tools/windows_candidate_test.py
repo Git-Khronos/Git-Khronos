@@ -63,6 +63,18 @@ class HandoffTests(unittest.TestCase):
                  **{"notices/" + path: h for path, h in pins["notices"].items()}}
         record = dict(run="14", attempt="1", source=self.source, installer=name, sha256=sha.upper(),
                       inputs=inputs, files=files, applicationInputSha256=inputs["git-khronos.exe"])
+        installed = dict(check="shortcut-open-selective-stage-uninstall-v1", installerSha256=sha.upper(),
+                         executableSha256=inputs["git-khronos.exe"], launchReceiptSha256="B"*64)
+        with tempfile.TemporaryDirectory() as test_dir:
+            path = Path(test_dir) / "delivery.zip"
+            for bad in (None, {}, dict(installed, check="welcome"), dict(installed, installerSha256="C"*64),
+                        dict(installed, executableSha256="D"*64), dict(installed, launchReceiptSha256="")):
+                with zipfile.ZipFile(path, "w") as archive:
+                    archive.writestr("windows.cms", b"fixture")
+                    archive.writestr("inspection.json", json.dumps(dict(record, installedWorkflow=bad) if bad else record))
+                with self.assertRaisesRegex(ValueError, "Installed workflow"):
+                    wc.inspect(path, {"digest": "sha256:" + wc.digest(path)}, self.source, 14, name)
+        record["installedWorkflow"] = installed
         real_run = wc.run
         output = io.BytesIO()
 
@@ -70,6 +82,7 @@ class HandoffTests(unittest.TestCase):
             if args[0] == "git":
                 return self.source.encode() if args[1] == "rev-parse" else b""
             if args[:2] == ("gh", "workflow"):
+                self.assertEqual(json.loads(kwargs["data"])["install_rehearsal"], "true")
                 cert = base64.b64decode(json.loads(kwargs["data"])["delivery_certificate"])
                 recipient = Path(tmp) / "recipient.pem"
                 real_run("openssl", "x509", "-inform", "DER", "-out", recipient, data=cert)

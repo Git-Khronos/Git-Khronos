@@ -131,4 +131,12 @@ try {
     }
 }
 CheckStaging
+RequireHash $installer $record.sha256
+$record['installedWorkflow'] = @{
+    check = 'shortcut-open-selective-stage-uninstall-v1'
+    installerSha256 = $record.sha256
+    executableSha256 = $record.applicationInputSha256
+    launchReceiptSha256 = $receiptHash
+}
+$record | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath 'inspection.json' -Encoding utf8NoBOM
 Write-Output 'Installed checkout rehearsal passed (not signed release acceptance)'

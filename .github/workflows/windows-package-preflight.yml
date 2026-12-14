@@ -58,14 +58,19 @@ jobs:
       NX_ISOLATE_PLUGINS: "false"
       TAURI_ENV_TARGET_TRIPLE: x86_64-pc-windows-msvc
     steps:
-      - name: Keep the install rehearsal separate from candidate delivery
-        if: inputs.install_rehearsal
+      - name: Require an installed test on main for private delivery
+        if: github.event_name == 'workflow_dispatch'
         shell: pwsh
         env:
           REQUESTED_DELIVERY: ${{ inputs.delivery_certificate != '' }}
+          INSTALL: ${{ inputs.install_rehearsal }}
+          INSPECT_ONLY: ${{ inputs.inspect_nsis }}
         run: |
-          if ('${{ inputs.inspect_nsis }}' -eq 'true' -or $env:REQUESTED_DELIVERY -eq 'true' -or $env:GITHUB_REF -notin @('refs/heads/dev', 'refs/heads/main')) {
-            throw 'Rehearse only a local build from dev or main without delivery'
+          if ($env:INSTALL -eq 'true' -and ($env:INSPECT_ONLY -eq 'true' -or $env:GITHUB_REF -notin @('refs/heads/dev', 'refs/heads/main'))) {
+            throw 'Rehearse only a local build from dev or main, never in inspection-only mode'
+          }
+          if ($env:REQUESTED_DELIVERY -eq 'true' -and ($env:INSTALL -ne 'true' -or $env:GITHUB_REF -ne 'refs/heads/main')) {
+            throw 'Delivery requires an install rehearsal on main'
           }
       - uses: actions/checkout@v6
         with:
@@ -122,17 +127,18 @@ jobs:
         if: inputs.inspect_nsis || inputs.install_rehearsal
         run: ./tools/check-windows-bundle.ps1
 
+      - name: Confirm the inspected application opens and closes
+        if: inputs.install_rehearsal && inputs.delivery_certificate != ''
+        run: ./tools/smoke-windows-app.ps1
+
       - name: Rehearse installation, native checkout and removal (not release acceptance)
         if: inputs.install_rehearsal
         timeout-minutes: 8
         shell: pwsh
         run: ./tools/rehearse-windows-install.ps1
 
-      - name: Confirm the inspected application opens and closes
-        if: inputs.inspect_nsis && inputs.delivery_certificate != ''
-        run: ./tools/smoke-windows-app.ps1
       - name: Encrypt only the inspected candidate for the requesting checkout
-        if: inputs.inspect_nsis && inputs.delivery_certificate != ''
+        if: inputs.install_rehearsal && inputs.delivery_certificate != ''
         shell: bash
         env:
           DELIVERY_CERTIFICATE: ${{ inputs.delivery_certificate }}
@@ -147,7 +153,7 @@ jobs:
           cp inspection.json delivery/
           sha256sum delivery/*
       - uses: actions/upload-artifact@v6
-        if: inputs.inspect_nsis && inputs.delivery_certificate != ''
+        if: inputs.install_rehearsal && inputs.delivery_certificate != ''
         with:
           name: windows-review-${{ github.run_id }}-${{ github.run_attempt }}
           path: |

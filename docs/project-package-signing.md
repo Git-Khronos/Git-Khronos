@@ -38,15 +38,20 @@ To do all the preparation without using a signing key, run
 `task release:prepare-windows` first. The signing command rechecks that
 candidate instead of dispatching another build.
 
-- The workflow checks the x64 NSIS contents, launches the matching build
-  executable (not the installer) and closes it from the welcome screen.
+- The workflow checks the x64 NSIS contents and smoke-tests the executable.
+  On the same disposable Windows Server runner it then installs that NSIS
+  file, launches the Start menu shortcut, opens an owned repository, stages
+  one of two files and verifies Git state before and after uninstall.
+  Delivery requires the [installed test](windows-installer-qualification.md#disposable-installed-workflow)
+  to pass and the installer hash to remain unchanged. The project signature
+  is detached and does not change the tested bytes.
 - The checkout sends only a one-time **public** delivery certificate.
   GitHub stores an encrypted installer and a public inspection receipt for
   seven days. The local transport key is temporary and unrelated to the
   project signer. An interrupted preparation may require another build.
 - The downloader checks the repository, workflow, commit, successful
-  first attempt, artifact SHA-256, exact archive entries, receipt and
-  payload pins, then compares the decrypted installer with its recorded
+  first attempt, artifact SHA-256, exact archive entries, installed test record,
+  installer and executable hashes, launch receipt digest and payload pins, then compares the decrypted installer with its recorded
   digest. This trusts the reviewed workflow and GitHub, not an arbitrary
   download or a checksum supplied by an installer.
 - The local directory is `target/local-review/windows-signing/<commit>/`.

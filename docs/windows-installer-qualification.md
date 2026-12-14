@@ -135,10 +135,11 @@ package. A match proves neither installation paths nor a complete SBOM.
 This is not a signing job; never publish the rehearsal output.
 
 The separate [private project handoff](project-package-signing.md#windows-no-paths-or-checksums-to-enter)
-uses an explicit one-time delivery certificate on main. Only that mode
-launches the pre-install executable and uploads encrypted bytes plus a receipt;
-no plaintext installer is uploaded. A normal inspection still discards
-its outputs. Neither mode invokes the installer or grants release approval.
+requires installation mode and a one-time delivery certificate on main.
+It smoke-tests the pre-install executable, runs the installed workflow
+below, then delivers only encrypted installer bytes and a public receipt.
+Inspection-only mode never installs or delivers a package. Neither mode
+grants release approval.
 
 #### Verified rehearsal, not Windows 11 acceptance
 

@@ -62,7 +62,7 @@ def dispatch(work):
     cert = run("openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes",
                "-subj", "/CN=Git Khronos delivery", "-days", "1", "-outform", "DER",
                "-keyout", work / "delivery.key")
-    inputs = {"inspect_nsis": "true", "delivery_certificate": base64.b64encode(cert).decode()}
+    inputs = {"install_rehearsal": "true", "delivery_certificate": base64.b64encode(cert).decode()}
     url = run("gh", "workflow", "run", WORKFLOW, "--ref", "main", "-R", f"github.com/{REPO}",
               "--json", data=json.dumps(inputs).encode()).decode().strip()
     match = re.fullmatch(rf"https://github.com/{REPO}/actions/runs/([1-9][0-9]+)", url)
@@ -108,6 +108,13 @@ def inspect(archive, item, source, run_id, filename):
             and record["installer"] == filename and re.fullmatch("[0-9A-F]{64}", record["sha256"])
             and record["inputs"]["git-khronos.exe"] == record["applicationInputSha256"],
             "Inspection identity mismatch")
+    installed = record.get("installedWorkflow")
+    require(isinstance(installed, dict)
+            and installed.get("check") == "shortcut-open-selective-stage-uninstall-v1"
+            and installed.get("installerSha256") == record["sha256"]
+            and installed.get("executableSha256") == record["applicationInputSha256"]
+            and re.fullmatch("[0-9A-F]{64}", installed.get("launchReceiptSha256", "")),
+            "Installed workflow evidence missing or mismatched")
     run("node", "tools/check-windows-bundle.mjs", data=json.dumps(record).encode())
     return record["sha256"].lower()
 
