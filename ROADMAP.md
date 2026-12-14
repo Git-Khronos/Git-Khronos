@@ -329,7 +329,7 @@ workflows run in the packaged desktop application—not merely in a browser mock
 ## Stable multiplatform release
 
 - Signed Windows installers
-- Notarized Intel and Apple Silicon macOS packages
+- [Notarized Intel and Apple Silicon macOS packages](docs/macos-package-qualification.md)
 - Linux AppImage, Debian, and RPM packages
 - Community translations, security review, performance qualification, and
   packaged acceptance on every supported operating system

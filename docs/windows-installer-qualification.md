@@ -133,7 +133,9 @@ does not satisfy the expanded check.
 ## Owned native install journey
 
 Restore a clean, licensed and owned Windows VM snapshot for each matrix
-entry. Retain its image provenance and updates. Do not install on a user's
+entry. Retain its image provenance and updates. Use the shared
+[owned checkout test](macos-package-qualification.md#owned-checkout-test)
+in Git Bash for the Git checks below. Do not install on a user's
 desktop. Keep the fixture repository outside the installation directory.
 
 1. Install the exact signed archive as a standard user using the advertised

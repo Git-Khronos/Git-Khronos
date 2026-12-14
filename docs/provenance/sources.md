@@ -2952,3 +2952,13 @@ of package installation. See [retained notices](third-party-code.md#static-input
 
 Asset IDs, release SHA-256 values, extracted input hashes and notice
 hashes are recorded in [the Windows manifest](../../packaging/windows/nsis-inputs.json).
+
+## Mac distribution qualification
+
+- [Apple: packaging Mac software](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution)
+- [Apple: notarizing macOS software](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+- [GitHub: hosted runner architectures](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+
+Used for the proposed disk image checks and the distinction between
+native architecture preflights and installed first-launch acceptance.
+No implementation or assets copied.
