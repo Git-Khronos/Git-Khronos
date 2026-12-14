@@ -719,3 +719,27 @@ statically linked libraries. The list is not itself a set of notices
 or a source offer for those libraries. Review the actual musl, libfuse,
 squashfuse, libzstd and zlib inputs independently before distribution.
 Only the notice was copied into the repository.
+
+### Static inputs of the pinned x86-64 Type 2 runtime
+
+The runtime's own list omits mimalloc. The [build evidence](sources.md#appimage-static-inputs)
+identifies six inputs. The [runtime pins](../../packaging/linux/appimage-launcher.json)
+record each source archive URL and SHA-256, applicable build recipe or
+patch reference, and each notice filename and SHA-256. Only these
+verbatim notice files were copied from the archives, under
+`packaging/licenses/AppImage-<archive-root>-<notice>.txt` (one .txt suffix).
+
+| Archive root | Original files | Scope |
+| --- | --- | --- |
+| fuse-3.15.0 | LICENSE, LGPL2.txt | LGPL 2.1 library and headers; separate GPL 2 scope for other files |
+| squashfuse-0.5.2 | LICENSE | BSD two-clause and included credits |
+| mimalloc-2.1.7 | LICENSE | MIT |
+| musl-1.2.5 | COPYRIGHT | MIT and additional file-specific terms |
+| zlib-1.3.2 | LICENSE | zlib |
+| zstd-1.5.6 | LICENSE | BSD option |
+
+This records upstream source origins, not a reconstruction of the
+patched build. Before distribution, review all compiled inputs and
+patches, applicable source availability and relinking requirements,
+particularly for statically linked libfuse. Notices alone do not
+establish compliance.

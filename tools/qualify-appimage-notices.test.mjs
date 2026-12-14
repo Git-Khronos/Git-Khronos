@@ -96,6 +96,23 @@ test('the AppImage overlay includes the reviewed launcher and runtime notices', 
     assert.match(pin.asset, /\/releases\/assets\/\d+$/);
     assert.match(pin.noticeSource, /\/blob\/[a-f0-9]{40}\//);
   }
+  const inputs = pins.runtime.inputs;
+  assert.deepEqual(Object.keys(inputs).sort(), ['libfuse', 'mimalloc', 'musl', 'squashfuse', 'zlib', 'zstd']);
+  for (const [name, input] of Object.entries(inputs)) {
+    assert.match(input.source, /^https:\/\//);
+    assert.ok(input.source.includes(input.version));
+    assert.match(input.sourceSha256, /^[a-f0-9]{64}$/);
+    if (name === 'libfuse') assert.match(input.patch, /mount\.c\.diff$/);
+    else if (name !== 'squashfuse') {
+      assert.match(input.recipe, /aports\/blob\/[a-f0-9]{40}\/.*\/APKBUILD$/);
+      assert.ok(input.package.includes('@' + input.version + '-r'));
+    }
+    assert.equal(Object.keys(input.notices).length, name === 'libfuse' ? 2 : 1);
+    for (const [file, hash] of Object.entries(input.notices)) {
+      const src = config.bundle.linux.appimage.files['/usr/share/doc/git-khronos/' + file];
+      assert.equal(sha(readFileSync(new URL(src, new URL('../apps/desktop/src-tauri/', import.meta.url)))), hash);
+    }
+  }
 });
 
 function imageBuilder(root, bundle, image) {
@@ -177,6 +194,9 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
   const { pack, header } = imageBuilder(root, bundle, image);
   pins.runtime = { asset: 'runtime fixture', noticeSource: 'runtime license', noticeSha256: sha('runtime terms'),
     bytes: header.length, digestOffset: 128, sha256: sha(header) };
+  const terms = 'usr/share/doc/git-khronos/AppImage-example.txt';
+  pins.runtime.inputs = { example: { version: '1', source: 'https://example.invalid/release',
+    sourceSha256: sha('release'), notices: { 'AppImage-example.txt': sha('static terms') } } };
   header.fill(3, 128, 144);
   pack();
   await assert.rejects(verifyAppImageNotices(bundle, 'f'.repeat(64), plan, files), /inputs changed/);
@@ -217,12 +237,22 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
   await assert.rejects(verify(), /Changed AppImage runtime/);
   header[127] ^= 1;
   pack();
+  await assert.rejects(verify(), /runtime example notice/);
+  files['/' + terms] = join(bundle, 'static-license');
+  put(terms, 'substitute');
+  pack();
+  writeFileSync(files['/' + terms], 'substitute');
+  await assert.rejects(verify(), /runtime example notice/);
+  writeFileSync(files['/' + terms], 'static terms');
+  await assert.rejects(verify(), /configured AppImage notice: .*AppImage-example/);
+  put(terms, 'static terms');
+  pack();
   assert.equal(await verify(), image);
   const proof = JSON.parse(readFileSync(receipt));
   const inventory = readFileSync(inventoryPath);
   assert.deepEqual(proof, { schema: 1, archiveSha256: sha(readFileSync(image)), inventorySha256: sha(inventory),
     planSha256: planDigest(plan), assets: plan.assets, configured: { ['/' + license]: sha('project'), ['/' + attribution]: sha('credits'),
-      ['/' + runtimeNotice]: sha('runtime terms') } });
+      ['/' + runtimeNotice]: sha('runtime terms'), ['/' + terms]: sha('static terms') } });
   const recorded = JSON.parse(inventory);
   checkInventory(await appImageInventory(image, proof.archiveSha256), recorded);
   assert.equal(recorded.components.find(c => c.name === 'usr/bin/git-khronos').hashes[0].content, sha('application'));
@@ -244,6 +274,10 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
     { name: 'gk:runtime:notice-source', value: 'runtime license' },
     { name: 'gk:runtime:notice', value: 'payload:' + runtimeNotice },
     { name: 'gk:runtime:upstream-sha256', value: pins.runtime.sha256 },
+    { name: 'gk:runtime:input:example:version', value: '1' },
+    { name: 'gk:runtime:input:example:source', value: 'https://example.invalid/release' },
+    { name: 'gk:runtime:input:example:sourceSha256', value: sha('release') },
+    { name: 'gk:runtime:input:example:notice:AppImage-example.txt', value: 'payload:' + terms },
   ]);
   assert.deepEqual(enriched.components.find(c => c.name === 'AppRun.wrapped').properties, [
     { name: 'gk:launcher:asset', value: 'fixture' },
@@ -269,6 +303,7 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
     writeFileSync(receipt, JSON.stringify(value));
     await assert.rejects(replayAppImageNotices(image, proof.archiveSha256, sha(readFileSync(receipt)), pins), message);
   };
+  await altered(p => delete p.configured['/' + terms], /runtime example notice/);
   await altered(p => delete p.configured['/' + runtimeNotice], /runtime notice/);
   await altered(p => delete p.configured['/' + attribution], /launcher notice/);
   await altered(p => p.archiveSha256 = 'f'.repeat(64), /different archive/);

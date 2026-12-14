@@ -3,6 +3,13 @@
     "linux": {
       "appimage": {
         "files": {
+          "/usr/share/doc/git-khronos/AppImage-fuse-3.15.0-LGPL2.txt": "../../../packaging/licenses/AppImage-fuse-3.15.0-LGPL2.txt",
+          "/usr/share/doc/git-khronos/AppImage-fuse-3.15.0-LICENSE.txt": "../../../packaging/licenses/AppImage-fuse-3.15.0-LICENSE.txt",
+          "/usr/share/doc/git-khronos/AppImage-squashfuse-0.5.2-LICENSE.txt": "../../../packaging/licenses/AppImage-squashfuse-0.5.2-LICENSE.txt",
+          "/usr/share/doc/git-khronos/AppImage-mimalloc-2.1.7-LICENSE.txt": "../../../packaging/licenses/AppImage-mimalloc-2.1.7-LICENSE.txt",
+          "/usr/share/doc/git-khronos/AppImage-musl-1.2.5-COPYRIGHT.txt": "../../../packaging/licenses/AppImage-musl-1.2.5-COPYRIGHT.txt",
+          "/usr/share/doc/git-khronos/AppImage-zlib-1.3.2-LICENSE.txt": "../../../packaging/licenses/AppImage-zlib-1.3.2-LICENSE.txt",
+          "/usr/share/doc/git-khronos/AppImage-zstd-1.5.6-LICENSE.txt": "../../../packaging/licenses/AppImage-zstd-1.5.6-LICENSE.txt",
           "/usr/share/doc/git-khronos/AppImage-Type2-Runtime-LICENSE.txt": "../../../packaging/licenses/AppImage-Type2-Runtime-LICENSE.txt",
           "/usr/share/doc/git-khronos/AppImageKit-AppRun-LICENSE.txt": "../../../packaging/licenses/AppImageKit-AppRun-LICENSE.txt",
           "/usr/share/doc/git-khronos/LICENSE": "../../../LICENSE",

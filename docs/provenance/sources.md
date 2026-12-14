@@ -2921,3 +2921,21 @@ For each source version check the source descriptor and all its members
 against Sources and the descriptor's SHA-256 list. Compare the original
 `debian/copyright` with the binary package's copyright file. The pins
 identify these inputs, not a corresponding-source or licensing verdict.
+
+### AppImage static inputs
+
+The [x86-64 build job](https://github.com/AppImage/type2-runtime/actions/runs/39320578745/job/118293253809)
+at `fedfad51acc2860b2916a1eef32ba4a500ff31ef` identifies Alpine package
+versions, archive checks and linker inputs. Matched libfuse and
+squashfuse archive SHA-256 values against the [dependency script](https://github.com/AppImage/type2-runtime/blob/fedfad51acc2860b2916a1eef32ba4a500ff31ef/scripts/common/install-dependencies.sh)
+and the other four source archives against the SHA-512 entries in
+[Alpine 3.21 recipes](https://github.com/alpinelinux/aports/tree/8f01bd5af18e4f66b7df105bdd7cab10de2ee1fa)
+for the observed versions. These are source checks, not binary reproducibility claims.
+
+The [paired debug asset](https://api.github.com/repos/AppImage/type2-runtime/releases/assets/657374685)
+(SHA-256 `193dd7abf4af95a5cb930ff9b7989524bf625049b1274ad03c702aba77326cc3`)
+matches both the runtime build ID `ef655b05ac26feebfd3bc24ec7ccb30389cefc33`
+and its debug-link CRC32 `101f03b8`. Symbol metadata shows 242 distinct
+addresses of defined, nonempty `mi_` functions within the runtime's
+text section. This corroborates the build's mimalloc link independently
+of package installation. See [retained notices](third-party-code.md#static-inputs-of-the-pinned-x86-64-type-2-runtime).

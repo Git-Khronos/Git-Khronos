@@ -115,16 +115,36 @@ function checkLauncher(inventory, configured, pins) {
   if (!launcher || launcher.hashes[0].content !== pins.sha256) {
     throw new Error('Missing or changed AppImage launcher; review its source and notices');
   }
-  for (const [kind, path, digest] of [
+  const notices = [
     ['launcher', launcherNotice, pins.noticeSha256],
     ['runtime', runtimeNotice, pins.runtime.noticeSha256],
-  ]) {
+  ];
+  const inputs = Object.entries(pins.runtime.inputs ?? {});
+  if (!inputs.length) throw new Error('Missing AppImage runtime inputs');
+  const runtimeInputs = [];
+  for (const [name, input] of inputs) {
+    const prefix = 'gk:runtime:input:' + name + ':';
+    const files = Object.entries(input.notices ?? {});
+    if (!files.length || !input.version || !input.source || !/^[a-f0-9]{64}$/.test(input.sourceSha256)) {
+      throw new Error('Incomplete AppImage runtime input: ' + name);
+    }
+    for (const key of ['version', 'source', 'sourceSha256', 'recipe', 'patch', 'package']) {
+      if (input[key]) runtimeInputs.push({ name: prefix + key, value: input[key] });
+    }
+    for (const [file, digest] of files) {
+      const path = 'usr/share/doc/git-khronos/' + file;
+      if (!noticePath.test('/' + path)) throw new Error('Invalid runtime notice path');
+      notices.push(['runtime ' + name, path, digest]);
+      runtimeInputs.push({ name: prefix + 'notice:' + file, value: 'payload:' + path });
+    }
+  }
+  for (const [kind, path, digest] of notices) {
     if (!/^[a-f0-9]{64}$/.test(digest) || configured['/' + path] !== digest
         || component(path)?.hashes[0].content !== digest) {
       throw new Error('Missing or changed AppImage ' + kind + ' notice');
     }
   }
-  return launcher;
+  return { launcher, runtimeInputs };
 }
 
 // For the owned Jammy build only. Inspect the final filesystem, not the
@@ -188,13 +208,14 @@ export async function replayAppImageNotices(image, archiveSha256, receiptSha256,
   const recorded = pinnedJson(image + '.cdx.json', proof.inventorySha256, 'inventory');
   const actual = await qualifiedInventory(image, archiveSha256, pins.runtime);
   checkInventory(actual, recorded);
+  const { launcher, runtimeInputs } = checkLauncher(actual, proof.configured, pins);
   actual.components.find(c => c['bom-ref'] === 'runtime').properties = [
     { name: 'gk:runtime:asset', value: pins.runtime.asset },
     { name: 'gk:runtime:notice-source', value: pins.runtime.noticeSource },
     { name: 'gk:runtime:notice', value: 'payload:' + runtimeNotice },
     { name: 'gk:runtime:upstream-sha256', value: pins.runtime.sha256 },
+    ...runtimeInputs,
   ];
-  const launcher = checkLauncher(actual, proof.configured, pins);
   launcher.properties = [
     { name: 'gk:launcher:asset', value: pins.asset },
     { name: 'gk:launcher:notice-source', value: pins.noticeSource },

@@ -2150,6 +2150,24 @@ built or signed candidate. Do not reuse the previous launch results for
 the repack. Static dependency review and publisher verification remain
 open. Evidence: `target/local-review/runtime-notice-94-IYGVOj/`.
 
+#### Static runtime input notices (#94)
+
+The [build and debug evidence](provenance/sources.md#appimage-static-inputs)
+also identifies mimalloc, absent from the upstream list. Builder and
+replay now require seven pinned notices for six static inputs. Replay
+adds source identities and notice references to the runtime component,
+not six fictitious standalone files. The preceding 398-entry repack
+fails the new check at libfuse.
+
+A second non-executed diagnostic repack
+(`eb3330eb4a35ec67c4389ac694b4b8b94f590f27f0d3da9042bcde5ba3559d71`)
+retained all 398 hashes and added only the seven notices. The builder
+check, offline replay, library reconciliation and CycloneDX 1.7 JSON
+schema check (formats excluded) passed for 405 entries. Evidence:
+`target/local-review/static-94-ieachV/`. This is not a full dependency
+audit, source or relinking offer, publisher signature or launch test.
+Repeat acceptance on the exact new publisher build.
+
 #### Replay the AppImage asset notice check
 
 On Linux with `/proc` mounted, use stable, private extraction directories.
