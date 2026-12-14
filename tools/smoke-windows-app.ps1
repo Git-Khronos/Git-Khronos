@@ -54,9 +54,21 @@ try {
     if (!$renderer) { throw "No responsive window and WebView2 renderer within 60s; window=$($app.MainWindowHandle)" }
     $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($browser.ExecutablePath).FileVersion
     Write-Output "Application PID $($app.Id); window $($app.MainWindowHandle); WebView2 $version browser PID $($browser.ProcessId); renderer PID $($renderer.ProcessId)"
-    if (!$app.CloseMainWindow() -or !$app.WaitForExit(15000) -or $app.ExitCode -ne 0) {
-        throw 'Application did not close normally'
+    $handle = $app.MainWindowHandle
+    & powershell.exe -NoProfile -NonInteractive -File "$PSScriptRoot/wait-windows-welcome.ps1" -ApplicationId $app.Id -WindowHandle $handle.ToInt64()
+    if ($LASTEXITCODE) { throw 'Could not confirm welcome screen readiness' }
+    $app.Refresh()
+    if ($app.MainWindowHandle -ne $handle -or !$app.Responding -or !$app.CloseMainWindow()) {
+        throw 'Could not request close on the original responsive window'
     }
+    if (!$app.WaitForExit(15000)) {
+        $app.Refresh()
+        Write-Output "After close: window $($app.MainWindowHandle); title $($app.MainWindowTitle); responsive $($app.Responding)"
+        Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id)" | Select-Object Name, ProcessId
+        throw 'Process still running 15 seconds after close'
+    }
+    if ($app.ExitCode -ne 0) { throw "Abnormal exit: $($app.ExitCode)" }
+    Write-Output 'Clean close after welcome screen readiness'
     if ((Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash -ne $digest) {
         throw 'Executable changed during observation'
     }

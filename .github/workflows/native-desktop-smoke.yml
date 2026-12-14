@@ -7,6 +7,7 @@ on:
     paths:
       - .github/workflows/native-desktop-smoke.yml
       - tools/smoke-windows-app.ps1
+      - tools/wait-windows-welcome.ps1
       - tools/smoke-macos-app.swift
 
 permissions:
