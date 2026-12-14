@@ -5,6 +5,7 @@ on:
   push:
     branches: [dev]
     paths:
+      - .gitattributes
       - .github/workflows/windows-package-preflight.yml
       - packaging/licenses/**
       - Cargo.lock

@@ -22,6 +22,22 @@ The [Tauri Windows installer guide](https://v2.tauri.app/distribute/windows-inst
 describes the bundle and WebView2 options. Do not silently substitute a
 developer installation, another bundle, or an already configured desktop.
 
+## Package notice preflight
+
+Run **Windows package notice preflight** on the exact candidate revision.
+It builds the production renderer on a disposable Windows Server runner,
+fetches locked MSVC target dependencies and runs the same pre-bundle hook
+as Tauri. Check the source revision, Rust host and target, both catalog
+hashes and the WebView2 Rust binding notices in the log. This is a package
+input check only. It creates no installer and does not qualify Windows Server
+as a desktop target.
+
+Keep the exact notice bytes when checking out on Windows. The source
+availability notice for selectors and retained upstream license files
+are pinned by SHA-256. Do not repair a mismatch by normalizing the notice
+in the verifier. Check the installed payload for the actual notices and
+review the separate loader and runtime terms before signing.
+
 ## Identity and signing
 
 1. Build on a pinned Windows runner from a reviewed commit and locked
