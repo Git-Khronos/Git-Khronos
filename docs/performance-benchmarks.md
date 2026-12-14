@@ -346,6 +346,13 @@ python3 tools/native_acceptance.py --suite large-repo-performance \
 Add `--headless` for the private Xvfb control. Use `--diagnose-startup-dom-costs`
 in a **separate** diagnostic run to measure synchronous geometry reads, and
 `--diagnose-startup-process-cpu` to sample the owned app and its child threads.
+In startup-only CPU diagnostics, the GTK probe also records the time from
+launch to module initialization (`gtkModuleInitMs`) and cumulative main-thread
+CPU at module initialization and first map (`mainThreadCpuAtGtkModuleInitMs`,
+`mainThreadCpuAtMapMs`). Subtract the CPU readings to isolate that interval.
+These are neither whole-process totals nor renderer work. Normal qualification
+does not compile in the CPU reads.
+
 Check CPU sample coverage before interpreting a stall; startup-only runs cap
 sampling at 800 samples, about 20 seconds at the nominal interval. When the
 native status timestamps can be matched unambiguously to renderer marks,
@@ -3122,6 +3129,32 @@ workspace. Do not add a preload or change the rollout flag. Local
 evidence in `target/local-review/wslg-module-hint-ZKEM5a/` and
 `target/local-review/wslg-hint-reverse-xFbbuK/`: run `bash replay.sh`
 then `python3 timing.py`. These diagnostics are not rollout qualification.
+
+#### What happens before the first CPU sample? (#3)
+
+Rechecked package, executable and transfer identities for the two module
+hint cohorts above. Compare only the two unchanged controls in each
+four-launch block, ordering each pair by its first-file callback. Of eight
+100k pairs, three differed by over 100 ms, all in the second cohort:
+
+| Slower / faster launch | Extra time to file | Extra time to GTK map | Extra time to navigation |
+|---|---:|---:|---:|
+| 5 / 8 | 520 ms | 202 ms | 244 ms |
+| 11 / 10 | 236 ms | 25 ms | 51 ms |
+| 16 / 13 | 153 ms | 18 ms | 31 ms |
+
+These are nested wall intervals, not additive. In 5 / 8 the first process
+samples began 18 / 10 ms **after** map. The app main thread had accumulated
+387 / 204 ms CPU by its first reading. The previous probe therefore cannot
+locate much of that work. Compare the new GTK CPU readings on the next
+diagnostic recurrence, separately from post-navigation WebKit profiling.
+The large pre-navigation gap was not typical even among these pairs.
+No new rollout measurement or evidence of a particular slow function.
+
+Local replay: `target/local-review/cpu-controls-OZ7nVb/map.py`. A separate
+private Xvfb smoke check on the same extracted archive observed one CPU
+record matching the mapped PID with diagnostics on and none with them off.
+It did not reproduce or measure WSLg performance.
 
 #### How independent are the two fixture sizes? (#3)
 

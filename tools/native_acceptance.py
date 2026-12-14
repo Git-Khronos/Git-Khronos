@@ -2350,7 +2350,7 @@ def main():
                 application_env["GIT_KHRONOS_EXPERIMENT_EARLY_STATUS"] = "1"
             if startup_only:
                 from native_startup_milestones import install_window_probe
-                install_window_probe(fixtures.root, application_env)
+                install_window_probe(fixtures.root, application_env, diagnose_cpu=diagnose_process_cpu)
             if args.suite == "repository-file-filter":
                 application_env["GIT_TRACE2_EVENT"] = str(fixtures.root / "file-filter-git.jsonl")
             if args.suite == "offline-promised":

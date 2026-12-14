@@ -5,10 +5,11 @@ import subprocess
 from pathlib import Path
 
 
-def install_window_probe(root, env):
+def install_window_probe(root, env, *, diagnose_cpu=False):
     module = root / "startup-window-probe.so"
     flags = subprocess.check_output(["pkg-config", "--cflags", "--libs", "gtk+-3.0"], text=True)
-    subprocess.run(["cc", "-shared", "-fPIC", "-Wall", "-Wextra", "-Werror",
+    defines = ["-DGK_MAP_CPU"] if diagnose_cpu else []
+    subprocess.run(["cc", *defines, "-shared", "-fPIC", "-Wall", "-Wextra", "-Werror",
                     str(Path(__file__).with_name("native_startup_window_probe.c")), "-o", str(module),
                     *shlex.split(flags)], check=True)
     env["GTK_MODULES"] = ":".join(filter(None, [env.get("GTK_MODULES"), str(module)]))
@@ -29,6 +30,17 @@ def milestones(phases, driver_log):
     if mapped < 0:
         raise ValueError("GTK map timestamp precedes process launch request")
     result = {"appPid": pid, "backend": backend, "windowMappedMs": mapped}
+    if "startupProcessCpu" in phases:
+        samples = re.findall(rf"^GK_STARTUP_CPU {pid} (.*)$", log, re.M)
+        if len(samples) != 1 or not re.fullmatch(r"\d+ \d+ \d+", samples[0]):
+            raise ValueError(f"Expected one GTK main thread CPU record for restored PID {pid}")
+        init, cpu_init, cpu_map = map(int, samples[0].split())
+        init_ms = init / 1000 - phases["launchStartedMonotonic"] * 1000
+        if not 0 <= init_ms <= mapped or cpu_init > cpu_map:
+            raise ValueError("GTK main thread measurements out of order")
+        result["gtkModuleInitMs"] = init_ms
+        result["mainThreadCpuAtGtkModuleInitMs"] = cpu_init / 1000
+        result["mainThreadCpuAtMapMs"] = cpu_map / 1000
     for key, phase in [("graph", "firstGraphFrameMs"), ("firstFileRow", "firstFileFrameMs")]:
         stamp = observation.get(key + "AnimationFrameMs")
         if observation.get(key + "PresentAtInstall") or stamp is None:

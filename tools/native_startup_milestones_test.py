@@ -23,6 +23,24 @@ class StartupMilestonesTests(unittest.TestCase):
                          (200, 400, 570))
         self.assertNotIn("repositoryOpenIpcTimings", row)
 
+    def test_main_thread_cpu_is_opt_in_and_scoped_to_the_restored_pid(self):
+        with self.log.open("a") as log:
+            log.write("GK_STARTUP_CPU 11 700000 5000 20000\nGK_STARTUP_CPU 12 1050000 30250 154500\n")
+        self.assertNotIn("mainThreadCpuAtMapMs", milestones(self.phases, self.log))
+        row = milestones(self.phases | {"startupProcessCpu": {}}, self.log)
+        self.assertEqual((row["gtkModuleInitMs"], row["mainThreadCpuAtGtkModuleInitMs"],
+                          row["mainThreadCpuAtMapMs"]), (50, 30.25, 154.5))
+
+    def test_missing_failed_duplicate_or_reversed_cpu_probes_are_not_evidence(self):
+        base = self.log.read_text()
+        valid = "GK_STARTUP_CPU 12 1050000 30250 154500\n"
+        for record in ["", valid * 2, valid + valid.replace("30250", "-1"),
+                       valid.replace("30250", "-1"), valid.replace("30250", "200000"),
+                       valid.replace("1050000", "999999"), valid.replace("1050000", "1200001")]:
+            with self.subTest(record=record), self.assertRaisesRegex(ValueError, "GTK main thread"):
+                self.log.write_text(base + record)
+                milestones(self.phases | {"startupProcessCpu": {}}, self.log)
+
     def test_absent_or_duplicate_window_map_is_not_a_measurement(self):
         for log in ["", self.log.read_text() * 2]:
             self.log.write_text(log)
