@@ -4486,9 +4486,15 @@ Collect it before pruning the Tauri build outputs; older reports without
 these ranges cannot qualify. Keep the matching browser directory and stats
 through verification. The checker reads the compressed ranges from the
 packaged executable and compares the decompressed bytes by file type,
-digest and multiplicity with the standalone top-level JS and CSS outputs.
-It does not prove runtime URL mappings, cover rewritten HTML or inventory
-other asset types. Three-argument archive replay does not run this check.
+digest and multiplicity with the standalone JS and CSS outputs, the SVG
+icon and the packaged form of `index.html`. For the entry point, reproduce
+only the reviewed document envelope, whitespace changes and style nonce
+placeholder. Inline CSS, script bodies and asset references must still
+match byte for byte. Regenerate reports that recorded only JS and CSS.
+Review new asset types and changes to HTML serialization before accepting
+them; do not strip markup or ignore inline code to make a mismatch pass.
+This does not prove runtime URL mappings. Three-argument archive replay
+does not run this check.
 
 On the trusted builder, a fifth argument updates the **freshly scoped**
 Syft artifact inventory in place before checksumming. Start each replay

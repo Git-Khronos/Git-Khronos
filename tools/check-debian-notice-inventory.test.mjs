@@ -580,23 +580,28 @@ test('reads exact archive members and rejects a substituted archive or stale not
     await assert.rejects(verify(), /pinned upstream package/);
   });
 
-test('standalone browser outputs match the compressed scripts and styles in the package', t => {
+test('browser inventory matches the packaged scripts, styles, rewritten HTML and icon', t => {
   const root = mkdtempSync(join(tmpdir(), 'renderer-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const out = join(root, 'build/git-khronos-desktop/0123456789abcdef/out');
   const assets = join(out, 'tauri-codegen-assets');
   const browser = join(root, 'browser');
   mkdirSync(assets, { recursive: true });
-  mkdirSync(browser);
+  mkdirSync(join(browser, 'assets'), { recursive: true });
   const outputs = { 'component.css': { bytes: 42 } };
-  function chunk(name, content) {
-    const blob = brotliCompressSync(content);
-    outputs[name] = { bytes: Buffer.byteLength(content) };
+  function chunk(name, content, packaged = content) {
+    const blob = brotliCompressSync(packaged);
+    if (/\.(js|css)$/.test(name)) outputs[name] = { bytes: Buffer.byteLength(content) };
     writeFileSync(join(browser, name), content);
-    writeFileSync(join(assets, name), blob);
+    writeFileSync(join(assets, name.split('/').at(-1)), blob);
     return blob;
   }
-  const binary = Buffer.concat([chunk('styles-X.css', 'p{color:red}'), chunk('fixture.js', 'run(1)')]);
+  const index = '<!doctype html>\n<html lang="en" data-beasties-container>\n  <head><style>p{}</style></head>'
+    + '<body><script>run(1)</script></body>\n</html>\n';
+  const packaged = '<!DOCTYPE html><html lang="en" data-beasties-container=""><head>'
+    + '<style nonce="__TAURI_STYLE_NONCE__">p{}</style></head><body><script>run(1)</script>\n\n</body></html>';
+  const binary = Buffer.concat([chunk('styles-X.css', 'p{color:red}'), chunk('fixture.js', 'run(1)'),
+    chunk('index.html', index, packaged), chunk('assets/icon.svg', '<svg/>')]);
   const stats = JSON.stringify({ outputs });
   writeFileSync(join(root, 'browser-stats.json'), stats);
   const record = { reason: 'build-script-executed', package_id: 'desktop', out_dir: out };
@@ -605,17 +610,31 @@ test('standalone browser outputs match the compressed scripts and styles in the 
   assert.throws(() => collect([{ ...record, out_dir: root }]), /one desktop/);
   assert.throws(() => collect([record], binary.subarray(1)), /chunk missing/);
   const ranges = collect([record]);
-  assert.deepEqual(ranges.map(range => range.extension), ['.css', '.js']);
+  assert.deepEqual(ranges.map(range => range.extension), ['.css', '.js', '.html', '.svg']);
   const verify = (entries = ranges, bytes = binary, hash = sha256(stats)) =>
     verifyEmbeddedRenderer(root, hash, entries, bytes);
-  assert.equal(verify().chunks, 2);
+  assert.equal(verify().chunks, 4);
   assert.throws(() => verify(ranges, binary, sha256('other')), /metadata changed/);
   assert.throws(() => verify(undefined, Buffer.alloc(binary.length)), /differs from link input/);
   assert.throws(() => verify([]), /Incomplete/);
   assert.throws(() => verify([...ranges, ranges[0]]), /Incomplete/);
   for (const offset of [-1, 0, 1.5, binary.length]) {
-    assert.throws(() => verify([ranges[0], { ...ranges[1], offset }]), /Invalid embedded/);
+    assert.throws(() => verify([ranges[0], { ...ranges[1], offset }, ...ranges.slice(2)]), /Invalid embedded/);
   }
+  for (const change of [index.replace('run(1)', 'run(2)'), index.replace('p{}', 'q{}')]) {
+    writeFileSync(join(browser, 'index.html'), change);
+    assert.throws(() => verify(), /differs from browser output/);
+  }
+  writeFileSync(join(browser, 'index.html'), index.replace('<style>', '<style id="new">'));
+  assert.throws(() => verify(), /entry point format/);
+  writeFileSync(join(browser, 'index.html'), index);
+  writeFileSync(join(browser, 'assets/icon.svg'), '<svg><g/></svg>');
+  assert.throws(() => verify(), /differs from browser output/);
+  writeFileSync(join(browser, 'assets/icon.svg'), '<svg/>');
   writeFileSync(join(browser, 'fixture.js'), 'run(2)');
   assert.throws(() => verify(), /differs from browser output/);
+  writeFileSync(join(browser, 'extra.txt'), 'extra');
+  assert.throws(() => verify(), /browser inventory/);
+  writeFileSync(join(assets, 'extra.txt'), 'extra');
+  assert.throws(() => collect([record]), /asset type/);
 });

@@ -5724,6 +5724,28 @@ removing just those properties reproduced the prior inventory structure.
 Private evidence: `target/local-review/origins-8-RzpZaM/` (see
 `index.log`, `reverify.py`, `replay.mjs` and `audit.py`).
 
+### Embedded HTML and icon reconciliation (#8)
+
+An offline Jammy build of `1a431d7bb80bbe6bfbd7da9f26c686b862315f38`
+with the renderer verification patch produced Debian SHA-256
+`13114b54b66ed6897b2fb3d433231a80b4e335fa9783b5c786662fffede7bea9`.
+The five-input check matched 108 scripts, one stylesheet, the HTML entry
+point and the SVG icon. An independent replay checked all compressed
+ranges, parsed HTML content and compared the icon to the source file.
+On this build and the earlier `0dfdb8b5…` archive, separate one-byte
+changes to the browser output's inline script, inline CSS, main script URL
+and SVG passed the old check and failed the new one.
+
+The [Desktop CI package](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49222510987)
+for the base commit (Debian SHA-256
+`90dcae1d07e95026647a12104439bbb42b16742f748d8014d71791813779074c`)
+contained each of the 111 compressed blobs exactly once. All ten other
+regular payload files matched. The executable itself differed, so the
+local link report cannot qualify that package. The local SBOM remains
+incomplete with 115 unattributed text ranges. Neither archive is publisher
+evidence. Private records: `target/local-review/renderer-8-SIkY3J/`
+(`evidence.sha256`, `change.patch`, `post.log`, `hosted.log`).
+
 ### Native terminal checks on macOS (#104)
 
 Dispatch **Native terminal verification** on the exact candidate revision.

@@ -369,20 +369,41 @@ function verifyLinkInputs(report, directory, platform, bundled) {
   }
 }
 
-// Compare the complete set of standalone scripts and styles by content.
+// Reproduce only the observed packaging changes for our current Angular
+// entry point. Keep inline scripts, style contents and asset URLs byte-exact.
+function packagedIndex(bytes) {
+  const html = utf8.decode(bytes);
+  const start = '<!doctype html>\n<html lang="en" data-beasties-container>\n  <head>';
+  const end = '</body>\n</html>\n';
+  if (!Buffer.from(html).equals(bytes) || !html.startsWith(start) || !html.endsWith(end)
+      || html.split('<style>').length !== 2) {
+    throw new Error('Unreviewed renderer entry point format');
+  }
+  const middle = html.slice(start.length, -end.length).replace('<style>', '<style nonce="__TAURI_STYLE_NONCE__">');
+  return Buffer.from('<!DOCTYPE html><html lang="en" data-beasties-container=""><head>' + middle + '\n\n</body></html>');
+}
+
 // Angular also reports component styles that aren't standalone browser files.
 export function verifyEmbeddedRenderer(directory, statsSha256, ranges, bundled) {
   const stats = boundedFile(join(directory, 'browser-stats.json'), 2 * MiB);
   if (sha256(stats) !== statsSha256) throw new Error('Renderer metadata changed during verification');
   const { outputs } = JSON.parse(utf8.decode(stats));
   const browser = join(directory, 'browser');
-  const names = readdirSync(browser).filter(name => /\.(js|css)$/.test(name)).sort();
+  const names = readdirSync(browser).filter(name => name !== 'assets').sort();
+  if (!names.includes('index.html') || names.some(name => name !== 'index.html' && !/\.(js|css)$/.test(name))
+      || !lstatSync(join(browser, 'assets')).isDirectory()
+      || !isDeepStrictEqual(readdirSync(join(browser, 'assets')), ['icon.svg'])) {
+    throw new Error('Unreviewed renderer browser inventory');
+  }
+  names.push('assets/icon.svg');
   if (!names.some(name => name.endsWith('.js')) || names.length !== ranges?.length
       || Object.keys(outputs).some(name => name.endsWith('.js') && !names.includes(name))) {
     throw new Error('Incomplete embedded renderer inventory');
   }
   const expected = names.map(name => {
     const bytes = boundedFile(join(browser, name), 2 * MiB);
+    if (name === 'index.html') return '.html:' + sha256(packagedIndex(bytes));
+    if (name === 'assets/icon.svg') return '.svg:' + sha256(bytes);
     if (outputs[name]?.bytes !== bytes.length) throw new Error('Unconfirmed renderer output');
     return extname(name) + ':' + sha256(bytes);
   });

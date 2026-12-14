@@ -206,7 +206,9 @@ export function rendererRanges(records, packageId, release, binary) {
   const ranges = [];
   for (const name of readdirSync(assets).sort()) {
     const extension = extname(name);
-    if (extension !== '.js' && extension !== '.css') continue;
+    if (!['.js', '.css', '.html', '.svg'].includes(extension)) {
+      throw new Error('Unreviewed embedded renderer asset type: ' + extension);
+    }
     const bytes = read(join(assets, name));
     const offset = binary.indexOf(bytes);
     if (offset < 0) throw new Error('Generated renderer chunk missing from fresh executable');
