@@ -32,6 +32,16 @@ to the qualification, not just the version printed on the package.
 Compare both CycloneDX inventories with the extracted notice records.
 A replacement archive or new attempt needs a new review.
 
+The inventory check also compares the report with
+`gk:debian:notice-coverage-sha256` on the packaged executable's CycloneDX
+entry. The builder hashes compact JSON with recursively sorted object keys
+and unchanged array order. It excludes only the top-level
+`artifactInventorySha256`, which is checked against the finished inventory
+separately. This catches changes to findings even when the three file
+hashes still match. It does not authenticate the workflow or prove the
+findings correct. Older candidates without this property need a fresh
+qualification; do not edit the downloaded inventory to add it.
+
 ## Rust review worksheet
 
 Run in the same shell. The columns are evidence group, exact crate,

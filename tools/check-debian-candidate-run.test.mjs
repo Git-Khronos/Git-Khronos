@@ -93,7 +93,7 @@ printf '%s\\trefs/tags/v0.1.6\\n%s\\trefs/tags/v0.1.6^{}\\n' '${head}' '${commit
     const defaultOutput = join(root, 'target/local-review/hosted-release-integration/candidate-123456');
     await mkdir(fixtureTools);
     await mkdir(keyDir, { recursive: true });
-    for (const name of ['download-qualified-debian.sh', 'check-debian-candidate-run.mjs', 'cli-entry.mjs']) {
+    for (const name of ['download-qualified-debian.sh', 'check-debian-candidate-run.mjs', 'scope-debian-artifact-inventory.mjs', 'cli-entry.mjs']) {
       await copyFile(fileURLToPath(new URL('./' + name, import.meta.url)), join(fixtureTools, name));
     }
     const invoke = (useDefaults = false, ...flags) => spawnSync('bash', [
@@ -135,14 +135,22 @@ printf '%s\\trefs/tags/v0.1.6\\n%s\\trefs/tags/v0.1.6^{}\\n' '${head}' '${commit
     const pkgName = 'Git-Khronos_0.1.6_amd64.deb';
     const hash = data => createHash('sha256').update(data).digest('hex');
     const sha = hash('candidate package');
-    const inventories = { [pkgName]: 'candidate package', 'Git-Khronos_0.1.6_amd64.cdx.json': 'artifact',
+    const report = { archiveSha256: sha, sourceInventorySha256: hash('source') };
+    const artifact = JSON.stringify({
+      bomFormat: 'CycloneDX',
+      metadata: { component: { name: pkgName, type: 'file', version: 'sha256:' + sha, 'bom-ref': 'archive' } },
+      components: [{ 'bom-ref': 'payload:/usr/bin/git-khronos', properties: [
+        { name: 'gk:debian:notice-coverage-sha256', value: hash(JSON.stringify(report)) },
+      ] }],
+    });
+    const inventories = { [pkgName]: 'candidate package', 'Git-Khronos_0.1.6_amd64.cdx.json': artifact,
       'Git-Khronos_0.1.6_source.cdx.json': 'source' };
     for (const [name, content] of Object.entries(inventories)) await writeFile(join(retained, 'candidate', name), content);
     await writeFile(join(retained, 'candidate/SHA256SUMS'),
       Object.entries(inventories).map(([name, content]) => hash(content) + '  ' + name + '\n').join(''));
     await mkdir(join(retained, 'candidate-notices'));
     await writeFile(join(retained, 'candidate-notices/debian-notice-coverage.json'), JSON.stringify({
-      archiveSha256: sha, artifactInventorySha256: hash('artifact'), sourceInventorySha256: hash('source'),
+      ...report, artifactInventorySha256: hash(artifact),
     }));
     await writeFile(join(retained, 'candidate/candidate.json'), JSON.stringify(candidate));
     await writeFile(join(retained, 'qualified-package.sha256'), `${sha}  ${pkgName}\n`);

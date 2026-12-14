@@ -1044,16 +1044,24 @@ test('signed publication requires installed reports and the exact archive from t
   const hash = data => createHash('sha256').update(data).digest('hex');
   const checksum = hash(bytes);
   const names = ['Git-Khronos_0.1.6_amd64.deb', 'Git-Khronos_0.1.6_amd64.cdx.json', 'Git-Khronos_0.1.6_source.cdx.json'];
-  const contents = [bytes, 'artifact scan', 'source scan'];
+  const evidence = { archiveSha256: checksum, link: { unattributedRanges: 115 }, sourceInventorySha256: hash('source scan') };
+  const artifact = JSON.stringify({
+    bomFormat: 'CycloneDX',
+    metadata: { component: { name: names[0], type: 'file', version: 'sha256:' + checksum, 'bom-ref': 'archive' } },
+    components: [{ 'bom-ref': 'payload:/usr/bin/git-khronos', properties: [
+      { name: 'gk:debian:notice-coverage-sha256', value: hash(JSON.stringify(evidence)) },
+    ] }],
+  });
+  const contents = [bytes, artifact, 'source scan'];
   const manifest = values => values.map((value, i) => hash(value) + '  ' + names[i] + '\n').join('');
   const sums = join(root, 'candidate/SHA256SUMS');
   const notices = join(root, 'candidate-notices/debian-notice-coverage.json');
   await mkdir(join(root, 'tools'));
-  for (const name of ['check-debian-candidate-run.mjs', 'cli-entry.mjs']) {
+  for (const name of ['check-debian-candidate-run.mjs', 'scope-debian-artifact-inventory.mjs', 'cli-entry.mjs']) {
     await copyFile(join(repositoryRoot, 'tools', name), join(root, 'tools', name));
   }
   const output = join(root, 'output');
-  const report = { archiveSha256: checksum, artifactInventorySha256: hash(contents[1]), sourceInventorySha256: hash(contents[2]) };
+  const report = { ...evidence, artifactInventorySha256: hash(artifact) };
   await mkdir(join(root, 'candidate-notices'));
   await writeFile(notices, JSON.stringify(report));
   const env = { ...process.env, RELEASE_TAG: 'v0.1.6', GITHUB_OUTPUT: output };
@@ -1077,6 +1085,10 @@ test('signed publication requires installed reports and the exact archive from t
   for (const i of [0, 1, 2]) {
     assert.notEqual(await qualify(contents.with(i, 'substitute')), 0);
     assert.notEqual(check(), 0);
+  }
+  for (const link of [undefined, { unattributedRanges: 0 }]) {
+    await writeFile(notices, JSON.stringify({ ...report, link }));
+    assert.notEqual(await qualify(contents), 0);
   }
   await writeFile(notices, JSON.stringify({ ...report, artifactInventorySha256: undefined }));
   assert.notEqual(await qualify(contents), 0);

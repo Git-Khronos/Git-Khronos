@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { readFile, lstat } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { noticeCoverageDigest, scopeDebianArtifactInventory } from './scope-debian-artifact-inventory.mjs';
 import { isCliEntry } from './cli-entry.mjs';
 
 const REPO = 'Git-Khronos/Git-Khronos';
@@ -58,6 +59,7 @@ async function verifyInventories(directory, coveragePath, tag) {
   const base = 'Git-Khronos_' + tag.slice(1);
   const coverage = await json(coveragePath, 1024 * 1024);
   let manifest = '';
+  let artifact;
   for (const [suffix, expected] of [
     ['_amd64.deb', coverage.archiveSha256],
     ['_amd64.cdx.json', coverage.artifactInventorySha256],
@@ -67,10 +69,22 @@ async function verifyInventories(directory, coveragePath, tag) {
     const path = resolve(directory, name);
     await regularFile(path, 256 * 1024 * 1024);
     const hash = createHash('sha256');
-    for await (const chunk of createReadStream(path)) hash.update(chunk);
+    if (suffix === '_amd64.cdx.json') {
+      // Parse the same bytes whose digest is checked below.
+      artifact = await readFile(path);
+      hash.update(artifact);
+    } else {
+      for await (const chunk of createReadStream(path)) hash.update(chunk);
+    }
     const digest = hash.digest('hex');
     if (digest !== expected) throw new Error('Builder notice report does not match ' + name);
     manifest += digest + '  ' + name + '\n';
+  }
+  const inventory = scopeDebianArtifactInventory(JSON.parse(artifact), base + '_amd64.deb', coverage.archiveSha256);
+  const executables = inventory.components.filter(c => c['bom-ref'] === 'payload:/usr/bin/git-khronos');
+  const bindings = executables[0]?.properties?.filter(p => p.name === 'gk:debian:notice-coverage-sha256');
+  if (executables.length !== 1 || bindings?.length !== 1 || bindings[0].value !== noticeCoverageDigest(coverage)) {
+    throw new Error('Artifact inventory does not match the builder notice evidence.');
   }
   const sums = resolve(directory, 'SHA256SUMS');
   await regularFile(sums, 4096);

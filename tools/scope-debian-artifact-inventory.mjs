@@ -31,6 +31,16 @@ export function scopeDebianArtifactInventory(inventory, archiveName, archiveSha2
   };
 }
 
+// The report records the final inventory hash after enrichment. Exclude only
+// that back-reference so the inventory can bind the preceding builder evidence.
+export function noticeCoverageDigest({ artifactInventorySha256, ...evidence }) {
+  const serialized = JSON.stringify(evidence, (_, value) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
+  });
+  return createHash('sha256').update(serialized).digest('hex');
+}
+
 // Called only with the trusted builder's verified results, never a downloaded
 // coverage report. Do not copy scanner locations, private paths or raw inputs.
 export function withDebianBuildEvidence(inventory, archiveName, coverage, outputs, frontend, startupPins, projectDocs) {
@@ -44,6 +54,7 @@ export function withDebianBuildEvidence(inventory, archiveName, coverage, output
   });
   const executable = file('/usr/bin/git-khronos', link.installedSha256);
   executable.properties = properties({
+    'notice-coverage-sha256': noticeCoverageDigest(coverage),
     'source-inventory-sha256': coverage.sourceInventorySha256,
     'link-map-sha256': link.mapSha256,
     'unattributed-text-ranges': link.unattributedRanges,
