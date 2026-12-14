@@ -72,7 +72,26 @@ def inspect_header(text, source):
     return dict(nevra=nevra, headerSha256=header, payloadSha256=payload, requirements=sorted(requirements), files=files)
 
 
-def verify(archive, expected, phase, source):
+def verify_launcher(pid, expected):
+    """Check the mapped window's process, not just the file left on disk."""
+    if pid <= 0:
+        raise ValueError('Expected a positive launcher PID')
+    exe = Path('/proc') / str(pid) / 'exe'
+    if exe.readlink() != Path(BINARY):
+        raise ValueError('Launcher PID does not run the installed application')
+    with exe.open('rb') as binary:
+        digest = sha256(binary.read()).hexdigest()
+        observed = os.fstat(binary.fileno())
+        if not all(os.path.samestat(observed, path.stat()) for path in (Path(BINARY), exe)):
+            raise ValueError('Launcher executable changed during verification')
+    if digest != expected:
+        raise ValueError('Launcher executable differs from the RPM')
+    return {'pid': pid, 'executableSha256': digest}
+
+
+def verify(archive, expected, phase, source, launcher_pid=None):
+    if launcher_pid is not None and phase != 'installed':
+        raise ValueError('Launcher PID requires the installed phase')
     data = archive.read_bytes()
     if sha256(data).hexdigest() != expected:
         raise ValueError('RPM SHA-256 mismatch')
@@ -88,6 +107,8 @@ def verify(archive, expected, phase, source):
         for name, digest in header['files'].items():
             if sha256(Path(name).read_bytes()).hexdigest() != digest:
                 raise ValueError(f'Installed file mismatch: {name}')
+        if launcher_pid is not None:
+            header['launcher'] = verify_launcher(launcher_pid, header['files'][BINARY])
     elif phase == 'removed':
         if PACKAGE in rpm('-qa', '--qf', r'%{NAME}\n').splitlines():
             raise ValueError('Git Khronos is still installed')
@@ -104,5 +125,7 @@ if __name__ == '__main__':
     parser.add_argument('archive', type=Path)
     parser.add_argument('sha256')
     parser.add_argument('phase', choices=['archive', 'installed', 'removed'])
+    parser.add_argument('--launcher-pid', type=int, help='PID of the mapped desktop window (installed phase only)')
     args = parser.parse_args()
-    print(json.dumps(verify(args.archive, args.sha256, args.phase, Path(__file__).resolve().parents[1]), indent=2))
+    print(json.dumps(verify(args.archive, args.sha256, args.phase, Path(__file__).resolve().parents[1],
+                            args.launcher_pid), indent=2))

@@ -1,4 +1,5 @@
 from hashlib import sha256
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -38,6 +39,25 @@ class RpmIdentityTests(unittest.TestCase):
         with patch.object(identity, 'rpm') as query, self.assertRaisesRegex(ValueError, 'SHA-256 mismatch'):
             self.verify('archive')
         query.assert_not_called()
+
+    def test_launcher_only_applies_to_installed_packages(self):
+        for phase in ('archive', 'removed'):
+            with self.assertRaisesRegex(ValueError, 'installed phase'):
+                identity.verify(self.archive, self.digest, phase, self.root, os.getpid())
+        with self.assertRaisesRegex(ValueError, 'positive launcher PID'):
+            identity.verify_launcher(0, self.digest)
+
+    @unittest.skipUnless(Path('/proc/self/exe').is_symlink(), 'requires Linux procfs')
+    def test_live_launcher_requires_both_installed_path_and_exact_bytes(self):
+        executable = Path('/proc/self/exe').readlink()
+        digest = sha256(executable.read_bytes()).hexdigest()
+        with self.assertRaisesRegex(ValueError, 'does not run'):
+            identity.verify_launcher(os.getpid(), digest)
+        with patch.object(identity, 'BINARY', str(executable)):
+            with self.assertRaisesRegex(ValueError, 'differs from the RPM'):
+                identity.verify_launcher(os.getpid(), self.digest)
+            self.assertEqual(identity.verify_launcher(os.getpid(), digest),
+                             {'pid': os.getpid(), 'executableSha256': digest})
 
     def test_real_requirement_shape_and_uri_launcher(self):
         record = identity.inspect_header(self.query, self.root)

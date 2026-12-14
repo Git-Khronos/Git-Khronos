@@ -1598,21 +1598,26 @@ used a configuration overlay on the retained `c9380aac` build. The offline
 workflow used the same build rebundled with the changed configuration
 directly (RPM SHA-256
 `b94c46c518eacb1abd7a385430d01d9e91a0a8722f0b0cb93c4e30ed33401421`).
-These local 0.2.0 releases 1 and 2 share an executable. A private Xvfb
-display in Fedora Cloud with SELinux enforcing is not full desktop
-integration, a version migration or publisher qualification.
+The later LightDM/Xfce run (`rpmverify5.log`) recorded **different**
+executables for local 0.2.0 releases 1 and 2 (`154f7b9e…` and
+`91971990…`). The earlier private Xvfb test alone does not demonstrate
+desktop integration. Neither test establishes a version migration or
+publisher qualification.
 
 ### Verify the RPM at each transaction boundary
 
 Run the following read-only checks as an ordinary user in the guest,
 with the source tree for the build and an independently recorded SHA-256.
-Use the first two checks for **each** release, before and after the
-corresponding transaction. Use the third only after final removal.
+Check **each** release before and after the transaction, then check the
+PID obtained from the visible desktop window, not the launcher command.
+Use the removal check only after final uninstall.
 
 ```bash
 python3 tools/native_rpm_identity.py "$rpm" "$sha256" archive > archive.json
 # After installing or upgrading:
 python3 tools/native_rpm_identity.py "$rpm" "$sha256" installed > installed.json
+# With the window still open, as its owner:
+python3 tools/native_rpm_identity.py "$rpm" "$sha256" installed --launcher-pid "$pid" > window.json
 # After uninstalling the final version:
 python3 tools/native_rpm_identity.py "$rpm" "$sha256" removed > removed.json
 ```
@@ -1631,6 +1636,26 @@ installed file. Removal requires both database and file absence. These
 checks do not establish publisher signatures, catalog completeness,
 dependency resolution or behavior of the running application. Keep the
 DNF, desktop launch and checkout checks above.
+
+The optional PID check reads the live executable through procfs, verifies
+its path and file identity against the installed binary and checks its
+SHA-256 against the RPM. It does not discover the window. An application
+left open across an upgrade may still run the deleted executable. Reject
+that PID as evidence of the upgrade, then close and relaunch normally.
+
+Two offline Fedora 44 KVM snapshots with SELinux enforcing and LightDM/Xfce
+upgraded the release 1 archive above to local 0.2.0-3 (RPM SHA-256
+`80dedbfca46d77729550abc5d1afc5d5f62fe80b346028418d7f5005bd122576`).
+The latter used the retained Jammy build of `cc38ad9b` with the RPM release
+field set to 3. Both verified all nine installed files and the mapped
+launcher PID at each release, rejected an unrelated shell PID, restored
+the checkout, staged and unstaged a file in separate WebDriver sessions,
+and removed the package without losing the dirty checkout. The second
+also kept a release 1 window open through DNF upgrade: its running hash
+stayed `154f7b9e…` and failed the new check. The relaunched window matched
+release 3 (`a34f563c…`). Private evidence:
+`target/local-review/upgrade-95-FhXRE6/` (`evidence.sha256`, `bundle`,
+`check1.log`, `check2.log`, `audit.py`). These are unsigned local builds.
 
 ## Experimental AppImage launch
 
