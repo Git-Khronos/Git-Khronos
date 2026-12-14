@@ -54,6 +54,13 @@ fn host_overrides(
     // where even the host interpreter's startup modules are absent.
     for (key, relative) in [
         ("GIO_MODULE_DIR", "usr/lib/gio/modules"),
+        // Host GTK needs both its own input method cache and its default
+        // lookup prefix. Either redirect can force a basic input fallback.
+        ("GTK_EXE_PREFIX", "usr"),
+        (
+            "GTK_IM_MODULE_FILE",
+            "usr/lib/gtk-3.0/3.0.0/immodules.cache",
+        ),
         // Host GdkPixbuf can register duplicate formats if it also
         // reads the GTK hook's cache from the mounted or extracted app.
         (
@@ -137,6 +144,34 @@ mod tests {
         assert_eq!(host_overrides(root, &exe, gio), [("GIO_MODULE_DIR", None)]);
         assert!(host_overrides(root, Path::new("/usr/bin/git-khronos"), gio).is_empty());
         assert!(host_overrides(root, &exe, |_| Some(OsString::from("/host/modules"))).is_empty());
+    }
+
+    #[test]
+    fn host_input_methods_ignore_only_the_current_bundle_cache_and_prefix() {
+        let root = Path::new("/tmp/App Dir");
+        let exe = root.join("usr/bin/git-khronos");
+        let bundled = |key: &str| match key {
+            "GTK_EXE_PREFIX" => Some(OsString::from("/tmp/App Dir//usr")),
+            "GTK_IM_MODULE_FILE" => Some(OsString::from(
+                "/tmp/App Dir//usr/lib/gtk-3.0/3.0.0/immodules.cache",
+            )),
+            _ => None,
+        };
+        assert_eq!(
+            host_overrides(root, &exe, bundled),
+            [("GTK_EXE_PREFIX", None), ("GTK_IM_MODULE_FILE", None)]
+        );
+        assert!(host_overrides(root, Path::new("/usr/bin/git-khronos"), bundled).is_empty());
+        for key in ["GTK_EXE_PREFIX", "GTK_IM_MODULE_FILE"] {
+            let custom = |name: &str| {
+                if key == name {
+                    bundled(name)
+                } else {
+                    Some(OsString::from("/opt/host"))
+                }
+            };
+            assert_eq!(host_overrides(root, &exe, custom), [(key, None)]);
+        }
     }
 
     #[test]

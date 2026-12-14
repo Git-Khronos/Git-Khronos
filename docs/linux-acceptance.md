@@ -2307,6 +2307,39 @@ The 405-entry replay, library reconciliation and CycloneDX schema check
 combined logs), and `-new` (build, receipts, comparison and guest checks).
 This does not qualify a publisher image.
 
+#### Host GTK input methods (#94)
+
+The GTK hook redirected both the input method cache and the executable
+prefix into the AppImage. On Ubuntu 26.04.1, a host GTK 3 client launched
+via either the file opener or the reviewed editor silently produced Latin
+`a` (U+0061) instead of Cyrillic `а` (U+0430). Drop each redirect only
+when it matches the current bundle. Do not select an input method for
+the user or change Git Khronos's own GTK environment.
+
+On offline KVM snapshots, launch the mounted image and repeat with
+extract-and-run. Use an owned checkout, stage and unstage, then invoke
+both tools through the UI. Verify the live executable hash and the parent
+and path received by each owned helper. In a fresh GTK 3 process, select
+`cyrillic_translit`, pass synthetic key presses for `a` and space to the
+input context and record committed code points and module origin.
+Compare with a separate process outside the application. This exercises
+GTK conversion, not physical keyboard delivery.
+
+With `70022017…`, neither clearing just `GTK_IM_MODULE_FILE` nor clearing
+just `GTK_EXE_PREFIX` restored the Ubuntu system module. Clearing both
+worked. The rebuilt image matched native Ubuntu in 4/4 cases (previously
+0/4). Fedora 44 Xfce lacked that module even outside the app; all four
+cases matched the host fallback before and after. The test did not change
+`GTK_PATH`.
+
+Local Jammy build at `be80108e` plus the recorded patch: AppImage SHA-256
+`57580a95450921eff534cb827b2b3021f783ff9b604970784391ea62a81e2959`,
+live executable `9a0209de0557774022c0e25f0119b342d0a6aa62e38c76b2f4b34399b506187c`.
+All 405 inventory entries matched. Library reconciliation and CycloneDX
+1.7 schema validation passed (formats excluded). Local evidence:
+`target/local-review/input-94-NYEMYU` (before), suffix `-host` (controls)
+and `-new` (build, receipts and paired results). Not publisher acceptance.
+
 #### Replay the AppImage asset notice check
 
 On Linux with `/proc` mounted, use stable, private extraction directories.
