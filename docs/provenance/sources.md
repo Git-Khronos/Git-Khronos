@@ -2867,3 +2867,6 @@ Microsoft Learn: [handle-based updates](https://learn.microsoft.com/en-us/window
 and [security descriptors](https://learn.microsoft.com/en-us/windows/win32/api/securitybaseapi/nf-securitybaseapi-getkernelobjectsecurity)
 informed the metadata refusal rules and prepared-file protocol. Original Rust
 implementation using the existing windows-sys 0.61.2 bindings; no code copied.
+The Windows save boundary uses the documented [drive type](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getdrivetypew)
+and [volume information](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getvolumeinformationbyhandlew)
+queries to limit support to local fixed NTFS drives.

@@ -55,11 +55,35 @@ warning, not an unsaved-error result. An owned temporary-cleanup failure is
 reported with its temporary name.
 
 This final precondition check is not transaction isolation against unrelated
-programs writing after it. Other platforms return an explicit unsupported result
+programs writing after it. Platforms other than Linux and Windows return an unsupported result
 for contained filesystem editing; the pure codecs are portable. A successful
 save consumes the original core context, including clones. An ambiguous rename
 error returns an unconfirmed outcome, invalidates the context and retains any
 owned recovery file; it never blindly rolls back or automatically stages.
+
+### Windows save-only editor
+
+On local fixed NTFS drives, the editor accepts existing ordinary files only.
+The baseline binds the Git context, volume/file IDs for directories and file,
+last-write time, owner/group/DACL descriptor and exact bytes. Directory guards
+deny renames. Reject observed reparse points, alternate names, extra streams,
+extended attributes, hard links and special file attributes. A writer prevents
+capture; a reader denying deletion prevents publication. Never force a lock.
+
+Prepare an exclusive adjacent file with a random name. Compare inherited
+permissions before writing, flush and reread it, then recheck the worktree,
+checkout, path and original bytes. Close the final target reader before the
+ordinary Windows handle rename. This leaves an optimistic race, not protection
+against a competing write after that check. Never truncate the target in place.
+Cleanup addresses the prepared handle, not a possibly reused name. Successful
+publication is not a guarantee of directory durability after power loss.
+
+No automatic draft backup or staging is offered here. Closing a dirty editor
+still requires explicit review. Native combined save-and-stage and stage-only
+requests fail before any write. Native runner checks do not qualify a signed
+Windows installer (#63).
+
+### Linux staging
 
 Save-and-stage and staging the saved disk version are separate native commands.
 The latter accepts no unsaved draft. A staging failure after a completed save

@@ -354,11 +354,8 @@ fn windows_working_content_rejects_unsafe_paths_links_and_live_writers() {
         b"outside bytes"
     );
     for file in ["file-link", "junction/secret"] {
-        assert_eq!(
-            open_working_file_edit(&repo.0, file, None, &CancellationToken::default())
-                .unwrap_err()
-                .kind,
-            "workingFileEditUnsupported"
+        assert!(
+            open_working_file_edit(&repo.0, file, None, &CancellationToken::default()).is_err()
         );
     }
     assert_eq!(
@@ -379,16 +376,14 @@ fn windows_working_content_rejects_unsafe_paths_links_and_live_writers() {
         )
         .is_err()
     );
-    assert_eq!(
+    assert!(
         open_working_file_edit(
             &repo.0,
             "folder/file.txt",
             None,
             &CancellationToken::default()
         )
-        .unwrap_err()
-        .kind,
-        "workingFileEditUnsupported"
+        .is_err()
     );
     drop(writer);
     let reader = worktree::open_file(&path).unwrap().unwrap();
@@ -739,8 +734,7 @@ fn working_file_reveal_does_not_follow_a_replaced_checkout_root() {
 
 #[test]
 #[cfg(windows)]
-fn windows_candidate_saves_exact_working_bytes_and_refuses_interference() {
-    use crate::working_file_edit::open_candidate;
+fn windows_editor_saves_exact_working_bytes_and_refuses_interference() {
     use std::os::windows::fs::{OpenOptionsExt, symlink_file};
     let repo = Repository::new("sha1");
     let dir = repo.0.join("folder");
@@ -755,8 +749,16 @@ fn windows_candidate_saves_exact_working_bytes_and_refuses_interference() {
     let index = fs::read(repo.0.join(".git/index")).unwrap();
     fs::write(&path, b"working\n").unwrap();
     let token = CancellationToken::default();
-    let open = || open_candidate(&repo.0, "folder/notes.txt", None, &token);
+    let open = || open_working_file_edit(&repo.0, "folder/notes.txt", None, &token);
     let edit = open().unwrap();
+    for alias in [
+        "folder/NOTES.txt",
+        "folder/notes.txt:extra",
+        "folder/../other",
+        "folder/.git/config",
+    ] {
+        assert!(open_working_file_edit(&repo.0, alias, None, &token).is_err());
+    }
     let writer = fs::OpenOptions::new().write(true).open(&path).unwrap();
     assert!(edit.save("not saved", &token).is_err());
     drop(writer);
@@ -801,4 +803,36 @@ fn windows_candidate_saves_exact_working_bytes_and_refuses_interference() {
     assert_eq!(fs::read(other).unwrap(), b"other\0bytes");
     assert_eq!(fs::read(repo.0.join(".git/index")).unwrap(), index);
     assert_eq!(repo.head(), head);
+}
+
+#[test]
+#[cfg(windows)]
+fn windows_editor_rejects_retargeted_parent_and_checkout() {
+    let repo = Repository::new("sha1");
+    let outside = Repository::new("sha1");
+    let dir = repo.0.join("folder");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("notes"), b"before").unwrap();
+    fs::write(outside.0.join("notes"), b"before").unwrap();
+    repo.commit();
+    let token = CancellationToken::default();
+    let open = || open_working_file_edit(&repo.0, "folder/notes", None, &token).unwrap();
+    let edit = open();
+    repo.git(&["switch", "-c", "another"]);
+    assert!(edit.save("draft", &token).is_err());
+    let edit = open();
+    fs::rename(&dir, repo.0.join("original")).unwrap();
+    assert!(
+        Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&dir)
+            .arg(&outside.0)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(edit.save("draft", &token).is_err());
+    fs::remove_dir(&dir).unwrap();
+    assert_eq!(fs::read(outside.0.join("notes")).unwrap(), b"before");
+    assert_eq!(fs::read(repo.0.join("original/notes")).unwrap(), b"before");
 }

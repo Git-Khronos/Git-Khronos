@@ -405,7 +405,7 @@ run must wait until this one finishes.
 | G26 | Patch, mail-series and bundle round trips, limits, conflicts and recovery | Broader external format interoperability and other platforms |
 | G27 | Integrity checks, corruption reporting, cancellation and non-pruning maintenance | Exact-package UI acceptance covers a real corrupt loose object, retained Git diagnostics, unchanged HEAD/index/config/worktree and safe refusal of reviewed maintenance with no repair or metadata writes; healthy maintenance creates commit-graph/packed-ref metadata while preserving checkout, refs, index, config and unreachable objects; a held fsck is cancellable without partial-result claims or repository mutations. Broader filesystem/error edge cases and platforms remain |
 | G28 | Bare/linked root inspection, original links and fetch-free reference inspection | New package qualification, cold launcher association and other platforms |
-| G29 | Bounded working-file reads/writes, encodings, save/stage separation and draft recovery store; focused Windows preview tests and platform-gated editor entry | Windows working-file editing is unsupported; broader encodings and full restart/platform qualification remain open |
+| G29 | Bounded working-file reads/writes, encodings, save/stage separation and draft recovery store; Windows preview and save-only editing on ordinary fixed NTFS files | Windows editor staging and automatic draft recovery are unavailable; broader encodings and full restart/platform qualification remain open |
 
 ## Hosted Git collaboration
 

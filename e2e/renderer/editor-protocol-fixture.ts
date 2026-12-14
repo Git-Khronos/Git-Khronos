@@ -12,6 +12,7 @@ export async function prepareEditor(page: Page, mode = 'ready', openPreview = tr
     const state: any = { app, git, calls: [], mode, serial: 0, disk: 'before\n', index: 'before\n', repoId: repo.id };
     state.snapshot = (path = 'notes.md') => ({ editorId: `editor-${state.serial}`, revision: `revision-${state.serial}`,
       path, text: state.disk, encoding: 'utf8', bom: false, encodedByteLen: String(state.disk.length),
+      saveOnly: state.mode === 'save-only',
       lineEndings: state.mode === 'mixed' ? 'mixed' : 'lf',
       readOnlyReason: state.mode === 'mixed' ? 'Mixed line endings require an external editor.' : null,
       workingReference: state.workingReference ?? 'refs/heads/main', headOid: state.headOid ?? repo.headOid });

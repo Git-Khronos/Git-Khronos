@@ -68,6 +68,7 @@ pub struct EditorSnapshot {
     bom: bool,
     encoded_byte_len: String,
     line_endings: LineEndings,
+    save_only: bool,
     read_only_reason: Option<String>,
     working_reference: Option<String>,
     head_oid: Option<String>,
@@ -275,6 +276,7 @@ fn snapshot(id: &str, revision: &str, edit: &WorkingFileEdit) -> EditorSnapshot 
         bom: edit.text().has_bom(),
         encoded_byte_len: edit.encoded_byte_len().to_string(),
         line_endings: endings,
+        save_only: !cfg!(target_os = "linux"),
         read_only_reason: edit.read_only_reason().map(str::to_owned).or_else(|| {
             (endings == LineEndings::Mixed)
                 .then(|| "Mixed line endings require an external editor.".into())
@@ -434,6 +436,13 @@ fn apply_write(
     token: &CancellationToken,
     stage_file: impl FnOnce(&WorkingFileEdit) -> Result<WorkingFileEdit, AppError>,
 ) -> Result<EditorWriteResult, AppError> {
+    if action.stage && !cfg!(target_os = "linux") {
+        return Err(AppError {
+            kind: "workingFileStageUnsupported".into(),
+            message: "This editor supports saving only. No file was written.".into(),
+            hint: None,
+        });
+    }
     if value.id != revision {
         return Err(unavailable());
     }
@@ -502,9 +511,9 @@ fn apply_write(
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     pub(super) struct Fixture(pub(super) std::path::PathBuf);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     impl Fixture {
         pub(super) fn git(&self, args: &[&str]) -> Vec<u8> {
             let mut command = std::process::Command::new("git");
@@ -544,6 +553,7 @@ mod tests {
             );
             std::fs::create_dir(&fixture.0).unwrap();
             fixture.git(&["init", "--quiet"]);
+            fixture.git(&["config", "core.autocrlf", "false"]);
             fixture.git(&["config", "core.hooksPath", "/dev/null"]);
             fixture.git(&["config", "core.attributesFile", "/dev/null"]);
             std::fs::write(fixture.0.join("literal [file].txt"), bytes).unwrap();
@@ -563,6 +573,7 @@ mod tests {
                     )
                     .unwrap(),
                 ),
+                #[cfg(target_os = "linux")]
                 recovery: None,
             }
         }
@@ -573,11 +584,46 @@ mod tests {
             self.git(&["show", ":literal [file].txt"])
         }
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     impl Drop for Fixture {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_save_only_rejects_staging_before_writing() {
+        let fixture = Fixture::new(b"before\r\n");
+        let mut value = fixture.revision();
+        let token = CancellationToken::default();
+        for text in [Some("unrequested save".into()), None] {
+            let result = apply_write(
+                &mut value,
+                "editor",
+                "reviewed",
+                WriteAction { text, stage: true },
+                &token,
+                |_| panic!("unsupported staging"),
+            );
+            assert_eq!(result.err().unwrap().kind, "workingFileStageUnsupported");
+            assert_eq!(fixture.disk(), b"before\r\n");
+        }
+        let saved = apply_write(
+            &mut value,
+            "editor",
+            "reviewed",
+            WriteAction {
+                text: Some("after\n".into()),
+                stage: false,
+            },
+            &token,
+            |_| panic!("ordinary save must not stage"),
+        )
+        .unwrap();
+        assert!(saved.file.unwrap().save_only);
+        assert_eq!(fixture.disk(), b"after\r\n");
+        assert_eq!(fixture.index(), b"before\r\n");
     }
     #[cfg(target_os = "linux")]
     #[test]

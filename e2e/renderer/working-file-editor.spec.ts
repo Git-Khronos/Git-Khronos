@@ -354,3 +354,22 @@ test('late close protection does not open an editor for a replaced file request'
   await expect(page.locator('gk-working-file-editor')).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__editor.calls.filter((c: any) => c.command === 'open_working_file_editor'))).toEqual([]);
 });
+
+test('save-only editors never request staging or draft storage and can discard local changes', async ({ page }) => {
+  await open(page, 'save-only');
+  const text = page.getByRole('textbox', { name: 'Working file text', exact: true });
+  await expect(page.getByText('Unsaved drafts are not backed up.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: /save and stage|stage saved file/i })).toHaveCount(0);
+  await text.fill('saved once');
+  await page.getByRole('button', { name: 'Save file', exact: true }).click();
+  await expect(page.getByText('File saved.', { exact: true })).toBeVisible();
+  await text.fill('discard me');
+  await page.getByRole('button', { name: 'Back to preview' }).click();
+  await page.getByRole('button', { name: 'Discard draft', exact: true }).click();
+  await expect(text).toHaveCount(0);
+  const state = await page.evaluate(() => {
+    const { disk, index, calls } = (window as any).__editor;
+    return { disk, index, commands: calls.filter((c: any) => /editor_draft|stage_saved/.test(c.command)) };
+  });
+  expect(state).toEqual({ disk: 'saved once', index: 'before\n', commands: [] });
+});

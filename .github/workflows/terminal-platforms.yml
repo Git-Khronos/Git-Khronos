@@ -80,3 +80,9 @@ jobs:
               throw "Missing passing history check: $case"
             }
           }
+          # Reuse the native desktop executable and its Common Controls manifest.
+          & ($tests[0].executable) 'working_file_commands::tests::windows_save_only_rejects_staging_before_writing' --exact | Tee-Object -FilePath $log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (!(Select-String -Quiet -SimpleMatch 'windows_save_only_rejects_staging_before_writing ... ok' -Path $log)) {
+            throw 'Missing Windows save-only editor check'
+          }

@@ -4,7 +4,7 @@ use super::*;
 #[cfg(target_os = "linux")]
 mod stage;
 
-pub const WORKING_FILE_EDIT_AVAILABLE: bool = cfg!(target_os = "linux");
+pub const WORKING_FILE_EDIT_AVAILABLE: bool = cfg!(any(windows, target_os = "linux"));
 
 #[derive(Clone)]
 pub struct WorkingFileEdit {
@@ -198,15 +198,6 @@ pub fn open_working_file_edit(
             Some("Use the read-only preview instead."),
         ));
     }
-    open_candidate(root, file, encoding, cancellation)
-}
-pub(super) fn open_candidate(
-    root: &Path,
-    file: &str,
-    encoding: Option<WorkingTextEncoding>,
-    cancellation: &CancellationToken,
-) -> Result<WorkingFileEdit, AppError> {
-    validate(file)?;
     let root = git_cancellation::with(Some(cancellation), || file_content::worktree_root(root))?;
     let context = repository_context(&root, cancellation)?;
     let (bytes, identity) = platform::read(&root, file, cancellation)?;

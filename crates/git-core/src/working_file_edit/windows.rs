@@ -1,4 +1,4 @@
-//! Candidate for existing, ordinary Windows files only. No fallback to truncation.
+//! Existing, ordinary files on fixed NTFS drives only. No fallback to truncation.
 use super::*;
 use crate::repository_files::{
     locked_windows_parent_if_present, unsafe_windows_component, windows_creation_identity as id,
@@ -42,6 +42,44 @@ pub(super) fn read_only_reason(_: &Identity) -> Option<&'static str> {
     None
 }
 
+#[expect(
+    unsafe_code,
+    reason = "query local drive and filesystem type without touching file contents"
+)]
+fn require_local_ntfs(root: &Path, volume: &fs::File) -> Result<(), AppError> {
+    use std::path::{Component, Prefix};
+    let unsupported = || refused("Windows saves require a local fixed NTFS drive.");
+    let Some(Component::Prefix(prefix)) = root.components().next() else {
+        return Err(unsupported());
+    };
+    let Prefix::VerbatimDisk(letter) = prefix.kind() else {
+        return Err(unsupported());
+    };
+    let drive = [u16::from(letter), 58, 92, 0];
+    let mut name = [0u16; 32];
+    let null = std::ptr::null_mut();
+    const DRIVE_FIXED: u32 = 3;
+    // SAFETY: NUL-terminated drive root, live directory handle and bounded
+    // output in UTF-16 code units. Unused outputs are optional.
+    let supported = unsafe {
+        GetDriveTypeW(drive.as_ptr()) == DRIVE_FIXED
+            && GetVolumeInformationByHandleW(
+                volume.as_raw_handle(),
+                std::ptr::null_mut(),
+                0,
+                null,
+                null,
+                null,
+                name.as_mut_ptr(),
+                name.len() as u32,
+            ) != 0
+    };
+    if !supported || !name[..5].iter().copied().eq("NTFS\0".encode_utf16()) {
+        return Err(unsupported());
+    }
+    Ok(())
+}
+
 struct Location {
     path: PathBuf,
     parents: Vec<fs::File>,
@@ -60,6 +98,10 @@ impl Location {
         let path = parent
             .ok_or_else(changed)?
             .join(relative.file_name().ok_or_else(changed)?);
+        if !path.starts_with(root) {
+            return Err(changed());
+        }
+        require_local_ntfs(root, parents.first().ok_or_else(changed)?)?;
         Ok(Self { path, parents })
     }
     fn capture(&self) -> Result<(Vec<u8>, Identity), AppError> {
@@ -238,14 +280,14 @@ pub(super) fn replace(
     cancel: &CancellationToken,
 ) -> Result<(WorkingFileWriteStatus, Option<String>), AppError> {
     let location = Location::new(&edit.root, &edit.file)?;
-    let verify = || {
+    let verify = |location: &Location| {
         let (current, identity) = location.capture()?;
         if current != edit.bytes || identity != edit.identity {
             return Err(changed());
         }
         check_cancel(cancel)
     };
-    verify()?;
+    verify(&location)?;
     if bytes == edit.bytes {
         return Ok((WorkingFileWriteStatus::Unchanged, None));
     }
@@ -272,7 +314,7 @@ pub(super) fn replace(
             return Err(changed());
         }
         edit.verify_context(cancel)?;
-        verify()?;
+        verify(&Location::new(&edit.root, &edit.file)?)?;
         finish(&prepared, Some(&location.path))
     })();
     if let Err(error) = result {

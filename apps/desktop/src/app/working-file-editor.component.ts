@@ -18,7 +18,7 @@ export interface WorkingFileEditorRequest { repoId: string; path: string; recove
       <div><p>Working copy editor · {{ dirty() ? 'Unsaved draft' : 'Saved text' }}</p>
         <h2 id="working-editor-title" [title]="captured()?.path">{{ captured()?.path }}</h2></div>
       <button type="button" [disabled]="busy() && writing()" (click)="requestClose()">Back to preview</button>
-      <button type="button" [disabled]="!canReviewExternal()" (click)="requestExternalEditor($event)">Review external editor</button>
+      @if (!file()?.saveOnly) { <button type="button" [disabled]="!canReviewExternal()" (click)="requestExternalEditor($event)">Review external editor</button> }
     </header>
     <div class="editor-controls">
       <label for="working-editor-encoding">Read encoding</label>
@@ -37,6 +37,7 @@ export interface WorkingFileEditorRequest { repoId: string; path: string; recove
     </div>
     <div class="editor-feedback" aria-live="polite">
       @if (!sameRepository()) { <p role="alert">This draft belongs to another repository or file. Return to its original selection before saving.</p> }
+      @if (file()?.saveOnly) { <p>Save updates the working file only. Unsaved drafts are not backed up.</p> }
       @if (file()?.readOnlyReason; as reason) { <p>{{ reason }}</p> }
       @if (error()) { <p role="alert">{{ error() }}</p> }
       @if (notice()) { <p role="status">{{ notice() }}</p> }
@@ -97,8 +98,10 @@ export interface WorkingFileEditorRequest { repoId: string; path: string; recove
       } @else {
         <div class="actions">
           <button type="button" [disabled]="!canSave()" (click)="save(false)">Save file</button>
-          <button type="button" [disabled]="!canSave()" (click)="save(true)">Save and stage</button>
-          <button type="button" [disabled]="!canStageSaved()" (click)="stageSaved()">Stage saved file</button>
+          @if (file() && !file()?.saveOnly) {
+            <button type="button" [disabled]="!canSave()" (click)="save(true)">Save and stage</button>
+            <button type="button" [disabled]="!canStageSaved()" (click)="stageSaved()">Stage saved file</button>
+          }
         </div>
       }
     </footer>
@@ -172,9 +175,9 @@ export class WorkingFileEditorComponent {
   });
   readonly canSave = computed(() => this.sameRepository() && !!this.file() && !this.file()!.readOnlyReason
     && !this.windowClosing() && !this.busy() && !this.git.busy() && !this.needsReload() && this.dirty());
-  readonly canStageSaved = computed(() => this.sameRepository() && !!this.file()
+  readonly canStageSaved = computed(() => this.sameRepository() && !!this.file() && !this.file()?.saveOnly
     && !this.windowClosing() && !this.busy() && !this.git.busy() && !this.needsReload());
-  readonly canReviewExternal = computed(() => this.sameRepository() && !this.busy() && !this.git.busy()
+  readonly canReviewExternal = computed(() => !this.file()?.saveOnly && this.sameRepository() && !this.busy() && !this.git.busy()
     && !this.git.browserPreview() && !this.windowClosing() && !this.review());
   private externalReturnFocus: HTMLElement | null = null;
   requestExternalEditor(event: Event): void {
@@ -285,7 +288,7 @@ export class WorkingFileEditorComponent {
     if (!action || !file) return;
     this.busy.set(true); this.pending.set('Discarding this editor draft…'); this.error.set('');
     try {
-      const result = await this.snapshots.discard();
+      const result = file.saveOnly ? file : await this.snapshots.discard();
       if (this.destroyed || this.file()?.editorId !== file.editorId) return;
       this.file.set({ ...file, revision: result.revision });
       await this.cleanupRestoredCopy();
@@ -334,16 +337,16 @@ export class WorkingFileEditorComponent {
       const result = await ipc.open_working_file_editor({ repoId: request.repoId, path: request.path, encoding: this.encoding() === 'auto' ? null : this.encoding() as WorkingTextEncoding, operationId });
       if (this.destroyed || this.operation !== operationId) { await this.release(result.editorId); return; }
       const old = this.file(); this.file.set(result); this.draft.set(result.text);
-      this.snapshots.bind(result);
+      if (!result.saveOnly) this.snapshots.bind(result);
       this.needsReload.set(false); this.notice.set(''); this.review.set(null);
       if (old) await this.release(old.editorId);
-      await this.reviewRecovery(result);
+      if (!result.saveOnly) await this.reviewRecovery(result);
       this.focusText();
     } catch (error) { if (!this.destroyed) this.error.set(this.message(error)); }
     finally { if (!this.destroyed) { this.operation = null; this.busy.set(false); } }
   }
   async save(stage: boolean, finishReview = false): Promise<void> {
-    if (!this.canSave()) return;
+    if (!this.canSave() || (stage && this.file()?.saveOnly)) return;
     await this.write(stage ? 'save-stage' : 'save', finishReview);
   }
   async stageSaved(): Promise<void> { if (this.canStageSaved()) await this.write('stage', false); }
@@ -354,7 +357,7 @@ export class WorkingFileEditorComponent {
     this.error.set(''); this.notice.set('');
     try {
       // Cache refusal does not prevent the user's explicit ordinary file save.
-      if (action !== 'stage' || this.dirty()) await this.snapshots.flush(submitted);
+      if (!file.saveOnly && (action !== 'stage' || this.dirty())) await this.snapshots.flush(submitted);
       if (this.destroyed || this.operation !== operationId || this.file()?.editorId !== file.editorId
         || this.file()?.revision !== file.revision) return;
       const args = { editorId: file.editorId, revision: file.revision, operationId };
@@ -362,7 +365,7 @@ export class WorkingFileEditorComponent {
         : await ipc.save_working_file_editor({ ...args, text: submitted, stage: action === 'save-stage' });
       if (this.destroyed) return;
       this.file.set(result.file ? result.file : { ...file, revision: result.revision });
-      this.snapshots.bind(this.file()!, action !== 'stage' && result.disk !== 'unconfirmed' && !!result.file);
+      if (!file.saveOnly) this.snapshots.bind(this.file()!, action !== 'stage' && result.disk !== 'unconfirmed' && !!result.file);
       this.needsReload.set(!result.file || result.disk === 'unconfirmed');
       if (action !== 'stage' && result.file && this.draft() === submitted) this.draft.set(result.file.text);
       if (this.dirty()) this.snapshots.schedule(this.draft());
