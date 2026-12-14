@@ -190,8 +190,7 @@ impl Server {
     }
 
     fn command(&self) -> std::process::Command {
-        let mut command = std::process::Command::new(self.tmux);
-        git_khronos_git_core::HostLibraryPath::current().apply(&mut command);
+        let mut command = git_khronos_git_core::host_command(self.tmux);
         command
             .args(self.args())
             .env_remove("TMUX")

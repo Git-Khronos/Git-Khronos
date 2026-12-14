@@ -2079,6 +2079,55 @@ Retained under `target/local-review/`: `terminal-both-94-kUrjBm/`
 (control) and `pty-jammy-94-cRo5kO/` (rebuild), including `evidence.txt`,
 `guest.sh`, `child.py` and `assert-child`.
 
+#### Host desktop openers and reviewed editors (#94)
+
+The `bc9c64c2…` terminal fix still left the bundled loader path in
+desktop openers and reviewed file programs. In offline Ubuntu 26.04.1
+and Fedora 44 snapshots, select **Open in File Manager** with an owned
+`xdg-open` recorder on PATH. Configure an owned editor profile, preview
+the working file via a context-menu event, then review and start the
+editor. Verify each recorder's parent executable and exact path argument.
+Run host `gio info` on that argument and the no-argument system Git helper
+probe from each recorder. This tests program launch, not a particular
+graphical file manager or remote transfer.
+
+| Mounted and extracted, both guests | Correct GIO file type | Git helper usage |
+| --- | ---: | ---: |
+| Terminal-only fix | 0/8 | 0/8 |
+| Host commands and GIO module correction | 8/8 | 8/8 |
+
+Initially GIO exited 127 with a missing `g_unix_mount_entry_get_options`
+symbol. The first rebuild (`ccdcdaed…`) fixed startup but mounted Fedora
+still tried to load the bundle's `libgiolibproxy.so`. In each recorder,
+run GIO four times: inherited, unset only `GIO_MODULE_DIR`, unset again,
+inherited. The warning appeared on both inherited calls and neither
+unset call. The extracted Fedora launch did not reproduce that warning.
+The final build drops the override for host children only if it identifies
+the current AppDir's GIO module directory. All eight GIO probes then
+reported the expected directory or regular file without that warning.
+All four launches passed stage/unstage with index restoration. Fedora
+also passed checkout restore and preview/edit/save. A separate rerun of
+the terminal checks on this same package passed all eight launches of
+the PTY and external terminal programs (`gio-term-94-Mb1sfR/`).
+
+The disconnected Jammy build used `b5ea6f65459fc430f67a5a58d8ffab3a21b4d559`
+plus Rust patch SHA-256
+`116ead5c1eeead6df330ce1c45244af4645389a377f9712e03e5c6bacff8feae`.
+The file inventory, runtime, asset notices, library reconciliation and
+CycloneDX 1.7 JSON schema checks passed (formats excluded). This is
+not a signed publisher build or full dependency review.
+
+| File | SHA-256 |
+| --- | --- |
+| AppImage | `c808ff303954475a5fe29429839d65f3e0179ce2f99b9317c3c3144d870cb6b9` |
+| Inventory | `b8b7b744fdf2b029b20f78850cb45fd50a784d71ffaa750360b94ab565c34425` |
+| Asset receipt | `549f1c90d3c994c66badb9e96b8cdc8aed0848f067c18e6cd94d3b842111bfc7` |
+| Live executable | `6f92db7b2f0948ef0e978a1669840df842fb6ecfcb77e89cb9eef4a2efbd69ec` |
+
+Retained under `target/local-review/`: `tools-host-94-vUhSBQ/` (control),
+`tools-jammy-94-VmTuKD/` (first rebuild), `tools-gio-94-X7djn8/` (module
+selection) and `gio-host-94-6vl4JQ/` (final build and `compare.py`).
+
 #### Replay the AppImage asset notice check
 
 On Linux with `/proc` mounted, use stable, private extraction directories.

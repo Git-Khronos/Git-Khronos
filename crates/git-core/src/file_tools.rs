@@ -445,7 +445,7 @@ impl PreparedFileTool {
         }
         self.verify(cancellation)?;
         self.launched = true;
-        let mut command = std::process::Command::new(&self.review.executable);
+        let mut command = crate::host_command(&self.review.executable);
         command
             .args(&self.review.arguments)
             .current_dir(&self.root.path);

@@ -1,7 +1,7 @@
 //! Explicit, bounded execution of a trusted checkout's Linux kernel helpers.
 use super::{
-    AppError, CancellationToken, Command, Duration, MailPatchRequest, MailPatchWhitespaceReport,
-    Path, PrivateMailFile, StderrCapture, Stdio, Write, capture_cancellable_command,
+    AppError, CancellationToken, Duration, MailPatchRequest, MailPatchWhitespaceReport, Path,
+    PrivateMailFile, StderrCapture, Stdio, Write, capture_cancellable_command,
     configure_process_tree, ensure_success, fs, git_cancellation, io_error, refused,
     reviewed_series, submission_messages, valid_bare_address, without_lazy_fetch,
 };
@@ -153,7 +153,7 @@ fn run_kernel_patch_tool(
                 let (input, mut file) = PrivateMailFile::allocate()?;
                 file.write_all(message).map_err(io_error)?;
                 drop(file);
-                let mut command = Command::new("perl");
+                let mut command = crate::host_command("perl");
                 command
                     .current_dir(&root)
                     .arg(&script)

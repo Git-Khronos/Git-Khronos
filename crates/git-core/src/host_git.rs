@@ -3,46 +3,46 @@ use std::ffi::OsString;
 use std::process::Command;
 
 pub(super) fn command() -> Command {
-    let mut command = Command::new("git");
-    HostLibraryPath::current().apply(&mut command);
+    host_command("git")
+}
+
+/// Build a command for a host tool, never a helper bundled with the app.
+/// Callers still own arguments, Git context, working directory and I/O.
+pub fn host_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+    let mut command = Command::new(program);
+    for (name, value) in host_environment_overrides() {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
     command
 }
 
 /// Child-only policy shared by Git, terminal launchers and PTYs.
-#[derive(Debug, PartialEq, Eq)]
-pub enum HostLibraryPath {
-    Inherit,
-    Remove,
-    Set(OsString),
-}
-
-impl HostLibraryPath {
-    pub fn current() -> Self {
-        #[cfg(target_os = "linux")]
-        if let Some(dir) = std::env::var_os("APPDIR")
-            && let Some(paths) = std::env::var_os("LD_LIBRARY_PATH")
-            && let Ok(exe) = std::env::current_exe()
-        {
-            return host_libraries(dir.as_ref(), &exe, &paths);
-        }
-        Self::Inherit
+/// Omitted keys inherit the parent value; None removes a key entirely.
+pub fn host_environment_overrides() -> Vec<(&'static str, Option<OsString>)> {
+    #[cfg(target_os = "linux")]
+    if let Some(dir) = std::env::var_os("APPDIR")
+        && let Ok(exe) = std::env::current_exe()
+    {
+        return host_overrides(
+            dir.as_ref(),
+            &exe,
+            std::env::var_os("LD_LIBRARY_PATH").as_deref(),
+            std::env::var_os("GIO_MODULE_DIR").as_deref(),
+        );
     }
-
-    pub fn apply(self, command: &mut Command) {
-        match self {
-            Self::Inherit => return,
-            Self::Remove => command.env_remove("LD_LIBRARY_PATH"),
-            Self::Set(paths) => command.env("LD_LIBRARY_PATH", paths),
-        };
-    }
+    Vec::new()
 }
 
 #[cfg(target_os = "linux")]
-fn host_libraries(
+fn host_overrides(
     root: &std::path::Path,
     executable: &std::path::Path,
-    paths: &std::ffi::OsStr,
-) -> HostLibraryPath {
+    paths: Option<&std::ffi::OsStr>,
+    gio: Option<&std::ffi::OsStr>,
+) -> Vec<(&'static str, Option<OsString>)> {
     use std::os::unix::ffi::OsStrExt;
     use std::path::Path;
 
@@ -51,8 +51,17 @@ fn host_libraries(
         || root.parent().is_none()
         || executable != root.join("usr/bin/git-khronos")
     {
-        return HostLibraryPath::Inherit;
+        return Vec::new();
     }
+    let mut changes = Vec::new();
+    // The GTK hook redirects host GIO into bundled plugins built against
+    // different libraries. Let GIO discover system modules instead.
+    if gio.is_some_and(|path| Path::new(path) == root.join("usr/lib/gio/modules")) {
+        changes.push(("GIO_MODULE_DIR", None));
+    }
+    let Some(paths) = paths else {
+        return changes;
+    };
     // The Linux loader accepts both separators. Preserve non-UTF-8 host entries.
     let mut changed = false;
     let host: Vec<_> = paths
@@ -64,14 +73,12 @@ fn host_libraries(
             !bundled && !part.is_empty()
         })
         .collect();
-    if !changed {
-        HostLibraryPath::Inherit
-    } else if host.is_empty() {
-        HostLibraryPath::Remove
-    } else {
+    if changed {
         use std::os::unix::ffi::OsStringExt;
-        HostLibraryPath::Set(OsString::from_vec(host.join(&b':')))
+        let filtered = (!host.is_empty()).then(|| OsString::from_vec(host.join(&b':')));
+        changes.push(("LD_LIBRARY_PATH", filtered));
     }
+    changes
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -82,13 +89,28 @@ mod tests {
     use std::path::Path;
 
     fn override_for(root: &str, exe: &str, paths: &[u8]) -> Option<Option<OsString>> {
-        let mut command = Command::new("git");
-        host_libraries(Path::new(root), Path::new(exe), OsStr::from_bytes(paths))
-            .apply(&mut command);
-        command
-            .get_envs()
-            .find(|(k, _)| *k == "LD_LIBRARY_PATH")
-            .map(|(_, v)| v.map(OsStr::to_owned))
+        host_overrides(
+            Path::new(root),
+            Path::new(exe),
+            Some(OsStr::from_bytes(paths)),
+            None,
+        )
+        .into_iter()
+        .find(|(name, _)| *name == "LD_LIBRARY_PATH")
+        .map(|(_, value)| value)
+    }
+
+    #[test]
+    fn only_removes_the_current_bundle_gio_directory_even_without_a_loader_path() {
+        let root = Path::new("/tmp/App Dir");
+        let exe = root.join("usr/bin/git-khronos");
+        let gio = Some(OsStr::new("/tmp/App Dir//usr/lib/gio/modules"));
+        assert_eq!(
+            host_overrides(root, &exe, None, gio),
+            [("GIO_MODULE_DIR", None)]
+        );
+        assert!(host_overrides(root, Path::new("/usr/bin/git-khronos"), None, gio).is_empty());
+        assert!(host_overrides(root, &exe, None, Some(OsStr::new("/host/modules"))).is_empty());
     }
 
     #[test]

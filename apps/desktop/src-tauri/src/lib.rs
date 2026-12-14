@@ -1116,7 +1116,8 @@ async fn reveal_in_file_manager(path: &Path) -> Result<(), AppError> {
             // dbus-send uses commas as array separators. Quote embedded
             // commas as URI data, so a literal name remains one item.
             let item = format!("array:string:{}", uri.as_str().replace(',', "%2C"));
-            let mut command = tokio::process::Command::new("dbus-send");
+            let mut command =
+                tokio::process::Command::from(git_khronos_git_core::host_command("dbus-send"));
             command.args([
                 "--session",
                 "--type=method_call",
@@ -1266,7 +1267,9 @@ fn running_under_wsl() -> bool {
 async fn open_with_linux_desktop(url: &str) -> Result<(), AppError> {
     let linux_browser = || {
         await_desktop_opener(
-            tokio::process::Command::new("xdg-open").arg(url).spawn(),
+            tokio::process::Command::from(git_khronos_git_core::host_command("xdg-open"))
+                .arg(url)
+                .spawn(),
             std::time::Duration::from_millis(500),
             browser_unavailable,
         )
@@ -5429,13 +5432,12 @@ fn terminal_error(action: &str, error: impl std::fmt::Display) -> AppError {
 }
 
 fn configure_terminal_command(command: &mut CommandBuilder, repository: &Path) {
-    use git_khronos_git_core::HostLibraryPath;
-
     command.cwd(repository);
-    match HostLibraryPath::current() {
-        HostLibraryPath::Inherit => {}
-        HostLibraryPath::Remove => command.env_remove("LD_LIBRARY_PATH"),
-        HostLibraryPath::Set(paths) => command.env("LD_LIBRARY_PATH", paths),
+    for (name, value) in git_khronos_git_core::host_environment_overrides() {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        }
     }
     for variable in git_khronos_git_core::GIT_CONTEXT_ENVIRONMENT_VARIABLES {
         command.env_remove(variable);
@@ -5839,7 +5841,9 @@ async fn open_path_in_file_manager(path: &Path) -> Result<(), AppError> {
     };
     #[cfg(target_os = "linux")]
     {
-        let child = tokio::process::Command::new("xdg-open").arg(path).spawn();
+        let child = tokio::process::Command::from(git_khronos_git_core::host_command("xdg-open"))
+            .arg(path)
+            .spawn();
         await_desktop_opener(child, std::time::Duration::from_millis(500), unavailable).await
     }
     #[cfg(any(target_os = "macos", target_os = "windows"))]

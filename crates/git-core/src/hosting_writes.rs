@@ -437,7 +437,7 @@ pub(crate) struct CliTransport<'a> {
 }
 impl<'a> CliTransport<'a> {
     pub(crate) fn new(cancellation: &'a CancellationToken) -> Result<Self, AppError> {
-        let mut command = Command::new("gh");
+        let mut command = crate::host_command("gh");
         command
             .args(["auth", "token", "--hostname", "github.com"])
             .current_dir(std::env::temp_dir())

@@ -1012,7 +1012,7 @@ pub(crate) fn api_command_for_method(endpoint: &str, method: &str) -> Command {
     command
 }
 pub(super) fn github_cli_command() -> Command {
-    let mut command = Command::new("gh");
+    let mut command = crate::host_command("gh");
     command
         .current_dir(std::env::temp_dir())
         .stdin(Stdio::null())

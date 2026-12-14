@@ -70,6 +70,15 @@ mod tests {
                 command.get_env("LD_LIBRARY_PATH"),
                 std::env::var_os("EXPECTED_HOST_LIB").as_deref()
             );
+            assert_eq!(command.get_env("GIO_MODULE_DIR"), None);
+            let tool = git_khronos_git_core::host_command("/bin/sh")
+                .args([
+                    "-c",
+                    r#"test -z "${GIO_MODULE_DIR+x}" && test "${LD_LIBRARY_PATH-unset}" = "${EXPECTED_HOST_LIB-unset}""#,
+                ])
+                .status()
+                .unwrap();
+            assert!(tool.success());
             assert!(std::env::var_os("LD_LIBRARY_PATH").is_some());
             println!("terminal library policy checked");
             return;
@@ -91,6 +100,7 @@ mod tests {
             }
             let result = child
                 .env("APPDIR", &root)
+                .env("GIO_MODULE_DIR", root.join("usr/lib/gio/modules"))
                 .env("LD_LIBRARY_PATH", std::env::join_paths(paths).unwrap())
                 .args(["--nocapture", "appimage_terminal_keeps_only_host_libraries"])
                 .output()

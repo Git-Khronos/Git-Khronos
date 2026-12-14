@@ -264,7 +264,7 @@ pub use hosting_writes::{
     execute_hosted_write, prepare_hosted_write,
 };
 mod host_git;
-pub use host_git::HostLibraryPath;
+pub use host_git::{host_command, host_environment_overrides};
 mod isolated_git;
 mod merge_checkout_guard;
 mod rerere_config;
