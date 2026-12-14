@@ -126,10 +126,20 @@ test('Back to HEAD reveals a loaded commit below the first viewport', async ({ p
     return headOid as string;
   });
   const back = page.getByRole('button', { name: 'Back to HEAD' });
+  // A distant jump must not scroll through unrelated virtual windows.
+  const list = page.locator('.commit-list');
+  await list.evaluate(element => {
+    element.addEventListener('scroll', () => {
+      element.dataset['firstJumpTop'] = String(element.scrollTop);
+    }, { once: true });
+  });
   await back.click();
   const head = page.locator(`.commit-row[data-commit-oid="${oid}"]`);
   await expect(head).toHaveAttribute('aria-pressed', 'true');
   await expect(head).toBeInViewport({ ratio: 0.5 });
+  await expect.poll(() => list.evaluate(element =>
+    Math.abs(Number(element.dataset['firstJumpTop']) - element.scrollTop) < element.clientHeight / 2,
+  )).toBe(true);
   await expect(back).toBeHidden();
 });
 

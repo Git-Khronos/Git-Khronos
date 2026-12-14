@@ -9594,7 +9594,11 @@ export class AppComponent implements OnInit, OnDestroy {
     target = Math.max(0, target);
     this.graphScrollTop.set(target);
     this.graphViewportHeight.set(Math.max(COMMIT_ROW_HEIGHT, list.clientHeight));
-    queueMicrotask(() => list.scrollTo({ top: target, behavior }));
+    // A long animation scrolls through unrelated virtual windows. If interrupted,
+    // the selected commit can be unmounted before it ever comes into view.
+    const motion = behavior === 'smooth' && Math.abs(target - viewportTop) > list.clientHeight
+      ? 'instant' : behavior;
+    queueMicrotask(() => list.scrollTo({ top: target, behavior: motion }));
   }
 
   protected toggleContextBranchPin(): void {
