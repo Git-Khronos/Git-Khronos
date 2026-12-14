@@ -3119,6 +3119,39 @@ evidence in `target/local-review/wslg-module-hint-ZKEM5a/` and
 `target/local-review/wslg-hint-reverse-xFbbuK/`: run `bash replay.sh`
 then `python3 timing.py`. These diagnostics are not rollout qualification.
 
+#### How independent are the two fixture sizes? (#3)
+
+Offline replay of three retained cold qualifications (360 restores) rechecked
+transfer, Debian and extracted executable hashes, chronological order, Wayland
+backend, and all 24 graph and first-file p95 values. Within each harness run
+the 20k restore preceded a different app process restoring 100k. Median time
+between navigation origins was 5.1–6.1 seconds across arms. The rows below
+are Spearman rank correlations, not percentage improvements. Compute each
+column separately per candidate, never pooling different packages.
+
+| Candidate | 20k file vs 100k file | 20k launch → active vs 100k file | 20k native status vs 100k file | Within-block file differences |
+|---|---:|---:|---:|---:|
+| `71667af7` | 0.75 | 0.77 | 0.11 | 0.49 |
+| `51f2a657` | 0.55 | 0.54 | 0.37 | 0.51 |
+| `da4bf09e` | 0.73 | 0.70 | 0.49 | 0.28 |
+
+The first three columns use all 30 ordered pairs per candidate. For the last,
+subtract the earlier candidate from the later one in each four-run block,
+separately per size, then correlate the 15 pairs of differences. Correlation
+weakens most in the last cohort. Even shifting the 100k candidate by one
+candidate run in either direction there gives 0.64 (29 pairs). The unchanged
+baseline also shows cross-size file correlations of 0.83, 0.37 and 0.56.
+
+Slow 100k callbacks often accompanied a slow **preceding** 20k launch,
+including time before repository activation. This does not distinguish host
+drift, shared startup costs or an order effect. For a diagnostic, balance
+the default order against `--performance-largest-first` on the same package
+and record both navigation origins.
+Do not change qualification order, subtract drift, reject slow observations
+or enable the experiment. No new benchmark or compositor measurement.
+Local replay: `target/local-review/cross-size-3-Jq43gr/`, run
+`python3 replay.py` then `python3 within.py`.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
