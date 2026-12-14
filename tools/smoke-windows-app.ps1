@@ -41,7 +41,6 @@ try {
     do {
         if ($app.WaitForExit(250)) { throw "Early exit: $($app.ExitCode)" }
         $app.Refresh()
-        if ($app.MainWindowHandle -eq [IntPtr]::Zero -or !$app.Responding) { continue }
         # A browser elsewhere on this runner is not evidence for this application.
         $webviews = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' AND SessionId=$session"
         $browser = $webviews | Where-Object ParentProcessId -EQ $app.Id | Select-Object -First 1
@@ -51,19 +50,13 @@ try {
         } | Select-Object -First 1
         if ($renderer) { break }
     } while ($timer.Elapsed.TotalSeconds -lt 60)
-    if (!$renderer) { throw "No responsive window and WebView2 renderer within 60s; window=$($app.MainWindowHandle)" }
+    if (!$renderer) { throw "No WebView2 renderer within 60s" }
     $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($browser.ExecutablePath).FileVersion
-    Write-Output "Application PID $($app.Id); window $($app.MainWindowHandle); WebView2 $version browser PID $($browser.ProcessId); renderer PID $($renderer.ProcessId)"
-    $handle = $app.MainWindowHandle
-    & powershell.exe -NoProfile -NonInteractive -File "$PSScriptRoot/wait-windows-welcome.ps1" -ApplicationId $app.Id -WindowHandle $handle.ToInt64()
-    if ($LASTEXITCODE) { throw 'Could not confirm welcome screen readiness' }
-    $app.Refresh()
-    if ($app.MainWindowHandle -ne $handle -or !$app.Responding -or !$app.CloseMainWindow()) {
-        throw 'Could not request close on the original responsive window'
-    }
+    Write-Output "Application PID $($app.Id); WebView2 $version browser PID $($browser.ProcessId); renderer PID $($renderer.ProcessId)"
+    & powershell.exe -NoProfile -NonInteractive -File "$PSScriptRoot/wait-windows-welcome.ps1" -ApplicationId $app.Id
+    if ($LASTEXITCODE) { throw 'Could not verify and close the welcome window' }
     if (!$app.WaitForExit(15000)) {
         $app.Refresh()
-        Write-Output "After close: window $($app.MainWindowHandle); title $($app.MainWindowTitle); responsive $($app.Responding)"
         Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id)" | Select-Object Name, ProcessId
         throw 'Process still running 15 seconds after close'
     }
@@ -72,7 +65,7 @@ try {
     if ((Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash -ne $digest) {
         throw 'Executable changed during observation'
     }
-    "### Windows build smoke: responsive window, WebView2 $version renderer and clean close (not installer acceptance)" >> $env:GITHUB_STEP_SUMMARY
+    "### Windows build smoke: visible welcome action, WebView2 $version renderer and clean close (not installer acceptance)" >> $env:GITHUB_STEP_SUMMARY
 } finally {
     if (!$app.HasExited) { $app.Kill($true) }
     $app.Dispose()
