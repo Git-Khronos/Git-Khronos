@@ -1356,6 +1356,9 @@ for the **CI/CD** view (one tab per detected provider; GitHub Actions today).
   contexts for the captured head commit. Lists and detail sections have explicit
   page controls (50 records per page), with open/closed/all list filters. Missing
   permissions are reported independently for each inspection section.
+  If a commit, comment or conversation page reports that the inspected
+  revision is stale, the app removes the old decisions and checks. Inspect
+  the pull request again to see the new head.
 - **Inline review comments → Load inline review comments** reads a separate
   20-comment page for the inspected GitHub pull request. Paging stays bound to
   the inspected head and authenticated account; the result names that account.

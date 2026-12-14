@@ -56,8 +56,8 @@ def qualify_hosted_pull_commits(driver, fixtures, report, output):
         report["scenarios"].append("native-hosted-pr-commit-pages-and-exact-oid-link")
         config_path.write_text(json.dumps(config | {"movedHead": "f" * 40}))
         driver.activate_visible_by_key(f"{panel} button", "Previous commits page")
-        driver.wait(f"return document.querySelector('{panel} [role=alert]')?.textContent.includes('pull request head changed')")
-        assert driver.script(f"return !document.querySelector('{panel} li')")
+        driver.wait(f"return document.querySelector('gk-hosting-panel [data-hosted-error]')?.textContent.includes('pull request head changed')")
+        assert driver.script(f"return !document.querySelector('[data-hosted-review-status], gk-hosted-pull-commits')")
         assert len(graph()) == 3 and all(row["method"] == "POST" and row["payload"]["query"].lstrip().startswith("query ") for row in graph())
         assert checkout_footprint(fixtures, repository, ("fixture.txt",)) == before
         (output / "hosted-pr-commit-requests.json").write_text(json.dumps(graph(), indent=2) + "\n")

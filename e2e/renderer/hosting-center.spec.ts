@@ -18,7 +18,7 @@ test.beforeEach(async ({ page }) => {
     const git = app.git;
     git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer test' }));
     git.repositories.update((items: any[]) => items.map(repo => ({ ...repo, remotes: [{ name: 'origin', fetchUrl: 'git@github.com:team/repo.git', pushUrl: 'git@github.com:fork/repo.git' }] })));
-    const fixture = { issueAccount: 'U_reader', issueBody: 'Original issue text', issueLost: false, calls: [] as any[], hold: false, jobsHold: false, inlineHold: false, inlineSuggestion: false, threadsHold: false, jobsFail: false, fail: false, partial: false, emptyIssuesFirst: false, changedFilterAccount: false, finish: null as (() => void) | null };
+    const fixture = { discussionFailure: null as string | null, issueAccount: 'U_reader', issueBody: 'Original issue text', issueLost: false, calls: [] as any[], hold: false, jobsHold: false, inlineHold: false, inlineSuggestion: false, threadsHold: false, jobsFail: false, fail: false, partial: false, emptyIssuesFirst: false, changedFilterAccount: false, finish: null as (() => void) | null };
     (window as any).__hosting = fixture;
     (window as any).__TAURI_INTERNALS__ = { invoke: async (command: string, args: any) => {
       fixture.calls.push({ command, args });
@@ -80,6 +80,9 @@ test.beforeEach(async ({ page }) => {
           commits: [{ oid, headline: second ? 'Second owned commit' : '<b>First commit</b>', author: 'Fixture',
             committedAt: '2026-01-02T03:04:05Z', url: `https://github.com/team/repo/commit/${oid}` }] };
       }
+      if (fixture.discussionFailure && (command === 'load_hosted_inline_comments' || command === 'load_hosted_threads')) {
+        throw { kind: fixture.discussionFailure, message: 'Discussion unavailable.', hint: null };
+      }
       if (command === 'load_hosted_inline_comments') {
         const page = args.query.page;
         const result = { account: 'fixture-reader', accountId: '791', page, mayHaveMore: page === 1,
@@ -140,6 +143,28 @@ test.beforeEach(async ({ page }) => {
     } };
   });
 });
+
+for (const disclosure of ['Inline review comments', 'Review conversations']) {
+  test(`${disclosure}: only a stale response retires the captured PR and its checks`, async ({ page }) => {
+    const dialog = await open(page);
+    await dialog.getByRole('button', { name: 'Load from GitHub', exact: true }).click();
+    const inspect = dialog.getByRole('button', { name: 'Inspect #12', exact: true });
+    await inspect.click();
+    const inspection = dialog.getByRole('region', { name: 'Pull request inspection' });
+    await inspection.getByText(disclosure, { exact: true }).click();
+    const load = inspection.getByRole('button', { name: `Load ${disclosure.toLowerCase()}`, exact: true });
+    await page.evaluate(() => (window as any).__hosting.discussionFailure = 'hostingUnavailable');
+    await load.click();
+    await expect(inspection.getByRole('alert')).toContainText('Discussion unavailable.');
+    await expect(inspection).toContainText('completed · failure');
+    await expect(inspection).toContainText('APPROVED');
+    await page.evaluate(() => (window as any).__hosting.discussionFailure = 'hostingStale');
+    await load.click();
+    await expect(inspection).toHaveCount(0);
+    await expect(inspect).toHaveCount(0);
+    await expect(dialog.getByRole('alert')).toContainText('Discussion unavailable.');
+  });
+}
 
 test('inline review comments load on demand, page with the same account, and discard a closed request', async ({ page }) => {
   const dialog = await open(page);
@@ -804,8 +829,8 @@ test('pages the inspected PR commits, opens the exact OID, and removes stale rev
   });
   await page.evaluate(() => (window as any).__hosting.commitRevisionStale = true);
   await panel.getByRole('button', { name: 'Previous commits page' }).click();
-  await expect(panel.getByRole('alert')).toContainText('The pull request head changed');
-  await expect(panel.getByRole('listitem')).toHaveCount(0);
+  await expect(dialog.getByRole('alert')).toContainText('The pull request head changed');
+  await expect(dialog.getByRole('region', { name: 'Pull request inspection' })).toHaveCount(0);
 });
 
 async function openIssueDraft(page: Page) {

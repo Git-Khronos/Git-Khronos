@@ -7895,7 +7895,8 @@ display alone does not isolate the browser.
 
 The offline GitHub CLI fixture returns two cursor pages, then changes the
 head on a backwards read. The owned Linux opener must receive the first
-commit's exact URL. No rows may survive the stale response. The suite also
+commit's exact URL. The hosting panel must report the changed head and
+remove the entire inspection, including commit rows and checks. The suite also
 checks GraphQL read operations and an unchanged checkout; it does not
 exercise a live GitHub repository.
 

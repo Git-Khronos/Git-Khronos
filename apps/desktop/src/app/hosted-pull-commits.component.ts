@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnDestroy, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnDestroy, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { type HostedCommitRevision, type HostedPullCommitPage } from '@git-khronos/contracts';
 import { load_hosted_pull_commits } from '@git-khronos/contracts/deferred-hosting';
 import { GitKhronosService } from './git-khronos.service';
@@ -47,6 +47,7 @@ function revisionKey(revision: HostedCommitRevision): string {
 export class HostedPullCommitsComponent implements OnDestroy {
   private readonly git = inject(GitKhronosService);
   readonly remote = input.required<string>();
+  readonly inspectionStale = output<string>();
   readonly revision = input.required<HostedCommitRevision>();
   readonly disabled = input(false);
   readonly operation = signal<CancellableOperation | null>(null);
@@ -77,6 +78,7 @@ export class HostedPullCommitsComponent implements OnDestroy {
     this.pageOwner.set(null);
     this.stale.set(true);
     this.error.set(message);
+    this.inspectionStale.emit(message);
   }
 
   async load(index: number): Promise<void> {

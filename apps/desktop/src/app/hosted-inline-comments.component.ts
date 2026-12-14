@@ -117,6 +117,7 @@ type LocalReview = PreparedLocalHostedSuggestion & { repoId: string; comment: Ho
 export class HostedInlineCommentsComponent {
   readonly git = inject(GitKhronosService);
   readonly remote = input.required<string>();
+  readonly inspectionStale = output<string>();
   readonly pullNumber = input.required<number>();
   readonly headOid = input.required<string>();
   readonly disabled = input(false);
@@ -308,7 +309,10 @@ export class HostedInlineCommentsComponent {
     } catch (error) {
       if (current()) {
         this.loaded.set(null);
-        this.error.set(this.git.formatError(error));
+        const message = this.git.formatError(error);
+        if (error && typeof error === 'object' && 'kind' in error && error.kind === 'hostingStale') {
+          this.inspectionStale.emit(message);
+        } else this.error.set(message);
       }
     } finally { this.finish(operation); }
   }

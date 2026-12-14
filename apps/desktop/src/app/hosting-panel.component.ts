@@ -56,7 +56,7 @@ type PullPageScope = { scope: HostedPullFilterScope; account: string };
     @if (writeIntent(); as intent) { <gk-hosted-write-panel [remote]="remote()" [intent]="intent" (dismiss)="closeWrite()" (submitted)="invalidateHostedSnapshot()" (unconfirmed)="invalidateHostedSnapshot()"
       (inspectionRefused)="retireRefusedInspection(intent)" /> }
     @if (!remotes().length) { <p>Select a repository with a github.com fetch remote. Other hosting providers remain accessible through repository browser links.</p> }
-    @if (error()) { <p role="alert">{{ error() }}</p> }
+    @if (error()) { <p role="alert" data-hosted-error tabindex="-1">{{ error() }}</p> }
     @if (busy()) { <p role="status">Loading hosted data…</p> }
     @if (visiblePage(); as page) {
       <p data-hosted-page-status tabindex="-1" role="status">{{ page.entries.length }} records loaded for {{ page.repository }}. Snapshot from the last explicit load.</p>
@@ -119,11 +119,14 @@ type PullPageScope = { scope: HostedPullFilterScope; account: string };
           } @empty { <p>No review events on this page.</p> }
         }
         @if (review.commitRevision; as revision) {
-          <gk-hosted-pull-commits [remote]="remote()" [revision]="revision" [disabled]="busy() || git.busy()" />
+          <gk-hosted-pull-commits (inspectionStale)="retireStaleInspection(review, $event)"
+            [remote]="remote()" [revision]="revision" [disabled]="busy() || git.busy()" />
         }
-        <gk-hosted-inline-comments [remote]="remote()" [pullNumber]="+reviewNumber()" [headOid]="review.headOid"
+        <gk-hosted-inline-comments (inspectionStale)="retireStaleInspection(review, $event)"
+          [remote]="remote()" [pullNumber]="+reviewNumber()" [headOid]="review.headOid"
           [disabled]="busy() || git.busy()" (reply)="openReply($event, review)" (replyRetired)="retireReply()" />
-        <gk-hosted-review-threads [remote]="remote()" [pullNumber]="+reviewNumber()" [headOid]="review.headOid"
+        <gk-hosted-review-threads (inspectionStale)="retireStaleInspection(review, $event)"
+          [remote]="remote()" [pullNumber]="+reviewNumber()" [headOid]="review.headOid"
           [disabled]="busy() || git.busy()" (stateChange)="openThreadState($event, review)" (stateChangeRetired)="retireThreadState()" />
         <h4>Checks at this head commit</h4>
         @if (review.sections.checks) {
@@ -396,6 +399,14 @@ export class HostingPanelComponent implements OnDestroy {
     this.writeIntent.set(null);
     const opener = this.writeOpener;
     setTimeout(() => { if (!this.destroyed) { if (opener?.isConnected) opener.focus(); else this.host.nativeElement.querySelector<HTMLElement>('.tools button')?.focus(); } });
+  }
+  retireStaleInspection(review: HostedReview, message: string): void {
+    if (this.destroyed || this.visibleReview() !== review) return;
+    this.invalidateHostedSnapshot();
+    this.error.set(message);
+    if (this.host.nativeElement.querySelector('[data-hosted-review-status]:focus-within')) {
+      this.focusResult('[data-hosted-error]', this.readKey());
+    }
   }
   retireRefusedInspection(intent: HostedWriteIntent): void {
     // A draft can outlive its inspection. Never discard a different PR or a newer head.
