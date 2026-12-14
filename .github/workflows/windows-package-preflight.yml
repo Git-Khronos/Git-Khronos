@@ -18,11 +18,24 @@ on:
       - tools/frontend-notice-pins.json
       - tools/collect-rust-notices.mjs
       - tools/prepare-linux-package.mjs
+      - tools/check-windows-signature.ps1
+      - tools/test-windows-signature.ps1
 
 permissions:
   contents: read
 
 jobs:
+  signature-fixture:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Exercise Windows trust checks on a fixture, not a publisher build
+        shell: pwsh
+        run: ./tools/test-windows-signature.ps1
+
   notices:
     runs-on: windows-2025
     timeout-minutes: 60
