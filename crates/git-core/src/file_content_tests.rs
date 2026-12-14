@@ -736,3 +736,69 @@ fn working_file_reveal_does_not_follow_a_replaced_checkout_root() {
     fs::rename(&old_name, &repo.0).unwrap();
     assert!(result.unwrap_err().message.contains("recorded path"));
 }
+
+#[test]
+#[cfg(windows)]
+fn windows_candidate_saves_exact_working_bytes_and_refuses_interference() {
+    use crate::working_file_edit::open_candidate;
+    use std::os::windows::fs::{OpenOptionsExt, symlink_file};
+    let repo = Repository::new("sha1");
+    let dir = repo.0.join("folder");
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("notes.txt");
+    let other = repo.0.join("other");
+    fs::write(&path, b"committed\n").unwrap();
+    fs::write(&other, b"other\0bytes").unwrap();
+    let head = repo.commit();
+    fs::write(&path, b"staged\n").unwrap();
+    repo.git(&["add", "--", "folder/notes.txt"]);
+    let index = fs::read(repo.0.join(".git/index")).unwrap();
+    fs::write(&path, b"working\n").unwrap();
+    let token = CancellationToken::default();
+    let open = || open_candidate(&repo.0, "folder/notes.txt", None, &token);
+    let edit = open().unwrap();
+    let writer = fs::OpenOptions::new().write(true).open(&path).unwrap();
+    assert!(edit.save("not saved", &token).is_err());
+    drop(writer);
+    let reader = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(&path)
+        .unwrap();
+    assert!(edit.save("not saved", &token).is_err());
+    drop(reader);
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+    assert_eq!(fs::read(&path).unwrap(), b"working\n");
+    let saved = edit.save("updated 雪\n", &token).unwrap();
+    assert_eq!(saved.status, WorkingFileWriteStatus::Saved);
+    assert_eq!(fs::read(&path).unwrap(), "updated 雪\n".as_bytes());
+    assert!(edit.save("replay", &token).is_err());
+    let unchanged = saved.next.unwrap().save("updated 雪\n", &token).unwrap();
+    assert_eq!(unchanged.status, WorkingFileWriteStatus::Unchanged);
+    fs::write(&path, b"external\n").unwrap();
+    assert!(unchanged.next.unwrap().save("draft", &token).is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"external\n");
+
+    let edit = open().unwrap();
+    fs::rename(&path, dir.join("old")).unwrap();
+    fs::write(&path, b"external\n").unwrap();
+    assert!(edit.save("draft", &token).is_err());
+    let edit = open().unwrap();
+    fs::remove_file(&path).unwrap();
+    symlink_file(&other, &path).unwrap();
+    assert!(edit.save("draft", &token).is_err());
+    fs::remove_file(&path).unwrap();
+    fs::hard_link(&other, &path).unwrap();
+    assert!(open().is_err());
+    fs::remove_file(&path).unwrap();
+    fs::write(&path, b"external\n").unwrap();
+    let edit = open().unwrap();
+    let stream = dir.join("notes.txt:extra");
+    fs::write(&stream, b"metadata").unwrap();
+    assert!(edit.save("draft", &token).is_err());
+    assert_eq!(fs::read(stream).unwrap(), b"metadata");
+    assert_eq!(fs::read(&path).unwrap(), b"external\n");
+    assert_eq!(fs::read(other).unwrap(), b"other\0bytes");
+    assert_eq!(fs::read(repo.0.join(".git/index")).unwrap(), index);
+    assert_eq!(repo.head(), head);
+}

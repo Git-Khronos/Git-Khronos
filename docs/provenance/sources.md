@@ -2856,3 +2856,14 @@ implementation with the existing windows-sys bindings. No examples copied.
 
 Used to diagnose the Windows library test loader and specify the standard
 common-controls assembly for that test executable only. No code copied.
+
+## Windows working-file save candidate (#99)
+
+Microsoft Learn: [handle-based updates](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-setfileinformationbyhandle),
+[rename record](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_rename_info),
+[file streams](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_stream_info),
+[extended attributes](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/ns-ntifs-_file_ea_information),
+[handle queries](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/nf-ntifs-ntqueryinformationfile)
+and [security descriptors](https://learn.microsoft.com/en-us/windows/win32/api/securitybaseapi/nf-securitybaseapi-getkernelobjectsecurity)
+informed the metadata refusal rules and prepared-file protocol. Original Rust
+implementation using the existing windows-sys 0.61.2 bindings; no code copied.

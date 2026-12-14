@@ -40,12 +40,16 @@ pub struct WorkingFileSave {
     pub next: Option<WorkingFileEdit>,
     pub warning: Option<String>,
 }
+#[cfg(windows)]
+type DirectoryId = (u64, [u8; 16]);
+#[cfg(not(windows))]
+type DirectoryId = (u64, u64);
 #[derive(Clone, PartialEq, Eq)]
 struct RepositoryEditContext {
     git_directory: PathBuf,
-    directory_identity: Option<(u64, u64)>,
+    directory_identity: Option<DirectoryId>,
     common_directory: PathBuf,
-    common_identity: Option<(u64, u64)>,
+    common_identity: Option<DirectoryId>,
     reference: Option<String>,
     head_oid: Option<String>,
     object_format: String,
@@ -79,7 +83,9 @@ fn repository_context(
             use std::os::unix::fs::MetadataExt;
             Some((metadata.dev(), metadata.ino()))
         };
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
+        let directory_identity = Some(platform::directory_id(&git_directory)?);
+        #[cfg(not(any(windows, target_os = "linux")))]
         let directory_identity = None;
         let common_directory = PathBuf::from(metadata_line(&file_content::metadata_git(
             root,
@@ -96,7 +102,9 @@ fn repository_context(
             use std::os::unix::fs::MetadataExt;
             Some((common_metadata.dev(), common_metadata.ino()))
         };
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
+        let common_identity = Some(platform::directory_id(&common_directory)?);
+        #[cfg(not(any(windows, target_os = "linux")))]
         let common_identity = None;
         let (symbolic, truncated) =
             file_content::content_git(root, &["symbolic-ref", "--quiet", "HEAD"], 64 * 1024)?;
@@ -190,6 +198,15 @@ pub fn open_working_file_edit(
             Some("Use the read-only preview instead."),
         ));
     }
+    open_candidate(root, file, encoding, cancellation)
+}
+pub(super) fn open_candidate(
+    root: &Path,
+    file: &str,
+    encoding: Option<WorkingTextEncoding>,
+    cancellation: &CancellationToken,
+) -> Result<WorkingFileEdit, AppError> {
+    validate(file)?;
     let root = git_cancellation::with(Some(cancellation), || file_content::worktree_root(root))?;
     let context = repository_context(&root, cancellation)?;
     let (bytes, identity) = platform::read(&root, file, cancellation)?;
@@ -903,7 +920,11 @@ mod platform {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+#[path = "working_file_edit/windows.rs"]
+mod platform;
+
+#[cfg(not(any(windows, target_os = "linux")))]
 mod platform {
     use super::*;
     #[derive(Clone, PartialEq, Eq)]

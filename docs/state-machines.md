@@ -2996,7 +2996,7 @@ under review to disambiguate. Test-only modules are evidence, not owners.
 | `F55` | `windows_launcher` | — |
 | `F45`, `N16` | `incoming_repository_links`, `repository_link_commands` | `repository_link_inspection`, `repository_links` |
 | `F42`, `N06`, `N10` | `file_tool_commands`, `file_tool_reviews`, `file_tool_runtime` | `file_tools`, `file_tool_model`, `file_tool_process`, `file_tool_snapshots` |
-| `F38`, `N09` | `working_file_commands` | `working_file_bytes`, `working_file_edit`, `working_file_edit/stage`, `working_file_text` |
+| `F38`, `N09` | `working_file_commands` | `working_file_bytes`, `working_file_edit`, `working_file_edit/stage`, `working_file_edit/windows`, `working_file_text` |
 | `F39`, `F40`, `N09` | `editor_draft_recovery` | `draft_recovery`, `draft_recovery_editor`, `draft_recovery_inspection`, `draft_recovery_store` |
 | `F18`, `N19` | — | `discard`, `discard_layout` |
 | `F17` | — | `mixed_hunk_projection`, `mixed_stash_hunks` |
