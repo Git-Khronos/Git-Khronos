@@ -867,6 +867,35 @@ test('losing a live backend leaves a dormant pin and never implicitly repeats th
   expect(await launches()).toEqual([]);
 });
 
+test('forgetting an unavailable background pin confirms and retries cleanup without ending the job', async ({ page }) => {
+  const { panel, button, calls, backend, pinId } = await backgroundTab(page);
+  await button('Terminal history').click();
+  await button('Keep 100 lines').click();
+  await expect(panel.locator('.history-saved')).toBeVisible();
+  await button('Back to terminal').click();
+  await page.evaluate(() => sessionStorage.setItem('backendUnavailable', 'true'));
+  await page.reload();
+  await button('Forget saved tab…').click();
+  await expect(panel.getByText(/session may still be running/)).toBeVisible();
+  await button('Cancel').click();
+  await expect(panel.locator('.terminal-live-unavailable')).toBeVisible();
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('git-khronos.terminal.pins.v1:/owned/terminal-pins') ?? 'null'));
+  expect((await saved()).tabs[0]).toMatchObject({ id: pinId, background: true, historyLimit: 100 });
+  await page.evaluate(() => { (window as any).refuseHistoryClear = true; });
+  await panel.locator('.terminal-tab-close').click();
+  await button('Forget saved tab').click();
+  await expect(button('Retry closing terminal')).toBeVisible();
+  expect((await saved()).tabs[0]).toMatchObject({ id: pinId, background: true, historyLimit: 'clear-pending' });
+  await page.evaluate(() => { (window as any).refuseHistoryClear = false; });
+  await button('Retry closing terminal').click();
+  await button('Forget saved tab').click();
+  await expect(panel).toHaveCount(0);
+  expect(await saved()).toBeNull();
+  expect(await page.evaluate(key => sessionStorage.getItem(key), backend)).toBe('keep');
+  expect(await page.evaluate(id => sessionStorage.getItem('test-history:' + id), pinId)).toBeNull();
+  expect(await calls()).toEqual(['state:checkout-2:' + pinId]);
+});
+
 for (const failure of ['backendUnavailable', 'failAttach'] as const) {
   test(`${failure}: recovery requires an explicit retry and never starts a duplicate`, async ({ page }) => {
     const { panel, button, screen, launches, pinId } = await backgroundTab(page);

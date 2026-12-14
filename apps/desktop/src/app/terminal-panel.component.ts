@@ -69,6 +69,7 @@ interface SavedTab extends TabMetadata {
 }
 
 type PanelTab = TerminalTab | SavedTab;
+type SessionChoice = 'one' | 'all' | 'forget';
 
 interface TerminalTab extends TerminalInfo, TabMetadata {
   dormant: false;
@@ -106,7 +107,7 @@ interface TerminalTab extends TerminalInfo, TabMetadata {
                   </button>
                   <button class="terminal-tab-action terminal-pin" type="button" [class.pinned]="!!tab.pinId" [attr.tabindex]="activeId() === tab.id ? 0 : -1"
                     [attr.aria-label]="(tab.pinId ? 'Unpin ' : 'Pin ') + tab.title" [disabled]="opening() || historyBusy()"
-                    [title]="tab.dormant && tab.liveId ? 'Review ending this background session' : tab.historyLimit ? 'Unpin and delete saved output · keep shell open' : tab.pinId ? 'Unpin tab · keep open until exit' : 'Pin tab · restore on restart without running commands'"
+                    [title]="canForget(tab) ? 'Review forgetting this saved tab' : tab.dormant && tab.liveId ? 'Review ending this background session' : tab.historyLimit ? 'Unpin and delete saved output · keep shell open' : tab.pinId ? 'Unpin tab · keep open until exit' : 'Pin tab · restore on restart without running commands'"
                     (click)="togglePin(tab)"><gk-icon name="pin" [size]="11" /></button>
                   <button class="terminal-tab-action terminal-tab-close" type="button" [disabled]="restoringId() === tab.id || historyBusy()" [attr.tabindex]="activeId() === tab.id ? 0 : -1" [attr.aria-keyshortcuts]="activeId() === tab.id ? closeTabShortcut() : null" aria-label="Close {{ tab.title }}" [title]="tab.historyLimit ? 'Close tab and delete saved output' : closeTabTitle()" (click)="$event.stopPropagation(); closeTab(tab.id, true)"><gk-icon name="x" [size]="10" /></button>
                 </div>
@@ -158,6 +159,10 @@ interface TerminalTab extends TerminalInfo, TabMetadata {
               @if (choice === 'all') {
                 <strong>End all {{ tabs().length }} terminals in {{ repositoryLabel() }}?</strong>
                 <p>Stops jobs in these tabs, including detached sessions. Removes their pins and saved output. Other checkouts are not affected.</p>
+              } @else if (choice === 'forget') {
+                <strong>Forget {{ tab.fallbackTitle }}?</strong>
+                <p>This removes the pin and saved output without stopping any jobs. The session may still be running.
+                  Git Khronos will no longer be able to reconnect to it.</p>
               } @else {
                 <strong>End {{ tab.fallbackTitle }}?</strong>
                 <p>Stops this session and its running jobs, closes the tab and removes its pin and saved output.</p>
@@ -165,9 +170,11 @@ interface TerminalTab extends TerminalInfo, TabMetadata {
               <div class="history-actions">
                 <button type="button" (click)="dismissSessions()">Cancel</button>
                 @if (choice === 'all') {
-                  <button type="button" class="terminal-confirm-all" (click)="confirmEnd(true)">End and close all</button>
+                  <button type="button" class="terminal-confirm-all" (click)="confirmSessionAction('all')">End and close all</button>
+                } @else if (choice === 'forget') {
+                  <button type="button" class="terminal-confirm-forget" (click)="confirmSessionAction('forget')">Forget saved tab</button>
                 } @else {
-                  <button type="button" class="terminal-confirm-end" (click)="confirmEnd(false)">End session</button>
+                  <button type="button" class="terminal-confirm-end" (click)="confirmSessionAction('one')">End session</button>
                 }
               </div>
             } @else {
@@ -177,7 +184,11 @@ interface TerminalTab extends TerminalInfo, TabMetadata {
                 @if (tab.liveId && !tab.dormant && !tab.ended && tab.pinId && !tab.lifetimeUnconfirmed) {
                   <button type="button" class="terminal-detach" (click)="detach(tab)">Detach</button>
                 }
-                <button type="button" class="terminal-end-live" (click)="confirmSession.set('one')">End this session…</button>
+                @if (canForget(tab)) {
+                  <button type="button" (click)="confirmSession.set('forget')">Forget saved tab…</button>
+                } @else {
+                  <button type="button" class="terminal-end-live" (click)="confirmSession.set('one')">End this session…</button>
+                }
                 <button type="button" class="terminal-close-all" (click)="confirmSession.set('all')">Close all in checkout…</button>
               </div>
               @if (historyAvailable) {
@@ -271,6 +282,7 @@ interface TerminalTab extends TerminalInfo, TabMetadata {
                     @case ('unavailable') {
                       <span class="terminal-live-unavailable">Can't verify this session. Check tmux or open a separate new terminal tab.</span>
                       <button type="button" (click)="checkBackground(tab)">Check again</button>
+                      <button type="button" class="terminal-forget" (click)="showSessions(tab, true)">Forget saved tab…</button>
                     }
                     @default { <span role="status">Checking background session…</span> }
                   }
@@ -382,11 +394,15 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
   protected readonly activeTab = computed(() => this.tabs().find(tab => tab.id === this.activeId()));
   protected readonly backend = signal(new Map<string, LiveTerminalState | 'checking'>());
   protected readonly sessionBusy = signal(false);
-  protected readonly confirmSession = signal<'all' | 'one' | null>(null);
+  protected readonly confirmSession = signal<SessionChoice | null>(null);
   private readonly sessionId = signal<string | null>(null);
   protected readonly sessionTab = computed(() => this.sessionId() === this.activeId() ? this.activeTab() : undefined);
   @ViewChild('sessionsView') private sessionsView?: ElementRef<HTMLElement>;
   @ViewChild('sessionsButton') private sessionsButton?: ElementRef<HTMLButtonElement>;
+
+  protected canForget(tab: PanelTab): boolean {
+    return tab.dormant && !!tab.liveId && tab.pinId === tab.liveId && this.backend().get(tab.liveId) === 'unavailable';
+  }
 
   protected showSessions(tab = this.activeTab(), confirm = false): void {
     if (!tab || this.opening() || this.sessionBusy() || this.historyBusy() || this.closingTabs.size) return;
@@ -396,7 +412,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     this.profileLauncherOpen.set(false);
     this.selectTab(tab.id);
     this.minimized.set(false);
-    this.confirmSession.set(confirm ? 'one' : null);
+    this.confirmSession.set(confirm ? (this.canForget(tab) ? 'forget' : 'one') : null);
     this.sessionId.set(tab.id);
     afterNextRender(() => this.sessionsView?.nativeElement.focus(), { injector: this.injector });
   }
@@ -407,17 +423,18 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     this.sessionsButton?.nativeElement.focus();
   }
 
-  protected async confirmEnd(all: boolean): Promise<void> {
+  protected async confirmSessionAction(choice: SessionChoice): Promise<void> {
     const target = this.sessionTab();
     if (!target || this.sessionBusy() || this.historyBusy() || this.opening()) return;
-    const ids = all ? this.tabs().map(tab => tab.id) : [target.id];
+    if (this.confirmSession() !== choice || (choice === 'forget' && !this.canForget(target))) return;
+    const ids = choice === 'all' ? this.tabs().map(tab => tab.id) : [target.id];
     this.dismissSessions();
     this.sessionBusy.set(true);
     try {
       // Only tabs included in the decision, and stop on the first failure.
       for (const id of ids) {
         if (this.destroyed) break;
-        await this.closeTab(id, false, true);
+        await this.closeTab(id, false, choice === 'forget' ? 'forget' : 'end');
         if (this.tabs().some(tab => tab.id === id)) break;
       }
     } finally { this.sessionBusy.set(false); }
@@ -1257,7 +1274,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     });
   }
 
-  protected async closeTab(id: string, focusReplacementTab = false, confirmed = false): Promise<void> {
+  protected async closeTab(id: string, focusReplacementTab = false, confirmed?: 'end' | 'forget'): Promise<void> {
     const requested = this.tabs().find((tab) => tab.id === id);
     if (this.closingTabs.has(id) || (this.sessionBusy() && !confirmed)) return;
     if (!requested) {
@@ -1267,6 +1284,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     // A refused close must not allow old queued keystrokes to become commands
     // once the closing flag is cleared. Only explicit new input may resume.
     if (this.restoringId() === id || this.historyBusy()) return;
+    if (confirmed === 'forget' && !this.canForget(requested)) return;
     if (!confirmed && requested.liveId && (!requested.dormant || this.backend().get(requested.liveId) !== 'missing')) {
       this.showSessions(requested, true);
       return;
@@ -1278,7 +1296,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
       this.error.set(null);
     }
     try {
-      if (requested.liveId && (!requested.dormant || this.backend().get(requested.liveId) !== 'missing')) {
+      if (confirmed !== 'forget' && requested.liveId && (!requested.dormant || this.backend().get(requested.liveId) !== 'missing')) {
         await ipc.end_live_terminal({ repoId: this.repositoryId(), pinId: requested.liveId });
       }
       if (!requested.dormant) await ipc.close_terminal({ sessionId: id });
@@ -1302,16 +1320,16 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     if (!tab.dormant) this.disposeResources([tab.input, tab.titleChange, tab.terminal]);
     const state = terminalTabStateAfterClose(tabs.map((candidate) => candidate.id), this.activeId(), id);
     const remaining = tabs.filter((candidate) => candidate.id !== id);
-    if (tab.liveId) this.forgetBackend(tab.liveId);
     this.closingTabs.delete(id);
     this.pendingOutput.delete(id);
     if (tab.pinId && (!cleared || !this.persistPins(remaining, state.activeId))) {
-      // Native cleanup succeeded. Retain only the pin, not a disposed PTY or
-      // an ended background job. Retry must only finish storage cleanup.
-      const pending: SavedTab = {
+      // A refused forget must preserve recovery for a possibly running job.
+      // After a successful end, retry only storage cleanup, never the PTY.
+      const pending: SavedTab = confirmed === 'forget' && tab.dormant ? tab : {
         id, dormant: true, ended: false, title: tab.fallbackTitle, fallbackTitle: tab.fallbackTitle,
         profileId: tab.profileId, cwd: tab.cwd, pinId: tab.pinId, historyLimit: tab.historyLimit,
       };
+      if (tab.liveId && !pending.liveId) this.forgetBackend(tab.liveId);
       this.tabs.set(tabs.map(item => item.id === id ? pending : item));
       this.failedCloseId.set(id);
       this.error.set(cleared
@@ -1319,6 +1337,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
         : 'Could not clear the saved output. Retry to remove this tab.');
       return;
     }
+    if (tab.liveId) this.forgetBackend(tab.liveId);
     this.tabs.set(remaining);
     this.activeId.set(state.activeId);
     const active = remaining.find((candidate) => candidate.id === state.activeId) ?? null;

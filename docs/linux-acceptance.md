@@ -7989,7 +7989,9 @@ process restart, check the selected background tab reports an unverifiable
 session, not an ended job. No terminal may take focus or start a shell.
 Switch to the other checkout, verify tab order and selection, restore its
 minimized panel and check its saved height. Explicitly start the ordinary
-pin there and a separate new tab in the first checkout. Verify the recorder
+pin there. Back in the first checkout, cancel Forget, verify the layout,
+then confirm Forget. Only the unavailable pin should disappear. Check
+both saved tab lists before starting a separate new tab. Verify the recorder
 sees only the requested profiles and directories. Use a disposable guest
 without tmux for this check, not a modified user installation.
 

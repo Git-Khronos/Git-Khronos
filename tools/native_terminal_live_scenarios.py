@@ -56,9 +56,25 @@ def _without_tmux(driver, repos, report, verify_workspace, verify_next_launch):
     verify_workspace(alpha)
     layout(0)
     driver.wait(f"return !!document.querySelector('{panel} .terminal-live-unavailable')")
+    driver.click_visible(panel + " .terminal-forget")
+    driver.wait(f"""return document.querySelector('{panel} .terminal-sessions')
+        ?.textContent.includes('session may still be running')""")
+    driver.click_visible(panel + " .terminal-sessions button", "Cancel")
+    layout(0)
+    driver.click_visible(panel + " .terminal-forget")
+    driver.click_visible(panel + " .terminal-confirm-forget")
+    driver.wait(f"""const tabs = document.querySelectorAll('{panel} .terminal-tab-main');
+        return tabs.length === 1 && tabs[0].textContent.trim() === 'Saved 0'
+            && !document.querySelector('{panel} .xterm')""")
+    assert driver.script("""
+        const ids = cwd => JSON.parse(localStorage.getItem('git-khronos.terminal.pins.v1:' + cwd))
+            .tabs.map(tab => tab.id).join(',');
+        return ids(arguments[0]) === 'ordinary' && ids(arguments[1]) === 'ordinary,job';
+    """, str(alpha), str(beta))
+    report["scenarios"].append("without-tmux-confirm-forget-only-unavailable-tab")
     driver.click_visible(panel + " .new-terminal")
     verify_next_launch(alpha)
-    driver.wait(f"return document.querySelectorAll('{panel} .terminal-tab').length === 3")
+    driver.wait(f"return document.querySelectorAll('{panel} .terminal-tab').length === 2")
     report["scenarios"].append("without-tmux-restore-two-layouts-and-start-only-explicit-ordinary-tabs")
 
 

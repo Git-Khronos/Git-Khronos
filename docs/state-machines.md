@@ -3216,7 +3216,10 @@ preserves the pin. If the client exits while history is being enabled,
 apply the confirmed choice to that same pin without observing the disposed
 terminal. An unexpected disconnect probes the backend without
 restarting it. An explicit end targets the exact session, then closes
-the PTY, then forgets saved output and the pin. Close-all snapshots this
+the PTY, then forgets saved output and the pin. For an unverifiable
+dormant session only, confirmed Forget removes output and the pin without
+ending the job. Failed cleanup keeps the recovery identity and requires
+confirmation again. Close-all never substitutes Forget; it snapshots this
 checkout's tabs and stops at the first refusal. An attached unpin first
 selects end-on-disconnect; repinning saves the recovery identity before
 restoring the longer lifetime. If a native lifetime change fails with the

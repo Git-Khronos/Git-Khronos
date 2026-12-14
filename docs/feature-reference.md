@@ -1467,6 +1467,9 @@ server stays alive. This does not enable disk history.
   backend ended, choose **Start new shell** for a fresh ordinary terminal.
   A reboot or WSL shutdown ends jobs. If the backend cannot be verified,
   check tmux and retry; no replacement job starts automatically.
+  **Forget saved tab…** removes the pin and its saved output after
+  confirmation. It does not stop a job that may still be running.
+  Cancel and retry instead if you want to reconnect later.
 - Unpinning an attached background tab makes its job end when the client
   disconnects. Repinning before disconnect restores persistence.
   **End this session** and **Close all in checkout** ask before ending
