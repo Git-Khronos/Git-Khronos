@@ -3060,6 +3060,65 @@ the package and receipt, source identity, harness `25a09200` and patch,
 raw traces, checksums and `replay.sh`. Use `phases.py` in the first
 directory and `areas.py` in the second for the secondary summaries.
 
+#### Containing the commit list during restore (#3)
+
+On extracted `08570ba4` (Debian SHA-256
+`5e834873d254e10eb43ed79fb465fce36273bec065490b900cbbaec66f78fd1b`),
+only change the commit list's CSS `contain` value from `none` to
+`strict`. Both arms used early status, 1,000 dirty files and isolated
+WSLg (103:12; live 40:12). Four alternating ABBA/BAAB blocks yielded
+eight cold restores per arm and size, excluding the two-arm preflight.
+Replay checked archive and executable hashes, anchored Trace2, visible
+1920 × 1187 frame viewports at 1.3×, and probe installation before
+activation. After both callbacks, the computed containment matched in
+every case. Both arms had 40 distinct commits, 40 px rows, a 1,303 ×
+1,042 list with 1,644 px scroll height, 37 worktrees and 12 unstaged rows.
+
+| Commits | Launch → activation | Activation → graph DOM | Graph DOM → callback | Graph callback | First file callback |
+|---|---:|---:|---:|---:|---:|
+| 20k | 683 → 676 | 153 → 144 | 166 → 131 | 987 → 950 | 1,172 → 1,111 |
+| 100k | 707 → 674 | 142 → 152 | 140 → 150 | 981 → 964 | 1,180 → 1,149 |
+
+Medians in ms, rounded independently. The 100k strict arm reached
+activation earlier in all four blocks, before the list existed. From
+graph DOM to callback both elapsed time and sampled WebKit main-thread
+CPU **increased** in three of those blocks; at 20k each increased in
+two. Activation to first file split two blocks each way at both sizes.
+Do not attribute the earlier overall medians to containment or ship it.
+These are callbacks, not paint or rollout p95s. Replay `replay.sh` then
+`python3 by-arm.py` in `target/local-review/wslg-graph-layout-hKanCv/`.
+
+#### Workspace entry module preload (#3)
+
+A separate experiment used the same archive, harness, fixture sizes
+and isolated socket, without containment. Both arms created a detached
+`modulepreload` link to the production workspace entry
+`chunk-ge0ZgyhK.js`; only the treatment appended it. The startup shell
+and dynamic import remained unchanged. This tests a hint at probe time,
+**not** a parser-discovered preload in the initial HTML. After preflight
+the first cohort started with control and the second with the hint.
+Each had four alternating balanced blocks and eight restores per arm
+per size. All 64 restores were retained. The probe arrived after import
+start in three controls and two treatments. All 32 hints fired load
+13–30 ms after import started. That event is not a network timestamp.
+The loading status was still connected in its observed frame callback
+in every treatment; the status had disconnected by that callback in three controls.
+
+| First arm | Commits | Import start → ready | Launch → ready | Graph callback | First file callback |
+|---|---:|---:|---:|---:|---:|
+| Control | 20k | 65 → 64 | 458 → 446 | 884 → 866 | 1,040 → 1,019 |
+| Control | 100k | 68 → 70 | 490 → 481 | 943 → 889 | 1,081 → 1,052 |
+| Hint | 20k | 95 → 83 | 533 → 534 | 1,039 → 1,036 | 1,195 → 1,194 |
+| Hint | 100k | 94 → 89 | 563 → 565 | 1,085 → 1,055 | 1,240 → 1,255 |
+
+Medians in ms, control → hint. The first cohort's earlier file callbacks
+in seven of eight size/block comparisons did not repeat: the second
+split four each way. A shorter import interval need not mean an earlier
+workspace. Do not add a preload or change the rollout flag. Local
+evidence in `target/local-review/wslg-module-hint-ZKEM5a/` and
+`target/local-review/wslg-hint-reverse-xFbbuK/`: run `bash replay.sh`
+then `python3 timing.py`. These diagnostics are not rollout qualification.
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first
