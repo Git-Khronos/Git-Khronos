@@ -20,6 +20,9 @@ on:
       - tools/prepare-linux-package.mjs
       - tools/check-windows-signature.ps1
       - tools/test-windows-signature.ps1
+      - tools/windows-launch-evidence.ps1
+      - tools/check-windows-launch.ps1
+      - tools/test-windows-launch.ps1
 
 permissions:
   contents: read
@@ -35,6 +38,9 @@ jobs:
       - name: Exercise Windows trust checks on a fixture, not a publisher build
         shell: pwsh
         run: ./tools/test-windows-signature.ps1
+      - name: Check temporary shortcut and process evidence without installing
+        shell: pwsh
+        run: ./tools/test-windows-launch.ps1
 
   notices:
     runs-on: windows-2025
