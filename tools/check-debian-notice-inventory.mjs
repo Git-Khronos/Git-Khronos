@@ -434,6 +434,15 @@ export async function checkDebianNoticeInventory(archive, receiptPath, sourcePat
     checkOutput(output, bytes.length, sha256(bytes));
     return utf8.decode(gunzipSync(bytes, { maxOutputLength }));
   }
+  // The generated dependency catalogs do not contain the project's own
+  // terms or all attributions for embedded components.
+  for (const [file, input] of [['copyright', '../packaging/debian/copyright'],
+                               ['THIRD_PARTY_NOTICES.md', '../THIRD_PARTY_NOTICES.md']]) {
+    const expected = boundedFile(new URL(input, import.meta.url), MiB);
+    if (!member('./usr/share/doc/git-khronos/' + file, MiB).equals(expected)) {
+      throw new Error('Packaged project notice differs from the checkout: ' + file);
+    }
+  }
   const rust = JSON.parse(payload('rust-dependency-notices.json.gz', receipt.outputs.rustNotices, 64 * MiB));
   const frontend = payload('frontend-dependency-notices.txt.gz', receipt.outputs.frontendNotices, 2 * MiB);
   const coverage = reconcileNotices(source, version, rust, frontend, pins);

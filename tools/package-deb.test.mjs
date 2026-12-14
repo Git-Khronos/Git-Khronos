@@ -2213,6 +2213,8 @@ async function packagePayloadFixture(t) {
   for (const size of ['32x32', '128x128', '256x256@2']) {
     await put(`usr/share/icons/hicolor/${size}/apps/git-khronos.png`, 'fixture');
   }
+  await mkdir(join(root, 'packaging/debian'), { recursive: true });
+  await writeFile(join(root, 'packaging/debian/copyright'), 'fixture');
   await writeFile(join(root, 'THIRD_PARTY_NOTICES.md'), 'fixture');
   for (const name of ['copyright', 'THIRD_PARTY_NOTICES.md']) {
     await put(`usr/share/doc/git-khronos/${name}`, 'fixture');
@@ -2461,6 +2463,17 @@ test('Ubuntu ABI gate inspects the actual packaged ELF without running it', asyn
   await f.put('usr/bin/git-khronos', '#!/bin/sh\nexit 0\n');
   f.build();
   assert.throws(() => checkPackage(f.artifact), /Command failed/);
+});
+
+test('package verification rejects stale Debian copyright text', async t => {
+  const f = await packagePayloadFixture(t);
+  f.build();
+  assert.equal(f.verify().status, 0);
+  await writeFile(join(f.root, 'packaging/debian/copyright'), 'updated terms');
+  assert.match(f.verify().stderr, /copyright differs/);
+  await f.put('usr/share/doc/git-khronos/copyright', 'updated terms');
+  f.build();
+  assert.equal(f.verify().status, 0);
 });
 
 test('package verification requires the exact project notices including embedded components', async t => {

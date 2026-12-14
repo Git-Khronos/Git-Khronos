@@ -219,6 +219,10 @@ NODE
   require_desktop_field "$desktop_file" StartupWMClass "git-khronos"
   gzip --test "${extracted}/share/doc/git-khronos/changelog.gz"
   gzip --test "${extracted}/share/man/man1/git-khronos.1.gz"
+  local copyright="$extracted/share/doc/git-khronos/copyright"
+  [[ -f "$copyright" && ! -L "$copyright" ]] \
+    && cmp -s -- "$repository_root/packaging/debian/copyright" "$copyright" \
+    || fail "packaged Debian copyright differs from the checkout; rebuild with 'task package:deb'."
   local project_notices="share/doc/git-khronos/THIRD_PARTY_NOTICES.md"
   [[ -f "${extracted}/${project_notices}" && ! -L "${extracted}/${project_notices}" ]] \
     && cmp -s -- "${repository_root}/THIRD_PARTY_NOTICES.md" "${extracted}/${project_notices}" \

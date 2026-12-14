@@ -313,6 +313,11 @@ test('reads exact archive members and rejects a substituted archive or stale not
     source.components.push(local);
     const receipt = join(root, 'build-receipt.json');
     mkdirSync(docs, { recursive: true });
+    const projectDocs = {
+      copyright: readFileSync(new URL('../packaging/debian/copyright', import.meta.url)),
+      'THIRD_PARTY_NOTICES.md': readFileSync(new URL('../THIRD_PARTY_NOTICES.md', import.meta.url)),
+    };
+    for (const [file, bytes] of Object.entries(projectDocs)) writeFileSync(join(docs, file), bytes);
     mkdirSync(join(payload, 'DEBIAN'));
     writeFileSync(join(payload, 'DEBIAN/control'), [
       'Package: git-khronos', 'Version: 0.2.0', 'Architecture: amd64',
@@ -335,6 +340,15 @@ test('reads exact archive members and rejects a substituted archive or stale not
     };
     assert.deepEqual(await verify(), { ...counts, archiveSha256: outputs.package.sha256,
       sourceInventorySha256: sha256(readFileSync(inventory)) });
+    for (const [file, bytes] of Object.entries(projectDocs)) {
+      writeFileSync(join(docs, file), 'stale attribution');
+      execFileSync('dpkg-deb', ['--build', payload, deb]);
+      outputs.package = digest(readFileSync(deb));
+      await assert.rejects(verify(), /Packaged project notice differs/);
+      writeFileSync(join(docs, file), bytes);
+    }
+    execFileSync('dpkg-deb', ['--build', payload, deb]);
+    outputs.package = digest(readFileSync(deb));
     for (const record of Object.values(outputs)) {
       const expected = record.sha256;
       record.sha256 = '0'.repeat(64);
