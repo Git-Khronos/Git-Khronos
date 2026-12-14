@@ -384,7 +384,7 @@ function registrySources(rust, pin) {
 // The private report, compiler messages and LLD map are siblings from the
 // same build. Reconcile them before emitting a path-free coverage summary.
 // Do not dereference paths recorded by Cargo: the build may have pruned them.
-function verifyLinkInputs(report, directory, platform) {
+function verifyLinkInputs(report, directory, platform, bundled) {
   const cargo = boundedFile(join(directory, 'artifacts.jsonl'), 64 * MiB);
   const map = boundedFile(join(directory, 'final.map'), 256 * MiB);
   if (sha256(cargo) !== report.messagesSha256 || sha256(map) !== report.mapSha256) {
@@ -399,7 +399,7 @@ function verifyLinkInputs(report, directory, platform) {
     report.archives[i].packageId !== id || report.archives[i].file !== path)) {
     throw new Error('Cargo archive list disagrees with compiler messages');
   }
-  const ranges = linkRanges(utf8.decode(map), report.archives, report.section, 'git_khronos');
+  const ranges = linkRanges(utf8.decode(map), report.archives, report.section, 'git_khronos', bundled);
   const fields = ['line', 'start', 'size', 'object', 'startupPath', 'packageId'];
   if (ranges.length !== report.ranges.length || ranges.some((range, i) =>
     fields.some(key => range[key] !== report.ranges[i][key]))) {
@@ -449,9 +449,11 @@ export async function checkDebianNoticeInventory(archive, receiptPath, sourcePat
   const coverage = reconcileNotices(source, version, rust, frontend, pins);
   if (linkPath !== undefined) {
     const report = JSON.parse(utf8.decode(boundedFile(linkPath, 64 * MiB)));
+    const bundled = member('./usr/bin/git-khronos', 128 * MiB);
     coverage.link = reconcileLink(report, receipt.outputs.executable,
-      member('./usr/bin/git-khronos', 128 * MiB), rust, pins.toolchain.linuxX64Archives, source);
-    verifyLinkInputs(report, dirname(linkPath), platform);
+      Buffer.from(bundled), rust, pins.toolchain.linuxX64Archives, source);
+    verifyLinkInputs(report, dirname(linkPath), platform, bundled);
+    coverage.link.textSha256 = report.section.sha256;
     coverage.registrySources = platform.registrySources(rust, pins.registrySourcesSha256);
     const root = resolve(import.meta.dirname, '..');
     const inputs = platform.verifyFrontendSources(join(root, 'dist/apps/desktop'), root, pins.frontend);

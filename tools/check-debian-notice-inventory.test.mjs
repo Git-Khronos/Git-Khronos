@@ -325,8 +325,10 @@ test('reads exact archive members and rejects a substituted archive or stale not
     ].join('\n'));
     const binary = join(payload, 'usr/bin/git-khronos');
     mkdirSync(join(payload, 'usr/bin'));
-    const unbundled = 'app__TAURI_BUNDLE_TYPE_VAR_UNKend';
-    const bundled = unbundled.replace('_UNK', '_DEB');
+    const text = Buffer.alloc(30);
+    text.fill(0xcc, 21, 23);
+    const unbundled = Buffer.concat([text, Buffer.from('app__TAURI_BUNDLE_TYPE_VAR_UNKend')]);
+    const bundled = Buffer.concat([text, Buffer.from('app__TAURI_BUNDLE_TYPE_VAR_DEBend')]);
     writeFileSync(binary, bundled);
     const cargo = gzipSync(JSON.stringify(rust)), npm = gzipSync(frontend);
     writeFileSync(join(docs, 'rust-dependency-notices.json.gz'), cargo);
@@ -368,14 +370,14 @@ test('reads exact archive members and rejects a substituted archive or stale not
     const workspaceArchive = { packageId: workspaceId, file: '/private/app.rlib', members: ['app-member.rcgu.o'] };
     const registryArchive = id => ({ file: '/private/sample.rlib', packageId: registry.url + '#' + id, members: ['sample-member.rcgu.o'] });
     const map = `VMA LMA Size Align Out In Symbol
-64 64 20 1 .text
+65 65 1e 1 .text
 65 65 1 1 git_khronos.app-member.rcgu.o.rcgu.o:(.text)
 66 66 2 1 libstd-abc.rlib(std.rcgu.o):(.text)
 68 68 3 1 unknown.o:(.text)
 6b 6b 4 1 Scrt1.o:(.text)
 6f 6f 5 1 crtbeginS.o:(.text)
 74 74 6 1 git_khronos.sample-member.rcgu.o.rcgu.o:(.text)
-7c 7c 7 1 git_khronos.sample-member.rcgu.o.rcgu.o:(.text)`;
+7c 7c 7 4 git_khronos.sample-member.rcgu.o.rcgu.o:(.text)`;
     const compilerMessages = archives => archives.map(archive =>
       JSON.stringify({ reason: 'compiler-artifact', package_id: archive.packageId,
         filenames: [archive.file], target: { kind: ['lib'] } })).join('\n');
@@ -401,7 +403,7 @@ test('reads exact archive members and rejects a substituted archive or stale not
     };
     const linked = (id = 'sample@1.0.0+build', hash = outputs.executable.sha256,
       library = { name: 'libstd-abc.rlib', sha256: sha256('library archive'), lines: [4] }, origins = startup,
-      section = { start: 100, size: 32 }, last = {}, archives = [workspaceArchive, registryArchive(id)]) => {
+      section = { start: 101, size: 30, offset: 0, sha256: sha256(text) }, last = {}, archives = [workspaceArchive, registryArchive(id)]) => {
       writeFileSync(linkPath, JSON.stringify({
         executableSha256: hash, mapSha256: sha256(map), messagesSha256: sha256(messages),
         toolchain: [library], startup: origins, section, archives,
@@ -461,9 +463,13 @@ test('reads exact archive members and rejects a substituted archive or stale not
       writeFileSync(join(root, file), text);
     }
     assert.equal(coverage.link.unattributedRanges, 1);
-    // One byte before, two between and one after the recorded inputs.
-    assert.deepEqual(coverage.link.textBytes, { total: 32, registry: 13, workspace: 1,
-      toolchain: 2, startup: 9, unattributed: 3, gaps: 4 });
+    assert.equal(coverage.link.textSha256, sha256(text));
+    for (const change of [{ offset: 1 }, { offset: -1 }, { sha256: sha256('wrong') }]) {
+      await assert.rejects(linked(undefined, undefined, undefined, startup,
+        { start: 101, size: 30, offset: 0, sha256: sha256(text), ...change }), /ELF text section/);
+    }
+    assert.deepEqual(coverage.link.textBytes, { total: 30, registry: 13, workspace: 1,
+      toolchain: 2, startup: 9, unattributed: 3, gaps: 2 });
     for (const last of [{ line: 7 }, { start: 121 }, { start: 126 }, { size: 0 }, { size: 0.5 }]) {
       await assert.rejects(linked(undefined, undefined, undefined, startup, undefined, last), /link text range/);
     }
@@ -490,8 +496,8 @@ test('reads exact archive members and rejects a substituted archive or stale not
     assert.ok(!JSON.stringify(coverage).includes('/private'));
     await assert.rejects(linked('sample@1.0.0'), /missing from the Debian notice/);
     await assert.rejects(linked(undefined, sha256(bundled)), /Link evidence/);
-    for (const [invalid, error] of [[bundled + 'extra', /build receipt/],
-      [bundled + bundled, /bundle marker/], [unbundled, /bundle marker/]]) {
+    for (const [invalid, error] of [[Buffer.concat([bundled, Buffer.from('extra')]), /build receipt/],
+      [Buffer.concat([bundled, bundled]), /bundle marker/], [unbundled, /bundle marker/]]) {
       writeFileSync(binary, invalid);
       execFileSync('dpkg-deb', ['--build', payload, deb]);
       outputs.package = digest(readFileSync(deb));

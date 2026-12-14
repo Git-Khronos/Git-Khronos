@@ -4350,11 +4350,19 @@ source availability. Unattributed text ranges are not evidence of absence.
 
 Review `link.textBytes` alongside the range counts. The registry,
 workspace, toolchain, startup and unattributed input sizes plus `gaps`
-must sum to the reported ELF `.text` size. Investigate both unidentified
-inputs and bytes outside the recorded inputs using the private map.
-Do not assume gaps are padding, or treat a workspace input as proof
-that all inlined code was authored locally. Keep object paths and symbol
-names out of the uploaded coverage report.
+must sum to the reported ELF `.text` size. On the amd64 Jammy build the
+collector now records the section file offset and SHA-256. The builder
+replay checks the same bytes in the Debian payload and reports
+`link.textSha256`. Both passes require each input to start at the next
+aligned address specified by LLD, with only `0xcc` fill between inputs
+and no trailing bytes. If that convention changes, inspect the new map
+and executable before accepting a different rule. Regenerate private
+reports missing the section digest; do not infer it from the package.
+
+Gaps remain separate from attributed inputs. Investigate unidentified
+inputs independently; a workspace input does not establish that all
+inlined code was authored locally. Keep object paths and symbol names
+out of the uploaded coverage report.
 
 `link.workspaceArchives` counts distinct local Rust archive identities
 checked against the source inventory, not just those with a separately

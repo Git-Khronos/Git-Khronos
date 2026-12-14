@@ -62,7 +62,13 @@ function archiveEvidence(record, workspace, release) {
   return { packageId: record.package_id, file, archiveSha256: sha(read(file)), depSha256: sha(dep), members };
 }
 
-export function linkRanges(map, archives, section, launcher) {
+export function linkRanges(map, archives, section, launcher, executable) {
+  const { offset, size: length } = section;
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(length)
+      || length <= 0 || offset + length > executable.length
+      || sha(executable.subarray(offset, offset + length)) !== section.sha256) {
+    throw new Error('ELF text section does not match executable');
+  }
   const owners = new Map();
   for (const archive of archives) {
     for (const member of archive.members) {
@@ -78,11 +84,11 @@ export function linkRanges(map, archives, section, launcher) {
   let found = false;
   let end = section.start;
   for (let i = 1; i < lines.length; i++) {
-    const row = /^\s*([a-f0-9]+)\s+[a-f0-9]+\s+([a-f0-9]+)\s+\d+\s+(.+)$/.exec(lines[i]);
+    const row = /^\s*([a-f0-9]+)\s+[a-f0-9]+\s+([a-f0-9]+)\s+(\d+)\s+(.+)$/.exec(lines[i]);
     if (!row) throw new Error('Invalid LLD row ' + (i + 1));
     const start = Number.parseInt(row[1], 16);
     const size = Number.parseInt(row[2], 16);
-    const input = row[3];
+    const input = row[4];
     if (input === '.text') {
       if (found || start !== section.start || size !== section.size) {
         throw new Error('Map disagrees with ELF .text');
@@ -94,6 +100,18 @@ export function linkRanges(map, archives, section, launcher) {
     if (!found || start < end || start + size > section.start + section.size) {
       throw new Error('Invalid text range at line ' + (i + 1));
     }
+    // The pinned amd64 LLD leaves 0xcc bytes up to the next input's
+    // alignment. A missing input must not silently become an arbitrary gap.
+    const alignment = Number(row[3]);
+    if (!Number.isSafeInteger(alignment) || alignment < 1 || !Number.isInteger(Math.log2(alignment))
+        || start !== Math.ceil(end / alignment) * alignment) {
+      throw new Error('Unexpected text input alignment at line ' + (i + 1));
+    }
+    for (let address = end; address < start; address++) {
+      if (executable[offset + (address - section.start)] !== 0xcc) {
+        throw new Error('Unexplained text gap at line ' + (i + 1));
+      }
+    }
     end = start + size;
     const object = basename(match[1]);
     const member = launcherMember(object, launcher);
@@ -103,6 +121,7 @@ export function linkRanges(map, archives, section, launcher) {
     ranges.push({ line: i + 1, start, size, object, startupPath, packageId: owner?.packageId ?? null });
   }
   if (!ranges.some(range => range.packageId)) throw new Error('No positive Cargo text attribution');
+  if (end !== section.start + length) throw new Error('Unexplained trailing text bytes');
   return ranges;
 }
 
@@ -187,14 +206,18 @@ export function reportThinLink(workspace, executable, messages, mapPath) {
   const archives = artifacts.filter(record => record.target.kind.some(kind => ['lib', 'rlib'].includes(kind)))
     .map(record => archiveEvidence(record, workspace, dirname(executable))).filter(Boolean);
   const elf = execFileSync('readelf', ['-SW', executable], { encoding: 'utf8' });
-  const text = /\]\s+\.text\s+PROGBITS\s+(\w+)\s+\w+\s+(\w+)\s+\w+\s+AX\s/.exec(elf);
+  const text = /\]\s+\.text\s+PROGBITS\s+(\w+)\s+(\w+)\s+(\w+)\s+\w+\s+AX\s/.exec(elf);
   if (!text) throw new Error('Missing ELF text section');
-  const section = { start: Number.parseInt(text[1], 16), size: Number.parseInt(text[2], 16) };
+  const binary = read(executable);
+  const offset = Number.parseInt(text[2], 16);
+  const size = Number.parseInt(text[3], 16);
+  const section = { start: Number.parseInt(text[1], 16), offset, size,
+    sha256: sha(binary.subarray(offset, offset + size)) };
   const map = read(mapPath);
   const launcher = basename(executable).replaceAll('-', '_');
-  const ranges = linkRanges(utf8.decode(map), archives, section, launcher);
+  const ranges = linkRanges(utf8.decode(map), archives, section, launcher, binary);
   const toolchain = toolchainOrigins(ranges, launcher, compilerLibraries(workspace));
-  return { executableSha256: sha(read(executable)), messagesSha256: sha(cargo), mapSha256: sha(map),
+  return { executableSha256: sha(binary), messagesSha256: sha(cargo), mapSha256: sha(map),
     section, archives, ranges, toolchain };
 }
 

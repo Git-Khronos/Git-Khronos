@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,14 +10,28 @@ import { debianStartupOrigins, linkRanges, reportThinLink, toolchainOrigins } fr
 
 const archives = ['one', 'two'].map(packageId => ({ packageId, members: ['same-' + packageId + '.rcgu.o'] }));
 const map = ` VMA LMA Size Align Out In Symbol
-  100 100 f 16 .text
+  100 100 8 16 .text
   100 100 4 1 /build/out/app.same-one.rcgu.o.rcgu.o:(.text.first)
   100 100 4 1 first
   104 104 3 1 /build/out/app.same-two.rcgu.o.rcgu.o:(.text.second)
   107 107 0 1 /build/out/app.same-two.rcgu.o.rcgu.o:(.text.empty)
   107 107 1 1 /build/out/app.unknown.rcgu.o.rcgu.o:(.text.unknown)
   108 108 2 1 /build/out/app.same-one.rcgu.o.rcgu.o:(.data)`;
-const parse = (input, entries = archives) => linkRanges(input, entries, { start: 256, size: 15 }, 'app');
+const parse = (input, entries = archives, binary = Buffer.alloc(8)) => linkRanges(input, entries,
+  { start: 256, offset: 0, size: binary.length, sha256: createHash('sha256').update(binary).digest('hex') },
+  'app', binary);
+
+test('accepts only exact amd64 alignment fill between inputs, with no trailing bytes', () => {
+  const aligned = map.replace('104 104 3 1', '104 104 1 1').replace('107 107 1 1', '106 106 2 2');
+  const bytes = Buffer.alloc(8);
+  bytes[5] = 0xcc;
+  assert.equal(parse(aligned, archives, bytes).length, 3);
+  assert.throws(() => parse(aligned), /text gap/);
+  for (const alignment of [0, 1, 3, 4]) {
+    assert.throws(() => parse(aligned.replace('106 106 2 2', '106 106 2 ' + alignment), archives, bytes), /alignment/);
+  }
+  assert.throws(() => parse(map.replace('107 107 1 1', '107 107 0 1')), /trailing/);
+});
 
 test('distinguishes same-name crates by exact member and keeps unattributed text visible', () => {
   assert.deepEqual(parse(map).map(row => [row.line, row.packageId, row.size]),
@@ -38,7 +53,7 @@ test('rejects ambiguous members, malformed maps, overlapping ranges and differen
   assert.throws(() => parse(map.slice(5)), /header/);
   assert.throws(() => parse(map + '\nbroken'), /row/);
   assert.throws(() => parse(map.replace('104 104', '103 103')), /range/);
-  assert.throws(() => parse(map.replace('f 16', 'e 16')), /ELF/);
+  assert.throws(() => parse(map.replace('8 16', 'e 16')), /ELF/);
   assert.throws(() => parse(map.replace('107 107 1', '107 107 9')), /range/);
 });
 
