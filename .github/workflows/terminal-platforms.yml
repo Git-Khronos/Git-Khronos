@@ -97,7 +97,7 @@ jobs:
           cd ../tmux-3.8a
           event="$work/libevent-2.1.13-stable"
           LIBEVENT_CORE_CFLAGS="-I$event/include" LIBEVENT_CORE_LIBS="$event/.libs/libevent_core.a" \
-            ./configure --quiet --disable-utf8proc
+            ./configure --quiet --disable-utf8proc --disable-jemalloc
           make -j 3
           # The application deliberately does not resolve tmux via PATH.
           ln -s "$PWD/tmux" /usr/local/bin/tmux
