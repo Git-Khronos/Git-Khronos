@@ -70,9 +70,27 @@ export function checkAssetPayload(payload, assets, configured = {}) {
   });
 }
 
+const launcherNotice = 'usr/share/doc/git-khronos/AppImageKit-AppRun-LICENSE.txt';
+const launcherPins = JSON.parse(readFileSync(new URL('../packaging/linux/appimage-launcher.json', import.meta.url), 'utf8'));
+
+// The launcher is supplied by the bundler, not an installed dpkg package.
+// Check the final payload, not just the tool cache or a configured mapping.
+function checkLauncher(inventory, configured, pins) {
+  const component = path => inventory.components.find(file => file['bom-ref'] === 'payload:' + path);
+  const launcher = component('AppRun.wrapped');
+  if (!launcher || launcher.hashes[0].content !== pins.sha256) {
+    throw new Error('Missing or changed AppImage launcher; review its source and notices');
+  }
+  if (!/^[a-f0-9]{64}$/.test(pins.noticeSha256) || configured['/' + launcherNotice] !== pins.noticeSha256
+      || component(launcherNotice)?.hashes[0].content !== pins.noticeSha256) {
+    throw new Error('Missing or changed AppImage launcher notice');
+  }
+  return launcher;
+}
+
 // For the owned Jammy build only. Inspect the final filesystem, not the
 // intermediate AppDir. Never execute the runtime to discover or unpack it.
-export async function verifyAppImageNotices(bundle, expectedDigest, plan, files) {
+export async function verifyAppImageNotices(bundle, expectedDigest, plan, files, pins = launcherPins) {
   if (expectedDigest !== planDigest(plan)) throw new Error('AppImage notice inputs changed during packaging');
   const configured = configuredNotices(files);
   let archiveSha256;
@@ -93,7 +111,9 @@ export async function verifyAppImageNotices(bundle, expectedDigest, plan, files)
     }
   });
   // Inspect the entire payload only if it matches the archive checked above.
-  const inventory = JSON.stringify(await appImageInventory(artifact, archiveSha256), null, 2) + '\n';
+  const payload = await appImageInventory(artifact, archiveSha256);
+  checkLauncher(payload, configured, pins);
+  const inventory = JSON.stringify(payload, null, 2) + '\n';
   const inventorySha256 = createHash('sha256').update(inventory).digest('hex');
   const receipt = { schema: 1, archiveSha256, inventorySha256, planSha256: expectedDigest, assets: plan.assets, configured };
   const temp = mkdtempSync(join(dirname(artifact), '.notice-receipt-'));
@@ -121,7 +141,7 @@ function pinnedJson(path, expected, label) {
   return JSON.parse(bytes);
 }
 
-export async function replayAppImageNotices(image, archiveSha256, receiptSha256) {
+export async function replayAppImageNotices(image, archiveSha256, receiptSha256, pins = launcherPins) {
   const proof = pinnedJson(image + '.asset-notices.json', receiptSha256, 'receipt');
   if (proof.schema !== 1 || proof.archiveSha256 !== archiveSha256) {
     throw new Error('Unsupported receipt or different archive');
@@ -129,6 +149,12 @@ export async function replayAppImageNotices(image, archiveSha256, receiptSha256)
   const recorded = pinnedJson(image + '.cdx.json', proof.inventorySha256, 'inventory');
   const actual = await appImageInventory(image, archiveSha256);
   checkInventory(actual, recorded);
+  const launcher = checkLauncher(actual, proof.configured, pins);
+  launcher.properties = [
+    { name: 'gk:launcher:asset', value: pins.asset },
+    { name: 'gk:launcher:notice-source', value: pins.noticeSource },
+    { name: 'gk:launcher:notice', value: 'payload:' + launcherNotice },
+  ];
   const files = new Map(actual.components.map(c => [c['bom-ref'], c]));
   const match = (path, hash) => {
     const file = files.get('payload:' + path);

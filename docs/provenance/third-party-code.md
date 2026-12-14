@@ -671,3 +671,16 @@ each crate's source, revision, path, license, Git blob and SHA-256. No
 implementation code was copied. The Rust workspace notice does not establish
 redistribution terms for the Microsoft loader libraries or WebView2 runtime.
 Review these separately against the actual Windows installer before publication.
+
+### AppImageKit AppRun attribution (experimental Linux AppImage)
+
+The Tauri packaging toolchain supplies an external launcher, not built
+from project source. For the observed amd64 launcher, retain the
+[permission and attribution header](https://github.com/AppImage/AppImageKit/blob/5735cc5bed206497cddfbd2a75e1982c2606c35d/src/AppRun.c#L3-L24)
+in `packaging/licenses/AppImageKit-AppRun-LICENSE.txt`. This is the
+MIT notice from the file itself, including both credited contributors,
+not just the repository's default copyright. Source Git blob
+`3ff82af3fb38714c299fbcf069799390cd6bdc3c`, lines 3–24 with LF.
+No implementation or executable was copied into the repository.
+The package maps this notice under `/usr/share/doc/git-khronos/`.
+It does not cover the separate Type 2 runtime or its dependencies.

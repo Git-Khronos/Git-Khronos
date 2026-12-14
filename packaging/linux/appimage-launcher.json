@@ -1,0 +1,6 @@
+{
+  "sha256": "f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f",
+  "noticeSha256": "4c5740ea095142855619edcb5db9647ee0caf48c16cc67397972952e098fac89",
+  "asset": "https://api.github.com/repos/AppImage/AppImageKit/releases/assets/98605518",
+  "noticeSource": "https://github.com/AppImage/AppImageKit/blob/5735cc5bed206497cddfbd2a75e1982c2606c35d/src/AppRun.c#L3-L24"
+}

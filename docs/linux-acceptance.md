@@ -1810,6 +1810,29 @@ check (formats not evaluated). An independent offline comparison against
 19 checksum-pinned Ubuntu archives matched the package metadata, all 76
 asset hashes and the corresponding copyright bytes. No image was run.
 
+#### Check the AppImage launcher separately (#94)
+
+The current builder and replay also require a regular `AppRun.wrapped`
+and its file-specific notice. Compare both SHA-256 values with
+`packaging/linux/appimage-launcher.json`. Replay annotates the launcher
+with the upstream asset, notice source and inventory reference. This
+checks the final files, not downloads before bundling. If the launcher
+changes, independently establish its origin and applicable notices
+before replacing either pin. The observed legacy launcher is
+[obsolete upstream](https://github.com/AppImage/AppImageKit/releases/tag/continuous);
+evaluate a supported replacement before distribution.
+
+The historical `77ece1e7…` launcher matched the upstream release asset
+and Tauri mirror. Neither of the launcher header's named attributions
+was found in the 376 regular payload files, including decompressed gzip
+contents. The old inert fixture above now fails the launcher notice
+check. Adding only that notice produced inert image `71ec60a92c8c…`,
+receipt `1a2226d20dc3…`. All previous file hashes and links matched.
+The enriched inventory passed CycloneDX 1.7 JSON schema validation
+without format checks. This was not a new executable build, signature
+or launch qualification. See [provenance](provenance/third-party-code.md)
+and `target/local-review/apprun-94-1mFcFx/`.
+
 #### Replay the AppImage asset notice check
 
 On Linux with `/proc` mounted, use stable, private extraction directories.

@@ -2870,3 +2870,16 @@ implementation using the existing windows-sys 0.61.2 bindings; no code copied.
 The Windows save boundary uses the documented [drive type](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getdrivetypew)
 and [volume information](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getvolumeinformationbyhandlew)
 queries to limit support to local fixed NTFS drives.
+
+### AppImage launcher identity (#94)
+
+The [Tauri mirror](https://github.com/tauri-apps/binary-releases/releases/tag/apprun-old)
+points to the [AppImageKit continuous release](https://github.com/AppImage/AppImageKit/releases/tag/continuous).
+Its [amd64 AppRun asset](https://api.github.com/repos/AppImage/AppImageKit/releases/assets/98605518)
+matched the mirror and historical packaged launcher byte for byte.
+Both the release target and tag pointed at
+[5735cc5b](https://github.com/AppImage/AppImageKit/commit/5735cc5bed206497cddfbd2a75e1982c2606c35d)
+when checked. This identifies the release record and relevant notice,
+not a reproducible build from that revision. The upstream release is
+marked obsolete. Treat the observed hash as a tripwire for change, not
+a recommendation to acquire or distribute the old launcher.

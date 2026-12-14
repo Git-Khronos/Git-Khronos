@@ -1742,8 +1742,16 @@ test('AppImage builds only on the Jammy baseline, are checked as executable ELF 
   for (const name of ['appimage-asset-notices.mjs', 'appimage-file-inventory.mjs', 'qualify-appimage-notices.mjs']) {
     await copyFile(join(repositoryRoot, 'tools', name), join(f.root, 'tools', name));
   }
+  const digest = value => createHash('sha256').update(value).digest('hex');
+  await f.put('packaging/linux/appimage-launcher.json', JSON.stringify({
+    sha256: digest('launcher'), noticeSha256: digest('credits'),
+  }));
+  await f.put('credits', 'credits');
   await f.put('packaging/linux/appimage-notices.conf.json', JSON.stringify({
-    bundle: { linux: { appimage: { files: { '/usr/share/doc/git-khronos/LICENSE': '../../../LICENSE' } } } },
+    bundle: { linux: { appimage: { files: {
+      '/usr/share/doc/git-khronos/LICENSE': '../../../LICENSE',
+      '/usr/share/doc/git-khronos/AppImageKit-AppRun-LICENSE.txt': '../../../credits',
+    } } } },
   }));
   await f.put('LICENSE', 'project');
   await f.put('tools/plan-appimage-notices.mjs', `import { createHash } from 'node:crypto';
@@ -1765,6 +1773,8 @@ while [[ "$1" != -o ]]; do shift; done
 root=$4/usr
 mkdir -p "$root/lib/girepository-1.0" "$root/share/glib-2.0/schemas" "$root/share/doc/fixture" "$root/share/doc/git-khronos"
 printf project > "$root/share/doc/git-khronos/LICENSE"
+printf credits > "$root/share/doc/git-khronos/AppImageKit-AppRun-LICENSE.txt"
+printf launcher > "$4/AppRun.wrapped"
 printf data > "$root/lib/girepository-1.0/Test.typelib"
 printf data > "$root/share/glib-2.0/schemas/test.xml"
 printf '%s' "\${FIXTURE_NOTICE:-terms}" > "$root/share/doc/fixture/copyright"
