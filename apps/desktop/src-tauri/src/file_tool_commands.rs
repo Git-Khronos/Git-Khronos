@@ -12,6 +12,13 @@ pub use runtime::FileToolState;
 pub struct FileToolState {
     _private: (),
 }
+#[cfg(not(target_os = "linux"))]
+impl FileToolState {
+    // All launch commands on these platforms refuse before creating a session.
+    pub(crate) fn has_open_contexts(&self) -> bool {
+        false
+    }
+}
 
 #[derive(Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
