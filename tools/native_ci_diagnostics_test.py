@@ -29,12 +29,14 @@ class NativeCiDiagnosticsTest(unittest.TestCase):
             runtime = root / "runtime"
             runtime.mkdir()
             (runtime / "abi-runtime.json").write_bytes(b"{\"ok\":true}")
+            (runtime / "removal.log").write_bytes(b"removed=true")
             with patch.multiple(staging, MAX_RUNS=1, MAX_TOTAL=256, MAX_TEXT=128, MAX_IMAGE=128):
                 receipt = staging.stage(latest.parent, root / "upload", runtime)
             out = root / "upload"
             self.assertEqual(receipt["skippedRunDirectories"], 1)
             self.assertLessEqual(receipt["payloadBytes"], 256)
             self.assertTrue((out / "runtime" / "abi-runtime.json").is_file())
+            self.assertEqual((out / "runtime" / "removal.log").read_bytes(), b"removed=true")
             self.assertEqual({relative.name for relative in (out / latest.name).iterdir()}, {"report.json", "driver.log.clipped.txt"})
             text = (out / latest.name / "driver.log.clipped.txt").read_bytes()
             self.assertLessEqual(len(text), 128)

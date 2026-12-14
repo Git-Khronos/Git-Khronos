@@ -515,6 +515,30 @@ test('installed review diagnostics continue within a failed job without publishi
   assert.doesNotMatch(workflow, /\bcontinue-on-error:/);
 });
 
+test('only disposable hosted runtime jobs remove the checked Debian build after launcher checks', async () => {
+  const workflow = await readFile(join(repositoryRoot, '.github/workflows/linux-package-acceptance.yml'), 'utf8');
+  const jobs = workflow.replaceAll('\r\n', '\n').split('\n  debian-runtime:\n');
+  assert.equal(jobs.length, 2);
+  for (const [i, job] of jobs.entries()) {
+    const [before, after, extra] = job.split('      - name: Verify package removal and repository preservation\n');
+    assert.ok(after && !extra);
+    assert.match(before, /tee ubuntu-package\/installed-launch.log/);
+    if (i === 0) assert.ok(after.startsWith("        if: matrix.lane == 'runtime'\n"));
+    assert.match(after, /set -o pipefail\s+bash tools\/check-ci-debian-removal.sh --remove-on-disposable-runner "\$PACKAGE" "\$PACKAGE_SHA256" 2>&1 \| tee ubuntu-package\/removal.log/);
+    assert.match(after, /name: debian-runtime-reports-[\s\S]*?\n            ubuntu-package\/removal.log\n/);
+  }
+  if (process.platform !== 'linux') return;
+  const script = join(repositoryRoot, 'tools/check-ci-debian-removal.sh');
+  for (const [actions, runner, flag] of [['false', 'github-hosted', '--remove-on-disposable-runner'],
+    ['true', 'self-hosted', '--remove-on-disposable-runner'], ['true', 'github-hosted', '--help']]) {
+    const result = spawnSync('bash', [script, flag, '/nonexistent.deb', '0'.repeat(64)], {
+      encoding: 'utf8', env: { PATH: '/usr/bin:/bin', GITHUB_ACTIONS: actions, RUNNER_ENVIRONMENT: runner },
+    });
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /disposable GitHub-hosted runner/);
+  }
+});
+
 test('CI matrices stop at the first required failure unless full diagnostics is selected', async () => {
   for (const [file, matrixCount, callsAcceptance] of [
     ['ci.yml', 2, true],

@@ -156,6 +156,32 @@ the distribution's Git LFS; release-only snapshot and publisher tests use
 the pinned JSON-capable Git LFS. The release evidence artifact names and
 the package checksum requirement are unchanged.
 
+### Hosted Debian removal check (#9)
+
+The five installed runtime jobs now require removal after the launcher
+and application checks, before uploading successful release reports.
+This is **destructive and only for disposable GitHub-hosted runners**.
+The check rehashes the original archive, matches dpkg identity and compares
+installed bytes against the extracted payload. Some slim images omit
+documentation and manual pages by policy. Record these missing paths
+separately; require the copyright, launcher, executable and icons.
+
+Remove only `git-khronos` with dpkg. Check APT consistency, package
+status and absence of every archive file (including dangling symlinks).
+Compare the working file, index and staged blob of a disposable user's
+repository across removal. This is not a purge or a settings migration
+test. Inspect `runtime/removal.log` in CI or `ubuntu-package/removal.log`
+in the release runtime diagnostics alongside the launcher and ABI reports.
+
+Offline Debian 12 rehearsal with CI archive SHA-256
+`7675ebf64af45006b607c5e5523094945f0b41f9a9e711609452ad4dd26558d6`:
+both slim and full documentation installs passed all 11 removal path
+checks. A wrong archive digest and a changed installed notice stopped
+before removal. An unchanged installed database record, a dangling
+executable symlink and a changed user file each failed afterward.
+Local logs: `target/local-review/removal-9-tXHMa1/`. This is not
+qualification of the next publisher archive.
+
 ### Published 0.2.0 install, launch, and removal
 
 The [hosted v0.2.0 candidate run](https://github.com/Git-Khronos/Git-Khronos/actions/runs/47716236498)

@@ -284,6 +284,12 @@ jobs:
           reports=(test-results/native/release-qualification/environment-*/report.json)
           test "${#reports[@]}" -eq 1
           cp -- "${reports[0]}" test-results/native/release-qualification/report.json
+      - name: Verify package removal and repository preservation
+        if: matrix.lane == 'runtime'
+        shell: bash
+        run: |
+          set -o pipefail
+          bash tools/check-ci-debian-removal.sh --remove-on-disposable-runner "$PACKAGE" "$PACKAGE_SHA256" 2>&1 | tee ubuntu-package/removal.log
       - uses: actions/upload-artifact@v6
         # Keep publisher evidence gated on the entire job's success.
         if: ${{ success() && matrix.lane == 'publisher' }}
@@ -319,6 +325,7 @@ jobs:
             test-results/native/
             ubuntu-package/abi-runtime.json
             ubuntu-package/installed-launch.log
+            ubuntu-package/removal.log
             ubuntu-package/renderer-recovery.log
           if-no-files-found: warn
           retention-days: 14
@@ -462,6 +469,11 @@ jobs:
         if: ${{ !cancelled() && steps.package_install.outcome == 'success' }}
         shell: bash
         run: python3 tools/native_acceptance.py --suite gitlab --headless --installed --package "$PACKAGE" --expect-package-sha256 "$PACKAGE_SHA256"
+      - name: Verify package removal and repository preservation
+        shell: bash
+        run: |
+          set -o pipefail
+          bash tools/check-ci-debian-removal.sh --remove-on-disposable-runner "$PACKAGE" "$PACKAGE_SHA256" 2>&1 | tee ubuntu-package/removal.log
       - uses: actions/upload-artifact@v6
         if: ${{ success() && inputs.expect-update-trust }}
         with:
@@ -489,5 +501,6 @@ jobs:
             test-results/native/**
             ubuntu-package/abi-runtime.json
             ubuntu-package/installed-launch.log
+            ubuntu-package/removal.log
           if-no-files-found: warn
           retention-days: 14

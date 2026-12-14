@@ -11,7 +11,7 @@ MAX_IMAGE = 4 * 1024 * 1024
 DIAGNOSTICS = (
     "report.json", "progress.json", "failure.png", "driver.log", "desktop.png",
 )
-RUNTIME = ("abi-runtime.json", "installed-launch.log", "renderer-recovery.log")
+RUNTIME = ("abi-runtime.json", "installed-launch.log", "removal.log", "renderer-recovery.log")
 TRUNCATION = b"\n--- native CI diagnostic clipped ---\n"
 
 
