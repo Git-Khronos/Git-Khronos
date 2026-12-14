@@ -151,19 +151,34 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
   const verify = () => verifyAppImageNotices(bundle, planDigest(plan), plan, files);
   const image = join(bundle, 'owned fixture.AppImage');
   const receipt = image + '.asset-notices.json';
+  const inventoryPath = image + '.cdx.json';
   const { pack } = imageBuilder(root, bundle, image);
   pack();
   await assert.rejects(verifyAppImageNotices(bundle, 'f'.repeat(64), plan, files), /inputs changed/);
   await assert.rejects(verify(), /configured AppImage notice/);
   put(license, 'project');
+  put('usr/bin/program', 'application');
   pack();
   assert.equal(await verify(), image);
   const proof = JSON.parse(readFileSync(receipt));
-  assert.deepEqual(proof, { schema: 1, archiveSha256: sha(readFileSync(image)),
+  const inventory = readFileSync(inventoryPath);
+  assert.deepEqual(proof, { schema: 1, archiveSha256: sha(readFileSync(image)), inventorySha256: sha(inventory),
     planSha256: planDigest(plan), assets: plan.assets, configured: { ['/' + license]: sha('project') } });
+  const recorded = JSON.parse(inventory);
+  checkInventory(await appImageInventory(image, proof.archiveSha256), recorded);
+  assert.equal(recorded.components.find(c => c.name === 'usr/bin/program').hashes[0].content, sha('application'));
+
+  // The notice trees are intact, but a broken launcher must block both receipts.
+  symlinkSync('missing', join(root, 'AppRun'));
+  pack();
+  await assert.rejects(verify(), /Missing AppImage link target/);
+  assert.deepEqual(JSON.parse(readFileSync(receipt)), proof);
+  assert.deepEqual(readFileSync(inventoryPath), inventory);
+  rmSync(join(root, 'AppRun'));
   put(notice, 'changed');
   pack();
   await assert.rejects(verify(), /changed AppImage notice/);
   assert.notEqual(proof.archiveSha256, sha(readFileSync(image)));
   assert.deepEqual(JSON.parse(readFileSync(receipt)), proof);
+  assert.deepEqual(readFileSync(inventoryPath), inventory);
 });

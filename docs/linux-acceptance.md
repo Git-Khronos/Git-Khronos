@@ -1757,12 +1757,15 @@ checksums, versioned package/notice comparison, image IDs and loader logs).
 
 Use an owned Linux builder with `unsquashfs` and mounted `/proc`. Start
 with a trusted local build and its independently recorded SHA-256. Keep
-the original filename. To generate a CycloneDX 1.7 file inventory, then
-compare it with another read of the same archive:
+the original filename. The package task writes a CycloneDX 1.7 file
+inventory beside the image. Verify the binding receipt against the
+independently recorded digest and replay the inventory:
 
 ```sh
-node tools/appimage-file-inventory.mjs "$image" "$sha256" > "$image.files.cdx.json" &&
-node tools/appimage-file-inventory.mjs "$image" "$sha256" "$image.files.cdx.json"
+receipt="$image.asset-notices.json"
+test "$(jq -er .archiveSha256 "$receipt")" = "$sha256" &&
+test "$(jq -er .inventorySha256 "$receipt")" = "$(sha256sum < "$image.cdx.json" | cut -c1-64)" &&
+node tools/appimage-file-inventory.mjs "$image" "$sha256" "$image.cdx.json"
 ```
 
 The checker hashes the archive before extraction. It reads the outer
@@ -1834,9 +1837,11 @@ only the asset and documentation directories from the open image at
 the checked Type 2 offset, without running it. It compares all asset
 paths and SHA-256 values, owner notices and the separate configured
 library and project notices. The schema cache is regenerated and is not
-an input. Retain the successful `*.AppImage.asset-notices.json` alongside
-the image, build log and source identity. Check its `archiveSha256`
-against the exact file; a previous sidecar can outlive a failed build.
+an input. A second pass inventories the full payload against the same
+archive digest. Retain both `*.AppImage.cdx.json` and
+`*.AppImage.asset-notices.json` with the image, build log and source
+identity. The receipt is written last. An interruption can leave mismatched
+files, so verify both hashes as shown above.
 Local dpkg ownership does not authenticate source archives. Still run
 the independent check above with authenticated packages.
 
@@ -1846,7 +1851,9 @@ verified against retained APT indexes. Jammy dpkg-query 1.21.1 identified
 inputs. Architecture-independent packages supplied 35 of those files.
 The new gate rejected the unchanged 0.1.6 archive above. A non-runnable
 Type 2 fixture containing the same asset trees, all 19 owner notices
-and the 14 unchanged historical mappings passed. Changing one owner
+and the 14 unchanged historical mappings passed. The generated inventory
+preserved all 376 regular payload hashes and 33 links; the only additional
+files were the 19 owner notices. Changing one owner
 notice failed. The historical mappings were compared with an independent
 extraction, **not** today's project files. No package was installed.
 This tests the planner and final-filesystem check, not a current Tauri

@@ -1738,7 +1738,7 @@ test('AppImage fails before compiling if the file command is missing', () => {
 
 test('AppImage builds only on the Jammy baseline, are checked as executable ELF artifacts, and rebuild each time', async (t) => {
   const f = await fixture(t);
-  for (const name of ['appimage-asset-notices.mjs', 'qualify-appimage-notices.mjs']) {
+  for (const name of ['appimage-asset-notices.mjs', 'appimage-file-inventory.mjs', 'qualify-appimage-notices.mjs']) {
     await copyFile(join(repositoryRoot, 'tools', name), join(f.root, 'tools', name));
   }
   await f.put('packaging/linux/appimage-notices.conf.json', JSON.stringify({
@@ -1789,6 +1789,7 @@ printf '%s' "\${FIXTURE_NOTICE:-terms}" > "$root/share/doc/fixture/copyright"
   assert.equal((await stat(artifact)).mode & 0o111, 0o111);
   const receipt = JSON.parse(await readFile(artifact + '.asset-notices.json', 'utf8'));
   assert.equal(receipt.archiveSha256, createHash('sha256').update(await readFile(artifact)).digest('hex'));
+  assert.equal(receipt.inventorySha256, createHash('sha256').update(await readFile(artifact + '.cdx.json')).digest('hex'));
   assert.equal(receipt.configured['/usr/share/doc/git-khronos/LICENSE'], createHash('sha256').update('project').digest('hex'));
   const pathTask = f.run(['package:appimage:path'], env);
   assert.equal(pathTask.status, 0, `${pathTask.stdout}\n${pathTask.stderr}`);

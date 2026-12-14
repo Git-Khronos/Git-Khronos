@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { groups, reader, withDirectory } from './appimage-asset-notices.mjs';
+import { appImageInventory } from './appimage-file-inventory.mjs';
 import { checkAppImage } from './check-linux-appimage.mjs';
 import { isCliEntry } from './cli-entry.mjs';
 import { planAppImageNotices } from './plan-appimage-notices.mjs';
@@ -91,11 +92,18 @@ export async function verifyAppImageNotices(bundle, expectedDigest, plan, files)
       rmSync(scratch, { recursive: true, force: true });
     }
   });
-  const receipt = { schema: 1, archiveSha256, planSha256: expectedDigest, assets: plan.assets, configured };
+  // Inspect the entire payload only if it matches the archive checked above.
+  const inventory = JSON.stringify(await appImageInventory(artifact, archiveSha256), null, 2) + '\n';
+  const inventorySha256 = createHash('sha256').update(inventory).digest('hex');
+  const receipt = { schema: 1, archiveSha256, inventorySha256, planSha256: expectedDigest, assets: plan.assets, configured };
   const temp = mkdtempSync(join(dirname(artifact), '.notice-receipt-'));
   try {
     const path = join(temp, 'receipt.json');
+    const inventoryPath = join(temp, 'inventory.cdx.json');
+    writeFileSync(inventoryPath, inventory, { flag: 'wx' });
     writeFileSync(path, JSON.stringify(receipt, null, 2) + '\n', { flag: 'wx' });
+    // Publish the binding receipt last so an interrupted pair is detectable.
+    renameSync(inventoryPath, artifact + '.cdx.json');
     renameSync(path, artifact + '.asset-notices.json');
   } finally {
     rmSync(temp, { recursive: true, force: true });
