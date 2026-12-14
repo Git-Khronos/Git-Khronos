@@ -2932,6 +2932,16 @@ against Sources and the descriptor's SHA-256 list. Compare the original
 `debian/copyright` with the binary package's copyright file. The pins
 identify these inputs, not a corresponding-source or licensing verdict.
 
+For the [Jammy GCC refresh](../linux-acceptance.md#jammy-gcc-package-refresh-94),
+the December 14, 2026 14:12:38 UTC security InRelease (SHA-256
+`b308327dcf21b136d326d3ce7d729cf5022f39970cb8ce1be7607c5e9753ece7`)
+verified with the Ubuntu archive keyring. Its main amd64 and source
+indexes authenticated the GCC 11 startup inputs and the binary packages
+for [libatomic1](https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-12/libatomic1_12.3.0-1ubuntu1~22.04.5_amd64.deb)
+and [gcc-12-base](https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-12/gcc-12-base_12.3.0-1ubuntu1~22.04.5_amd64.deb).
+The library and the copyright file reached through its documentation
+link matched the builder. No executable files were added to the repository.
+
 ### AppImage link replay
 
 The Jammy builder used `linuxdeploy-07333c6-x86_64.AppImage` from the

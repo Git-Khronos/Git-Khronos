@@ -14,8 +14,8 @@ a62b3ef0425265cc4bd1dde68de7ba593a7155c59ec5e21cd3ac9344166394ff  pool/main/c/cu
 f8607056e6932e506450af97b13066330b77c5a4e8f6b3d7cda53f011d31eac8  pool/main/e/elfutils/libdw1_0.186-1ubuntu0.2_amd64.deb
 8a6e04ce4a2749b3c0938cb95064ffdf330bfeef62c8a69ba5a2391e7d1127e6  pool/main/e/elfutils/libelf1_0.186-1ubuntu0.2_amd64.deb
 0f5fccac14c38708b2ce95bb105552c7186c30b3f09fdc2f21ee2257906e0a80  pool/main/e/enchant-2/libenchant-2-2_2.3.2-1ubuntu2_amd64.deb
-fc103a4f6b6042ae7d66947af05d987d14f4535c5ea7da3e7d5e9c6345928669  pool/main/g/gcc-12/gcc-12-base_12.3.0-1ubuntu1~22.04.4_amd64.deb
-cacb44fbc4e5fd3529351108886d5310e51dca1211f39f06b432b071fb774df5  pool/main/g/gcc-12/libatomic1_12.3.0-1ubuntu1~22.04.4_amd64.deb
+9635868a03bc5bf8bd575f0b4563ea2e1203a2e325c30cfe8abe6eef1c9dcd7a  pool/main/g/gcc-12/gcc-12-base_12.3.0-1ubuntu1~22.04.5_amd64.deb
+fc9bf713bea6a2bf6c7a5e9a1b7bdd3c40e2089eb88ad45cd3178a8ce8560272  pool/main/g/gcc-12/libatomic1_12.3.0-1ubuntu1~22.04.5_amd64.deb
 dc19853a6d8981b6a4ab140f454d7ad4f4688f3de959663f30e18c6327b8a64f  pool/main/g/gdk-pixbuf/libgdk-pixbuf-2.0-0_2.42.8+dfsg-1ubuntu0.5_amd64.deb
 3535a026be85284fba36f1102ebad5c39b02bd60f88479816451a177ba84617d  pool/main/g/glib-networking/glib-networking_2.72.0-1_amd64.deb
 78352d59576a9d6113163a53e51dc4d521315e50f983817eac54eaf2f20fd018  pool/main/g/glib2.0/libglib2.0-0_2.72.4-0ubuntu2.11_amd64.deb

@@ -2319,6 +2319,65 @@ hashes matched the packaged executable above. Each restored the index
 after staging and unstaging and passed the local Git helper, opener and
 editor checks. This did not test a private remote or a publisher signature.
 
+#### Jammy GCC package refresh (#94)
+
+The Ubuntu 22.04 security update to GCC 11 and GCC 12 from
+`~22.04.4` to `~22.04.5` changed two inputs. Use the matching source revision
+for older artifacts. Do not mix the previous startup notice or library
+manifest with the new packages, even if a version string for Git Khronos
+has not changed.
+
+For the December 14 review the signed [Ubuntu index](provenance/sources.md#debian-startup-objects-8)
+identified the replacement packages. The new `crtbeginS.o` differed only
+at offset 316 (compiler comment). The new `libatomic.so.1.2.0` differed
+at 56 bytes confined to the build ID and debug link. Copyright files
+matched. Applying the reviewed linuxdeploy patchelf to the old and new
+libraries separately reproduced the old packaged library and predicted
+the new packaged SHA-256
+`3f4e393d68b051412288a6a72cbaabaa12d3c5f3973fe4f0c878a7f2a38531bd`.
+Replacing only that row in the previous 174-library inventory predicted
+the new aggregate before inspecting the finished image. Offline replay
+matched both predictions.
+
+The isolated Jammy builder used `bc4f34c0` plus the four-file packaging
+patch (SHA-256 `5db8c4b0f7914bb19187d9ea7d0ca8c7495f21326f9cb3251bd6bbe481a8aea7`).
+The aggregate verifier pin was updated outside the builder. Both native
+replays produced byte-identical coverage and inventories. The native
+and library inventories passed CycloneDX 1.7 JSON schema checks without
+format validation. Private evidence: `target/local-review/gcc14-build-94-Rg0X70/`.
+
+| Local 0.2.3 review | SHA-256 |
+| --- | --- |
+| AppImage | `b546b5b1116e127d73bc7867df2865b36ec76cbe12da6adc442e2ae1d92005bb` |
+| cdx.json | `485e090a90d0bcd94c4342a3e755d9f188dbfbea83667d8ff4ae02fc8ecb9c2b` |
+| asset-notices.json | `4f96fcc67a41ef39a5531ea8082f6d749971ac93677a8e669e1849d0a69dea8f` |
+| libraries.cdx.json | `d83d5ddf80743e4cb1cf300202da56d2d1d79a0b04b90ae9934281d59c7d0dd2` |
+| source.cdx.json | `8bfe92a58b268d26e6de1bee22f1b7852af5e677ddeb3c2d910d23e695107c00` |
+| coverage.json | `f8ad3a787bf8d3ca02bbdd629984a1bf00e7d92dba50fe24cfc2588e00d8b87c` |
+| native.cdx.json | `7a21255dc95e7340c14df9cab5f4e4a1e691c19c35aa7c9aafb15c1adaaee515` |
+| Original executable | `5e523ef338e95ab9519bb010461c120f298ef90633e8ab3acfe5d70c46188a36` |
+| Packaged executable | `43bfd7e68d827eeebea23da5e683de2736e6fc14a25b6db8dbc249646e856742` |
+
+The seven-file check passed with a disposable test key only. It rejected
+the earlier four-file manifest and individual changes to the source
+inventory, link-map digest and native inventory. This is not a publisher
+signature.
+
+In offline KVM snapshots the Ubuntu 26.04.1 mounted and extracted
+runs and Fedora 44 Xfce mounted run passed on the first attempt.
+The first Fedora extracted run restored the repository and matched the
+files but timed out in WebDriver waiting up to three seconds for hover
+on the working-changes button, before the click. Both Fedora modes
+passed on a fresh snapshot with the identical guest ISO and timeouts.
+Retain the initial failure; its cause is unknown. This does not establish
+a startup timing guarantee.
+
+Each completed path matched the live executable and 18 files beside it
+(16 project, launcher and runtime notices plus libatomic and its
+copyright file). Each restored the index after stage and unstage and
+verified the local Git helper, opener and editor. This does not replace
+redistribution review, authorization or final publisher acceptance.
+
 #### Check a detached AppImage signature (#94)
 
 Use a separate staging directory for one stable version. Start with the

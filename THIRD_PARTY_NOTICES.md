@@ -296,7 +296,7 @@ SOFTWARE.
 ## Ubuntu 22.04 amd64 startup objects
 
 These notices cover the following inputs when listed by the Debian
-artifact inventory. Other builds can use different startup files. The
+or AppImage artifact inventory. Other builds can use different startup files. The
 development packages themselves are not bundled. The source descriptors
 list the original archives and Ubuntu packaging files with checksums;
 retrieve those files from the same directory as the descriptor.
@@ -348,10 +348,10 @@ Notice from `sysdeps/x86_64/start.S`:
    <https://www.gnu.org/licenses/>.  */
 ```
 
-### crtbeginS.o (libgcc-11-dev 11.4.0-1ubuntu1~22.04.4)
+### crtbeginS.o (libgcc-11-dev 11.4.0-1ubuntu1~22.04.5)
 
-Source: <https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-11/gcc-11_11.4.0-1ubuntu1~22.04.4.dsc>
-Descriptor SHA-256: `83a0c10e08d2deff01e193d25fb39953c11ca992e194e5e428d097b3befaab23`
+Source: <https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-11/gcc-11_11.4.0-1ubuntu1~22.04.5.dsc>
+Descriptor SHA-256: `27ab2be3bc361489d8b55d666b9166054fcb6bab12f6512dffd59a1dcf9c945a`
 
 Notice from `libgcc/crtstuff.c`:
 

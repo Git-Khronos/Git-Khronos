@@ -799,13 +799,19 @@ notices verbatim (no implementation) with links to the source descriptors:
   `libc6-dev` supplies `Scrt1.o`. The x86-64 entry point in
   `sysdeps/x86_64/start.S` has an LGPL-2.1-or-later notice with additional
   permission for linking the compiled file (lines 1–34).
-- [gcc-11 11.4.0-1ubuntu1~22.04.4](https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-11/gcc-11_11.4.0-1ubuntu1~22.04.4.dsc):
+- [gcc-11 11.4.0-1ubuntu1~22.04.5](https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-11/gcc-11_11.4.0-1ubuntu1~22.04.5.dsc):
   `libgcc-11-dev` supplies `crtbeginS.o`. The nested GCC 11.4.0 archive
   provides `libgcc/crtstuff.c` (notice lines 1–25, GPL-3.0-or-later with
   GCC Runtime Library Exception 3.1) and the complete `COPYING.RUNTIME`
   (SHA-256 `9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74`).
   See the [GNU explanation](https://www.gnu.org/licenses/gcc-exception-3.1-faq.html)
   for the compilation conditions.
+
+The previous `11.4.0-1ubuntu1~22.04.4` startup record belongs to the
+[earlier build](https://github.com/Git-Khronos/Git-Khronos/blob/bc4f34c076fc44041da537d5488dd45b3b402e98/tools/jammy-startup-pins.json).
+The revision update preserved the source archive, startup notice and
+GCC exception text. The new packaging patches concern libstdc++, not
+the startup source.
 
 Both downloaded descriptors matched the signed-index pins. The source
 archive and packaging file hashes matched each descriptor. A review of
