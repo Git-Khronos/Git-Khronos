@@ -3314,6 +3314,13 @@ def main():
                 report.setdefault("processShutdownFailures", []).append(traceback.format_exc())
             if process.stdout is not None:
                 process.stdout.close()
+        if args.suite == "authentication-prompt" and report["passed"]:
+            try:
+                from native_authentication_scenarios import check_fixture_persistence
+                report["checkedAuthenticationFiles"] = check_fixture_persistence(fixtures, output / "driver.log")
+            except Exception:
+                report["passed"] = False
+                report["failure"] = traceback.format_exc()
         if temporary_directory is not None and shutdown_failed:
             # TemporaryDirectory has no public cancel-cleanup operation. Detach
             # its finalizer so a failed shutdown cannot race implicit deletion.

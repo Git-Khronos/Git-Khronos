@@ -35,7 +35,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
         url = urllib.parse.urlsplit(self.path)
-        if url.path not in ("/repo.git/info/refs", "/repo.git/git-upload-pack"):
+        allowed = {"/repo.git/info/refs", "/repo.git/git-upload-pack"}
+        if (root / "allow-push").exists():
+            allowed.add("/repo.git/git-receive-pack")
+        if url.path not in allowed:
             self.send_error(404)
             return
         length = int(self.headers.get("Content-Length", "0"))

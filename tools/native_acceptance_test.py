@@ -1,4 +1,5 @@
 import argparse
+import base64
 import hashlib
 import io
 import json
@@ -32,6 +33,28 @@ from native_acceptance import (
     STATUS_TIMER_PROBE_SETUP, STATUS_TIMER_PROBE_CAPTURE,
     captures_native_screenshots, performance, performance_dirty_file_count, performance_render_overrides,
 )
+
+
+class AuthenticationEvidenceTests(unittest.TestCase):
+    def test_profile_and_log_check_rejects_split_fixture_values_without_echoing_them(self):
+        from native_authentication_scenarios import check_fixture_persistence
+
+        with tempfile.TemporaryDirectory() as directory:
+            fixtures = SimpleNamespace(root=Path(directory))
+            profile = fixtures.root / 'xdg_data_home' / 'app'
+            profile.mkdir(parents=True)
+            data = profile / 'settings'
+            log = fixtures.root / 'driver.log'
+            log.write_bytes(b'clean')
+            with self.assertRaises(AssertionError):
+                check_fixture_persistence(fixtures, log)
+            for path, value in ((data, b'fixture-secret'), (log, base64.b64encode(b'user:fixture-secret'))):
+                data.write_bytes(b'clean')
+                self.assertEqual(check_fixture_persistence(fixtures, log), 2)
+                path.write_bytes(b'x' * (1024 * 1024 - 3) + value)
+                with self.assertRaisesRegex(AssertionError, 'HTTPS fixture value') as failure:
+                    check_fixture_persistence(fixtures, log)
+                self.assertNotIn(value.decode(), str(failure.exception))
 
 
 @unittest.skipUnless(sys.platform == 'linux', 'Linux process identity')

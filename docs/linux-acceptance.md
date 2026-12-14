@@ -5911,10 +5911,32 @@ three owned checkout reads. It verifies two start together, a third stays
 queued until a slot is free, and publishing the local counts leaves refs,
 indexes, and working files unchanged. It never fetches.
 
-The opt-in `desktop:native-authentication-prompt` profile needs OpenSSL and
-Git's HTTP backend. It verifies cancellation and keyboard-only credential
-submission on a private loopback HTTPS fetch, with no real credentials or
-hosted service.
+The opt-in `desktop:native-authentication-prompt` profile needs OpenSSL,
+Git's HTTP backend and Git's in-memory cache helper. In an isolated
+profile, Escape cancels an HTTPS fetch without changing the checkout.
+The next fetch submits a fixture value with Enter and verifies the exact
+tracking tip. The native push command reuses Git's cache to publish one
+new branch, leaving remote main unchanged. The loopback server then
+refuses a fetch. Require visible rejection guidance, no pending prompt
+and an unchanged checkout.
+
+After shutdown the harness checks the disposable home, XDG data, config
+and cache directories and driver log for the literal fixture value and
+its HTTP Basic encoding. This does not check other encodings or external
+logs, or establish that a private hosted remote works. For installed
+checks on a disposable VM, run:
+
+```sh
+python3 tools/native_acceptance.py --suite authentication-prompt --installed \
+  --headless --package "$archive" --expect-package-sha256 "$sha256"
+```
+
+All five scenarios passed on a fresh offline Ubuntu 26.04.1 KVM snapshot
+with Git 2.53.0, WebKitGTK 2.52.6 and installed Debian 0.2.3 (SHA-256
+`9f5f54df0f5701352c6f7f3b5190631261c525164ba054a8bc1a0d1f64d183f4`).
+The post-shutdown check covered 151 files. WebDriver launched the
+verified installed executable; the desktop entry was compared, not
+clicked. Evidence: `target/local-review/installed-https-15-rovVrM/`.
 
 The GitLab catalogue suite needs OpenSSH server or `GIT_KHRONOS_SSHD`;
 fork-only edits use the fork UI suite without SSH.
