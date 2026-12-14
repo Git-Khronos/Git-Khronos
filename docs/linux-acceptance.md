@@ -8906,6 +8906,28 @@ config and both tips byte-for-byte, the inheritance of the new global
 default, and preservation of an unrelated credential setting and the
 intervening edit. This does not qualify global path handling on Windows/macOS.
 
+### Git LFS transfer cancellation and retry
+
+Run `tools/native_acceptance.py --suite lfs-transfer --headless` with
+`--package` and `--expect-package-sha256`. This exercises packaged native
+commands through WebKitGTK, not button navigation. A disposable bare Git
+remote and loopback HTTP batch server isolate real Git LFS transfers.
+
+1. Hold the pre-push upload after reading and hashing the object but before
+   acknowledging it. Cancel and require a client disconnect and unchanged
+   remote branch. Retry and check the exact server bytes and branch tip.
+2. Remove only the fixture's selected cache entry. Cancel a reviewed fetch
+   after 8 KiB, require a disconnect and no completed cache entry, then
+   review again and retry. Verify the SHA-256, unrelated local and server
+   objects, checkout, index and tips.
+
+Both runs against the extracted 0.2.3 Debian archive (SHA-256
+`9f5f54df0f5701352c6f7f3b5190631261c525164ba054a8bc1a0d1f64d183f4`)
+passed all four scenarios with Git LFS 3.7.1. The fixture deliberately
+defers storage until retry; cancellation does not guarantee deletion of
+bytes already received by a real host. This does not qualify private
+HTTPS or SSH access (see [hosted checks](authentication.md)).
+
 ### Git LFS retention verification unavailable
 
 Run `tools/native_acceptance.py --suite lfs-retention-verification --headless`
