@@ -3084,6 +3084,40 @@ Its [source revision](https://github.com/madsmtm/objc2/tree/d7d2fa23ceaa5e6096c9
 has the same overview blob. Updating that crate alone would not resolve
 the missing notices. No dependency versions changed for this check.
 
+### Historical attribution check (#93)
+
+The four MIT-only packages are block2, objc2, objc2-encode and
+objc2-foundation. The other nine declare Zlib OR Apache-2.0 OR MIT.
+We rechecked the 13 locked archives and their corresponding source
+subtrees for license, copying, copyright, notice and authors files.
+The only filename matches were two `copying.rs` modules in
+objc2-foundation, not notices. Each repository root had the overview
+above. We verified these additional files by Git blob and SHA-256:
+
+| objc2 repository file | Git blob | SHA-256 |
+| --- | --- | --- |
+| [Earlier MIT notice, Steven Sheldon](https://github.com/madsmtm/objc2/blob/757cd841d0293341dbefd9b99d7548dec244ffde/LICENSE.txt) | `e9ab3babc0d8602b83dccde8a462f8f3dc1e52ad` | `e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5` |
+| [Later MIT notice, Mads Marquart](https://github.com/madsmtm/objc2/blob/ee9a7ada2131f5944b8750428e265c15632f2a19/LICENSE-MIT.txt) | `ce8c4c17fd88f6cf5f3720c08fa685434e3cbcbb` | `f6a2e783669a0dd7a2c3b8a4f76db40ae49033e66e1bdc30f3aa25fe5577b070` |
+
+GitHub comparisons put all four locked revisions after the
+[removal of LICENSE.txt](https://github.com/madsmtm/objc2/commit/cfb199226661ec6e4939fcd7cd7531b3c5453076)
+and before the later notice. The earlier blob also matches
+[rust-objc](https://github.com/SSheldon/rust-objc/blob/c8696b0cd1932fdf1b5b22c03af86f32a934f42f/LICENSE.txt).
+The same filename search found no notices in
+[rust-block](https://github.com/SSheldon/rust-block/tree/642ea4a4a5853a21b55b05c34832a5f1bb1af61c),
+[rust-objc-foundation](https://github.com/SSheldon/rust-objc-foundation/tree/15f9ebec1190889e48a4bc2d36601e61d303071f),
+[rust-objc-id](https://github.com/SSheldon/rust-objc-id/tree/6527cdf28fef2b155c67c1681f548ecfd794003c)
+or [rust-objc-exception](https://github.com/SSheldon/rust-objc-exception/tree/c86ad3a52984461fc5c63980d12e8ceed847854c)
+at those revisions. A filename search cannot rule out embedded notices.
+
+The maintainer [confirmed the license declarations](https://github.com/madsmtm/objc2/issues/826#issuecomment-6103078978)
+but [flagged other contributors](https://github.com/madsmtm/objc2/issues/826#issuecomment-6107377999).
+Ancestry alone does not establish which attribution applies to each
+release. Neither historical file was substituted for a release notice.
+Keep packaging blocked pending a reviewed per-package attribution record
+and a separate SDK review. Local comparison receipts:
+`target/local-review/objc2-review-93-v1Hlxq/`.
+
 ## macOS identity fixture (#93)
 
 - [Apple code signing guidance](https://developer.apple.com/library/archive/technotes/tn2206/_index.html)

@@ -23,6 +23,32 @@ found the same 13 among 382. All names and versions matched the Linux
 cross-check. See the [archive and upstream revision checks](provenance/sources.md#macos-rust-notice-review-93)
 before reviewing replacement versions or proposing any notice exception.
 
+## Native application smoke
+
+The [hosted desktop workflow](../.github/workflows/native-desktop-smoke.yml)
+tests a local executable on both architectures. It checks the Rust host,
+runs Git core's stage, commit and branch scenario on an owned checkout,
+then builds with `--no-bundle`. The probe requires the Mach-O architecture
+to match the runner, observes a normal on-screen window belonging to the
+launched PID, requests termination and checks for normal exit. It compares
+the executable hash before and after the probe. It does not assert rendered
+content, automate the Git workflow through that window or test Gatekeeper.
+
+The [notice rerun](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49378995851)
+on `fe4871af` reported the same 13 missing notices on both architectures.
+The first application probes failed before launch because the harness
+passed the binary path as a `lipo -verify_arch` argument. The corrected
+check compares `lipo -archs` output with `uname -m`.
+
+Both macOS 26.7.3 jobs on `23a7556d` passed the Git scenario, visible
+window check and normal termination. These hashes identify only the
+local builds, not a signed or notarized package.
+
+| Architecture | Local executable SHA-256 |
+| --- | --- |
+| [Intel](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49386301848/job/151998165425) | `826aaaf7d77a195cfadabd70c4290b9c73e0da3f367a76368d574e3dacc434b4` |
+| [Apple Silicon](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49386301848/job/151998166290) | `5af1ca9084ceb9e9c6619f5fdd0f9b85cb1a06faf3c0fe43c477ab82d8cebe30` |
+
 ## Before distribution
 
 - Resolve the [objc2 notice and SDK review](https://github.com/Git-Khronos/Git-Khronos/issues/93)

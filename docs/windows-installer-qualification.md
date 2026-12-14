@@ -5,6 +5,51 @@ remains open. The default Windows CI checks exercise Git core behavior
 and package inputs, not an installed application. Linux, WSLg and renderer preview runs cannot satisfy this
 gate.
 
+## Hosted application checks
+
+The [native desktop smoke workflow](../.github/workflows/native-desktop-smoke.yml)
+uses Windows Server 2025 x64 and Windows 11 ARM64. Each runner must match
+its Rust host, exercise Git core against a temporary repository, then
+build a local executable without an installer. The Git test checks stage,
+commit and branch state directly; it does not click those actions in the UI.
+The Windows probe tracks the executable hash and WebView2 browser and
+renderer descendants. It looks for a top-level window owned by the
+launched PID with an enabled, visible **Open repository** button. It
+requests close on that specific window using UI Automation and requires
+a normal process exit. A noninteractive session fails
+the probe. Neither runner is Windows 11 Pro x64.
+
+The first [Server](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49378942680/job/151971975932)
+and [ARM64](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49378942680/job/151971975412)
+runs on `fe4871af` reached a window and WebView2 158.0.4370.61, but
+neither process exited within 15 seconds of the close request. This
+observation alone does not distinguish an application issue from a probe
+targeting the wrong window or closing during startup.
+
+The [next x64 check](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49382275803/job/151983862713)
+identified a concrete probe problem: `Process.MainWindowHandle` selected
+`org.gitkhronos.desktop-siw` with zero buttons. On [Windows 11 ARM64](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49382275803/job/151983862907),
+the same lookup selected the actual Git Khronos window and the process
+closed normally. Do not rely on the first handle or on a renderer process
+alone to establish UI readiness.
+
+The corrected probe on `23a7556d` passed on both hosts. Each run
+observed the enabled Open repository action in a Tauri window, a
+WebView2 158.0.4370.61 renderer and a normal close.
+
+| Hosted build | Local executable SHA-256 |
+| --- | --- |
+| [Windows Server 2025 x64](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49386301848/job/151998166364) | `ebb597f40f3ddfe287fe6acea697b9b109b28e5ebeb579e850a2480d672ade6a` |
+| [Windows 11 ARM64](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49386301848/job/151998166069) | `f7baf64bf740b2ceb735c053d5d57f4e987d1f33a0f2ab1d6affad993f9f65e4` |
+
+The separate [x64 NSIS inspection](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49378988424/job/151972150962)
+on the same revision passed the expanded notice checks. Installer SHA-256
+was `59f5e8671a31c8f635f5eb5154ea0edf95ce31f660c66d4b13e0c02f1f9e4084`;
+the bundled application matched its input
+`73e1ca3c0f07a0d86cb89b107d996797bc50a9ffd03246da1d84da9a768ce39b`.
+It was a different build from the window probe. The installer was
+neither run nor published.
+
 ## Proposed first support matrix
 
 Qualify the native x64 installer on fully patched Windows 11 Pro 25H2 and
