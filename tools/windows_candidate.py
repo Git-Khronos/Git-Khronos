@@ -25,8 +25,21 @@ def run(*args, data=None, timeout=120):
                                    stderr=subprocess.PIPE if args[:2] == ("openssl", "req") else None)
 
 
+def github_read(path):
+    # Keep the one-time recipient alive across transient network failures.
+    # Never retry dispatch, decrypt, or sign. Validate the final response as usual.
+    for delay in (2, 5, 10, 20, 40, 60, None):
+        try:
+            return run("gh", "api", "--hostname", "github.com", "--allow-escape-sequences", path)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            if delay is None:
+                raise
+            print(f"GitHub read interrupted; retrying in {delay}s", file=sys.stderr, flush=True)
+            time.sleep(delay)
+
+
 def api(path):
-    return json.loads(run("gh", "api", "--hostname", "github.com", f"{BASE}/{path}"))
+    return json.loads(github_read(f"{BASE}/{path}"))
 
 
 def require(ok, message):
@@ -115,8 +128,7 @@ def candidate():
         work = Path(tmp)
         fresh = not folder.exists()
         if fresh:
-            require(json.loads(run("gh", "api", "--hostname", "github.com",
-                                   f"repos/{REPO}/commits/main"))["sha"] == source,
+            require(json.loads(github_read(f"repos/{REPO}/commits/main"))["sha"] == source,
                     "Checkout must match GitHub main before requesting a Windows build")
             run_id = dispatch(work)
             staged = work / "candidate"
@@ -129,8 +141,7 @@ def candidate():
         item = artifact_info(run_id)
         archive = staged / "delivery.zip"
         if fresh:
-            archive.write_bytes(run("gh", "api", "--hostname", "github.com", "--allow-escape-sequences",
-                                    f"{BASE}/artifacts/{item['id']}/zip"))
+            archive.write_bytes(github_read(f"{BASE}/artifacts/{item['id']}/zip"))
         expected = inspect(archive, item, source, run_id, filename)
         package = staged / filename
         if fresh:

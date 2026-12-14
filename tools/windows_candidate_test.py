@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -22,6 +23,16 @@ class HandoffTests(unittest.TestCase):
                         path=f".github/workflows/{wc.WORKFLOW}", status="completed", conclusion="success")
         self.artifact = dict(id=15, name="windows-review-14-1", expired=False, size_in_bytes=100,
                              digest="sha256:" + "f" * 64)
+
+    def test_transient_read_retry_does_not_dispatch_twice(self):
+        with patch.object(wc.time, "sleep") as pause, patch.object(wc, "run", side_effect=[
+                subprocess.CalledProcessError(1, "gh"), subprocess.TimeoutExpired("gh", 120), b"ok"]) as read:
+            self.assertEqual(wc.github_read("runs/14"), b"ok")
+            self.assertEqual(pause.call_count, 2)
+            self.assertTrue(all(call.args[:2] == ("gh", "api") for call in read.call_args_list))
+        with patch.object(wc.time, "sleep"), patch.object(wc, "run", side_effect=subprocess.CalledProcessError(1, "gh")):
+            with self.assertRaises(subprocess.CalledProcessError):
+                wc.github_read("runs/14")
 
     def test_run_must_match_reviewed_main_and_pass(self):
         for key, value in [("head_sha", "b"*40), ("conclusion", "failure"), ("status", "queued"),
