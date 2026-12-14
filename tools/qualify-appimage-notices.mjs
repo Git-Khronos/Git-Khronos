@@ -73,6 +73,24 @@ export function checkAssetPayload(payload, assets, configured = {}) {
 const launcherNotice = 'usr/share/doc/git-khronos/AppImageKit-AppRun-LICENSE.txt';
 const launcherPins = JSON.parse(readFileSync(new URL('../packaging/linux/appimage-launcher.json', import.meta.url), 'utf8'));
 
+function qualifiedInventory(image, archiveSha256, pin) {
+  return appImageInventory(image, archiveSha256, async (file, offset) => {
+    const field = pin?.digestOffset;
+    if (offset !== pin?.bytes || offset > 2 * 1024 * 1024
+        || !Number.isSafeInteger(field) || field < 0 || field + 16 > offset) {
+      throw new Error('Unexpected AppImage runtime layout');
+    }
+    const runtime = Buffer.alloc(offset);
+    const { bytesRead } = await file.read(runtime, 0, offset, 0);
+    // The pinned upstream ELF has a zero-filled .digest_md5 field.
+    // Restore only that field for comparison; inventory the raw bytes.
+    runtime.fill(0, field, field + 16);
+    if (bytesRead !== offset || createHash('sha256').update(runtime).digest('hex') !== pin.sha256) {
+      throw new Error('Changed AppImage runtime; review the upstream asset before updating its pin');
+    }
+  });
+}
+
 // The launcher is supplied by the bundler, not an installed dpkg package.
 // Check the final payload, not just the tool cache or a configured mapping.
 function checkLauncher(inventory, configured, pins) {
@@ -111,7 +129,7 @@ export async function verifyAppImageNotices(bundle, expectedDigest, plan, files,
     }
   });
   // Inspect the entire payload only if it matches the archive checked above.
-  const payload = await appImageInventory(artifact, archiveSha256);
+  const payload = await qualifiedInventory(artifact, archiveSha256, pins.runtime);
   checkLauncher(payload, configured, pins);
   const inventory = JSON.stringify(payload, null, 2) + '\n';
   const inventorySha256 = createHash('sha256').update(inventory).digest('hex');
@@ -147,8 +165,12 @@ export async function replayAppImageNotices(image, archiveSha256, receiptSha256,
     throw new Error('Unsupported receipt or different archive');
   }
   const recorded = pinnedJson(image + '.cdx.json', proof.inventorySha256, 'inventory');
-  const actual = await appImageInventory(image, archiveSha256);
+  const actual = await qualifiedInventory(image, archiveSha256, pins.runtime);
   checkInventory(actual, recorded);
+  actual.components.find(c => c['bom-ref'] === 'runtime').properties = [
+    { name: 'gk:runtime:asset', value: pins.runtime.asset },
+    { name: 'gk:runtime:upstream-sha256', value: pins.runtime.sha256 },
+  ];
   const launcher = checkLauncher(actual, proof.configured, pins);
   launcher.properties = [
     { name: 'gk:launcher:asset', value: pins.asset },

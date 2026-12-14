@@ -1917,6 +1917,47 @@ Local evidence under `target/local-review/`: `child-94-pA9W4G` (original),
 helper check) and `isolated-94-xX6snX` (relocated helpers). These are
 diagnostics only; never apply the original receipt to a repacked image.
 
+#### Full application Git child check and runtime pin (#94)
+
+An unprivileged, offline Jammy rebuild from `4869523fe56e9323164fea756eaf4a2767badf26`
+used the same package list, tool versions and bundler hashes as the
+`489b5bb4…` control. SHA-256 values for the new build:
+
+| File | SHA-256 |
+| --- | --- |
+| AppImage | `54be99873f35bbb1afb2a749769910cb5dc871dc9e1d384dbae476382c31f2ef` |
+| Inventory | `d5e246d0f16eb6ab2a86e0f08d5fea1f6c53fdb4a930cb07dfd1fb5026982c2e` |
+| Asset receipt | `8dacde0290147d2998892b72c4ef69db7641bbd1e8fd4e97cd40c9fad8006ecc` |
+| Live executable | `02b9aaab37015217ed56e29cd1c1b86f9c878fc8ce59ffde827d5eb8bb7ca272` |
+
+Both images ran mounted and extracted in offline Ubuntu 26.04.1 and
+Fedora 44 KVM snapshots. A temporary Git wrapper on the driver's PATH
+ran the system HTTPS helper once without arguments, then forwarded Git
+commands unchanged. Each probe matched its parent PID's executable to
+the running app and checked the live hash. The control reproduced the
+library errors in all four launches. The rebuild reached the normal
+usage message in all four. Both images passed stage/unstage with an
+unchanged HEAD and restored index, plus preview/edit/save and checkout
+restore on Fedora. No remote, account or transfer was tested.
+
+The extended builder check and replay require the
+[reviewed runtime](provenance/sources.md#offline-appimage-runtime-94)
+in `packaging/linux/appimage-launcher.json`. To update it, verify the
+upstream signature and SHA-256, inspect the ELF section table and confirm
+the file size and zero-filled 16-byte `.digest_md5` location. Only that
+field is restored for upstream comparison. The inventory still hashes
+the runtime **as shipped**. A one-byte change just before the field
+failed even with a recomputed inventory and receipt. Running the new
+builder check on the finished image reproduced both original sidecars.
+The upstream signature does not sign the AppImage or pre-verify downloads.
+
+The 76 assets and 174 ELF inputs passed the same archive and notice checks
+described above. The enriched inventory passed schema validation without
+format checks. Publisher authentication, complete dependency and source
+review and the launcher decision remain open. Local evidence:
+`target/local-review/git-control-94-ecHxYl/` and
+`target/local-review/git-jammy-94-A3RNVb/` (see `evidence.sha256`).
+
 #### Replay the AppImage asset notice check
 
 On Linux with `/proc` mounted, use stable, private extraction directories.

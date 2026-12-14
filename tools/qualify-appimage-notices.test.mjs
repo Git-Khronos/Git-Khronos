@@ -167,7 +167,9 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
   const image = join(bundle, 'owned fixture.AppImage');
   const receipt = image + '.asset-notices.json';
   const inventoryPath = image + '.cdx.json';
-  const { pack } = imageBuilder(root, bundle, image);
+  const { pack, header } = imageBuilder(root, bundle, image);
+  pins.runtime = { asset: 'runtime fixture', bytes: header.length, digestOffset: 128, sha256: sha(header) };
+  header.fill(3, 128, 144);
   pack();
   await assert.rejects(verifyAppImageNotices(bundle, 'f'.repeat(64), plan, files), /inputs changed/);
   await assert.rejects(verify(), /configured AppImage notice/);
@@ -183,6 +185,10 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
   pack();
   await assert.rejects(verify(), /changed AppImage launcher/);
   put('AppRun.wrapped', 'launcher');
+  header[127] ^= 1;
+  pack();
+  await assert.rejects(verify(), /Changed AppImage runtime/);
+  header[127] ^= 1;
   pack();
   assert.equal(await verify(), image);
   const proof = JSON.parse(readFileSync(receipt));
@@ -195,8 +201,18 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
 
   const pinned = sha(readFileSync(receipt));
   const replay = () => replayAppImageNotices(image, proof.archiveSha256, pinned, pins);
-  await assert.rejects(replayAppImageNotices(image, proof.archiveSha256, pinned), /changed AppImage launcher/);
+  await assert.rejects(replayAppImageNotices(image, proof.archiveSha256, pinned), /runtime layout/);
+  const wrongRuntime = { ...pins, runtime: { ...pins.runtime, sha256: sha('different') } };
+  await assert.rejects(replayAppImageNotices(image, proof.archiveSha256, pinned, wrongRuntime), /Changed AppImage runtime/);
+  await assert.rejects(replayAppImageNotices(image, proof.archiveSha256, pinned,
+    { ...pins, sha256: sha('replacement') }), /changed AppImage launcher/);
   const enriched = await replay();
+  const runtime = enriched.components.find(c => c['bom-ref'] === 'runtime');
+  assert.equal(runtime.hashes[0].content, sha(header));
+  assert.deepEqual(runtime.properties, [
+    { name: 'gk:runtime:asset', value: 'runtime fixture' },
+    { name: 'gk:runtime:upstream-sha256', value: pins.runtime.sha256 },
+  ]);
   assert.deepEqual(enriched.components.find(c => c.name === 'AppRun.wrapped').properties, [
     { name: 'gk:launcher:asset', value: 'fixture' },
     { name: 'gk:launcher:notice-source', value: 'header' },

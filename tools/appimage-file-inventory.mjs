@@ -43,7 +43,7 @@ function verifyLinks(links, files, directories) {
 }
 
 // For a trusted local build. Never invoke AppRun or the outer runtime.
-export async function appImageInventory(archive, expected) {
+export async function appImageInventory(archive, expected, inspectRuntime) {
   if (!/^[a-f0-9]{64}$/.test(expected)) throw new Error('Expected an AppImage SHA-256');
   const components = [];
   const files = new Set();
@@ -72,6 +72,7 @@ export async function appImageInventory(archive, expected) {
   await checkAppImageFile(archive, async (file, offset) => {
     const hash = await sha256(file.createReadStream({ start: 0, autoClose: false }));
     if (hash !== expected) throw new Error('AppImage SHA-256 mismatch');
+    if (inspectRuntime) await inspectRuntime(file, offset);
     const runtime = file.createReadStream({ start: 0, end: offset - 1, autoClose: false });
     components.push(component('runtime', 'outer-runtime.elf', await sha256(runtime)));
     const scratch = await mkdtemp(join(tmpdir(), 'gk-appimage-inventory-'));

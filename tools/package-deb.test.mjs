@@ -1744,6 +1744,7 @@ test('AppImage builds only on the Jammy baseline, are checked as executable ELF 
   }
   const digest = value => createHash('sha256').update(value).digest('hex');
   await f.put('packaging/linux/appimage-launcher.json', JSON.stringify({
+    runtime: { bytes: 128, digestOffset: 112, sha256: 'f09dff76412a73900f3c640743af170a751c7ad3a97d117202630af449171b19' },
     sha256: digest('launcher'), noticeSha256: digest('credits'),
   }));
   await f.put('credits', 'credits');
