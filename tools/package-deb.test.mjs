@@ -1779,14 +1779,17 @@ test('AppImage builds only on the Jammy baseline, are checked as executable ELF 
   }
   const digest = value => createHash('sha256').update(value).digest('hex');
   await f.put('packaging/linux/appimage-launcher.json', JSON.stringify({
-    runtime: { bytes: 128, digestOffset: 112, sha256: 'f09dff76412a73900f3c640743af170a751c7ad3a97d117202630af449171b19' },
+    runtime: { bytes: 128, digestOffset: 112, noticeSha256: digest('runtime terms'),
+      sha256: 'f09dff76412a73900f3c640743af170a751c7ad3a97d117202630af449171b19' },
     sha256: digest('launcher'), noticeSha256: digest('credits'),
     wrapperSha256: digest('wrapper'), gtkHookSha256: digest('hook'),
   }));
   await f.put('credits', 'credits');
+  await f.put('runtime-terms', 'runtime terms');
   await f.put('packaging/linux/appimage-notices.conf.json', JSON.stringify({
     bundle: { linux: { appimage: { files: {
       '/usr/share/doc/git-khronos/LICENSE': '../../../LICENSE',
+      '/usr/share/doc/git-khronos/AppImage-Type2-Runtime-LICENSE.txt': '../../../runtime-terms',
       '/usr/share/doc/git-khronos/AppImageKit-AppRun-LICENSE.txt': '../../../credits',
     } } } },
   }));
@@ -1810,6 +1813,7 @@ while [[ "$1" != -o ]]; do shift; done
 root=$4/usr
 mkdir -p "$root/lib/girepository-1.0" "$root/share/glib-2.0/schemas" "$root/share/doc/fixture" "$root/share/doc/git-khronos"
 printf project > "$root/share/doc/git-khronos/LICENSE"
+printf 'runtime terms' > "$root/share/doc/git-khronos/AppImage-Type2-Runtime-LICENSE.txt"
 printf credits > "$root/share/doc/git-khronos/AppImageKit-AppRun-LICENSE.txt"
 printf launcher > "$4/AppRun.wrapped"
 mkdir -p "$4/apprun-hooks" "$root/bin"

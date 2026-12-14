@@ -3,6 +3,7 @@
     "linux": {
       "appimage": {
         "files": {
+          "/usr/share/doc/git-khronos/AppImage-Type2-Runtime-LICENSE.txt": "../../../packaging/licenses/AppImage-Type2-Runtime-LICENSE.txt",
           "/usr/share/doc/git-khronos/AppImageKit-AppRun-LICENSE.txt": "../../../packaging/licenses/AppImageKit-AppRun-LICENSE.txt",
           "/usr/share/doc/git-khronos/LICENSE": "../../../LICENSE",
           "/usr/share/doc/git-khronos/THIRD_PARTY_NOTICES.md": "../../../THIRD_PARTY_NOTICES.md",

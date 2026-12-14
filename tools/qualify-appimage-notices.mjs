@@ -70,6 +70,7 @@ export function checkAssetPayload(payload, assets, configured = {}) {
   });
 }
 
+const runtimeNotice = 'usr/share/doc/git-khronos/AppImage-Type2-Runtime-LICENSE.txt';
 const launcherNotice = 'usr/share/doc/git-khronos/AppImageKit-AppRun-LICENSE.txt';
 const gtkHook = 'apprun-hooks/linuxdeploy-plugin-gtk.sh';
 const application = 'usr/bin/git-khronos';
@@ -114,9 +115,14 @@ function checkLauncher(inventory, configured, pins) {
   if (!launcher || launcher.hashes[0].content !== pins.sha256) {
     throw new Error('Missing or changed AppImage launcher; review its source and notices');
   }
-  if (!/^[a-f0-9]{64}$/.test(pins.noticeSha256) || configured['/' + launcherNotice] !== pins.noticeSha256
-      || component(launcherNotice)?.hashes[0].content !== pins.noticeSha256) {
-    throw new Error('Missing or changed AppImage launcher notice');
+  for (const [kind, path, digest] of [
+    ['launcher', launcherNotice, pins.noticeSha256],
+    ['runtime', runtimeNotice, pins.runtime.noticeSha256],
+  ]) {
+    if (!/^[a-f0-9]{64}$/.test(digest) || configured['/' + path] !== digest
+        || component(path)?.hashes[0].content !== digest) {
+      throw new Error('Missing or changed AppImage ' + kind + ' notice');
+    }
   }
   return launcher;
 }
@@ -184,6 +190,8 @@ export async function replayAppImageNotices(image, archiveSha256, receiptSha256,
   checkInventory(actual, recorded);
   actual.components.find(c => c['bom-ref'] === 'runtime').properties = [
     { name: 'gk:runtime:asset', value: pins.runtime.asset },
+    { name: 'gk:runtime:notice-source', value: pins.runtime.noticeSource },
+    { name: 'gk:runtime:notice', value: 'payload:' + runtimeNotice },
     { name: 'gk:runtime:upstream-sha256', value: pins.runtime.sha256 },
   ];
   const launcher = checkLauncher(actual, proof.configured, pins);

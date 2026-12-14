@@ -81,16 +81,21 @@ test('requires a nonempty static notice mapping and compares original bytes unde
   assert.throws(() => checkAssetPayload(root, plan.assets, { [path]: sha('wrong') }), /changed configured/);
 });
 
-test('the AppImage overlay includes the reviewed launcher attribution at the verified destination', () => {
+test('the AppImage overlay includes the reviewed launcher and runtime notices', () => {
   const linux = new URL('../packaging/linux/', import.meta.url);
   const pins = JSON.parse(readFileSync(new URL('appimage-launcher.json', linux)));
   const config = JSON.parse(readFileSync(new URL('appimage-notices.conf.json', linux)));
-  const path = '/usr/share/doc/git-khronos/AppImageKit-AppRun-LICENSE.txt';
-  const src = new URL(config.bundle.linux.appimage.files[path], new URL('../apps/desktop/src-tauri/', import.meta.url));
-  assert.equal(sha(readFileSync(src)), pins.noticeSha256);
-  assert.match(pins.sha256, /^[a-f0-9]{64}$/);
-  assert.match(pins.asset, /\/releases\/assets\/\d+$/);
-  assert.match(pins.noticeSource, /\/blob\/[a-f0-9]{40}\//);
+  for (const [file, pin] of [
+    ['AppImageKit-AppRun-LICENSE.txt', pins],
+    ['AppImage-Type2-Runtime-LICENSE.txt', pins.runtime],
+  ]) {
+    const path = '/usr/share/doc/git-khronos/' + file;
+    const src = new URL(config.bundle.linux.appimage.files[path], new URL('../apps/desktop/src-tauri/', import.meta.url));
+    assert.equal(sha(readFileSync(src)), pin.noticeSha256);
+    assert.match(pin.sha256, /^[a-f0-9]{64}$/);
+    assert.match(pin.asset, /\/releases\/assets\/\d+$/);
+    assert.match(pin.noticeSource, /\/blob\/[a-f0-9]{40}\//);
+  }
 });
 
 function imageBuilder(root, bundle, image) {
@@ -162,6 +167,7 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
   const license = 'usr/share/doc/git-khronos/LICENSE';
   const files = { ['/' + license]: join(bundle, 'source-license') };
   writeFileSync(files['/' + license], 'project');
+  const runtimeNotice = 'usr/share/doc/git-khronos/AppImage-Type2-Runtime-LICENSE.txt';
   const attribution = 'usr/share/doc/git-khronos/AppImageKit-AppRun-LICENSE.txt';
   const pins = { sha256: sha('launcher'), noticeSha256: sha('credits'), asset: 'fixture', noticeSource: 'header' };
   const verify = () => verifyAppImageNotices(bundle, planDigest(plan), plan, files, pins);
@@ -169,7 +175,8 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
   const receipt = image + '.asset-notices.json';
   const inventoryPath = image + '.cdx.json';
   const { pack, header } = imageBuilder(root, bundle, image);
-  pins.runtime = { asset: 'runtime fixture', bytes: header.length, digestOffset: 128, sha256: sha(header) };
+  pins.runtime = { asset: 'runtime fixture', noticeSource: 'runtime license', noticeSha256: sha('runtime terms'),
+    bytes: header.length, digestOffset: 128, sha256: sha(header) };
   header.fill(3, 128, 144);
   pack();
   await assert.rejects(verifyAppImageNotices(bundle, 'f'.repeat(64), plan, files), /inputs changed/);
@@ -190,6 +197,17 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
   files['/' + attribution] = join(bundle, 'source-credits');
   writeFileSync(files['/' + attribution], 'credits');
   put(attribution, 'credits');
+  pack();
+  await assert.rejects(verify(), /runtime notice/);
+  files['/' + runtimeNotice] = join(bundle, 'source-runtime');
+  for (const text of ['substitute', 'runtime terms']) {
+    writeFileSync(files['/' + runtimeNotice], text);
+    put(runtimeNotice, text);
+    if (text === 'substitute') {
+      pack();
+      await assert.rejects(verify(), /runtime notice/);
+    }
+  }
   put('AppRun.wrapped', 'replacement');
   pack();
   await assert.rejects(verify(), /changed AppImage launcher/);
@@ -203,7 +221,8 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
   const proof = JSON.parse(readFileSync(receipt));
   const inventory = readFileSync(inventoryPath);
   assert.deepEqual(proof, { schema: 1, archiveSha256: sha(readFileSync(image)), inventorySha256: sha(inventory),
-    planSha256: planDigest(plan), assets: plan.assets, configured: { ['/' + license]: sha('project'), ['/' + attribution]: sha('credits') } });
+    planSha256: planDigest(plan), assets: plan.assets, configured: { ['/' + license]: sha('project'), ['/' + attribution]: sha('credits'),
+      ['/' + runtimeNotice]: sha('runtime terms') } });
   const recorded = JSON.parse(inventory);
   checkInventory(await appImageInventory(image, proof.archiveSha256), recorded);
   assert.equal(recorded.components.find(c => c.name === 'usr/bin/git-khronos').hashes[0].content, sha('application'));
@@ -222,6 +241,8 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
   assert.equal(runtime.hashes[0].content, sha(header));
   assert.deepEqual(runtime.properties, [
     { name: 'gk:runtime:asset', value: 'runtime fixture' },
+    { name: 'gk:runtime:notice-source', value: 'runtime license' },
+    { name: 'gk:runtime:notice', value: 'payload:' + runtimeNotice },
     { name: 'gk:runtime:upstream-sha256', value: pins.runtime.sha256 },
   ]);
   assert.deepEqual(enriched.components.find(c => c.name === 'AppRun.wrapped').properties, [
@@ -248,6 +269,7 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
     writeFileSync(receipt, JSON.stringify(value));
     await assert.rejects(replayAppImageNotices(image, proof.archiveSha256, sha(readFileSync(receipt)), pins), message);
   };
+  await altered(p => delete p.configured['/' + runtimeNotice], /runtime notice/);
   await altered(p => delete p.configured['/' + attribution], /launcher notice/);
   await altered(p => p.archiveSha256 = 'f'.repeat(64), /different archive/);
   await altered(p => p.assets[typSource].version = '2', /inconsistent AppImage owner/);

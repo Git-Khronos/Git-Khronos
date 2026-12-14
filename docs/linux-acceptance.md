@@ -2128,6 +2128,28 @@ Retained under `target/local-review/`: `tools-host-94-vUhSBQ/` (control),
 `tools-jammy-94-VmTuKD/` (first rebuild), `tools-gio-94-X7djn8/` (module
 selection) and `gio-host-94-6vl4JQ/` (final build and `compare.py`).
 
+#### Type 2 runtime notice verification (#94)
+
+The `c808ff30…` archive above predates the separate
+[Type 2 runtime notice](provenance/third-party-code.md#type-2-runtime-notice-experimental-linux-appimage).
+Neither the upstream runtime nor the 396 regular payload files (including
+decompressed gzip contents) contained the exact runtime copyright line.
+Rechecked the upstream asset signature against the key at the release
+revision and the license bytes against its Git tree. The AppImage overlay
+now installs that notice separately from the launcher attribution. Both
+the builder and offline replay require the pinned digest in the configured
+mapping and the final filesystem. Replay links the inventory's runtime
+entry to the notice and its upstream source.
+
+The previous image now fails this check. A non-executed diagnostic repack
+adding the notice (`4b007953f7166b0966992f6066e9969ef41fa49ba46f3a97f81273b148f5238d`)
+passed the builder check using the retained asset inputs, offline replay,
+library reconciliation and CycloneDX 1.7 JSON schema validation (formats
+excluded). All 397 earlier file hashes matched. This is not a freshly
+built or signed candidate. Do not reuse the previous launch results for
+the repack. Static dependency review and publisher verification remain
+open. Evidence: `target/local-review/runtime-notice-94-IYGVOj/`.
+
 #### Replay the AppImage asset notice check
 
 On Linux with `/proc` mounted, use stable, private extraction directories.

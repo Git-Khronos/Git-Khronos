@@ -706,3 +706,16 @@ not just the repository's default copyright. Source Git blob
 No implementation or executable was copied into the repository.
 The package maps this notice under `/usr/share/doc/git-khronos/`.
 It does not cover the separate Type 2 runtime or its dependencies.
+
+### Type 2 runtime notice (experimental Linux AppImage)
+
+The [upstream runtime release asset](https://api.github.com/repos/AppImage/type2-runtime/releases/assets/657374641)
+is separate from AppRun. Its release targets `fedfad51acc2860b2916a1eef32ba4a500ff31ef`.
+For that runtime, `packaging/licenses/AppImage-Type2-Runtime-LICENSE.txt`
+retains the complete [upstream LICENSE](https://github.com/AppImage/type2-runtime/blob/fedfad51acc2860b2916a1eef32ba4a500ff31ef/LICENSE)
+verbatim (Git blob `a9fd00b042f392357a84fd81b7789976a53f5b4e`). This
+includes the MIT permission and attribution and upstream's list of
+statically linked libraries. The list is not itself a set of notices
+or a source offer for those libraries. Review the actual musl, libfuse,
+squashfuse, libzstd and zlib inputs independently before distribution.
+Only the notice was copied into the repository.
