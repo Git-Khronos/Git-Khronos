@@ -2168,6 +2168,52 @@ schema check (formats excluded) passed for 405 entries. Evidence:
 audit, source or relinking offer, publisher signature or launch test.
 Repeat acceptance on the exact new publisher build.
 
+#### Host Python and desktop settings (#94)
+
+The Git and GIO probes above did not exercise the host interpreter
+or ask for a newer desktop setting. Reused the same two offline KVM
+guests, owned editor and file-manager recorders. Check the live process
+hash, the recorders' parent, selected file or checkout and unchanged
+index. Run the system Python interpreter and query
+`org.gnome.desktop.interface accent-color` using the memory settings
+backend. On Ubuntu also exercise `GLib.utf8_truncate_middle` through the
+host Python bindings; these bindings were absent in the Fedora guest.
+
+With `c808ff30…`, Python failed before executing even a print command.
+Unsetting only `PYTHONPATH` did not help. Unsetting only `PYTHONHOME`
+restored interpreter startup, but the Ubuntu bindings still exposed
+an older GLib API until the bundle's typelib override was removed.
+The settings lookup failed with either the injected desktop data
+path or the schema override alone. Removing both restored it.
+
+The child-only fix strips leading bundle paths (including repeated
+entries) and the GTK hook's extra system data prefix, not the remaining
+host list. The launcher had overwritten Python home, so its original
+value is unknown; remove only the exact bundled value to allow host
+discovery. This does not change the parent process or existing shells.
+
+On the new archive, host Python startup and settings lookup each
+improved from 0/8 to 8/8 (two tools × mounted and extracted × Ubuntu
+26.04.1 and Fedora 44). The Ubuntu Python binding probe improved from
+0/4 to 4/4. The Git helper and GIO file types still passed. A separate
+mounted Ubuntu test through both the repository PTY and external terminal
+changed each of the three probes from 0/2 to 2/2. These are command
+probes in owned launchers, not interactive acceptance of third-party GUIs.
+
+| Local Jammy build | SHA-256 |
+| --- | --- |
+| AppImage | `fa8dd6e2fe2fb9ee5d6cab7b46942807fe5816967f0ee58eccb9124f1039f6fd` |
+| Live executable | `f8587defd4b3a46a67caa06bfda27079fe8816446390a20e5a0e87cff9ccd340` |
+| Inventory | `8d61af1dc54dff9c2a68ed1870c27843ef7da5d12779f8468becadd19b810910` |
+| Asset receipt | `b354fbe3d0b2e9024997e97af4e6136b097a240ac51d570efb2e0d4eb2614a72` |
+
+This fresh build includes the static runtime notices. The 405-entry
+inventory passed offline replay, library reconciliation and CycloneDX
+1.7 schema validation (formats excluded). It is not a publisher build.
+Retained under `target/local-review/schemas-94-EFLWzk-`: suffixes
+`python`, `candidate`, `pty` and `pty-new`. The candidate records the
+base commit, exact source patch, checksums and paired probe scripts.
+
 #### Replay the AppImage asset notice check
 
 On Linux with `/proc` mounted, use stable, private extraction directories.

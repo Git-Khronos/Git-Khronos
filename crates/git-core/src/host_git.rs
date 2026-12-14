@@ -26,12 +26,7 @@ pub fn host_environment_overrides() -> Vec<(&'static str, Option<OsString>)> {
     if let Some(dir) = std::env::var_os("APPDIR")
         && let Ok(exe) = std::env::current_exe()
     {
-        return host_overrides(
-            dir.as_ref(),
-            &exe,
-            std::env::var_os("LD_LIBRARY_PATH").as_deref(),
-            std::env::var_os("GIO_MODULE_DIR").as_deref(),
-        );
+        return host_overrides(dir.as_ref(), &exe, |key| std::env::var_os(key));
     }
     Vec::new()
 }
@@ -40,8 +35,7 @@ pub fn host_environment_overrides() -> Vec<(&'static str, Option<OsString>)> {
 fn host_overrides(
     root: &std::path::Path,
     executable: &std::path::Path,
-    paths: Option<&std::ffi::OsStr>,
-    gio: Option<&std::ffi::OsStr>,
+    env: impl Fn(&str) -> Option<OsString>,
 ) -> Vec<(&'static str, Option<OsString>)> {
     use std::os::unix::ffi::OsStrExt;
     use std::path::Path;
@@ -56,10 +50,40 @@ fn host_overrides(
     let mut changes = Vec::new();
     // The GTK hook redirects host GIO into bundled plugins built against
     // different libraries. Let GIO discover system modules instead.
-    if gio.is_some_and(|path| Path::new(path) == root.join("usr/lib/gio/modules")) {
-        changes.push(("GIO_MODULE_DIR", None));
+    // AppRun also redirects Python's standard library into the bundle,
+    // where even the host interpreter's startup modules are absent.
+    for (key, relative) in [
+        ("GIO_MODULE_DIR", "usr/lib/gio/modules"),
+        ("PYTHONHOME", "usr"),
+    ] {
+        if env(key).is_some_and(|path| Path::new(&path) == root.join(relative)) {
+            changes.push((key, None));
+        }
     }
-    let Some(paths) = paths else {
+    // The launcher and GTK hook can each prepend the same directory.
+    // GLib consults both schema search paths, even when only one is set.
+    for (key, relative) in [
+        ("XDG_DATA_DIRS", "usr/share"),
+        ("GSETTINGS_SCHEMA_DIR", "usr/share/glib-2.0/schemas"),
+        ("GI_TYPELIB_PATH", "usr/lib/girepository-1.0"),
+    ] {
+        let Some(value) = env(key) else { continue };
+        let bundled = root.join(relative);
+        let mut entries = std::env::split_paths(&value).peekable();
+        if entries.next_if(|path| path == &bundled).is_none() {
+            continue;
+        }
+        while entries.next_if(|path| path == &bundled).is_some() {}
+        if key == "XDG_DATA_DIRS" {
+            // The pinned GTK hook also prepends /usr/share: before the
+            // original list. An empty suffix means use the host defaults.
+            entries.next_if(|path| path == Path::new("/usr/share"));
+        }
+        if let Ok(host) = std::env::join_paths(entries) {
+            changes.push((key, (!host.is_empty()).then_some(host)));
+        }
+    }
+    let Some(paths) = env("LD_LIBRARY_PATH") else {
         return changes;
     };
     // The Linux loader accepts both separators. Preserve non-UTF-8 host entries.
@@ -89,12 +113,9 @@ mod tests {
     use std::path::Path;
 
     fn override_for(root: &str, exe: &str, paths: &[u8]) -> Option<Option<OsString>> {
-        host_overrides(
-            Path::new(root),
-            Path::new(exe),
-            Some(OsStr::from_bytes(paths)),
-            None,
-        )
+        host_overrides(Path::new(root), Path::new(exe), |key| {
+            (key == "LD_LIBRARY_PATH").then(|| OsStr::from_bytes(paths).to_owned())
+        })
         .into_iter()
         .find(|(name, _)| *name == "LD_LIBRARY_PATH")
         .map(|(_, value)| value)
@@ -104,13 +125,51 @@ mod tests {
     fn only_removes_the_current_bundle_gio_directory_even_without_a_loader_path() {
         let root = Path::new("/tmp/App Dir");
         let exe = root.join("usr/bin/git-khronos");
-        let gio = Some(OsStr::new("/tmp/App Dir//usr/lib/gio/modules"));
+        let gio = |key: &str| {
+            (key == "GIO_MODULE_DIR").then(|| OsString::from("/tmp/App Dir//usr/lib/gio/modules"))
+        };
+        assert_eq!(host_overrides(root, &exe, gio), [("GIO_MODULE_DIR", None)]);
+        assert!(host_overrides(root, Path::new("/usr/bin/git-khronos"), gio).is_empty());
+        assert!(host_overrides(root, &exe, |_| Some(OsString::from("/host/modules"))).is_empty());
+    }
+
+    #[test]
+    fn host_tools_use_host_schemas_and_typelibs_without_losing_custom_data_directories() {
+        let root = Path::new("/tmp/App Dir");
+        let exe = root.join("usr/bin/git-khronos");
+        fn vars(key: &str) -> Option<OsString> {
+            let data =
+                b"/tmp/App Dir/usr/share/:/tmp/App Dir/usr/share:/usr/share:/opt/\xff:/usr/share";
+            let schemas = concat!(
+                "/tmp/App Dir/usr/share/glib-2.0/schemas/:",
+                "/tmp/App Dir//usr/share/glib-2.0/schemas",
+            );
+            match key {
+                "PYTHONHOME" => Some("/tmp/App Dir/usr/".into()),
+                "XDG_DATA_DIRS" => Some(OsStr::from_bytes(data).to_owned()),
+                "GSETTINGS_SCHEMA_DIR" => Some(schemas.into()),
+                "GI_TYPELIB_PATH" => Some("/tmp/App Dir//usr/lib/girepository-1.0:/host/gi".into()),
+                _ => None,
+            }
+        }
         assert_eq!(
-            host_overrides(root, &exe, None, gio),
-            [("GIO_MODULE_DIR", None)]
+            host_overrides(root, &exe, vars),
+            [
+                ("PYTHONHOME", None),
+                (
+                    "XDG_DATA_DIRS",
+                    Some(OsStr::from_bytes(b"/opt/\xff:/usr/share").to_owned())
+                ),
+                ("GSETTINGS_SCHEMA_DIR", None),
+                ("GI_TYPELIB_PATH", Some("/host/gi".into())),
+            ]
         );
-        assert!(host_overrides(root, Path::new("/usr/bin/git-khronos"), None, gio).is_empty());
-        assert!(host_overrides(root, &exe, None, Some(OsStr::new("/host/modules"))).is_empty());
+        assert!(host_overrides(root, Path::new("/usr/bin/git-khronos"), vars).is_empty());
+        assert_eq!(
+            host_overrides(root, &exe, |key| (key == "XDG_DATA_DIRS")
+                .then(|| "/tmp/App Dir/usr/share:/usr/share:".into())),
+            [("XDG_DATA_DIRS", None)]
+        );
     }
 
     #[test]

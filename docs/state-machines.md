@@ -203,9 +203,12 @@ openers, private tmux commands and the external terminal. The PTY builder
 applies the same library policy. Remove bundle directories from the child's
 library search path only when the running binary matches the AppDir.
 Remove the GTK hook’s GIO module override only when it points at that
-bundle’s module directory. Preserve host entries and leave the parent
-WebKit environment untouched. Attaching must not restart a surviving
-terminal job to change its environment.
+bundle’s module directory. Likewise remove a bundle-specific Python
+home and the launcher’s leading schema, desktop data and introspection
+paths. Both schema lookups must use host data. Preserve the remaining
+host entries and leave the parent WebKit environment untouched.
+Attaching must not restart a surviving terminal job to change its
+environment.
 
 Bare repository selection has a separate process lifetime. On a successful
 explicit bare-root probe, `resolve_repository` remembers the canonical root.
