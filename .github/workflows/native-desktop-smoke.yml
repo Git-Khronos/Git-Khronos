@@ -1,0 +1,85 @@
+name: Native desktop smoke (not installer qualification)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths:
+      - .github/workflows/native-desktop-smoke.yml
+      - tools/smoke-windows-app.ps1
+      - tools/smoke-macos-app.swift
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            host: x86_64-pc-windows-msvc
+          - runner: windows-11-arm
+            host: aarch64-pc-windows-msvc
+          - runner: macos-26
+            host: aarch64-apple-darwin
+          - runner: macos-26-intel
+            host: x86_64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      NX_DAEMON: "false"
+      NX_ISOLATE_PLUGINS: "false"
+      CARGO_BUILD_JOBS: "2"
+      EXPECTED_HOST: ${{ matrix.host }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.23.0
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - name: Identify the native toolchain and operating system
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          git --version
+          rustc -vV | tee rust-host.txt
+          tr -d '\r' < rust-host.txt | grep -Fx "host: $EXPECTED_HOST"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            sw_vers
+            uname -m
+          else
+            pwsh -NoProfile -Command 'Get-CimInstance Win32_OperatingSystem | Format-List Caption,Version,BuildNumber; [Runtime.InteropServices.RuntimeInformation]::OSArchitecture'
+          fi
+      - run: pnpm install --frozen-lockfile
+      - name: Exercise Git core on an owned checkout (not UI automation)
+        shell: bash
+        run: |
+          set -euo pipefail
+          log=$(mktemp)
+          pnpm nx run desktop:git-core-unit-test --output-style=static -- tests::snapshots_and_mutates_a_real_repository --exact | tee "$log"
+          grep -F 'tests::snapshots_and_mutates_a_real_repository ... ok' "$log"
+      - name: Build a local executable only, never bundle or publish
+        run: pnpm nx run desktop:tauri-build --args="--no-bundle --ci -- --locked" --output-style=static
+      - name: Check Windows window and WebView2 processes
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/smoke-windows-app.ps1
+      - name: Check macOS window owned by the built process
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          binary="$PWD/target/release/git-khronos"
+          lipo -verify_arch "$(uname -m)" "$binary"
+          shasum -a 256 "$binary" | tee "$RUNNER_TEMP/application.sha256"
+          swift tools/smoke-macos-app.swift "$binary"
+          shasum -a 256 -c "$RUNNER_TEMP/application.sha256"
