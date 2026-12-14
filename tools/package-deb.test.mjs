@@ -959,6 +959,26 @@ test('task sign wrapper selects one qualified download and rejects ambiguity or 
   assert.match(run([selected]).stderr, /Invalid qualified package checksum record/);
 });
 
+test('release notes link source, build recipe and notices at the verified commit', async t => {
+  const workflow = (await readFile(join(repositoryRoot, '.github/workflows/publish-signed-debian.yml'), 'utf8')).replaceAll('\r\n', '\n');
+  const script = workflow.match(/^          source_base=.*? >> "\$notes"/ms)?.[0];
+  assert.ok(script);
+  const root = await mkdtemp(join(tmpdir(), 'gk-release-notes-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const notes = join(root, 'notes.md');
+  const commit = 'a'.repeat(40);
+  await writeFile(notes, 'Changelog\n');
+  execFileSync('bash', ['-euc', script], {
+    env: { ...process.env, notes, TAG_COMMIT: commit, GITHUB_REPOSITORY: 'owner/project' },
+  });
+  const text = await readFile(notes, 'utf8');
+  assert.ok(text.startsWith('Changelog\n'));
+  for (const path of [`archive/${commit}.tar.gz`, `blob/${commit}/.github/workflows/release.yml`,
+    `blob/${commit}/THIRD_PARTY_NOTICES.md`]) {
+    assert.ok(text.includes(`(https://github.com/owner/project/${path})`));
+  }
+});
+
 test('publication fails closed without reviewer protection and a main-only branch policy', async t => {
   const workflow = (await readFile(join(repositoryRoot, '.github/workflows/publish-signed-debian.yml'), 'utf8')).replaceAll('\r\n', '\n');
   const [verify, publish] = workflow.split('\n  publish:\n');

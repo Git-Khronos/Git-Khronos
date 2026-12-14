@@ -395,15 +395,13 @@ test('reads exact archive members and rejects a substituted archive or stale not
     outputs.frontendStats = digest('fixture stats');
     outputs.executable = digest(unbundled);
     writeFileSync(receipt, JSON.stringify({ version: 1, outputs }));
-    const startup = [
-      { name: 'Scrt1.o', binary: 'libc6-dev', source: 'glibc', version: '2.35-1', sourceVersion: '2.35-1',
-        sha256: sha256('entry'), lines: [6] },
-      { name: 'crtbeginS.o', binary: 'libgcc-11-dev', source: 'gcc-11', version: '11.4-1~22.04.1',
-        sourceVersion: '11.4-1~22.04.1', sha256: sha256('startup'), lines: [7] },
-    ];
-    const startupPins = Object.fromEntries(startup.map(row => [row.name, {
-      ...row, archiveSha256: sha256(row.binary), descriptorSha256: sha256(row.source), copyrightSha256: sha256('terms'),
-    }]));
+    const startupPins = JSON.parse(readFileSync(new URL('./jammy-startup-pins.json', import.meta.url), 'utf8'));
+    startupPins['Scrt1.o'].sha256 = sha256('entry');
+    startupPins['crtbeginS.o'].sha256 = sha256('startup');
+    const startup = ['Scrt1.o', 'crtbeginS.o'].map((name, index) => {
+      const { binary, source, version, sourceVersion, sha256 } = startupPins[name];
+      return { name, binary, source, version, sourceVersion, sha256, lines: [6 + index] };
+    });
     const workspaceArchive = { packageId: workspaceId, file: '/private/app.rlib', members: ['app-member.rcgu.o'] };
     const registryArchive = id => ({ file: '/private/sample.rlib', packageId: registry.url + '#' + id, members: ['sample-member.rcgu.o'] });
     const map = `VMA LMA Size Align Out In Symbol
@@ -493,6 +491,11 @@ test('reads exact archive members and rejects a substituted archive or stale not
       await assert.rejects(linked(), /Unreviewed Jammy startup object: crtbeginS.o/);
       assert.deepEqual(JSON.parse(readFileSync(artifact)), artifactScan);
     }
+    for (const change of [{ noticeSha256: undefined }, { noticeSha256: sha256('other') },
+      { descriptorSha256: sha256('other') }]) {
+      startupPins['crtbeginS.o'] = { ...reviewed, ...change };
+      await assert.rejects(linked(), /changed Jammy startup notice: crtbeginS.o/);
+    }
     startupPins['crtbeginS.o'] = reviewed;
     const enrichedCoverage = await linked();
     assert.deepEqual(enrichedCoverage, { ...coverage, artifactInventorySha256: sha256(readFileSync(artifact)) });
@@ -533,9 +536,12 @@ test('reads exact archive members and rejects a substituted archive or stale not
     }
     const evidence = Object.fromEntries(exe.properties.map(p => [p.name, p.value]));
     assert.equal(evidence['gk:debian:startup:Scrt1.o:object-sha256'], sha256('entry'));
-    assert.equal(evidence['gk:debian:startup:crtbeginS.o:source-descriptor'], 'gcc-11_11.4-1~22.04.1.dsc');
-    assert.equal(evidence['gk:debian:startup:crtbeginS.o:dsc-sha256'], sha256('gcc-11'));
-    assert.equal(evidence['gk:debian:startup:crtbeginS.o:copyright-sha256'], sha256('terms'));
+    assert.equal(evidence['gk:debian:startup:crtbeginS.o:source-descriptor'], 'gcc-11_' + reviewed.sourceVersion + '.dsc');
+    assert.equal(evidence['gk:debian:startup:crtbeginS.o:dsc-sha256'], reviewed.descriptorSha256);
+    assert.equal(evidence['gk:debian:startup:crtbeginS.o:copyright-sha256'], reviewed.copyrightSha256);
+    assert.equal(evidence['gk:debian:startup:Scrt1.o:notice'], 'payload:/usr/share/doc/git-khronos/THIRD_PARTY_NOTICES.md');
+    assert.equal(evidence['gk:debian:startup:crtbeginS.o:source-url'],
+      'https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-11/gcc-11_' + reviewed.sourceVersion + '.dsc');
     assert.deepEqual([exe, rustFile, npmFile].map(c => c.hashes[0].content), [bundled, cargo, npm].map(sha256));
     assert.deepEqual(libraries.map(c => c.purl), [
       'pkg:cargo/sample@1.0.0%2Bbuild', 'pkg:npm/%40tauri-apps/api@2.0.0', 'pkg:npm/tslib@2.9.1',

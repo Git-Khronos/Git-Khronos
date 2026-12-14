@@ -61,6 +61,10 @@ export function withDebianBuildEvidence(inventory, archiveName, coverage, output
     'renderer-chunks': embeddedRenderer.chunks,
     'renderer-inventory-sha256': embeddedRenderer.sha256,
   });
+  const projectFile = name => file('/usr/share/doc/git-khronos/' + name,
+    createHash('sha256').update(projectDocs[name]).digest('hex'));
+  const notices = projectFile('THIRD_PARTY_NOTICES.md');
+  const sections = projectDocs['THIRD_PARTY_NOTICES.md'].toString('utf8').split(/^(?=#{2,3} )/m);
   // Only object code was linked. Don't inventory the development packages
   // as installed files or imply their copyright texts ship in the archive.
   for (const origin of link.startupOrigins) {
@@ -69,22 +73,29 @@ export function withDebianBuildEvidence(inventory, archiveName, coverage, output
         || ![pin.archiveSha256, pin.descriptorSha256, pin.copyrightSha256].every(hash => /^[a-f0-9]{64}$/.test(hash))) {
       throw new Error('Unreviewed Jammy startup object: ' + origin.name);
     }
+    const descriptor = origin.source + '_' + origin.sourceVersion + '.dsc';
+    const sourceUrl = 'https://archive.ubuntu.com/ubuntu/pool/main/g/' + origin.source + '/' + descriptor;
+    const matches = sections.filter(text => text.startsWith('### ' + origin.name + ' ('));
+    if (matches.length !== 1 || !matches[0].startsWith(`### ${origin.name} (${origin.binary} ${origin.version})\n`)
+        || !matches[0].includes('<' + sourceUrl + '>') || !matches[0].includes(pin.descriptorSha256)
+        || createHash('sha256').update(matches[0].trimEnd() + '\n').digest('hex') !== pin.noticeSha256) {
+      throw new Error('Missing or changed Jammy startup notice: ' + origin.name);
+    }
     const prefix = 'startup:' + origin.name + ':';
     executable.properties.push(...properties({
       [prefix + 'object-sha256']: origin.sha256,
       [prefix + 'text-ranges']: origin.textRanges,
       [prefix + 'package']: origin.binary + '@' + origin.version,
       [prefix + 'deb-sha256']: pin.archiveSha256,
-      [prefix + 'source-descriptor']: origin.source + '_' + origin.sourceVersion + '.dsc',
+      [prefix + 'source-descriptor']: descriptor,
+      [prefix + 'source-url']: sourceUrl,
+      [prefix + 'notice']: notices['bom-ref'],
       [prefix + 'dsc-sha256']: pin.descriptorSha256,
       [prefix + 'copyright-sha256']: pin.copyrightSha256,
     }));
   }
   const rust = file('/usr/share/doc/git-khronos/rust-dependency-notices.json.gz', outputs.rustNotices.sha256);
   const npm = file('/usr/share/doc/git-khronos/frontend-dependency-notices.txt.gz', outputs.frontendNotices.sha256);
-  const projectFile = name => file('/usr/share/doc/git-khronos/' + name,
-    createHash('sha256').update(projectDocs[name]).digest('hex'));
-  const notices = projectFile('THIRD_PARTY_NOTICES.md');
   const additions = [executable, rust, npm, notices, projectFile('copyright')];
   for (const [kind, ids, notice, evidence] of [
     ['cargo', link.positiveRegistryOrigins, rust, 'positive-linker-text-range'],

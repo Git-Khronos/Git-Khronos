@@ -781,3 +781,31 @@ See also the [W3C Software and Document license](https://www.w3.org/copyright/so
 The catalog is conservative: an archive input does not establish that
 a given function was linked. These records supplement, not replace,
 package-level terms. Review the paths and notices again on version changes.
+
+## Ubuntu amd64 startup object notices (2026-12-14)
+
+The Jammy publisher link takes object files from Ubuntu, not source copied
+into the application. `THIRD_PARTY_NOTICES.md` retains these upstream
+notices verbatim (no implementation) with links to the source descriptors:
+
+- [glibc 2.35-0ubuntu3.19](https://archive.ubuntu.com/ubuntu/pool/main/g/glibc/glibc_2.35-0ubuntu3.19.dsc):
+  `libc6-dev` supplies `Scrt1.o`. The x86-64 entry point in
+  `sysdeps/x86_64/start.S` has an LGPL-2.1-or-later notice with additional
+  permission for linking the compiled file (lines 1–34).
+- [gcc-11 11.4.0-1ubuntu1~22.04.4](https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-11/gcc-11_11.4.0-1ubuntu1~22.04.4.dsc):
+  `libgcc-11-dev` supplies `crtbeginS.o`. The nested GCC 11.4.0 archive
+  provides `libgcc/crtstuff.c` (notice lines 1–25, GPL-3.0-or-later with
+  GCC Runtime Library Exception 3.1) and the complete `COPYING.RUNTIME`
+  (SHA-256 `9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74`).
+  See the [GNU explanation](https://www.gnu.org/licenses/gcc-exception-3.1-faq.html)
+  for the compilation conditions.
+
+Both downloaded descriptors matched the signed-index pins. The source
+archive and packaging file hashes matched each descriptor. A review of
+Ubuntu patch paths found no patch to either named file. This is not a
+bit-for-bit source rebuild. Recheck the exceptions, patches and notice
+sections when changing toolchains or distribution revisions. The
+`copyrightSha256` fields identify Ubuntu package documentation, not the
+shorter sections shipped here. The separate `noticeSha256` fields bind
+each shipped Markdown section from its level-three heading through its
+last nonblank line, with a final LF.

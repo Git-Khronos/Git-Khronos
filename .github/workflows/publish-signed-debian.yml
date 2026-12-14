@@ -487,6 +487,10 @@ jobs:
             ' >> "$notes"
           printf '\n## Linux package\n\n%s\n' \
             "Publisher-signed amd64 Debian package built on Ubuntu 22.04 and tested unchanged on Ubuntu 22.04, 24.04 and 26.04 and Debian 12 and 13. Git 2.39 or newer is required; stock Ubuntu 22.04 Git is insufficient. Neither the installer nor the package adds APT repositories. Includes the signed updater manifest, CycloneDX inventories, and SHA256SUMS." >> "$notes"
+          source_base="https://github.com/$GITHUB_REPOSITORY"
+          printf '\n## Source and build instructions\n\n%s\n\n%s\n' \
+            "[Download source]($source_base/archive/$TAG_COMMIT.tar.gz) · [Ubuntu build steps]($source_base/blob/$TAG_COMMIT/.github/workflows/release.yml) · [Third-party notices]($source_base/blob/$TAG_COMMIT/THIRD_PARTY_NOTICES.md)" \
+            "The source includes the lockfiles and local modifications. For dependency versions and source locations, see the attached inventories and the notice catalogs in /usr/share/doc/git-khronos/." >> "$notes"
           printf '\n## Updates\n\n%s\n' \
             "If your installed version does not include this publisher key, download and install the Debian package once using your system package manager. A release manifest cannot add trust to an older installation. After installing a trusted build, use the Updates menu to check manually or opt in to automatic updates." >> "$notes"
           # A missing environment can be recreated without protection.
