@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { appImageInventory, checkInventory } from './appimage-file-inventory.mjs';
@@ -264,4 +265,12 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
   assert.notEqual(proof.archiveSha256, sha(readFileSync(image)));
   assert.deepEqual(JSON.parse(readFileSync(receipt)), proof);
   assert.deepEqual(readFileSync(inventoryPath), inventory);
+});
+
+test('Jammy library replay distinguishes code, metadata and notice changes', linux, t => {
+  if (process.arch !== 'x64' || ['cc', 'readelf', 'dpkg-deb'].some(cmd =>
+    spawnSync(cmd, ['--version']).error?.code === 'ENOENT')) {
+    return t.skip('requires Linux amd64 packaging tools');
+  }
+  execFileSync('python3', ['-I', fileURLToPath(new URL('./appimage_libraries_test.py', import.meta.url))]);
 });

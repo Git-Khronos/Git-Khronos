@@ -1958,6 +1958,45 @@ review and the launcher decision remain open. Local evidence:
 `target/local-review/git-control-94-ecHxYl/` and
 `target/local-review/git-jammy-94-A3RNVb/` (see `evidence.sha256`).
 
+#### Reconcile the bundled Jammy libraries (#94)
+
+For distribution review, run this **additional** check after the builder
+has produced the inventory and receipt. Use a private, stable Linux amd64
+directory, Python 3.10+, Node, binutils, squashfs-tools and dpkg. Obtain
+the exact Ubuntu packages in `packaging/linux/appimage-library-archives.sha256`
+from independently verified Jammy indexes, keeping the listed `pool/…`
+paths under `$mirror`. This is an offline check, not a downloader.
+
+```sh
+python3 -I tools/reconcile-appimage-libraries.py \
+  "$image" "$archive_sha256" "$receipt_sha256" "$mirror" > libraries.cdx.json
+```
+
+Only retain the output on success. Keep the original inventory and
+receipt unchanged. The command replays the archive and both sidecars,
+then compares every ELF under `usr/lib` to a unique package input by
+GNU build ID and executable LOAD segments. It checks the owner's
+copyright bytes, including the version-matched `libatomic1` documentation
+link to `gcc-12-base`. The output links each file to the package archive,
+original binary, final binary and notice. No AppImage or package code runs.
+
+The aggregate pin also covers changes outside executable segments. Before
+updating it, review the complete set of differences against authenticated
+package contents and the bundler's changes. Reconstruct the digest from
+sorted rows of destination, packaged SHA-256, package, version, original
+path, original SHA-256, build ID and copyright SHA-256, encoded as compact
+JSON arrays. Do not accept a replacement hash solely from a failure message.
+
+Both `489b5bb4…` and `54be9987…` above passed: 174 files from 160 distinct
+source paths in 109 packages, plus the linked notice package. All 174
+whole-file hashes differed from their respective Ubuntu inputs but all
+executable segments matched. The two WebKit process helpers had identical
+executable segments and distinct build IDs. Both enriched inventories
+passed CycloneDX 1.7 schema validation without format checks. Evidence:
+`target/local-review/elf-sections-94-XbAmnL/`. This is a file attribution
+check, not verification of the full dependency graph, source obligations
+or publisher signature.
+
 #### Replay the AppImage asset notice check
 
 On Linux with `/proc` mounted, use stable, private extraction directories.

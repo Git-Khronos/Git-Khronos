@@ -2895,3 +2895,15 @@ runtime selection. The Jammy qualification set both `LDAI_RUNTIME_FILE` and
 The first 944,632 bytes of the experimental image differed from that input
 only in the 16-byte `.digest_md5` field. This comparison identifies the
 runtime input, not a publisher signature on the final image.
+
+### AppImage library attribution (#94)
+
+The [Jammy archive](https://archive.ubuntu.com/ubuntu/) and
+[Ubuntu snapshot](https://snapshot.ubuntu.com/ubuntu/20261120T000000Z/)
+package indexes supplied binary archive paths and checksums for
+`packaging/linux/appimage-library-archives.sha256`. The snapshot supplied
+the older Kerberos revision used by the Jammy builder. The extra GCC base
+package supplies the copyright file referenced by libatomic1. The
+[offline check](../linux-acceptance.md#reconcile-the-bundled-jammy-libraries-94)
+compares local archive contents and ELF metadata; no upstream implementation
+or package payload is included in the repository.
