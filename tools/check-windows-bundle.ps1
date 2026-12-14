@@ -1,0 +1,47 @@
+# Inspect only the NSIS output just built in this disposable job. No install,
+# signed-publisher qualification, or general-purpose installer extraction.
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+if ($env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
+    throw 'Use an owned, disposable Windows hosted runner'
+}
+$bundles = @(Get-ChildItem -LiteralPath 'target/release/bundle/nsis' -File -Filter '*.exe')
+if ($bundles.Count -ne 1) { throw 'Expected exactly one fresh NSIS bundle' }
+$bundle = $bundles[0].FullName
+$before = (Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash
+$expected = [ordered]@{
+    'git-khronos.exe' = 'target/release/git-khronos.exe'
+    'notices/LICENSE' = 'LICENSE'
+    'notices/THIRD_PARTY_NOTICES.md' = 'THIRD_PARTY_NOTICES.md'
+    'notices/rust-dependency-notices.json.gz' = 'target/package-assets/rust-dependency-notices.json.gz'
+    'notices/frontend-dependency-notices.txt.gz' = 'target/package-assets/frontend-dependency-notices.txt.gz'
+}
+$payload = Join-Path $env:RUNNER_TEMP ("nsis-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $payload | Out-Null
+& 7z x $bundle "-o$payload" -y
+if ($LASTEXITCODE) { throw 'Could not extract the NSIS build' }
+$actual = [ordered]@{}
+foreach ($item in Get-ChildItem -LiteralPath $payload -Recurse -Force) {
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link in bundle' }
+    if ($item.PSIsContainer) { continue }
+    $name = [IO.Path]::GetRelativePath($payload, $item.FullName).Replace('\', '/')
+    if ($item.Length -eq 0 -and $expected.Contains($name)) { throw "Empty payload: $name" }
+    $actual.Add($name, (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash)
+}
+if ((Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash -ne $before) {
+    throw 'Bundle changed during inspection'
+}
+[ordered]@{
+    scope = 'Unsigned Windows packaging rehearsal, not release acceptance'
+    source = $env:GITHUB_SHA
+    installer = $bundles[0].Name
+    sha256 = $before
+    files = $actual
+} | ConvertTo-Json -Depth 3
+foreach ($name in $expected.Keys) {
+    $sourceHash = (Get-FileHash -LiteralPath $expected[$name] -Algorithm SHA256).Hash
+    if (!$actual.Contains($name) -or $actual[$name] -ne $sourceHash) {
+        throw "Missing or changed NSIS payload: $name"
+    }
+}
+Write-Output 'Matched release executable and all four notice files.'

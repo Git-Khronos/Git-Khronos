@@ -2,6 +2,11 @@ name: Windows package notice preflight
 
 on:
   workflow_dispatch:
+    inputs:
+      inspect_nsis:
+        description: Build and inspect a disposable unsigned NSIS payload (never install or publish)
+        type: boolean
+        default: false
   push:
     branches: [dev]
     paths:
@@ -19,7 +24,7 @@ permissions:
 jobs:
   notices:
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: 60
     env:
       NX_DAEMON: "false"
       NX_ISOLATE_PLUGINS: "false"
@@ -62,3 +67,15 @@ jobs:
             console.log(catalog.packages.length, 'Rust packages');"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-FileHash target/package-assets/*-dependency-notices.*.gz | Format-List
+
+      - name: Build native release executable for disposable bundle inspection
+        if: inputs.inspect_nsis
+        env:
+          CARGO_BUILD_JOBS: "2"
+        run: pnpm nx run desktop:tauri-build --args="--no-bundle --ci -- --locked" --output-style=static
+      - name: Bundle notices with the Windows executable
+        if: inputs.inspect_nsis
+        run: pnpm exec tauri bundle --ci --bundles nsis --config packaging/windows/nsis.conf.json
+      - name: Compare exact NSIS payload without executing it
+        if: inputs.inspect_nsis
+        run: ./tools/check-windows-bundle.ps1
