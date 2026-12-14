@@ -18,16 +18,23 @@ function Get-LaunchEvidence {
     $shell = New-Object -ComObject WScript.Shell
     # Reading an existing shortcut only. Never invoke the target or save the link.
     $entry = $shell.CreateShortcut($link.FullName)
-    if ($entry.TargetPath -cne $app.FullName -or $entry.Arguments) {
+    if (![string]::Equals($entry.TargetPath, $app.FullName, [StringComparison]::OrdinalIgnoreCase) -or $entry.Arguments) {
         throw 'Unexpected launcher target or arguments'
     }
     $live = Get-Process -Id $ProcessId -ErrorAction Stop
     try {
         $started = $live.StartTime.ToUniversalTime()
         if ($started -lt $NotBefore.UtcDateTime) { throw 'Process predates launch observation' }
-        if ($live.MainModule.FileName -cne $app.FullName) { throw 'Unexpected live executable' }
-        $digest = (Get-FileHash -LiteralPath $app.FullName -Algorithm SHA256).Hash
-        if ($digest -ine $FileSha256) { throw 'Unexpected installed executable hash' }
+        $livePath = $live.MainModule.FileName
+        if (![string]::Equals($livePath, $app.FullName, [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Unexpected live executable'
+        }
+        # Shell link resolution can change casing. Verify every distinct
+        # spelling as well, including on case-sensitive directories.
+        foreach ($path in (@($app.FullName, $entry.TargetPath, $livePath) | Sort-Object -Unique -CaseSensitive)) {
+            $digest = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+            if ($digest -ine $FileSha256) { throw 'Unexpected installed executable hash' }
+        }
         if ($live.HasExited) { throw 'Application exited during observation' }
         [ordered]@{
             executable = $app.FullName

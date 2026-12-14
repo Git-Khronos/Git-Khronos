@@ -31,6 +31,7 @@ $shell = New-Object -ComObject WScript.Shell
 $entry = $shell.CreateShortcut($link)
 $entry.TargetPath = $hostExe
 $entry.Save()
+Write-Output "Process: $hostExe; shortcut: $($shell.CreateShortcut($link).TargetPath)"
 $proof = Get-LaunchEvidence @expected
 if ($proof.processId -ne $PID -or $proof.sha256 -ne $expected.FileSha256 -or
     $proof.shortcut -cne $link) { throw 'Incorrect launch receipt' }
