@@ -1833,6 +1833,50 @@ without format checks. This was not a new executable build, signature
 or launch qualification. See [provenance](provenance/third-party-code.md)
 and `target/local-review/apprun-94-1mFcFx/`.
 
+#### Offline AppImage build and guest checks (#94)
+
+The following results apply only to the experimental amd64 build from
+`0e053cc49c9636d3331ddcefcf33c8957ddf0f6f`, not the published 0.2.0 release.
+An unprivileged builder ran `pnpm nx run desktop:package-appimage` in a
+disconnected Jammy container with locked dependencies, cached bundlers
+and a pinned [runtime](provenance/sources.md#offline-appimage-runtime-94).
+
+| File | SHA-256 |
+| --- | --- |
+| AppImage | `489b5bb4627b48792715f6e8d401b940fedf3f00915662290efd628f8f1e078e` |
+| Inventory | `bb25d126876d63371fcf8315c68e624b6c60f3b3d79107b02acf3945211546b0` |
+| Asset receipt | `2320f048b4910c72fc173bbcb59e318cfcf52156e0dc7485e8906e4f9a427ed2` |
+| Bundled executable | `5a18caf37ed815b668b2ea1d2a098383ac211fb0223aa61ae96878e7517c2a91` |
+
+Replay passed the launcher and notice checks. The 76 typelib and schema
+inputs and their notices matched 19 pinned Ubuntu archives. Separately,
+all 174 ELF libraries and helpers under `usr/lib` matched builder files by
+build ID. Their **pre-bundle** bytes matched 109 versioned Ubuntu packages.
+All 174 had matching copyright bytes in the image: 173 directly from
+the owning archives and one via the `libatomic1` documentation link to
+`gcc-12-base` (12.3.0-1ubuntu1~22.04.4). A build ID is not a hash of the
+patched payload. The local enriched inventory records both hashes and
+passed CycloneDX 1.7 JSON schema validation without format checks.
+
+Offline KVM guests ran the image unprivileged via read-only FUSE and
+again with `APPIMAGE_EXTRACT_AND_RUN=1`. All four live executable hashes
+matched the bundled executable. Each launch opened a dirty fixture and
+staged and unstaged a file. Git confirmed the index contents and restoration;
+HEAD and a control file stayed unchanged.
+
+- Ubuntu 26.04.1: separate snapshots with private D-Bus/Xvfb and WebDriver,
+  WebKitGTK 2.52.6. Mesa device warnings were nonfatal.
+- Fedora 44: Xfce 4.20 with SELinux enforcing, WebKitGTK 2.52.1. Pointer
+  actions also previewed, edited and saved a file without committing.
+  The second launch restored the checkout.
+
+Both had Git 2.53.0, FUSE 3.18.2 and no FUSE 2 library. These are observed
+configurations, not minimum versions. Local evidence:
+`target/local-review/jammy-appimage-94-1mvQVM/` (including
+`outputs.sha256`, `evidence.sha256`, guest logs and `elf-provenance.cdx.json`).
+This does not establish a complete dependency SBOM, source obligations
+review (#8), publisher signature or approval to distribute the launcher.
+
 #### Replay the AppImage asset notice check
 
 On Linux with `/proc` mounted, use stable, private extraction directories.

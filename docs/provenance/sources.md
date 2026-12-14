@@ -2883,3 +2883,15 @@ when checked. This identifies the release record and relevant notice,
 not a reproducible build from that revision. The upstream release is
 marked obsolete. Treat the observed hash as a tripwire for change, not
 a recommendation to acquire or distribute the old launcher.
+
+### Offline AppImage runtime (#94)
+
+The [linuxdeploy AppImage plugin](https://github.com/linuxdeploy/linuxdeploy-plugin-appimage)
+and [appimagetool](https://github.com/AppImage/appimagetool) describe local
+runtime selection. The Jammy qualification set both `LDAI_RUNTIME_FILE` and
+`APPIMAGETOOL_RUNTIME_FILE` to the same verified
+[x86-64 runtime](https://api.github.com/repos/AppImage/type2-runtime/releases/assets/657374641)
+(SHA-256 `617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46`).
+The first 944,632 bytes of the experimental image differed from that input
+only in the 16-byte `.digest_md5` field. This comparison identifies the
+runtime input, not a publisher signature on the final image.
