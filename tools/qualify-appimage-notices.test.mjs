@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -175,8 +175,16 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
   await assert.rejects(verifyAppImageNotices(bundle, 'f'.repeat(64), plan, files), /inputs changed/);
   await assert.rejects(verify(), /configured AppImage notice/);
   put(license, 'project');
-  put('usr/bin/program', 'application');
+  put('usr/bin/git-khronos', 'application');
+  const hook = 'apprun-hooks/linuxdeploy-plugin-gtk.sh';
+  pins.wrapperSha256 = sha('wrapper');
+  pins.gtkHookSha256 = sha('hook');
+  put(hook, 'hook');
+  chmodSync(join(root, hook), 0o644);
+  put('AppRun', 'wrapper');
   put('AppRun.wrapped', 'launcher');
+  const executables = ['AppRun', 'AppRun.wrapped', 'usr/bin/git-khronos'];
+  for (const path of executables) chmodSync(join(root, path), 0o755);
   pack();
   await assert.rejects(verify(), /launcher notice/);
   files['/' + attribution] = join(bundle, 'source-credits');
@@ -198,7 +206,7 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
     planSha256: planDigest(plan), assets: plan.assets, configured: { ['/' + license]: sha('project'), ['/' + attribution]: sha('credits') } });
   const recorded = JSON.parse(inventory);
   checkInventory(await appImageInventory(image, proof.archiveSha256), recorded);
-  assert.equal(recorded.components.find(c => c.name === 'usr/bin/program').hashes[0].content, sha('application'));
+  assert.equal(recorded.components.find(c => c.name === 'usr/bin/git-khronos').hashes[0].content, sha('application'));
 
   const pinned = sha(readFileSync(receipt));
   const replay = () => replayAppImageNotices(image, proof.archiveSha256, pinned, pins);
@@ -207,6 +215,8 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
   await assert.rejects(replayAppImageNotices(image, proof.archiveSha256, pinned, wrongRuntime), /Changed AppImage runtime/);
   await assert.rejects(replayAppImageNotices(image, proof.archiveSha256, pinned,
     { ...pins, sha256: sha('replacement') }), /changed AppImage launcher/);
+  await assert.rejects(replayAppImageNotices(image, proof.archiveSha256, pinned,
+    { ...pins, gtkHookSha256: sha('replacement') }), /AppImage launch script/);
   const enriched = await replay();
   const runtime = enriched.components.find(c => c['bom-ref'] === 'runtime');
   assert.equal(runtime.hashes[0].content, sha(header));
@@ -227,7 +237,7 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
       'gk:deb:copyright': 'payload:' + notice,
     });
   }
-  assert.equal(enriched.components.find(c => c.name === 'usr/bin/program').properties, undefined);
+  assert.equal(enriched.components.find(c => c.name === 'usr/bin/git-khronos').properties, undefined);
   assert.equal(enriched.compositions[0].aggregate, 'incomplete');
   const original = readFileSync(receipt);
   writeFileSync(receipt, original + ' ');
@@ -253,6 +263,26 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
   writeFileSync(inventoryPath, inventory);
 
   // The notice trees are intact, but a broken launcher must block both receipts.
+  const executable = join(root, 'usr/bin/git-khronos');
+  renameSync(executable, executable + '.old');
+  pack();
+  await assert.rejects(verify(), /Missing AppImage executable/);
+  renameSync(executable + '.old', executable);
+  for (const path of executables) {
+    chmodSync(join(root, path), 0o644);
+    pack();
+    await assert.rejects(verify(), /AppImage launch permissions/);
+    chmodSync(join(root, path), 0o755);
+  }
+  for (const [path, original] of [[hook, 'hook'], ['AppRun', 'wrapper']]) {
+    put(path, 'changed');
+    pack();
+    await assert.rejects(verify(), /AppImage launch script/);
+    put(path, original);
+  }
+  rmSync(join(root, 'AppRun'));
+  pack();
+  await assert.rejects(verify(), /AppImage launch script/);
   symlinkSync('missing', join(root, 'AppRun'));
   pack();
   await assert.rejects(verify(), /Missing AppImage link target/);

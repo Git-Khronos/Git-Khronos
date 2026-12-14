@@ -71,6 +71,8 @@ export function checkAssetPayload(payload, assets, configured = {}) {
 }
 
 const launcherNotice = 'usr/share/doc/git-khronos/AppImageKit-AppRun-LICENSE.txt';
+const gtkHook = 'apprun-hooks/linuxdeploy-plugin-gtk.sh';
+const application = 'usr/bin/git-khronos';
 const launcherPins = JSON.parse(readFileSync(new URL('../packaging/linux/appimage-launcher.json', import.meta.url), 'utf8'));
 
 function qualifiedInventory(image, archiveSha256, pin) {
@@ -88,6 +90,12 @@ function qualifiedInventory(image, archiveSha256, pin) {
     if (bytesRead !== offset || createHash('sha256').update(runtime).digest('hex') !== pin.sha256) {
       throw new Error('Changed AppImage runtime; review the upstream asset before updating its pin');
     }
+  }, (name, mode) => {
+    // The mounted files belong to root. The GTK hook is sourced, not executed.
+    const required = name === gtkHook ? 0o444 : 0o555;
+    if ([gtkHook, 'AppRun', 'AppRun.wrapped', application].includes(name) && (mode & required) !== required) {
+      throw new Error('Missing AppImage launch permissions: ' + name);
+    }
   });
 }
 
@@ -95,6 +103,13 @@ function qualifiedInventory(image, archiveSha256, pin) {
 // Check the final payload, not just the tool cache or a configured mapping.
 function checkLauncher(inventory, configured, pins) {
   const component = path => inventory.components.find(file => file['bom-ref'] === 'payload:' + path);
+  for (const [path, digest] of [['AppRun', pins.wrapperSha256], [gtkHook, pins.gtkHookSha256]]) {
+    const script = component(path);
+    if (!script || script.hashes[0].content !== digest) {
+      throw new Error('Missing or changed AppImage launch script: ' + path);
+    }
+  }
+  if (!component(application)) throw new Error('Missing AppImage executable: ' + application);
   const launcher = component('AppRun.wrapped');
   if (!launcher || launcher.hashes[0].content !== pins.sha256) {
     throw new Error('Missing or changed AppImage launcher; review its source and notices');

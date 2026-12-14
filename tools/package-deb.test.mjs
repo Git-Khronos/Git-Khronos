@@ -1746,6 +1746,7 @@ test('AppImage builds only on the Jammy baseline, are checked as executable ELF 
   await f.put('packaging/linux/appimage-launcher.json', JSON.stringify({
     runtime: { bytes: 128, digestOffset: 112, sha256: 'f09dff76412a73900f3c640743af170a751c7ad3a97d117202630af449171b19' },
     sha256: digest('launcher'), noticeSha256: digest('credits'),
+    wrapperSha256: digest('wrapper'), gtkHookSha256: digest('hook'),
   }));
   await f.put('credits', 'credits');
   await f.put('packaging/linux/appimage-notices.conf.json', JSON.stringify({
@@ -1776,6 +1777,12 @@ mkdir -p "$root/lib/girepository-1.0" "$root/share/glib-2.0/schemas" "$root/shar
 printf project > "$root/share/doc/git-khronos/LICENSE"
 printf credits > "$root/share/doc/git-khronos/AppImageKit-AppRun-LICENSE.txt"
 printf launcher > "$4/AppRun.wrapped"
+mkdir -p "$4/apprun-hooks" "$root/bin"
+printf wrapper > "$4/AppRun"
+printf hook > "$4/apprun-hooks/linuxdeploy-plugin-gtk.sh"
+printf application > "$root/bin/git-khronos"
+chmod 755 "$4/AppRun" "$4/AppRun.wrapped" "$root/bin/git-khronos"
+chmod 644 "$4/apprun-hooks/linuxdeploy-plugin-gtk.sh"
 printf data > "$root/lib/girepository-1.0/Test.typelib"
 printf data > "$root/share/glib-2.0/schemas/test.xml"
 printf '%s' "\${FIXTURE_NOTICE:-terms}" > "$root/share/doc/fixture/copyright"

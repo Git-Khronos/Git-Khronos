@@ -43,7 +43,7 @@ function verifyLinks(links, files, directories) {
 }
 
 // For a trusted local build. Never invoke AppRun or the outer runtime.
-export async function appImageInventory(archive, expected, inspectRuntime) {
+export async function appImageInventory(archive, expected, inspectRuntime, inspectRegularFile) {
   if (!/^[a-f0-9]{64}$/.test(expected)) throw new Error('Expected an AppImage SHA-256');
   const components = [];
   const files = new Set();
@@ -61,6 +61,7 @@ export async function appImageInventory(archive, expected, inspectRuntime) {
         directories.add(name);
         await visit(root, name);
       } else if (stat.isFile()) {
+        inspectRegularFile?.(name, stat.mode);
         files.add(name);
         components.push(component('payload:' + name, name, await sha256(createReadStream(path))));
       } else if (stat.isSymbolicLink()) {

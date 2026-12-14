@@ -1822,6 +1822,23 @@ before replacing either pin. The observed legacy launcher is
 [obsolete upstream](https://github.com/AppImage/AppImageKit/releases/tag/continuous);
 evaluate a supported replacement before distribution.
 
+Builder verification and replay also pin the generated `AppRun` wrapper
+and its sourced `apprun-hooks/linuxdeploy-plugin-gtk.sh` by SHA-256.
+Both must be regular files. Check read and execute bits for owner, group
+and others on the wrapper, wrapped launcher and `usr/bin/git-khronos`;
+the sourced GTK hook needs only read access. These checks use the extracted
+files, not mode claims from a receipt. They do not establish script
+licensing, host runtime availability or successful startup.
+
+On local images `489b5bb4…` and `54be9987…` both script hashes matched
+and replay reproduced the previous enriched inventories byte for byte.
+Three separate repacks of the latter removed the wrapper, cleared the
+application execute bits or appended a newline to the hook. With fresh
+matching sidecars, replay at `6edc556e` accepted all three; the new checks
+rejected each for the corresponding change. No repack was executed.
+Private evidence: `target/local-review/entry-94-h2cqR7/` (see `negative`,
+`recheck`, `base.log` and `result.log`).
+
 The historical `77ece1e7…` launcher matched the upstream release asset
 and Tauri mirror. Neither of the launcher header's named attributions
 was found in the 376 regular payload files, including decompressed gzip

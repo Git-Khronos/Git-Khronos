@@ -5,6 +5,8 @@
     "bytes": 944632,
     "digestOffset": 932096
   },
+  "wrapperSha256": "eb0b254ac0dae6543e6dd7cd02e1baf40a060de95b927313122d6b46323c00aa",
+  "gtkHookSha256": "b817312524dc34aff9faa0f2cf1f91f8a17cede909816cde85f11e7fcf8882a5",
   "sha256": "f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f",
   "noticeSha256": "4c5740ea095142855619edcb5db9647ee0caf48c16cc67397972952e098fac89",
   "asset": "https://api.github.com/repos/AppImage/AppImageKit/releases/assets/98605518",
