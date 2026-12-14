@@ -5813,14 +5813,27 @@ Evidence: `target/local-review/payload-8-1xKDVD/`.
 
 ### Native terminal checks on macOS (#104)
 
-Dispatch **Native terminal verification** on the exact candidate revision.
+Dispatch **Native terminal and repository verification** on the exact
+candidate revision. Select `macos` for Apple Silicon and `macos-intel`
+for Intel. These use [separate native GitHub runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners);
+require both results rather than extrapolating across architectures.
+
+Each platform, including Windows, runs the same Git core preflight in
+a disposable checkout. Check the named test result, not just Cargo's
+exit code. It snapshots a new repository, commits, branches, inspects
+the graph and diff, stages one tracked edit and unstages it. Stock Git
+checks the precise staged path, index contents and unchanged HEAD;
+both working files must survive. This tests the native library, not
+installer behavior or an interaction through a packaged window.
+
+
 Record its source hash, macOS version, CPU architecture and tmux version.
 The job uses the native desktop library with isolated temporary directories
 and a private tmux socket. It requires the real job and saved-history tests
 to run, even though a developer without tmux can skip the live fixture.
 Review the job lifecycle, checkout isolation, output limits, deletion and
 permission results. This does not test a packaged window, application
-restart, signing, notarization or a second CPU architecture.
+restart, signing or notarization.
 
 [Run 49187681582](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49187681582)
 passed all eight tests on Apple Silicon, macOS 26.7.3 and tmux 3.8 at

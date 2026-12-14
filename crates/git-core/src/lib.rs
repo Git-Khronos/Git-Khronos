@@ -18620,6 +18620,23 @@ exec "$KHRONOS_REVIEWED_PUSH_REAL_GIT" "$@"
         assert!(untracked_diff.patch.contains("+new growth"));
 
         stage_path(&repository.path, "README.md").expect("stage one path");
+        let assert_preserved = || {
+            assert_eq!(repository.git_output(&["rev-parse", "HEAD"]).trim(), oid);
+            assert_eq!(
+                fs::read(repository.path.join("README.md")).unwrap(),
+                b"# Canopy\n"
+            );
+            assert_eq!(
+                fs::read(repository.path.join("new.txt")).unwrap(),
+                b"new growth\n"
+            );
+        };
+        assert_preserved();
+        assert_eq!(
+            repository.git_output(&["diff", "--cached", "--name-only", "-z"]),
+            "README.md\0"
+        );
+        assert_eq!(repository.git_output(&["show", ":README.md"]), "# Canopy\n");
         let partially_staged =
             snapshot(&repository.path).expect("snapshot partially staged repository");
         assert_eq!(partially_staged.status.staged, 1);
@@ -18628,6 +18645,12 @@ exec "$KHRONOS_REVIEWED_PUSH_REAL_GIT" "$@"
             working_tree_file_diff(&repository.path, "README.md", true).expect("read staged diff");
         assert!(staged_diff.patch.contains("+# Canopy"));
         unstage_path(&repository.path, "README.md").expect("unstage one path");
+        assert_preserved();
+        repository.git(&["diff", "--cached", "--exit-code"]);
+        assert_eq!(
+            repository.git_output(&["show", ":README.md"]),
+            "# Sapling\n"
+        );
         let restored = snapshot(&repository.path).expect("snapshot unstaged repository");
         assert_eq!(restored.status.staged, 0);
         assert_eq!(restored.status.unstaged, 1);
