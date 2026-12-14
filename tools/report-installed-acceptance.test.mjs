@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { checkPackage } from './check-linux-abi.mjs';
-import { expandAcceptanceReports, parseFocusedAcceptance, reportInstalledAcceptance, selectPublisherReport, summarizeFocusedAcceptance, summarizeInstalledReport, summarizeReleaseMatrix, summarizeReleaseProgress } from './report-installed-acceptance.mjs';
+import { expandAcceptanceReports, parseFocusedAcceptance, reportInstalledAcceptance, selectPublisherReport, summarizeFocusedAcceptance, summarizeInstalledReport, summarizeReleaseMatrix, summarizeReleaseProgress, verifyHostedLifecycle } from './report-installed-acceptance.mjs';
 
 test('discovers only final native reports from explicitly selected roots in stable order', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'khronos-report-discovery-'));
@@ -52,6 +52,54 @@ const candidate = {
   packageSha256: 'a'.repeat(64),
   installedPayload: { executableSha256: 'b'.repeat(64), desktopEntrySha256: 'c'.repeat(64) },
 };
+
+test('requires both launches and exact removal evidence from all five hosted runtime lanes', async t => {
+  const matrix = await mkdtemp(join(tmpdir(), 'gk-lifecycle-'));
+  t.after(() => rm(matrix, { recursive: true, force: true }));
+  const identity = join(matrix, 'candidate.json');
+  const archive = { ...candidate, package: '/local/candidate.deb', version: '0.2.0', glibc: { baseline: '2.35' } };
+  const check = () => verifyHostedLifecycle(archive, matrix, identity);
+  const platforms = ['ubuntu-22.04', 'ubuntu-24.04', 'ubuntu-26.04', 'debian-12', 'debian-13'];
+  const launch = [candidate.packageSha256 + '  /candidate.deb',
+    "desktop rendered X11 window 'Git Khronos', sampled 32 distinct colors.",
+    "command rendered X11 window 'Git Khronos', sampled 12 distinct colors."].join('\n');
+  const removal = (id, version) => [
+    'packageSha256=' + candidate.packageSha256, 'version=0.2.0', 'VERSION_ID="' + version + '"', 'ID=' + id,
+    candidate.installedPayload.executableSha256 + '  /usr/bin/git-khronos',
+    candidate.installedPayload.desktopEntrySha256 + '  /usr/share/applications/git-khronos.desktop',
+    'removed=true checkedPaths=11 repositoryPreserved=true',
+  ].join('\n');
+  for (const platform of platforms) {
+    const [id, version] = platform.split('-');
+    const path = join(matrix, 'debian-runtime-reports-2-' + platform + (id === 'ubuntu' ? '-runtime' : ''));
+    await mkdir(path);
+    await writeFile(join(path, 'abi-runtime.json'), JSON.stringify({ ...archive, package: '/ci/candidate.deb' }));
+    await writeFile(join(path, 'installed-launch.log'), launch);
+    await writeFile(join(path, 'removal.log'), removal(id, version));
+  }
+  await writeFile(identity, JSON.stringify({ tag: 'v0.2.0', attempt: '1' }));
+  await assert.rejects(check(), /ENOENT/);
+  await writeFile(identity, JSON.stringify({ tag: 'v0.2.0', attempt: '2' }));
+  assert.deepEqual((await check()).map(row => row.platform).sort(), [...platforms].sort());
+  const directory = join(matrix, 'debian-runtime-reports-2-debian-13');
+  for (const [file, text, substitutions] of [
+    ['abi-runtime.json', JSON.stringify(archive), [JSON.stringify({ ...archive, packageSha256: 'other' }),
+      JSON.stringify({ ...archive, glibc: { baseline: '2.39' } })]],
+    ['installed-launch.log', launch, [launch.replace('desktop', 'command'), launch.replace('12 distinct', '2 distinct'), 'wrong' + launch]],
+    ['removal.log', removal('debian', '13'), [removal('debian', '12'), removal('debian', '13').replace('11', '10'),
+      removal('debian', '13').replace('repositoryPreserved=true', 'repositoryPreserved=false'),
+      removal('debian', '13').replace(candidate.installedPayload.executableSha256, 'other')]],
+  ]) {
+    for (const changed of substitutions) {
+      await writeFile(join(directory, file), changed);
+      await assert.rejects(check(), /debian-13/);
+    }
+    await writeFile(join(directory, file), text);
+  }
+  await rm(join(directory, 'removal.log'));
+  await assert.rejects(check(), /ENOENT/);
+});
+
 const report = {
   suite: 'setup-keyboard',
   git: 'git version 2.43.0',

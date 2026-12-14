@@ -51,7 +51,7 @@ verify_package() {
   digest="$(node "$tools/check-debian-update-evidence.mjs" --release-package "$package" \
     "$receipt" "$work/candidate-evidence/report.json" "$public_key")"
   node "$tools/report-installed-acceptance.mjs" --verify-release "$receipt" "$public_key" \
-    "$package" --reports-dir "$work/candidate-matrix" > "$1"
+    --hosted-candidate "$work/candidate/candidate.json" "$package" --reports-dir "$work/candidate-matrix" > "$1"
 }
 
 print_verified() {

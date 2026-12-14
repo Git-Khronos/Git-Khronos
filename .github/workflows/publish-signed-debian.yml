@@ -177,7 +177,7 @@ jobs:
           set -euo pipefail
           node tools/report-installed-acceptance.mjs --verify-release \
             candidate/build-receipt.json "$RUNNER_TEMP/publisher.pub" \
-            "candidate/Git-Khronos_${RELEASE_TAG#v}_amd64.deb" --reports-dir candidate-matrix \
+            --hosted-candidate candidate/candidate.json "candidate/Git-Khronos_${RELEASE_TAG#v}_amd64.deb" --reports-dir candidate-matrix \
             > "$RUNNER_TEMP/installed-release-matrix.json"
       - name: Bind the candidate digest to its qualification evidence
         id: qualified-bytes

@@ -290,6 +290,7 @@ jobs:
         run: |
           set -o pipefail
           bash tools/check-ci-debian-removal.sh --remove-on-disposable-runner "$PACKAGE" "$PACKAGE_SHA256" 2>&1 | tee ubuntu-package/removal.log
+          cp ubuntu-package/{abi-runtime.json,installed-launch.log,removal.log} test-results/native/
       - uses: actions/upload-artifact@v6
         # Keep publisher evidence gated on the entire job's success.
         if: ${{ success() && matrix.lane == 'publisher' }}
@@ -302,7 +303,11 @@ jobs:
         if: ${{ success() && inputs.expect-update-trust }}
         with:
           name: debian-runtime-reports-${{ github.run_attempt }}-ubuntu-${{ matrix.ubuntu }}-${{ matrix.lane }}
-          path: test-results/native/**/report.json
+          path: |
+            test-results/native/**/report.json
+            test-results/native/abi-runtime.json
+            test-results/native/installed-launch.log
+            test-results/native/removal.log
           if-no-files-found: error
           retention-days: 7
       - name: Stage bounded installed-package diagnostics
@@ -474,11 +479,16 @@ jobs:
         run: |
           set -o pipefail
           bash tools/check-ci-debian-removal.sh --remove-on-disposable-runner "$PACKAGE" "$PACKAGE_SHA256" 2>&1 | tee ubuntu-package/removal.log
+          cp ubuntu-package/{abi-runtime.json,installed-launch.log,removal.log} test-results/native/
       - uses: actions/upload-artifact@v6
         if: ${{ success() && inputs.expect-update-trust }}
         with:
           name: debian-runtime-reports-${{ github.run_attempt }}-debian-${{ matrix.debian }}
-          path: test-results/native/**/report.json
+          path: |
+            test-results/native/**/report.json
+            test-results/native/abi-runtime.json
+            test-results/native/installed-launch.log
+            test-results/native/removal.log
           if-no-files-found: error
           retention-days: 7
       - name: Stage bounded installed-package diagnostics

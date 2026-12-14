@@ -182,6 +182,26 @@ executable symlink and a changed user file each failed afterward.
 Local logs: `target/local-review/removal-9-tXHMa1/`. This is not
 qualification of the next publisher archive.
 
+#### Recheck hosted lifecycle evidence in the release handoff
+
+The five successful runtime lanes include `abi-runtime.json`,
+`installed-launch.log` and `removal.log` alongside native reports in
+their attempt-specific release artifacts. The [release handoff](specifications/application-updates.md)
+checks these on download and reuse, before offline signing via `task sign`,
+and before publication staging. The ABI report must match the candidate
+except for its local archive path. Require both rendered launch modes,
+the distribution and version, package and installed file digests, and
+the final removal and repository-preservation result. These checks do
+not replace selection of the successful workflow run and attempt.
+
+All five runtime jobs in [Desktop CI 49254298977](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49254298977)
+passed before the overall run was superseded. Their diagnostics and
+12 installed reports matched the archive above. Replaying those files
+in a simulated release directory passed on all five systems. This was
+not a release workflow or signature check. Retained ZIPs and replay:
+`target/local-review/removal-9-tXHMa1/hosted/` and
+`target/local-review/receipt-9-54mQ82/`.
+
 ### Published 0.2.0 install, launch, and removal
 
 The [hosted v0.2.0 candidate run](https://github.com/Git-Khronos/Git-Khronos/actions/runs/47716236498)

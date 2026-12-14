@@ -462,9 +462,20 @@ changes and deletion.
 
    The result is the SHA-256 of the three-file checksum manifest, not the
    package digest. This checks transfer consistency, not license obligations.
-   Preserve the runtime artifacts in separate directories under
-   `candidate-matrix/`. Before signing, verify the installed matrix with
-   `node tools/report-installed-acceptance.mjs --verify-release "$BUILD_RECEIPT" "$PUBLIC_KEY_FILE" "$PACKAGE" --reports-dir candidate-matrix`.
+   Preserve the runtime artifacts under `candidate-matrix/` in separate
+   directories named exactly like the downloaded artifacts. Keep
+   `candidate/candidate.json` from the matched attempt. Before signing,
+   verify the installed matrix including the five hosted lifecycle checks:
+
+   ```sh
+   node tools/report-installed-acceptance.mjs --verify-release "$BUILD_RECEIPT" "$PUBLIC_KEY_FILE" \
+     --hosted-candidate candidate/candidate.json "$PACKAGE" --reports-dir candidate-matrix
+   ```
+
+   Check `hostedLifecycle` in the output. Local application reports alone
+   cannot substitute for the ABI, launcher and removal evidence in those
+   five artifacts. Older attempts missing these files require fresh
+   qualification; do not merge in logs from another run.
    Sign those exact package bytes without rebuilding. The artifact is retained
    for seven days; preserve it and the evidence separately for longer reviews.
    On the publisher's Linux checkout, run `task sign` from a terminal to sign

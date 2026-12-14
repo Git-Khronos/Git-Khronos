@@ -1017,10 +1017,15 @@ test('signed publication requires installed reports and the exact archive from t
   for (const platform of ['ubuntu', 'debian']) {
     assert.ok(runtime.includes(`debian-runtime-reports-\${{ github.run_attempt }}-${platform}-`));
   }
-  assert.equal((runtime.match(/path: test-results\/native\/\*\*\/report\.json/g) ?? []).length, 2);
+  assert.equal((runtime.match(/path: \|\s+test-results\/native\/\*\*\/report\.json\s+test-results\/native\/abi-runtime\.json\s+test-results\/native\/installed-launch\.log\s+test-results\/native\/removal\.log/g) ?? []).length, 2);
+  assert.equal(runtime.split('cp ubuntu-package/{abi-runtime.json,installed-launch.log,removal.log} test-results/native/').length, 3);
+  for (const script of ['download-qualified-debian.sh', 'sign-downloaded-release.sh']) {
+    const body = await readFile(join(repositoryRoot, 'tools', script), 'utf8');
+    assert.match(body, /--verify-release [^\n]*\\\n[^\n]*--hosted-candidate "[^"]+\/candidate\/candidate\.json" "\$package" --reports-dir/);
+  }
   assert.ok(publish.includes('pattern: debian-runtime-reports-${{ steps.candidate.outputs.attempt }}-*'));
   const beforeStaging = publish.split('name: Prepare and reverify exactly the assets to upload')[0];
-  assert.match(beforeStaging, /report-installed-acceptance\.mjs --verify-release[\s\S]*?--reports-dir candidate-matrix/);
+  assert.match(beforeStaging, /report-installed-acceptance\.mjs --verify-release[\s\S]*?--hosted-candidate candidate\/candidate\.json [^\n]*--reports-dir candidate-matrix/);
   assert.match(beforeStaging, /--reports-dir candidate-matrix[\s\S]*?id: qualified-bytes[\s\S]*?check-debian-update-evidence\.mjs --release-package[\s\S]*?candidate-evidence\/report\.json/);
   assert.ok(publish.includes('package-sha256: ${{ steps.qualified-bytes.outputs.sha256 }}'));
   assert.ok(publish.includes('GIT_KHRONOS_QUALIFIED_PACKAGE_SHA256: ${{ needs.qualify.outputs.package-sha256 }}'));

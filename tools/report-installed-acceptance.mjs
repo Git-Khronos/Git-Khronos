@@ -4,6 +4,7 @@
 import { constants } from 'node:fs';
 import { lstat, open, opendir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { isCliEntry } from './cli-entry.mjs';
 import { checkPackage, checkPackageIdentity } from './check-linux-abi.mjs';
 import { checkEvidenceWithReport, UPDATE_CONSENT_SCENARIO } from './check-debian-update-evidence.mjs';
@@ -352,7 +353,7 @@ export async function expandAcceptanceReports(args, { allowEmptyDirectories = fa
   return reports;
 }
 
-async function readBoundedJson(path, label, maxBytes) {
+async function readBoundedText(path, label, maxBytes) {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = await file.stat();
@@ -367,11 +368,58 @@ async function readBoundedJson(path, label, maxBytes) {
       offset += bytesRead;
     }
     if (offset !== stat.size) throw new Error(`The ${label} changed while reading it`);
-    try { return JSON.parse(bytes.subarray(0, offset).toString('utf8')); }
-    catch (error) { throw new Error(`Invalid JSON in the ${label}`, { cause: error }); }
+    return bytes.subarray(0, offset).toString('utf8');
   } finally {
     await file.close();
   }
+}
+
+async function readBoundedJson(path, label, maxBytes) {
+  const text = await readBoundedText(path, label, maxBytes);
+  try { return JSON.parse(text); }
+  catch (error) { throw new Error(`Invalid JSON in the ${label}`, { cause: error }); }
+}
+
+// Only the hosted runtime lanes own installation through removal. Never
+// accept evidence from a review shard or from an earlier workflow attempt.
+export async function verifyHostedLifecycle(candidate, matrix, identity) {
+  const { tag, attempt } = await readBoundedJson(identity, 'candidate identity', 4096);
+  if (tag !== 'v' + candidate.version || typeof attempt !== 'string' || !/^[1-9]\d*$/.test(attempt)) {
+    throw new Error('Invalid hosted lifecycle version or attempt.');
+  }
+  const { executableSha256, desktopEntrySha256 } = candidate.installedPayload;
+  const results = [];
+  const platforms = new Set(RELEASE_MATRIX.map(([id, version]) => id + '-' + version));
+  for (const platform of platforms) {
+    const [id, version] = platform.split('-');
+    const lane = platform + (id === 'ubuntu' ? '-runtime' : '');
+    const dir = join(matrix, 'debian-runtime-reports-' + attempt + '-' + lane);
+    if (!(await lstat(dir)).isDirectory()) throw new Error('Expected a hosted runtime directory.');
+    const abi = await readBoundedJson(join(dir, 'abi-runtime.json'), 'runtime ABI', MAX_REPORT_BYTES);
+    const launch = await readBoundedText(join(dir, 'installed-launch.log'), 'launcher log', MAX_REPORT_BYTES);
+    const removal = await readBoundedText(join(dir, 'removal.log'), 'removal log', MAX_REPORT_BYTES);
+    // Archive locations differ across hosts; the version, hashes, dependency
+    // declarations, ELF library list and GLIBC requirements must not.
+    if (!isDeepStrictEqual({ ...abi, package: candidate.package }, candidate)) {
+      throw new Error('Runtime ABI identity mismatch on ' + platform);
+    }
+    const frames = [...launch.matchAll(/^(desktop|command) rendered X11 window .*Git Khronos.*, sampled (\d+) distinct colors\.$/gm)];
+    if (!launch.startsWith(candidate.packageSha256 + '  ') || frames.length !== 2 ||
+        frames[0][1] !== 'desktop' || frames[1][1] !== 'command' || frames.some(row => Number(row[2]) < 12)) {
+      throw new Error('Incomplete installed launcher evidence on ' + platform);
+    }
+    const header = ['packageSha256=' + candidate.packageSha256, 'version=' + candidate.version,
+      'VERSION_ID="' + version + '"', 'ID=' + id];
+    const lines = removal.trimEnd().split('\n');
+    if (!header.every((line, index) => lines[index] === line) ||
+        !lines.includes(executableSha256 + '  /usr/bin/git-khronos') ||
+        !lines.includes(desktopEntrySha256 + '  /usr/share/applications/git-khronos.desktop') ||
+        lines.at(-1) !== 'removed=true checkedPaths=11 repositoryPreserved=true') {
+      throw new Error('Incomplete installed removal evidence on ' + platform);
+    }
+    results.push({ platform, attempt, launched: ['desktop', 'command'], removed: true, repositoryPreserved: true });
+  }
+  return results;
 }
 
 export function parseFocusedAcceptance(request) {
@@ -606,6 +654,10 @@ export async function reportInstalledAcceptance(packagePath, reportPaths, { rele
     ...(focusedRequest !== undefined && { focusedAcceptance: summarizeFocusedAcceptance(focusedRequest, validatedReports) }),
   };
   if (publisherPreflight) {
+    if (publisherPreflight.hosted) {
+      const { directory, identity } = publisherPreflight.hosted;
+      summary.hostedLifecycle = await verifyHostedLifecycle(candidate, directory, identity);
+    }
     const { path, raw } = selectPublisherReport(summary, environmentReports);
     const sha256 = await checkEvidenceWithReport(publisherPreflight.receipt, raw, publisherPreflight.key, resolve(packagePath));
     if (sha256 !== summary.sha256) throw new Error('The package changed between installed matrix and publisher preflight checks.');
@@ -645,7 +697,7 @@ async function main(args) {
   try {
     const usage = 'Usage: node tools/report-installed-acceptance.mjs --list-release-matrix\n'
       + '   or: node tools/report-installed-acceptance.mjs --plan-release-lane ID VERSION_ID [--suite SUITE]… [PACKAGE.deb [REPORT.json | --reports-dir DIRECTORY] …]\n'
-      + '   or: node tools/report-installed-acceptance.mjs [--verify-focused PLAN | --release-progress | --release-matrix | --verify-release BUILD-RECEIPT PUBLIC-KEY] PACKAGE.deb [REPORT.json | --reports-dir DIRECTORY] …';
+      + '   or: node tools/report-installed-acceptance.mjs [--verify-focused PLAN | --release-progress | --release-matrix | --verify-release BUILD-RECEIPT PUBLIC-KEY [--hosted-candidate CANDIDATE-JSON]] PACKAGE.deb [REPORT.json | --reports-dir DIRECTORY] …';
     if (args[0] === '--list-release-matrix') {
       if (args.length !== 1) throw new Error(usage);
       const checks = releaseRequirements();
@@ -677,6 +729,11 @@ async function main(args) {
       const [, receipt, key] = args.splice(0, 3);
       if (!receipt || !key || [receipt, key].some(arg => arg.startsWith('--'))) throw new Error(usage);
       publisherPreflight = { receipt, key };
+      if (args[0] === '--hosted-candidate') {
+        const [, identity] = args.splice(0, 2);
+        if (!identity || identity.startsWith('--') || args.length !== 3 || args[1] !== '--reports-dir') throw new Error(usage);
+        publisherPreflight.hosted = { identity, directory: args[2] };
+      }
     } else if (args[0] === '--verify-focused') {
       [, focusedPlan] = args.splice(0, 2);
       if (!focusedPlan || focusedPlan.startsWith('--')) throw new Error(usage);
