@@ -116,8 +116,9 @@ strip = true
   // ever allowed to supply a linker response file.
   const replay = ['-I', fileURLToPath(new URL('./report-launcher-lines.py', import.meta.url)), evidence];
   const privateReport = join(evidence, 'report.json');
+  const startup = [{ lines: report.ranges.filter(r => ['Scrt1.o', 'crtbeginS.o'].includes(r.object)).map(r => r.line) }];
   const run = overrides => {
-    writeFileSync(privateReport, JSON.stringify({ ...report, startup: [], ...overrides }));
+    writeFileSync(privateReport, JSON.stringify({ ...report, startup, ...overrides }));
     return spawnSync('python3', replay, options);
   };
   const result = run();
@@ -125,7 +126,16 @@ strip = true
   const lines = JSON.parse(result.stdout);
   assert.ok(lines.files.some(path => path.endsWith('/src/main.rs')));
   assert.ok(lines.bytes.single + lines.bytes.inline > 0);
+  const known = new Set([...startup, ...report.toolchain].flatMap(item => item.lines));
+  const pending = report.ranges.filter(r => !r.packageId && !known.has(r.line));
+  assert.equal(lines.inputs.reduce((n, obj) => n + obj.ranges, 0), pending.length);
+  assert.equal(lines.inputs.reduce((n, obj) => n + obj.size, 0), pending.reduce((n, row) => n + row.size, 0));
+  assert.equal(lines.inputs.reduce((n, obj) => n + obj.rangesWithoutLines, 0), lines.rangesWithoutLines);
+  for (const obj of lines.inputs) assert.match(obj.inputSha256, /^[a-f0-9]{64}$/);
   assert.equal(lines.reportSha256, createHash('sha256').update(readFileSync(privateReport)).digest('hex'));
+  const ranges = report.ranges.map(r => r === pending[0] ? { ...r, size: r.size + 1 } : r);
+  assert.match(run({ ranges }).stderr, /Unexpected launcher map input/);
+  assert.match(run({ mapSha256: '0'.repeat(64) }).stderr, /Changed Cargo or map/);
   assert.match(run({ executableSha256: '0'.repeat(64) }).stderr, /did not reproduce/);
   assert.match(run({ section: { ...report.section, sha256: '0'.repeat(64) } }).stderr, /changed executable text/);
   writeFileSync(messages, cargo.replaceAll('"fresh":false', '"fresh":true'));

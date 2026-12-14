@@ -18,7 +18,53 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def replay(directory, report, temp):
+def launcher_inputs(directory, report, root, args, output, rows):
+    """Bind the unassigned ranges to direct rustc inputs, not inferred authors."""
+    messages = directory / 'artifacts.jsonl'
+    original = directory / 'final.map'
+    if digest(messages) != report['messagesSha256'] or digest(original) != report['mapSha256']:
+        raise ValueError('Changed Cargo or map evidence')
+    records = map(json.loads, messages.read_bytes().splitlines())
+    target, = [r for r in records if r.get('target', {}).get('kind') == ['bin']]
+    binary = Path(target['executable'])
+    if (target['fresh'] or binary.name.replace('-', '_') != output
+            or binary.parent.name != 'release' or digest(binary) != report['executableSha256']):
+        raise ValueError('Unexpected launcher output')
+
+    # LLD rewrites absolute input paths relative to the reproduction root.
+    # Compare both maps before the second (unstripped) invocation replaces it.
+    source = original.read_text().splitlines()
+    replayed = (root / 'final.map').read_text().splitlines()
+    objects = {}
+    for row in rows:
+        index = row['line'] - 1
+        start, lma, size, align, item = source[index].split(maxsplit=4)
+        path, section = item.split(':(', 1)
+        obj = Path(path)
+        if (not obj.is_absolute() or '..' in obj.parts or obj.name != row['object']
+                or not obj.name.startswith(output + '.') or not obj.name.endswith('.rcgu.o')
+                or not section.startswith('.text') or not section.endswith(')')
+                or int(start, 16) != row['start'] or int(size, 16) != row['size']):
+            raise ValueError('Unexpected launcher map input')
+        name = obj.relative_to('/').as_posix()
+        if replayed[index].split(maxsplit=4) != [start, lma, size, align, name + ':(' + section]:
+            raise ValueError('Launcher map replay mismatch')
+        if name not in objects:
+            unit = obj.parent
+            if (unit.name != 'out' or not re.fullmatch('[a-f0-9]{16}', unit.parent.name)
+                    or unit.parents[2] != binary.parent / 'build'
+                    or not (unit / output).samefile(binary)
+                    or args.count(name) != 1 or not (root / name).is_file()):
+                raise ValueError('Unverified launcher compilation unit')
+            objects[name] = dict(inputSha256=digest(root / name), ranges=0, size=0,
+                                 rangesWithoutLines=0, bytesInRangesWithoutLines=0)
+        row['input'] = objects[name]
+        objects[name]['ranges'] += 1
+        objects[name]['size'] += row['size']
+    return list(objects.values())
+
+
+def replay(directory, report, temp, rows):
     # LLD response files control the linker. Only run this on our own
     # freshly produced --reproduce archive, in the isolated build job.
     with tarfile.open(directory / 'link.tar', 'r:') as archive:
@@ -40,6 +86,7 @@ def replay(directory, report, temp):
     binary = root / output
     if digest(binary) != report['executableSha256']:
         raise ValueError('LLD replay did not reproduce the original executable')
+    inputs = launcher_inputs(directory, report, root, args, output, rows)
     args.remove('--strip-all')
     (root / 'lines.rsp').write_text('\n'.join(args) + '\n')
     binary.unlink()
@@ -52,7 +99,7 @@ def replay(directory, report, temp):
     if (start != section['start'] or size != section['size']
             or hashlib.sha256(text).hexdigest() != section['sha256']):
         raise ValueError('Line table replay changed executable text')
-    return binary
+    return binary, inputs
 
 
 def remaining(report):
@@ -88,6 +135,8 @@ def summarize(rows, lines):
             counts['unknown' if not depth else 'single' if depth == 1 else 'inline'] += 1
         if counts['unknown'] - before == row['size']:
             missing += 1
+            row['input']['rangesWithoutLines'] += 1
+            row['input']['bytesInRangesWithoutLines'] += row['size']
     if line or not files:
         raise ValueError('Unexpected address or no Rust line evidence')
     return dict(bytes=counts, rangesWithoutLines=missing), files
@@ -99,7 +148,7 @@ def collect(directory):
     if sum(row['size'] for row in rows) > 2 * 1024 * 1024:
         raise ValueError('Review expanded launcher coverage before replay')
     with tempfile.TemporaryDirectory(dir=directory) as work:
-        binary = replay(directory, report, Path(work))
+        binary, inputs = replay(directory, report, Path(work), rows)
         with tempfile.TemporaryFile(mode='w+') as queries:
             queries.writelines(f'{address:x}\n' for address in addresses(rows))
             queries.seek(0)
@@ -114,7 +163,7 @@ def collect(directory):
                     raise ValueError('Failed to read launcher line tables')
     # Never publish this private file. The inventory checker resolves paths
     # against the build's Cargo identities and emits only sanitized fields.
-    return dict(**summary, files=sorted(files), reportSha256=digest(directory / 'report.json'))
+    return dict(**summary, inputs=inputs, files=sorted(files), reportSha256=digest(directory / 'report.json'))
 
 
 if __name__ == '__main__':

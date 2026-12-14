@@ -4864,6 +4864,17 @@ categories, infer authorship, or remove notices based on missing frames.
 File-only guesses, zero line numbers and symbol names are not source lines.
 Review changes to the compiler's remapped source paths on toolchain updates.
 
+`link.launcherLines.objects` groups those same ranges by the SHA-256 of
+the direct object supplied to LLD. Before removing the strip option, the
+builder matches the original and replayed map rows, checks the response
+file and verifies that the compilation unit's output and Cargo's release
+executable are the same file. Each group reports total ranges and bytes
+plus the count and size of **whole ranges** without source lines. The
+latter is a subset of `bytes.unknown`, which also counts individual bytes
+within partially covered ranges. These are physical input identities,
+not claims that the launcher authored every inlined instruction.
+Older reports without object records cannot establish this association.
+
 The fourth argument also requires a fresh report with renderer ranges.
 Collect it before pruning the Tauri build outputs; older reports without
 these ranges cannot qualify. Keep the matching browser directory and stats

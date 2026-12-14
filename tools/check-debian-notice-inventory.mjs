@@ -477,6 +477,28 @@ export function launcherLines(result, reportHash, link, records, root, commit) {
       || rangesWithoutLines >= link.unattributedRanges || rangesWithoutLines > unknown) {
     throw new Error('Inconsistent launcher line evidence');
   }
+  // Keep the physical compilation units separate from package ownership.
+  // Never copy raw map rows, paths or additional builder fields into the report.
+  if (!Array.isArray(result.inputs) || !result.inputs.length
+      || result.inputs.length > link.unattributedRanges) throw new Error('Missing launcher inputs');
+  const objects = result.inputs.map(({ inputSha256, ranges, size, rangesWithoutLines, bytesInRangesWithoutLines }) => {
+    if (typeof inputSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(inputSha256)
+        || ![ranges, size, rangesWithoutLines, bytesInRangesWithoutLines].every(n => Number.isSafeInteger(n) && n >= 0)
+        || !ranges || ranges > size || rangesWithoutLines > ranges
+        || bytesInRangesWithoutLines < rangesWithoutLines
+        || (rangesWithoutLines === 0) !== (bytesInRangesWithoutLines === 0)
+        || (rangesWithoutLines === ranges) !== (bytesInRangesWithoutLines === size)
+        || ranges - rangesWithoutLines > size - bytesInRangesWithoutLines) {
+      throw new Error('Invalid launcher input');
+    }
+    return { inputSha256, ranges, size, rangesWithoutLines, bytesInRangesWithoutLines };
+  });
+  const sum = key => objects.reduce((total, obj) => total + obj[key], 0);
+  if (new Set(objects.map(obj => obj.inputSha256)).size !== objects.length
+      || sum('ranges') !== link.unattributedRanges || sum('size') !== link.textBytes.unattributed
+      || sum('rangesWithoutLines') !== rangesWithoutLines || sum('bytesInRangesWithoutLines') > unknown) {
+    throw new Error('Inconsistent launcher input coverage');
+  }
   const inputs = new Set([...link.positiveRegistryOrigins, ...link.registryInputsWithoutRange]);
   const roots = new Map();
   for (const { reason, package_id: id, manifest_path: manifest } of records) {
@@ -502,7 +524,7 @@ export function launcherLines(result, reportHash, link, records, root, commit) {
       registry.add(matches[0][1]);
     }
   }
-  return { bytes: { single, inline, unknown }, rangesWithoutLines, files: files.length,
+  return { bytes: { single, inline, unknown }, rangesWithoutLines, objects, files: files.length,
     standardLibrary, compilerHashbrown, workspace, registry: [...registry].sort() };
 }
 

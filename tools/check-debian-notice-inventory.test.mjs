@@ -467,6 +467,7 @@ test('reads exact archive members and rejects a substituted archive or stale not
       }));
       writeFileSync(join(root, 'launcher-lines.json'), JSON.stringify({
         bytes: { single: 1, inline: 1, unknown: 1 }, rangesWithoutLines: 0,
+        inputs: [{ inputSha256: hash, ranges: 1, size: 3, rangesWithoutLines: 0, bytesInRangesWithoutLines: 0 }],
         files: [join(root, 'apps/desktop/src-tauri/src/main.rs')], reportSha256: sha256(readFileSync(linkPath)),
       }));
       return checkDebianNoticeInventory(deb, receipt, inventory, { ...pins, startup: startupPins }, linkPath, platform, artifact);
@@ -761,11 +762,15 @@ test('launcher line evidence binds exact coverage without exposing private paths
   const files = ['/private/app/apps/desktop/src-tauri/src/main.rs', helper + '/src/lib.rs',
     '/rustc/abc/library/core/src/../../stdarch/sse2.rs', '/cargo/registry/25cdd57fae9f0462/hashbrown-0.17.1/src/lib.rs'];
   const bytes = { single: 7, inline: 11, unknown: 2 };
-  const check = changes => launcherLines({ files, bytes, reportSha256: 'expected', rangesWithoutLines: 1, ...changes },
+  const obj = { inputSha256: 'a'.repeat(64), ranges: 3, size: 20, rangesWithoutLines: 1, bytesInRangesWithoutLines: 2 };
+  const check = changes => launcherLines({ files, bytes, inputs: [{ ...obj, path: '/private' }], reportSha256: 'expected', rangesWithoutLines: 1, ...changes },
     'expected', link, [record], '/private/app', 'abc');
-  assert.deepEqual(check(), { bytes, rangesWithoutLines: 1, files: 4, registry: ['helper@1.2.3'],
+  assert.deepEqual(check(), { bytes, objects: [obj], rangesWithoutLines: 1, files: 4, registry: ['helper@1.2.3'],
     workspace: 1, standardLibrary: 1, compilerHashbrown: 1 });
-  for (const mismatch of [{ files: [] }, { files: [...files, files[0]] }, { reportSha256: 'other' },
+  for (const mismatch of [{ inputs: [] }, { inputs: [obj, obj] }, ...[
+    { inputSha256: 'bad' }, { ranges: 2 }, { size: 21 }, { rangesWithoutLines: 0 },
+    { bytesInRangesWithoutLines: 3 }, { bytesInRangesWithoutLines: 0 },
+  ].map(change => ({ inputs: [{ ...obj, ...change }] })), { files: [] }, { files: [...files, files[0]] }, { reportSha256: 'other' },
     { rangesWithoutLines: 3 }, { bytes: { ...bytes, unknown: 1 } }, { files: ['/rustc/other/library/lib.rs'] },
     { files: [helper + '/../elsewhere/file.rs'] }, { files: [helper + '-other/src/lib.rs'] }]) {
     assert.throws(() => check(mismatch), /launcher/);
