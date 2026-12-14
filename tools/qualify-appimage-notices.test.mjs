@@ -85,6 +85,9 @@ test('the AppImage overlay includes the reviewed launcher and runtime notices', 
   const linux = new URL('../packaging/linux/', import.meta.url);
   const pins = JSON.parse(readFileSync(new URL('appimage-launcher.json', linux)));
   const config = JSON.parse(readFileSync(new URL('appimage-notices.conf.json', linux)));
+  for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
+    assert.equal(pins.projectNotices[file], sha(readFileSync(new URL('../../' + file, linux))));
+  }
   for (const [file, pin] of [
     ['AppImageKit-AppRun-LICENSE.txt', pins],
     ['AppImage-Type2-Runtime-LICENSE.txt', pins.runtime],
@@ -247,12 +250,27 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
   await assert.rejects(verify(), /configured AppImage notice: .*AppImage-example/);
   put(terms, 'static terms');
   pack();
+  pins.projectNotices = { LICENSE: sha('project') };
+  await assert.rejects(verify(), /project notice: THIRD_PARTY_NOTICES/);
+  const projectFiles = {};
+  for (const file of ['THIRD_PARTY_NOTICES.md', 'frontend-dependency-notices.txt.gz', 'rust-dependency-notices.json.gz']) {
+    const path = '/usr/share/doc/git-khronos/' + file;
+    files[path] = join(bundle, file);
+    writeFileSync(files[path], file);
+    put(path.slice(1), file);
+    projectFiles[path] = pins.projectNotices[file] = sha(file);
+  }
+  pack();
+  const catalog = 'rust-dependency-notices.json.gz';
+  pins.projectNotices[catalog] = sha('previous catalog');
+  await assert.rejects(verify(), /project notice: rust-dependency/);
+  pins.projectNotices[catalog] = sha(catalog);
   assert.equal(await verify(), image);
   const proof = JSON.parse(readFileSync(receipt));
   const inventory = readFileSync(inventoryPath);
   assert.deepEqual(proof, { schema: 1, archiveSha256: sha(readFileSync(image)), inventorySha256: sha(inventory),
     planSha256: planDigest(plan), assets: plan.assets, configured: { ['/' + license]: sha('project'), ['/' + attribution]: sha('credits'),
-      ['/' + runtimeNotice]: sha('runtime terms'), ['/' + terms]: sha('static terms') } });
+      ['/' + runtimeNotice]: sha('runtime terms'), ['/' + terms]: sha('static terms'), ...projectFiles } });
   const recorded = JSON.parse(inventory);
   checkInventory(await appImageInventory(image, proof.archiveSha256), recorded);
   assert.equal(recorded.components.find(c => c.name === 'usr/bin/git-khronos').hashes[0].content, sha('application'));
@@ -292,7 +310,10 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
       'gk:deb:copyright': 'payload:' + notice,
     });
   }
-  assert.equal(enriched.components.find(c => c.name === 'usr/bin/git-khronos').properties, undefined);
+  assert.deepEqual(enriched.components.find(c => c.name === 'usr/bin/git-khronos').properties,
+    Object.keys(pins.projectNotices).map(file => ({
+      name: 'gk:application:notice:' + file, value: 'payload:usr/share/doc/git-khronos/' + file,
+    })));
   assert.equal(enriched.compositions[0].aggregate, 'incomplete');
   const original = readFileSync(receipt);
   writeFileSync(receipt, original + ' ');
@@ -312,7 +333,10 @@ test('checks a real SquashFS at the validated offset and binds its receipt to th
   await altered(p => { p.assets[typ] = p.assets[typSource]; delete p.assets[typSource]; }, /inconsistent AppImage owner/);
   await altered(p => delete p.assets[typSource], /Unattributed AppImage asset/);
   await altered(p => p.assets[typSource].sha256 = '0'.repeat(64), /unmatched AppImage file/);
-  await altered(p => p.configured['/' + license] = 'f'.repeat(64), /unmatched AppImage file/);
+  for (const file of Object.keys(pins.projectNotices)) {
+    await altered(p => delete p.configured['/usr/share/doc/git-khronos/' + file], /project notice/);
+  }
+  await altered(p => p.configured['/' + license] = 'f'.repeat(64), /project notice/);
   await altered(p => Object.values(p.assets).forEach(a => a.copyrightSha256 = 'f'.repeat(64)), /unmatched AppImage file/);
   writeFileSync(receipt, original);
   writeFileSync(inventoryPath, inventory + ' ');

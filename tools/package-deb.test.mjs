@@ -1913,6 +1913,10 @@ test('AppImage builds only on the Jammy baseline, are checked as executable ELF 
   }
   const digest = value => createHash('sha256').update(value).digest('hex');
   await f.put('packaging/linux/appimage-launcher.json', JSON.stringify({
+    projectNotices: {
+      LICENSE: digest('project'), 'THIRD_PARTY_NOTICES.md': digest('attribution'),
+      'frontend-dependency-notices.txt.gz': digest('frontend'), 'rust-dependency-notices.json.gz': digest('rust'),
+    },
     runtime: { inputs: { example: { version: '1', source: 'https://example.invalid/release',
       sourceSha256: digest('release'), notices: { 'AppImage-example.txt': digest('static') } } },
       bytes: 128, digestOffset: 112, noticeSha256: digest('runtime terms'),
@@ -1923,9 +1927,15 @@ test('AppImage builds only on the Jammy baseline, are checked as executable ELF 
   await f.put('credits', 'credits');
   await f.put('static-terms', 'static');
   await f.put('runtime-terms', 'runtime terms');
+  await f.put('attribution', 'attribution');
+  await f.put('frontend', 'frontend');
+  await f.put('rust', 'rust');
   await f.put('packaging/linux/appimage-notices.conf.json', JSON.stringify({
     bundle: { linux: { appimage: { files: {
       '/usr/share/doc/git-khronos/LICENSE': '../../../LICENSE',
+      '/usr/share/doc/git-khronos/THIRD_PARTY_NOTICES.md': '../../../attribution',
+      '/usr/share/doc/git-khronos/frontend-dependency-notices.txt.gz': '../../../frontend',
+      '/usr/share/doc/git-khronos/rust-dependency-notices.json.gz': '../../../rust',
       '/usr/share/doc/git-khronos/AppImage-example.txt': '../../../static-terms',
       '/usr/share/doc/git-khronos/AppImage-Type2-Runtime-LICENSE.txt': '../../../runtime-terms',
       '/usr/share/doc/git-khronos/AppImageKit-AppRun-LICENSE.txt': '../../../credits',
@@ -1951,6 +1961,9 @@ while [[ "$1" != -o ]]; do shift; done
 root=$4/usr
 mkdir -p "$root/lib/girepository-1.0" "$root/share/glib-2.0/schemas" "$root/share/doc/fixture" "$root/share/doc/git-khronos"
 printf project > "$root/share/doc/git-khronos/LICENSE"
+printf attribution > "$root/share/doc/git-khronos/THIRD_PARTY_NOTICES.md"
+printf frontend > "$root/share/doc/git-khronos/frontend-dependency-notices.txt.gz"
+printf rust > "$root/share/doc/git-khronos/rust-dependency-notices.json.gz"
 printf static > "$root/share/doc/git-khronos/AppImage-example.txt"
 printf 'runtime terms' > "$root/share/doc/git-khronos/AppImage-Type2-Runtime-LICENSE.txt"
 printf credits > "$root/share/doc/git-khronos/AppImageKit-AppRun-LICENSE.txt"

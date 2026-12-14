@@ -1,4 +1,10 @@
 {
+  "projectNotices": {
+    "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "THIRD_PARTY_NOTICES.md": "6db0a81325d0156d45d5fb04c5f31b338cdce397023088757372bf3aac75884a",
+    "frontend-dependency-notices.txt.gz": "6dc4481d898cf5ebd5175da2dc15b12193ae29071b482e2ab9194b6f4d12e7fe",
+    "rust-dependency-notices.json.gz": "f03b57481411ddf44b78e97cd386726fb8515750e848eaa4587627ba71572e01"
+  },
   "runtime": {
     "asset": "https://api.github.com/repos/AppImage/type2-runtime/releases/assets/657374641",
     "sha256": "617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46",

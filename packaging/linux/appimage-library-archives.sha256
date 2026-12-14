@@ -88,9 +88,9 @@ ae7db00ce8b093e50c994518b90203544e063b4bc574836a048bb142b950b2c9  pool/main/libz
 b8ace115e360edf9e1da646a5a3c8f5fa8f721b9db613081a81634039b7a868e  pool/main/o/openssl/libssl3_3.0.2-0ubuntu1.31_amd64.deb
 aa00082a0d8552193f2390288bf51e6d47b516a0795137caaa690a3f04fb66f2  pool/main/o/orc/liborc-0.4-0_0.4.32-2ubuntu0.1_amd64.deb
 9d949950970a062a81051a78ec4075b8dba608f063afaa5c8752a612d139a9b5  pool/main/p/p11-kit/libp11-kit0_0.24.0-6ubuntu0.1_amd64.deb
-cbc98b6f1676ea97454639c573f81ac7578224b7733dc80b377eca82d1eb0c86  pool/main/p/pango1.0/libpango-1.0-0_1.50.6+ds-2ubuntu1_amd64.deb
-112050121990441b7ad72b12fdfd32a52adfb71c2cf8b466634eb925c5076706  pool/main/p/pango1.0/libpangocairo-1.0-0_1.50.6+ds-2ubuntu1_amd64.deb
-6590177d0dff28a473bee0f7965f3bc12302464f8fb43fdd3b3a1cddd69453b1  pool/main/p/pango1.0/libpangoft2-1.0-0_1.50.6+ds-2ubuntu1_amd64.deb
+b96ec830cb891617efd81ea60e9055ba8c54149c4fccbf6a949b0cda3244e7b0  pool/main/p/pango1.0/libpango-1.0-0_1.50.6+ds-2ubuntu1.1_amd64.deb
+b0e1cf172ae37081ab2fec7c56f4d60af9e01a01979af1b5b5a2db039808fcc2  pool/main/p/pango1.0/libpangocairo-1.0-0_1.50.6+ds-2ubuntu1.1_amd64.deb
+393fd99987d8f791b37712fdc83b49707ca4ae48badcf57f34fd4ed7305827ab  pool/main/p/pango1.0/libpangoft2-1.0-0_1.50.6+ds-2ubuntu1.1_amd64.deb
 30dff428411080f04c17d3146cecff946bed94f019f912ea3aa1d2630dee610f  pool/main/p/pcre2/libpcre2-8-0_10.39-3ubuntu0.2_amd64.deb
 0d1eb051047eb0c637c893f618f45e1d419863bfa3bc821897ee05ad418ba22e  pool/main/p/pcre3/libpcre3_8.39-13ubuntu0.22.04.1_amd64.deb
 ebcd65ac9bff8412e07d9d54f754d832169de71f1744bdb2ca10744bb5554e73  pool/main/p/pixman/libpixman-1-0_0.40.0-1ubuntu0.22.04.1_amd64.deb

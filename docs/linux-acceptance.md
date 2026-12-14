@@ -2184,6 +2184,48 @@ passed CycloneDX 1.7 schema validation without format checks. Evidence:
 check, not verification of the full dependency graph, source obligations
 or publisher signature.
 
+#### AppImage 0.2.3 review
+
+The [0.2.3 source](https://github.com/Git-Khronos/Git-Khronos/commit/ad5def68469df7bb087184b2a5d0175cff6ccf96)
+was built in an isolated Jammy container. The updated builder verifier
+then regenerated both original sidecars byte for byte from the same
+image and inputs. It and offline replay now require the project license,
+third-party notices and both compressed catalogs, even if the configuration
+or receipt omits one. Replay links the four files to the application in
+the enriched inventory. The original file inventory remains unchanged.
+
+| Unsigned local evidence, 2026-12-14 | SHA-256 |
+| --- | --- |
+| AppImage | `7af76b7f152e519474d92b62a76b170ab80c4ee758895c31e3e646157bdbe379` |
+| File inventory | `3e080a021b14969f60a00b705be5b335af64fdba7a16e6c5e3bb021538571559` |
+| Notice receipt | `93a89195ae2ca4716bc7a6ead2154851a1847a75d01b1afcd712e5b3c6a152ad` |
+| Enriched library inventory | `37755a488320cc3edc85b8adadb1a3078b72fc96fc24902a64c38cb31f46c35c` |
+
+For `projectNotices` in `packaging/linux/appimage-launcher.json`, the
+two text files matched the tag. Both gzip files matched the independently
+[reviewed catalogs](debian-candidate-review.md#publisher-candidate-v023).
+Recheck the source texts and the full catalog contents before changing
+these pins, including when compression changes. A diagnostic receipt
+without the Rust catalog entry passed the old replay given its own
+digest; it failed the new check. This did not test a publisher signature.
+Regenerate the enriched inventory before signing; do not edit a signed set.
+
+All 405 file hashes matched. The 76 assets and corresponding notices
+matched 19 Ubuntu archives. Of 174 library and helper files, nine
+destinations changed with the Pango update. Their build IDs and executable
+segments matched the three [verified packages](provenance/sources.md#appimage-library-attribution-94).
+The other 165 retained their file hashes. The application executable's
+text section matched the unbundled build; the complete ELF did not.
+Do not transfer Debian link attribution to this executable.
+
+Offline Ubuntu 26.04.1 and Fedora 44 KVM snapshots each passed mounted
+and extracted launches. All four running executables matched
+`247c07ee69611ff7b486fa72100612614aafbff52e2f1ee3a91930636182b61c`.
+Each ran the local Git helper, opener and editor checks and restored the
+index after staging and unstaging. This is not a hosted transfer,
+complete native or static dependency review, or signed release.
+Private evidence: `target/local-review/v023-94-XXrX1l/`.
+
 #### Check a detached AppImage signature (#94)
 
 Use a separate staging directory for one stable version. With `tag` set

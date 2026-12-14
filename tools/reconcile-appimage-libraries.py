@@ -17,7 +17,7 @@ TOOLS = Path(__file__).resolve().parent
 PINS = TOOLS.parent / "packaging/linux"
 # Reviewed destination, patched bytes, package/version, source path/bytes,
 # build ID and notice digest. Build IDs alone do not identify patched files.
-REVIEWED = "32b3133625bcc33d010f689f65c660adfc673b8a9a29454e6417b284980a4467"
+REVIEWED = "5a8971ea02f0f2329855b7f7b7701eae8a41d13caeb2007905e89c349e9199fe"
 
 
 def sha(data):

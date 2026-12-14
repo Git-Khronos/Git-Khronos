@@ -2908,6 +2908,16 @@ package supplies the copyright file referenced by libatomic1. The
 compares local archive contents and ELF metadata; no upstream implementation
 or package payload is included in the repository.
 
+For the 2026-12-14 refresh, the signed
+[Jammy security index](https://archive.ubuntu.com/ubuntu/dists/jammy-security/InRelease)
+authenticated the main amd64 Packages file (SHA-256
+`a77e1d9f24e2e852f24fffbc1c340262eeca51f0103b69351520223339e898a7`).
+Verified all three bundled Pango library archives and the separate
+`gir1.2-pango-1.0` package at `1.50.6+ds-2ubuntu1.1` against those
+records. The latter supplies six typelibs, not another native library.
+The [AppImage review](../linux-acceptance.md#appimage-023-review) records
+the exact artifact; do not use a moving index to infer older versions.
+
 ### Debian startup objects (#8)
 
 For `tools/jammy-startup-pins.json` verify the Ubuntu archive signature

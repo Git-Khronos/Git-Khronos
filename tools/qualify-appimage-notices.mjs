@@ -144,7 +144,20 @@ function checkLauncher(inventory, configured, pins) {
       throw new Error('Missing or changed AppImage ' + kind + ' notice');
     }
   }
-  return { launcher, runtimeInputs };
+  // Neither a configuration edit nor a self-consistent receipt can drop
+  // a required project notice. Bind the actual files to the application,
+  // not to the unrelated libraries packaged by linuxdeploy.
+  const projectNotices = ['LICENSE', 'THIRD_PARTY_NOTICES.md',
+    'frontend-dependency-notices.txt.gz', 'rust-dependency-notices.json.gz'].map(file => {
+    const path = 'usr/share/doc/git-khronos/' + file;
+    const digest = pins.projectNotices?.[file];
+    if (typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest)
+        || configured['/' + path] !== digest || component(path)?.hashes[0].content !== digest) {
+      throw new Error('Missing or changed AppImage project notice: ' + file);
+    }
+    return { name: 'gk:application:notice:' + file, value: 'payload:' + path };
+  });
+  return { launcher, runtimeInputs, projectNotices };
 }
 
 // For the owned Jammy build only. Inspect the final filesystem, not the
@@ -208,7 +221,8 @@ export async function replayAppImageNotices(image, archiveSha256, receiptSha256,
   const recorded = pinnedJson(image + '.cdx.json', proof.inventorySha256, 'inventory');
   const actual = await qualifiedInventory(image, archiveSha256, pins.runtime);
   checkInventory(actual, recorded);
-  const { launcher, runtimeInputs } = checkLauncher(actual, proof.configured, pins);
+  const { launcher, runtimeInputs, projectNotices } = checkLauncher(actual, proof.configured, pins);
+  actual.components.find(c => c['bom-ref'] === 'payload:' + application).properties = projectNotices;
   actual.components.find(c => c['bom-ref'] === 'runtime').properties = [
     { name: 'gk:runtime:asset', value: pins.runtime.asset },
     { name: 'gk:runtime:notice-source', value: pins.runtime.noticeSource },
