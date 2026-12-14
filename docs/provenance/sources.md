@@ -3027,3 +3027,44 @@ and uses the static libevent core. Sources and their licenses stay on the
 temporary runner. No fixture code or binaries are included in Git Khronos
 or published as artifacts. The fixture tests session behavior, not Unicode
 rendering; it uses the host's character-width support instead of utf8proc.
+
+## macOS Rust notice review (#93)
+
+For the [native diagnostic](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49314582408),
+the 13 missing packages mapped to four revisions of the same upstream project.
+For each archive we checked SHA-256 against Cargo.lock, then matched
+`Cargo.toml.orig` to the Git blob at the path and revision recorded in
+`.cargo_vcs_info.json`.
+
+| Packages | Upstream revision |
+| --- | --- |
+| block2 0.6.2 | [b4167b58](https://github.com/madsmtm/objc2/tree/b4167b582b2f75f9a1be75495c41b765344fd03c) |
+| dispatch2 0.3.1, objc2 0.6.4 | [8852b424](https://github.com/madsmtm/objc2/tree/8852b424193ca41602281b3d7540d7c8ed51e49a) |
+| objc2-encode 4.1.0, objc2-exception-helper 0.1.1 | [8d214f54](https://github.com/madsmtm/objc2/tree/8d214f5477365ffcbcbb7de058c86ed9a518efb7) |
+| objc2-{app-kit, core-foundation, core-graphics, foundation, io-surface, osa-kit, quartz-core, web-kit} 0.3.2 | [7b1abfd7](https://github.com/madsmtm/objc2/tree/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b) |
+
+All four trees share the same [license overview](https://github.com/madsmtm/objc2/blob/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md)
+(Git blob `540ae4c81adb5f64a9f61e222b688880da24300e`). It identifies license
+options and raises an Apple SDK question. [Upstream issue 826](https://github.com/madsmtm/objc2/issues/826)
+and the [later addition of license texts](https://github.com/madsmtm/objc2/commit/ee9a7ada2131f5944b8750428e265c15632f2a19)
+help explain the gap. We did not substitute those later files for notices
+from the locked revisions or infer permission to redistribute SDK material.
+
+A separate check of objc2 0.6.5 (archive SHA-256
+`08849bbd4767dfae9457696856ae1c84fe4e0281bbe4a7abff2d0e06fb7981f8`,
+verified against the Cargo index) also found no packaged license files.
+Its [source revision](https://github.com/madsmtm/objc2/tree/d7d2fa23ceaa5e6096c923b081040e5d81b3b9df)
+has the same overview blob. Updating that crate alone would not resolve
+the missing notices. No dependency versions changed for this check.
+
+## macOS identity fixture (#93)
+
+- [Apple code signing guidance](https://developer.apple.com/library/archive/technotes/tn2206/_index.html)
+  and [distribution guidance](https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution):
+  signature verification, bundle identity and disk image review.
+- [CMake 4.2.3](https://github.com/Kitware/CMake/releases/tag/v4.2.3),
+  [BSD 3-Clause and accompanying notices](https://cmake.org/licensing/).
+  The isolated Mac runner verifies the release asset digest before mounting
+  the universal DMG read-only. It uses public signing and bundle metadata
+  to exercise native tools. No fixture is launched, installed, included in
+  the product or uploaded as a workflow artifact.

@@ -1,0 +1,30 @@
+name: macOS package identity fixture (not release acceptance)
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths:
+      - .github/workflows/macos-identity.yml
+      - tools/check_macos_identity.py
+      - tools/test_macos_identity.py
+
+permissions:
+  contents: read
+
+jobs:
+  identity:
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Exercise signature and identity checks without launching the fixture
+        run: |
+          set -euo pipefail
+          sw_vers
+          xcodebuild -version
+          test "$(uname -m)" = x86_64
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 -o cmake-4.2.3-macos-universal.dmg \
+            https://github.com/Kitware/CMake/releases/download/v4.2.3/cmake-4.2.3-macos-universal.dmg
+          /usr/bin/python3 -Es tools/test_macos_identity.py -v

@@ -5,10 +5,25 @@
 image per architecture. This does not declare support. Add a clean run
 for every other advertised OS and architecture before claiming it.
 
+## Checking the Rust notices
+
+Run [macOS notice diagnostics](../.github/workflows/macos-notice-review.yml)
+from Actions on the proposed commit. Check **both job summaries**: green
+means the inspection completed, not that packaging is allowed. The jobs
+use the packaging collector in memory. A missing-file report is a warning
+in this diagnostic only; the package build still fails without a complete
+catalog. The counts cover normal and build dependencies, not an app SBOM.
+
+At [7c8aaaf3](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49314582408)
+the native Intel check (macOS 26.7.3, Xcode 26.6) found 13 missing notices
+among 383 packages. The Linux cross-check for Apple Silicon found the
+same 13 among 382 packages. See the [archive and upstream revision checks](provenance/sources.md#macos-rust-notice-review-93)
+before reviewing replacement versions or proposing any notice exception.
+
 ## Before distribution
 
 - Resolve the [objc2 notice and SDK review](https://github.com/Git-Khronos/Git-Khronos/issues/93)
-  first. The Linux cross-target catalog check failed. Do not remove the
+  first. Do not remove the
   packaging hook or use a catalog from another platform. Check that the
   actual application contains the reviewed notices, source information
   and license, not just that those files exist on the builder.
