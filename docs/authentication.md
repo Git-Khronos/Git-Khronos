@@ -109,6 +109,47 @@ Private evidence: `target/local-review/hosted-git-eawR6D/patched/`
 (`verify1`, `verify2`, package receipt and cleanup checks). Do not publish
 profile files or helper output.
 
+### Private SSH verification (#16)
+
+Two fresh launches through the same installed Debian 0.2.3 desktop entry
+and archive as the [HTTPS check](#private-https-verification-15) used an
+SSH remote on the private GitHub fixture. Both live executable hashes
+matched `4e34c8c306782563aff6bd83e91488c972db3598bc904613faa9318e5978cee9`.
+A temporary write-enabled deploy key was authorized on that repository
+only. No personal identity or SSH agent was used.
+
+The first setup failed before qualification: the user namespace could
+not preserve ownership of a system SSH configuration include. Stock
+OpenSSH 10.2p1 reproduced the configuration error outside the app.
+For the two successful sessions a fixture launcher selected a private
+configuration with OpenSSH's `-F` option, retaining strict host checking.
+This tests that configuration, not the machine's default SSH profile.
+
+1. With an empty known-hosts file and then a mismatched fixture key,
+   Fetch returned `sshHostTrustRequired`. No pending prompt, trust file
+   change or checkout change was observed. Verify the Ed25519 host key
+   against [GitHub's published fingerprint](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints)
+   independently before supplying the correct entry.
+2. Cancel a native fetch with a live SSH child. Require
+   `operationCancelled`, no remaining SSH child and identical checkout
+   state. Retry from the visible Fetch control. The tracking ref matched
+   the seeded remote-only commit in both runs.
+3. Push the exact local HEAD to a new disposable branch through the
+   installed app's native command. Verify the server ref independently
+   through the hosting API, including after the LFS push. All four
+   observations matched. The pinned host entry remained unchanged.
+4. Neither session showed credential markers in the 23 owned files
+   checked after shutdown, including the driver log and Git configuration.
+   This checks recognizable forms, not every possible encoding.
+
+The organization policy was temporarily enabled with owner approval,
+then restored to disabled. The repository reported zero deploy keys
+after revocation. The local temporary key was discarded. Both branch
+deletions required the verified final tips; only the original main ref
+remained. See `target/local-review/hosted-git-eawR6D/ssh-current/`
+(`hosted2`, `hosted2-repeat` and `evidence.sha256`). These checks do
+not qualify personal agents, MFA, proxies or other hosts.
+
 ## Background fetch
 
 Background fetch never opens the authentication modal. It uses available saved

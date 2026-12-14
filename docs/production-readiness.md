@@ -82,13 +82,18 @@ without opening an app credential prompt. The remote branch tips matched
 the reviewed local tips and the temporary branches were removed. The
 public fetch could be anonymous, so this is not evidence for a private
 HTTPS fetch. GitHub rejected the disposable SSH deploy key because deploy
-keys are disabled for the repository; no key was added and SSH was not
-qualified.
+keys were disabled at the time; no key was added in that rehearsal.
+
+The later installed Debian 0.2.3 checks passed private GitHub
+[HTTPS](authentication.md#private-https-verification-15) and
+[SSH](authentication.md#private-ssh-verification-16) fetch and push
+in two fresh sessions per transport. These results apply to the exact
+local archive and tested identities, not every release or provider.
 
 | Remaining gate | Evidence needed |
 | --- | --- |
 | Public signed upgrade | Manual and opt-in automatic installation passed for public 0.1.10 → 0.1.11. Separate [power-cut qualification](specifications/application-updates.md#installed-upgrade-and-interruption-after-dpkg-starts) passed for the signed 0.1.11 → 0.2.0 pair at verified unpack and configuration boundaries on Ubuntu 26.04. Do not extend that result to another archive or platform. |
-| Hosted Git authentication | Verify private HTTPS fetch and SSH fetch/push with an account key or an SSH-enabled test repository. Public hosted HTTPS fetch and authenticated push passed across fresh app sessions. |
+| Hosted Git authentication | Repeat the private hosted checks on any new release candidate. Agent, proxy and MFA configurations remain unqualified. |
 | Real desktop launch | The [Windows-pinned WSLg launch](linux-acceptance.md#manual-windows-taskbar-pin-check) passed with exact archive identity and manual input on local 0.2.0 build `71667af7`. The Ubuntu 26.04 desktop-launch journey passed separately. Repeat on new release artifacts. |
 | Risky Git actions | Re-run stale-review suites and verify recovery after a full app restart on each supported platform. Prioritize discard, commit rewrite and worktree removal; compare refs, index, working bytes and recovery records, not only dialog text. |
 | Accessibility and runner sunset | The [Linux Orca delete-and-recover journey](feature-reference.md) passed on the rebuilt package. Other screen-reader journeys and Windows/WSLg still need review. The Jammy runtime and publisher lanes already run in pinned containers on Ubuntu 24.04 hosts; keep verifying the installer ABI floor. |
