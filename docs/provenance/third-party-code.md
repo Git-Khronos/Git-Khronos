@@ -756,3 +756,28 @@ For nsis-tauri-utils 0.5.3 we select MIT from the upstream dual license
 and retain [LICENSE_MIT](https://github.com/tauri-apps/nsis-tauri-utils/blob/13d9edd27b69310e108d6fbd49f90992f8a05390/LICENSE_MIT)
 as `nsis-tauri-utils-0.5.3-LICENSE-MIT.txt`. No installer code, plugin
 binaries or images are vendored here. See the [inspection scope](../windows-installer-qualification.md#package-notice-preflight).
+
+## Rust module-level notices (Debian review, 2026-12-14)
+
+Package-root license discovery missed these file-specific notices. Retain
+only the initial comments from the unmodified crates.io archives, checked
+against Cargo.lock. No module implementation is copied into the notices.
+The reviewed header length and SHA-256 are in
+`packaging/licenses/supplemental-rust-notices.json`; the digest is of the
+selected comment lines, including line endings, not the entire module.
+
+| Registry input | Module | Supplemental material |
+| --- | --- | --- |
+| [tao 0.37.1](https://static.crates.io/crates/tao/tao-0.37.1.crate) | src/keyboard.rs | W3C UI Events origins, modifications, license and short notice for keyboard types |
+| [futures-channel 0.3.34](https://static.crates.io/crates/futures-channel/futures-channel-0.3.34.crate) | src/mpsc/queue.rs | Dmitry Vyukov's two-clause redistribution terms and disclaimer |
+| [tauri 2.12.7](https://static.crates.io/crates/tauri/tauri-2.12.7.crate) | src/resources/mod.rs | Deno MIT credit and modification reference |
+| [tauri-plugin-fs 2.7.1](https://static.crates.io/crates/tauri-plugin-fs/tauri-plugin-fs-2.7.1.crate) | src/commands.rs | Deno and Tauri credits |
+| [urlpattern 0.6.0](https://static.crates.io/crates/urlpattern/urlpattern-0.6.0.crate) | src/canonicalize_and_process.rs | Deno MIT credit |
+| [memoffset 0.9.1](https://static.crates.io/crates/memoffset/memoffset-0.9.1.crate) | src/raw_field.rs | Additional MIT credit for Gilad Naaman and Ralf Jung |
+| [schemars 0.9.0](https://static.crates.io/crates/schemars/schemars-0.9.0.crate) and [1.2.2](https://static.crates.io/crates/schemars/schemars-1.2.2.crate) | src/_private/regex_syntax.rs | Embedded regex helper origin and MIT notice |
+| [schemars_derive 0.8.22](https://static.crates.io/crates/schemars_derive/schemars_derive-0.8.22.crate) | src/regex_syntax.rs | Embedded regex helper origin and MIT notice |
+
+See also the [W3C Software and Document license](https://www.w3.org/copyright/software-license-2015/).
+The catalog is conservative: an archive input does not establish that
+a given function was linked. These records supplement, not replace,
+package-level terms. Review the paths and notices again on version changes.

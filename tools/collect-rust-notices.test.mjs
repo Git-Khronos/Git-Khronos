@@ -71,6 +71,32 @@ test('supplements only exact package versions and reviewed paths, retaining the 
   assert.throws(() => collect(), /ENOENT/);
 });
 
+test('extracts only pinned Rust notice comments and rejects drift or implementation lines', t => {
+  const { directory, pin, collect } = supplementalFixture(t);
+  const path = 'src/queue.rs';
+  const source = join(directory, path);
+  for (const text of ['/* Terms\n */\n', '// Terms ©\r\n\r\n// Attribution\r\n']) {
+    const headerLines = text.split('\n').length - 1;
+    const sha256 = createHash('sha256').update(text).digest('hex');
+    const selected = { ...pin, path, headerLines, sha256 };
+    writeFileSync(source, text + 'fn private() {}\n');
+    assert.deepEqual(collect([selected]).at(-1), { file: path, text, sha256, headerLines, startLine: 1 });
+    assert.throws(() => collect([{ ...selected, headerLines: headerLines + 1 }]), /only comments/);
+    writeFileSync(source, 'use crate::helper;\n' + text + 'fn private() {}\n');
+    assert.deepEqual(collect([{ ...selected, startLine: 2 }]).at(-1),
+      { file: path, text, sha256, headerLines, startLine: 2 });
+    assert.throws(() => collect([{ ...selected, startLine: 0 }]), /Invalid supplemental/);
+    writeFileSync(source, text.replace('Terms', 'Other'));
+    assert.throws(() => collect([selected]), /digest changed/);
+    writeFileSync(source, '// One line\n');
+    assert.throws(() => collect([selected]), /Incomplete supplemental/);
+  }
+  for (const headerLines of [0, -1, 257, 1.5, '2', null]) {
+    assert.throws(() => collect([{ ...pin, path, headerLines }]), /Invalid supplemental/);
+  }
+  assert.throws(() => collect([{ ...pin, headerLines: 1 }]), /Invalid supplemental/);
+});
+
 test('pins cannot replace missing root terms, duplicate existing notices or bypass file limits', t => {
   assert.throws(() => supplementalFixture(t, { text: null }).collect(), /No upstream license/);
   const { directory, pin, collect } = supplementalFixture(t);
@@ -107,7 +133,7 @@ test('supplemental notice pins still identify locked registry releases', t => {
   const lock = readFileSync(new URL('../Cargo.lock', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   const releases = new Set(Array.from(lock.matchAll(/^\[\[package\]\]\nname = "([^"]+)"\nversion = "([^"]+)"\nsource = "registry\+https:\/\/github\.com\/rust-lang\/crates\.io-index"$/gm),
     ([, name, version]) => `${name}@${version}`));
-  assert.equal(pins.length, 15, 'Review supplemental notice inventory changes');
+  assert.equal(pins.length, 24, 'Review supplemental notice inventory changes');
   for (const { name, version } of pins) {
     assert.ok(releases.has(`${name}@${version}`), `Revisit supplemental notices for ${name}@${version}`);
   }

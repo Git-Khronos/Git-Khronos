@@ -105,3 +105,35 @@ Return a dated review with the reviewer, exact candidate identity above,
 evidence consulted, unresolved items, owners and disposition. A missing
 source, uncertain attribution or unresolved obligation stays open for
 independent follow-up. This record does not sign or publish anything.
+
+### Review outcome: v0.2.1, 2026-12-14
+
+Do not publish the [attempt 1 candidate](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49270697975/attempts/1)
+from `510d2f13a27297497c9032ac1c0c52f584e8dadf`.
+Debian SHA-256: `bbcb0ff1af4ee18a9f8065bcaba1f7d1b50e3b3f8716e1edc1d6c70d1b21d960`.
+Coverage SHA-256: `ee8e4cb568cec5963e58965bc8b1abeb6053a029b06c0822e675d8ee3298d5f3`.
+
+Codex technical review with separate source, renderer and link-origin
+reviewers (automated, not legal approval):
+
+- All 1,533 tracked source entries matched a public commit download. The
+  six MPL archives, selectors, btoi and local hex adapter checks passed.
+  All 826 existing registry notice bodies matched their recorded hashes.
+  The release maintainer should link exact source and build instructions
+  alongside the replacement download.
+- The 24 npm identities and notices checked out. The embedded helper's
+  Microsoft notice was present under tslib; clarify the mapping.
+- **Failed:** the catalog omitted [module notices](provenance/third-party-code.md#rust-module-level-notices-debian-review-2026-12-14),
+  including W3C terms in tao. The packaging fix applies only to new builds.
+  In a replacement catalog, compare each `headerLines` record with that
+  many newline-terminated lines from the one-based `startLine` of the
+  locked crate member; compare
+  full-file records as before.
+- The Rust distribution records and Jammy startup object pins matched.
+  The build owner still needs evidence for the 115 unattributed text ranges
+  (321,660 bytes, excluding gaps). The release maintainer must assess
+  startup notice and source delivery. Do not treat archive matches as
+  proof of all embedded origins.
+
+The five successful OS lifecycle checks cover the rejected bytes only.
+Preserve the tag and repeat qualification and review for a new candidate.

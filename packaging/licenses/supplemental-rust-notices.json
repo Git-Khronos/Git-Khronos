@@ -18,6 +18,13 @@
     "sha256": "1e2b7ade3fb228130408b9990cae6a7618eb314c75aa0b164bfe485d9d9756ee"
   },
   {
+    "name": "futures-channel",
+    "version": "0.3.34",
+    "path": "src/mpsc/queue.rs",
+    "headerLines": 26,
+    "sha256": "9e752188d388918985f0d152d553c7d237d858a9dc2e51b97cb1b20e6c15ec7a"
+  },
+  {
     "name": "jiff-core",
     "version": "0.1.1",
     "path": "UNLICENSE",
@@ -60,6 +67,13 @@
     "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c"
   },
   {
+    "name": "memoffset",
+    "version": "0.9.1",
+    "path": "src/raw_field.rs",
+    "headerLines": 19,
+    "sha256": "206edd588d7e0dc30a1236892d4ccc9a4d9d5c43b5f8b5c83ae9855ee0e19475"
+  },
+  {
     "name": "regex-syntax",
     "version": "0.8.11",
     "path": "src/unicode_tables/LICENSE-UNICODE",
@@ -78,10 +92,62 @@
     "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c"
   },
   {
+    "name": "schemars",
+    "version": "0.9.0",
+    "path": "src/_private/regex_syntax.rs",
+    "headerLines": 28,
+    "sha256": "1da90afc813820fe7bd8e550f9ca5f964645fe5dba795d91819a2a6ce4abfc86",
+    "startLine": 3
+  },
+  {
+    "name": "schemars",
+    "version": "1.2.2",
+    "path": "src/_private/regex_syntax.rs",
+    "headerLines": 28,
+    "sha256": "1da90afc813820fe7bd8e550f9ca5f964645fe5dba795d91819a2a6ce4abfc86",
+    "startLine": 3
+  },
+  {
+    "name": "schemars_derive",
+    "version": "0.8.22",
+    "path": "src/regex_syntax.rs",
+    "headerLines": 28,
+    "sha256": "1da90afc813820fe7bd8e550f9ca5f964645fe5dba795d91819a2a6ce4abfc86",
+    "startLine": 2
+  },
+  {
+    "name": "tao",
+    "version": "0.37.1",
+    "path": "src/keyboard.rs",
+    "headerLines": 74,
+    "sha256": "3f7eedf574718eefa8657bb5720d4fe59fcf9e97d304f3289d3abc775ef5a7e4"
+  },
+  {
+    "name": "tauri",
+    "version": "2.12.7",
+    "path": "src/resources/mod.rs",
+    "headerLines": 7,
+    "sha256": "19fe463eed4c771082893accbfc8a1f2a7ecce488d6df391886273c3eb731b70"
+  },
+  {
+    "name": "tauri-plugin-fs",
+    "version": "2.7.1",
+    "path": "src/commands.rs",
+    "headerLines": 4,
+    "sha256": "9aca3fe99ab21c437452d16d30d32c306b24c9bc77677ff0d34c20959a83c346"
+  },
+  {
     "name": "tracing-core",
     "version": "0.1.36",
     "path": "src/spin/LICENSE",
     "sha256": "58545fed1565e42d687aecec6897d35c6d37ccb71479a137c0deb2203e125c79"
+  },
+  {
+    "name": "urlpattern",
+    "version": "0.6.0",
+    "path": "src/canonicalize_and_process.rs",
+    "headerLines": 1,
+    "sha256": "31fdc4b084ee5574a7d413e03cb9d8031d3a9b3e605542bdce351afeb8bb1603"
   },
   {
     "name": "walkdir",

@@ -154,18 +154,21 @@ function supplementalPins(records) {
   if (!Array.isArray(records)) throw new Error('Supplemental notices must be an explicit list');
   const packages = new Map();
   for (const record of records) {
-    const { name, version, path, sha256 } = record ?? {};
+    const { name, version, path, sha256, headerLines, startLine } = record ?? {};
     if (typeof name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(name)
         || typeof version !== 'string' || !/^\d+\.\d+\.\d+[A-Za-z0-9.+-]*$/.test(version)
         || typeof sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(sha256)
-        || typeof path !== 'string' || path.length > 512 || !SUPPLEMENTAL_FILENAMES.has(path.split('/').at(-1))
-        || !path.split('/').every(part => /^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(part) && !part.endsWith('.'))) {
+        || typeof path !== 'string' || path.length > 512
+        || (startLine !== undefined && (!headerLines || !Number.isInteger(startLine) || startLine < 1 || startLine > 256))
+        || (headerLines === undefined ? !SUPPLEMENTAL_FILENAMES.has(path.split('/').at(-1))
+          : !path.endsWith('.rs') || !Number.isInteger(headerLines) || headerLines < 1 || headerLines > 256)
+        || !path.split('/').every(part => /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(part) && !part.endsWith('.'))) {
       throw new Error('Invalid supplemental notice pin');
     }
     const key = `${name}@${version}`;
     const pins = packages.get(key) ?? new Map();
     if (pins.has(path)) throw new Error('Duplicate supplemental notice pin');
-    pins.set(path, sha256);
+    pins.set(path, { sha256, headerLines, startLine });
     packages.set(key, pins);
   }
   return packages;
@@ -213,7 +216,28 @@ function packageNotices(pkg, budget, policy, noticeRoot, pins) {
   return [...paths].sort().map(path => {
     const result = notice(root, path, budget);
     const expected = pins?.get(result.file);
-    if (expected && result.sha256 !== expected) throw new Error('Supplemental notice digest changed');
+    if (expected?.headerLines) {
+      // Some secondary terms exist only in a module header. Retain the
+      // reviewed comment verbatim, never the implementation after it.
+      const { headerLines, startLine = 1 } = expected;
+      const end = startLine - 1 + headerLines;
+      const lines = result.text.split('\n', end + 1);
+      if (lines.length <= end) throw new Error('Incomplete supplemental notice header');
+      const header = lines.slice(startLine - 1, end);
+      const text = header.join('\n') + '\n';
+      const block = text.trimEnd();
+      const commentsOnly = block.startsWith('/*')
+        ? block.endsWith('*/') && block.indexOf('*/', 2) === block.length - 2
+        : block.length > 0 && header.every(line => !line.trim() || line.startsWith('//'));
+      if (!commentsOnly) {
+        throw new Error('Supplemental header must contain only comments');
+      }
+      result.text = text;
+      result.startLine = startLine;
+      result.headerLines = headerLines;
+      result.sha256 = createHash('sha256').update(text).digest('hex');
+    }
+    if (expected && result.sha256 !== expected.sha256) throw new Error('Supplemental notice digest changed');
     return result;
   });
 }

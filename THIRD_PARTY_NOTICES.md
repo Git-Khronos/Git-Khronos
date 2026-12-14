@@ -1,5 +1,22 @@
 # Third-party notices
 
+## Embedded notices in packaged builds
+
+In `rust-dependency-notices.json.gz`, a record with `headerLines` contains
+that many lines of the named module beginning at the one-based `startLine`.
+Its SHA-256 covers those lines. See `tao` → `src/keyboard.rs` for the W3C UI Events license and
+short notice, and `futures-channel` → `src/mpsc/queue.rs` for the queue
+redistribution terms. The Deno credits in `tauri`, `tauri-plugin-fs` and
+`urlpattern` accompany the MIT texts in their respective package records.
+The memoffset raw-field and schemars / schemars_derive regex helper
+notices include the additional MIT credits in those modules.
+
+The Microsoft notice under `Package: tslib` in
+`frontend-dependency-notices.txt.gz` also applies to the helper listed
+under `@tauri-apps/api` at `external/tslib/tslib.es6.js`. The helper is
+identified by its parent package and digest, not by the standalone
+package's version.
+
 ## aho-corasick 1.1.5
 
 Source: <https://github.com/BurntSushi/aho-corasick>

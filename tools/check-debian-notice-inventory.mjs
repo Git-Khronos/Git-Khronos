@@ -38,7 +38,7 @@ const releasePins = {
     ],
   },
   // Reviewed Cargo rows, not a hash of the generated gzip or of the receipt.
-  registrySha256: 'f703d8a3f53421ea70c63818259f8152e8797e4c8c0070b4e1a2806fbd4e59af',
+  registrySha256: 'a9bba67b0a0c4a5554126a346af3ddad42c855a0b1c7c970809f950f43763424',
   toolchain: JSON.parse(readFileSync(new URL('./rust-toolchain-notice-pins.json', import.meta.url), 'utf8')),
   startup: JSON.parse(readFileSync(new URL('./jammy-startup-pins.json', import.meta.url), 'utf8')),
   frontend: JSON.parse(readFileSync(new URL('./frontend-notice-pins.json', import.meta.url), 'utf8')),
