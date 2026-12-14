@@ -5714,6 +5714,16 @@ schema checks (formats not evaluated). The assembly remains incomplete:
 obligations review. Private evidence: `target/local-review/sbom-8-i5YAlq/`
 (`evidence.sha256`, `diagnostic.patch`, `recheck`, `validate.py`, `repeat.log`).
 
+On the same `34416b14…` archive, a subsequent offline replay matched
+both startup objects to the signed Jammy security snapshot described
+above. It verified the two source descriptors and all five members.
+The new inventory SHA-256 was
+`85382fe20414899af5795f92ec7aba480e64bf1409f15f1fec92e95d819821ad`.
+All 14 additional executable properties matched the reviewed records;
+removing just those properties reproduced the prior inventory structure.
+Private evidence: `target/local-review/origins-8-RzpZaM/` (see
+`index.log`, `reverify.py`, `replay.mjs` and `audit.py`).
+
 ### Native terminal checks on macOS (#104)
 
 Dispatch **Native terminal verification** on the exact candidate revision.

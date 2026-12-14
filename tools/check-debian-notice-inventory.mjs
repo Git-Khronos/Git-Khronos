@@ -39,6 +39,7 @@ const releasePins = {
   // Reviewed Cargo rows, not a hash of the generated gzip or of the receipt.
   registrySha256: 'f703d8a3f53421ea70c63818259f8152e8797e4c8c0070b4e1a2806fbd4e59af',
   toolchain: JSON.parse(readFileSync(new URL('./rust-toolchain-notice-pins.json', import.meta.url), 'utf8')),
+  startup: JSON.parse(readFileSync(new URL('./jammy-startup-pins.json', import.meta.url), 'utf8')),
   frontend: JSON.parse(readFileSync(new URL('./frontend-notice-pins.json', import.meta.url), 'utf8')),
 };
 
@@ -456,7 +457,7 @@ export async function checkDebianNoticeInventory(archive, receiptPath, sourcePat
     }
     const inventory = JSON.parse(utf8.decode(boundedFile(artifactPath, 64 * MiB)));
     const enriched = withDebianBuildEvidence(inventory, basename(archive), result, receipt.outputs,
-      frontendIdentities(frontend, pins.frontend));
+      frontendIdentities(frontend, pins.frontend), pins.startup);
     writeFileSync(artifactPath, JSON.stringify(enriched, null, 2) + '\n');
   }
   return result;

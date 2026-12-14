@@ -33,7 +33,7 @@ export function scopeDebianArtifactInventory(inventory, archiveName, archiveSha2
 
 // Called only with the trusted builder's verified results, never a downloaded
 // coverage report. Do not copy scanner locations, private paths or raw inputs.
-export function withDebianBuildEvidence(inventory, archiveName, coverage, outputs, frontend) {
+export function withDebianBuildEvidence(inventory, archiveName, coverage, outputs, frontend, startupPins) {
   const scoped = scopeDebianArtifactInventory(inventory, archiveName, coverage.archiveSha256);
   const { link, embeddedRenderer } = coverage;
   const properties = fields => Object.entries(fields).map(([name, value]) => ({
@@ -50,6 +50,25 @@ export function withDebianBuildEvidence(inventory, archiveName, coverage, output
     'renderer-chunks': embeddedRenderer.chunks,
     'renderer-inventory-sha256': embeddedRenderer.sha256,
   });
+  // Only object code was linked. Don't inventory the development packages
+  // as installed files or imply their copyright texts ship in the archive.
+  for (const origin of link.startupOrigins) {
+    const pin = startupPins?.[origin.name];
+    if (!pin || ['binary', 'version', 'source', 'sourceVersion', 'sha256'].some(key => origin[key] !== pin[key])
+        || ![pin.archiveSha256, pin.descriptorSha256, pin.copyrightSha256].every(hash => /^[a-f0-9]{64}$/.test(hash))) {
+      throw new Error('Unreviewed Jammy startup object: ' + origin.name);
+    }
+    const prefix = 'startup:' + origin.name + ':';
+    executable.properties.push(...properties({
+      [prefix + 'object-sha256']: origin.sha256,
+      [prefix + 'text-ranges']: origin.textRanges,
+      [prefix + 'package']: origin.binary + '@' + origin.version,
+      [prefix + 'deb-sha256']: pin.archiveSha256,
+      [prefix + 'source-descriptor']: origin.source + '_' + origin.sourceVersion + '.dsc',
+      [prefix + 'dsc-sha256']: pin.descriptorSha256,
+      [prefix + 'copyright-sha256']: pin.copyrightSha256,
+    }));
+  }
   const rust = file('/usr/share/doc/git-khronos/rust-dependency-notices.json.gz', outputs.rustNotices.sha256);
   const npm = file('/usr/share/doc/git-khronos/frontend-dependency-notices.txt.gz', outputs.frontendNotices.sha256);
   const additions = [executable, rust, npm];

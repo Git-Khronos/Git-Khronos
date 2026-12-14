@@ -2907,3 +2907,17 @@ package supplies the copyright file referenced by libatomic1. The
 [offline check](../linux-acceptance.md#reconcile-the-bundled-jammy-libraries-94)
 compares local archive contents and ELF metadata; no upstream implementation
 or package payload is included in the repository.
+
+### Debian startup objects (#8)
+
+For `tools/jammy-startup-pins.json` verify the Ubuntu archive signature
+on [Jammy security InRelease](https://archive.ubuntu.com/ubuntu/dists/jammy-security/InRelease)
+and use its SHA-256 values for the main amd64 Packages and Sources indexes.
+Retain the signed snapshot; the live indexes change. Verify the exact
+binary package archives against Packages. Match `Scrt1.o` in libc6-dev
+and `crtbeginS.o` in libgcc-11-dev to the linker inputs by SHA-256.
+Resolve the latter's documentation link to the same revision of gcc-11-base.
+For each source version check the source descriptor and all its members
+against Sources and the descriptor's SHA-256 list. Compare the original
+`debian/copyright` with the binary package's copyright file. The pins
+identify these inputs, not a corresponding-source or licensing verdict.

@@ -1,0 +1,22 @@
+{
+  "Scrt1.o": {
+    "binary": "libc6-dev",
+    "version": "2.35-0ubuntu3.19",
+    "source": "glibc",
+    "sourceVersion": "2.35-0ubuntu3.19",
+    "sha256": "9438d15c4bac893a0e3aad2c2c86ccbceb59d5872bd07101949f237ee1c92a8b",
+    "archiveSha256": "fb10d8aeac0309f49329d38da06abdbe0068dd191153281cf6dfccdb61d2ffa2",
+    "descriptorSha256": "6d92cce9e459cc392e37506c1d686a757150daf80ee60e2471b32ffe9ab79b4e",
+    "copyrightSha256": "d3c95b56fa33e28b57860580f0baf4e4f4de2a268a2b80f1d031a5191bade265"
+  },
+  "crtbeginS.o": {
+    "binary": "libgcc-11-dev",
+    "version": "11.4.0-1ubuntu1~22.04.4",
+    "source": "gcc-11",
+    "sourceVersion": "11.4.0-1ubuntu1~22.04.4",
+    "sha256": "230ff1408d76d3105f779a3c407828183e22e218fda914c62b669a1dfbc2ce3b",
+    "archiveSha256": "cdfbf2a5bd8b9218d7486235a3b9cb89d2e8d90482b4199c9286cf173dd0061a",
+    "descriptorSha256": "83a0c10e08d2deff01e193d25fb39953c11ca992e194e5e428d097b3befaab23",
+    "copyrightSha256": "c2ff6bea4ff8eb81e93a10878e3a03db5015051b32272b363a6f23d3b86b11a2"
+  }
+}

@@ -4482,6 +4482,16 @@ Evidence properties distinguish the two kinds of library and reference
 the relevant payload files. They do not establish direct dependency edges
 or prove unlisted code is absent. Keep the raw link report private.
 
+The fifth argument also requires the two Jammy amd64 startup objects to
+match `tools/jammy-startup-pins.json`. A package or source revision change
+blocks candidate inventory generation even if the object is unchanged.
+Do not downgrade the builder or regenerate pins from the link report.
+Use the [signed archive procedure](provenance/sources.md#debian-startup-objects-8)
+to review new revisions first. The four-argument check still reports
+the observed origins without asserting that their sources were reviewed.
+The executable's `gk:debian:startup:` properties record build inputs, not
+installed dependencies or a claim that upstream texts are bundled.
+
 To update `releasePins.registrySourcesSha256`, independently obtain the
 reviewed archive bytes for each catalog entry and compare their SHA-256
 values to the crates.io entries in the root Cargo.lock. Sort compact
