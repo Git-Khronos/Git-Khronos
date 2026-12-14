@@ -1683,8 +1683,13 @@ Do not accept an already-installed copy on version alone.
 The checker matches the nine RPM header file hashes to the build inputs.
 Only one change is allowed: Tauri's `__TAURI_BUNDLE_TYPE_VAR_UNK` marker
 becomes `__TAURI_BUNDLE_TYPE_VAR_RPM` in the executable. This comparison
-is in memory; the original stays unchanged. It does not independently
-decompress the RPM payload. Installed verification also compares the
+is in memory; the original stays unchanged. Each phase requires
+`rpmkeys --checksig` to succeed under the guest's policy. It also uses
+`rpm2archive -n` to decompress the same private RPM copy into a temporary
+tar stream. The nine regular members must each occur once and match the
+header hashes. No member is written to its destination. On the Fedora
+44 test image `rpmkeys` accepted valid digests on unsigned local builds;
+this is not a publisher identity check. Installed verification also compares the
 RPM database with the archive, runs `rpm -V --noscripts` and hashes every
 installed file. Removal requires both database and file absence. These
 checks do not establish publisher signatures, catalog completeness,
@@ -1720,6 +1725,17 @@ also failed with **only** the Rust notice catalog replaced by release
 and stale-process controls, stage/unstage, checkout restore and removal.
 Evidence: `target/local-review/assets-95-D0ggTW-all/` (`inputs.sha256`,
 `check2.log`, `audit.py`). This does not declare Fedora supported.
+
+On Fedora 44 (RPM 6.0.1), the previous archive check accepted only the
+first 100,000 bytes of the release 3 RPM when supplied the checksum of
+that fragment. The original whole-file checksum would have rejected it.
+The payload check rejected both the fragment and a one-byte change in
+the middle of a separate copy, even with their own checksums. Neither
+copy was installed. Both intact RPMs passed in a fresh offline Xfce
+snapshot, including the upgrade, stale-window rejection, checkout restore,
+stage/unstage and removal checks. Private evidence:
+`target/local-review/payload-95-Cq1hU5/` (`probe.log`, `check2.log`,
+`check2.audit` and `evidence.sha256`).
 
 ## Experimental AppImage launch
 

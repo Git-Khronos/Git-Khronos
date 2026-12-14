@@ -1,6 +1,9 @@
 from hashlib import sha256
+from io import BytesIO
 import os
 from pathlib import Path
+import subprocess
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -47,6 +50,38 @@ class RpmIdentityTests(unittest.TestCase):
         with patch.object(identity, 'rpm') as query, self.assertRaisesRegex(ValueError, 'SHA-256 mismatch'):
             self.verify('archive')
         query.assert_not_called()
+
+    def test_payload_members_must_match_the_reviewed_files_exactly(self):
+        def check(entries):
+            stream = BytesIO()
+            with tarfile.open(fileobj=stream, mode='w') as archive:
+                for name, data in entries:
+                    member = tarfile.TarInfo(name)
+                    if data is None:
+                        member.type = tarfile.SYMTYPE
+                        member.linkname = 'other'
+                        archive.addfile(member)
+                    else:
+                        member.size = len(data)
+                        archive.addfile(member, BytesIO(data))
+            stream.seek(0)
+            identity.check_members(stream, {identity.BINARY: self.digest})
+
+        good = ('.' + identity.BINARY, self.archive.read_bytes())
+        check([good])
+        for rows in ([], [good, good], [(good[0], None)], [(good[0], b'other')],
+                     [good, ('./extra', good[1])], [(identity.BINARY, good[1])]):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                check(rows)
+
+    def test_bad_payload_digest_stops_before_conversion(self):
+        failure = subprocess.CompletedProcess(['rpmkeys'], 1, stdout='bad payload digest')
+        with patch.object(identity, 'rpm', return_value=self.query), \
+                patch.object(subprocess, 'run', return_value=failure) as run, \
+                patch('sys.stderr'), self.assertRaises(subprocess.CalledProcessError):
+            self.verify('archive')
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0][:2], ['rpmkeys', '--checksig'])
 
     def test_launcher_only_applies_to_installed_packages(self):
         for phase in ('archive', 'removed'):
@@ -113,12 +148,14 @@ class RpmIdentityTests(unittest.TestCase):
     def test_same_version_different_header_or_payload_is_not_an_installed_match(self):
         for digest in (self.header, self.payload):
             other = self.query.replace(digest, 'c' * 64)
-            with patch.object(identity, 'rpm', side_effect=[self.query, other]), \
+            with patch.object(identity, 'verify_payload'), \
+                    patch.object(identity, 'rpm', side_effect=[self.query, other]), \
                     self.assertRaisesRegex(ValueError, 'metadata does not match'):
                 self.verify('installed')
 
     def test_removal_requires_both_database_and_filesystem_absence(self):
         for packages, remains in [('git-khronos\n', False), ('rpm\n', True)]:
-            with patch.object(identity, 'rpm', side_effect=[self.query, packages]), \
+            with patch.object(identity, 'verify_payload'), \
+                    patch.object(identity, 'rpm', side_effect=[self.query, packages]), \
                     patch('os.path.lexists', return_value=remains), self.assertRaises(ValueError):
                 self.verify('removed')

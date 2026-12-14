@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tarfile
 import tempfile
 
 
@@ -85,6 +86,35 @@ def inspect_header(text, source):
     return dict(nevra=nevra, headerSha256=header, payloadSha256=payload, requirements=sorted(requirements), files=files)
 
 
+def check_members(stream, files):
+    remaining = {'.' + name: digest for name, digest in files.items()}
+    with tarfile.open(fileobj=stream, mode='r:') as payload:
+        for member in payload:
+            if member.name not in remaining or not member.isfile():
+                raise ValueError(f'Unexpected RPM payload member: {member.name}')
+            with payload.extractfile(member) as content:
+                digest = sha256()
+                while chunk := content.read(1024 * 1024):
+                    digest.update(chunk)
+                if digest.hexdigest() != remaining.pop(member.name):
+                    raise ValueError(f'RPM payload file differs from header: {member.name}')
+    if remaining:
+        raise ValueError(f'Missing RPM payload files: {sorted(remaining)}')
+
+
+def verify_payload(archive, files):
+    # A successful header query alone does not prove that the payload is intact.
+    # Keep diagnostics out of the JSON receipt and never install or extract paths.
+    result = subprocess.run(['rpmkeys', '--checksig', '--verbose', archive], stdout=subprocess.PIPE, text=True)
+    if result.returncode:
+        print(result.stdout, file=sys.stderr)
+        result.check_returncode()
+    with archive.open('rb') as source, tempfile.TemporaryFile() as stream:
+        subprocess.run(['rpm2archive', '-n', '-'], stdin=source, stdout=stream, check=True)
+        stream.seek(0)
+        check_members(stream, files)
+
+
 def verify_launcher(pid, expected):
     """Check the mapped window's process, not just the file left on disk."""
     if pid <= 0:
@@ -113,6 +143,7 @@ def verify(archive, expected, phase, source, launcher_pid=None):
         copy = Path(work) / 'candidate.rpm'
         copy.write_bytes(data)
         header = inspect_header(rpm('-qp', '--qf', QUERY, str(copy)), source)
+        verify_payload(copy, header['files'])
     if phase == 'installed':
         if inspect_header(rpm('-q', '--qf', QUERY, PACKAGE), source) != header:
             raise ValueError('Installed RPM metadata does not match the candidate')
