@@ -174,3 +174,70 @@ ranges. Keep all 115 ranges visible in the original accounting. This
 supplements the conservative notice catalog; it is not legal clearance.
 Rerun the diagnostics on the exact next candidate. Older artifacts without
 line tables cannot be assigned the new observations.
+
+### Publisher candidate v0.2.3
+
+Review date: 2026-12-14.
+
+[Qualification 49293279906, attempt 1](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49293279906/attempts/1)
+built [ad5def68](https://github.com/Git-Khronos/Git-Khronos/commit/ad5def68469df7bb087184b2a5d0175cff6ccf96).
+The review inputs matched the verified download byte for byte. Codex
+reconciled the handoff with separate automated reviewers for Rust and
+sources, native link inputs, and renderer assets. This is a technical
+review of these bytes, not legal approval or authorization to publish.
+
+| Item | SHA-256 |
+| --- | --- |
+| Debian archive | `9f5f54df0f5701352c6f7f3b5190631261c525164ba054a8bc1a0d1f64d183f4` |
+| Installed executable | `2673ec01f5fde5bb54e158e6215576f717bfe930cc3073b3ac0e5c00a8f93ad9` |
+| Coverage report | `8ee9d98cc3fb3475fa79633980efd112fe8d6a2d15cd48952bbf00d6ee4915fd` |
+| Source inventory | `cd53d0a925674331f966b4d8a18820b9933ab28c82c511aebfaa6c73fbc6f0b9` |
+| Artifact inventory | `4e5891bbb24ea1914626dec79694fc8d43dc772db6fc89c92c0712794c4af759` |
+
+**Reconciliation.** All 11 payload files matched the inventory hashes.
+Both inventories passed CycloneDX 1.7 JSON schema validation (formats
+not evaluated). The public tag archive matched the Git export across
+1,534 entries, including the local hex adapter and build workflow.
+
+- The 166 identities with positive ranges matched the artifact inventory.
+  Keep notices for the other 239 archive inputs and 54 catalog-only
+  entries: lack of a range cannot exclude inlining. All 459 registry
+  archives matched the locked and previously retrieved digests.
+  The 835 packaged records matched 810 whole archive members, 16
+  supplements and nine module slices. Review included the six MPL
+  archives, selectors, and the btoi attribution in gix-utils.
+- All 24 npm identities matched the inventories and pinned retrieval
+  evidence. The renderer report covers 87 inputs and 111 embedded
+  outputs. Review included the dialog supplements, Microsoft helper
+  attribution, Lucide and Feather notices, project SVG and three PNGs.
+- The 13 Rust toolchain archives and 13 notices matched distribution
+  evidence. Both Jammy objects matched their pinned records. The package
+  includes the startup notices and GCC runtime exception.
+
+**What changed since v0.2.2.** That attempt reported line counts, not
+the physical inputs for the 115 ranges without a package assignment.
+[The new check](https://github.com/Git-Khronos/Git-Khronos/commit/2610313de3e0b5f9db122becc2463133fc75c0a2)
+matched map rows on the builder's exact replay and bound all 115 ranges
+to two direct objects from the launcher's compilation unit:
+
+| Input SHA-256 | Ranges | Bytes | Entire ranges without lines |
+| --- | ---: | ---: | --- |
+| `4dc106d1cba462627603e71116a7e02235d53d15d9fa30824fa3fbd831b52f08` | 3 | 364 | 3 (364 bytes) |
+| `c2617d98f7ad96caab0c9afb7c31382ef6d04b9f188a76637d61002c1d06a9fc` | 112 | 321,303 | 1 (46 bytes) |
+
+The installed ELF text digest matched the report and all 23,002,406
+bytes balanced, including 196,070 alignment bytes checked by the builder.
+Of 321,667 bytes in the two groups above, 96,432 had one Rust frame,
+213,440 had multiple frames and 11,795 lacked a positive line number.
+The latter includes 410 bytes in whole ranges and 11,385 in partially
+covered ranges. All five named registry origins were already covered.
+This accounts for the inputs without assigning inlined code to the
+launcher author. The public report omits the private map and cannot
+reconstruct individual source lines.
+
+**Disposition.** No outstanding notice or source-access gap identified
+for this candidate. Keep the conservative catalog and incomplete
+assembly designation. The release maintainer must retain the exact
+source, notices and build links alongside any future publication.
+Recheck any new attempt or replacement bytes; this conclusion does not
+apply to a different archive or format.
