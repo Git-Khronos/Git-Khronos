@@ -1,0 +1,63 @@
+name: Windows package notice preflight
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths:
+      - .github/workflows/windows-package-preflight.yml
+      - packaging/licenses/**
+      - Cargo.lock
+      - tools/prepare-*-notices.mjs
+      - tools/collect-rust-notices.mjs
+      - tools/prepare-linux-package.mjs
+
+permissions:
+  contents: read
+
+jobs:
+  notices:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      NX_DAEMON: "false"
+      NX_ISOLATE_PLUGINS: "false"
+      TAURI_ENV_TARGET_TRIPLE: x86_64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.23.0
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - run: pnpm install --frozen-lockfile
+      - run: cargo fetch --locked --target $env:TAURI_ENV_TARGET_TRIPLE
+      - run: pnpm nx run desktop:build --output-style=static
+      - name: Run the production beforeBundleCommand without creating an installer
+        run: node tools/prepare-linux-package.mjs
+      - name: Verify the native catalog target and record notice identities
+        shell: pwsh
+        run: |
+          git rev-parse HEAD
+          rustc -vV
+          node --input-type=module -e "
+            import { readFileSync } from 'node:fs';
+            import { gunzipSync } from 'node:zlib';
+            import assert from 'node:assert/strict';
+            const catalog = JSON.parse(gunzipSync(readFileSync('target/package-assets/rust-dependency-notices.json.gz')));
+            assert.equal(catalog.target, process.env.TAURI_ENV_TARGET_TRIPLE);
+            for (const name of ['webview2-com', 'webview2-com-macros', 'webview2-com-sys']) {
+              const pkg = catalog.packages.find(p => p.name === name);
+              assert.equal(pkg?.notices[0].text, readFileSync('packaging/licenses/webview2-rs-workspace-LICENSE', 'utf8'));
+              console.log(name, pkg.version);
+            }
+            console.log(catalog.packages.length, 'Rust packages');"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-FileHash target/package-assets/*-dependency-notices.*.gz | Format-List

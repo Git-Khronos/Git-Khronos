@@ -656,3 +656,18 @@ The notice bytes from the registry archive and pinned upstream revision
 matched SHA-256 `c189dcc7339b95c2731e2bdfb5dcda6afe8b48ff5c983cdbb38825eacdec9f1b`.
 This supplements the per-crate catalog; it is not a claim that the
 previously published archive included the notice.
+
+## Windows WebView2 Rust bindings
+
+The existing locked Windows dependencies `webview2-com` and
+`webview2-com-sys` 0.39.1 and `webview2-com-macros` 0.8.1 declare MIT
+but do not include the workspace license in the published crate. Their
+original Cargo manifests matched the Git blobs at the published crate
+revisions. The [binding workspace notice](https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE)
+and [macro workspace notice](https://github.com/wravery/webview2-rs/blob/dffa41a8a46d3f5565eefbff2de57d38d399f158/LICENSE)
+are byte-identical. Preserve the copyright and permission notice in
+`packaging/licenses/webview2-rs-workspace-LICENSE`; the collector checks
+each crate's source, revision, path, license, Git blob and SHA-256. No
+implementation code was copied. The Rust workspace notice does not establish
+redistribution terms for the Microsoft loader libraries or WebView2 runtime.
+Review these separately against the actual Windows installer before publication.
