@@ -1,6 +1,7 @@
 """Native tool exercise against a pinned third-party fixture, never a release."""
 import hashlib
 import plistlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -49,6 +50,18 @@ class NativeIdentity(unittest.TestCase):
                     identity.check_app(**{**args, key: wrong})
         with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
             identity.check_image(image, team, "0" * 64)
+        # A valid signature on the enclosed app is not a signature on its DMG.
+        with self.assertRaises(subprocess.CalledProcessError) as rejected:
+            identity.check_image(image, team, sha)
+        self.assertEqual(rejected.exception.cmd[0], "/usr/bin/codesign")
+
+    def test_signed_image(self):
+        image = Path("signed.dmg").absolute()
+        sha = "28492c5535570020179150b2871b3c54abd032cbb8cdee2f1b3fa7c46cdba43e"
+        identity.check_digest(image, sha)
+        details = subprocess.run(["/usr/bin/codesign", "-dv", "--verbose=4", image],
+                                 check=True, stderr=subprocess.PIPE, text=True).stderr
+        team = re.search(r"^TeamIdentifier=(\w{10})$", details, re.M)[1]
         identity.check_image(image, team, sha)
 
 

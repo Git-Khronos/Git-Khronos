@@ -3068,3 +3068,7 @@ the missing notices. No dependency versions changed for this check.
   the universal DMG read-only. It uses public signing and bundle metadata
   to exercise native tools. No fixture is launched, installed, included in
   the product or uploaded as a workflow artifact.
+- [KeePassXC 2.8.0-1 x86-64 disk image](https://github.com/keepassxreboot/keepassxc/releases/tag/2.8.0)
+  ([GPL v2 or v3 and accompanying notices](https://github.com/keepassxreboot/keepassxc/blob/2.8.0/COPYING)):
+  separate test input for disk image signature and ticket validation only.
+  No mounting, execution, linking, code reuse or redistribution.
