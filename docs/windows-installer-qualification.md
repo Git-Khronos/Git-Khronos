@@ -197,5 +197,52 @@ desktop. Keep the fixture repository outside the installation directory.
    verification, installed hashes, VM and tooling versions, native journey
    evidence, and uninstall result. Publish only the already-qualified bytes.
 
+### Match the shortcut, process and uninstall result
+
+Use PowerShell 7 on the clean test VM. Retain the launch receipt outside
+the application directory. Obtain the expected executable hash from the
+independently approved release record. Use absolute paths to the installed
+executable and its Start menu Programs shortcut, not a desktop shortcut.
+Run the [signature check](#read-only-identity-check) first.
+
+1. With no existing app process, record `$before = [datetimeoffset]::UtcNow`
+   immediately before the Start menu click. Identify the visible window's
+   owning PID in Task Manager; do not select a WebView2 child. Use it as
+   `$windowPid` in the same shell:
+
+   ```powershell
+   $ErrorActionPreference = 'Stop'
+   $launch = & ./tools/check-windows-launch.ps1 -Executable $installedExe `
+       -Shortcut $startMenuLink -ProcessId $windowPid -NotBefore $before `
+       -FileSha256 $approvedExecutableHash
+   $launch | Set-Content -LiteralPath $launchPath -Encoding utf8
+   $launchHash = (Get-FileHash -LiteralPath $launchPath -Algorithm SHA256).Hash
+   ```
+
+2. Check the recorded paths, start time, PID and digest. Keep this receipt
+   and its original digest unchanged. Complete the checkout test, quit
+   normally and uninstall through Windows. Then use that same receipt:
+
+   ```powershell
+   & ./tools/check-windows-launch.ps1 -LaunchReceipt $launchPath -ReceiptSha256 $launchHash
+   ```
+
+Retain both outputs. Never recalculate the expected digest after uninstall.
+A shortcut with arguments, a stale PID, a different
+executable path or a digest mismatch fails the launch check. The removal
+check requires both recorded paths to be gone and no process named
+`git-khronos` to remain. It does not search for other shortcuts, inspect
+the uninstall registration or validate repository contents. Check those
+separately. The tool observes the process and link, not the click itself;
+it never launches, modifies or removes the application.
+
+The [Server 2025 fixture](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49318546257/job/151755101216)
+at `3fa93c15` matched a temporary link to the test process. Windows
+reported `pwsh.EXE` for the process and `pwsh.exe` for the shortcut.
+The checker compares paths without regard to case and verifies the hash
+of each distinct spelling. It rejected stale, mismatched and surviving
+fixtures and a changed receipt. The removal command used synthetic absent
+paths. No Start menu entry was created or application installed.
+
 No signing credential, signed Windows archive, or owned Windows VM result
 was used to draft this gate.
