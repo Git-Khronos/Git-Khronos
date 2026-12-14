@@ -23498,8 +23498,32 @@ exec "$GIT_KHRONOS_REWRITE_CHECKOUT_GIT" "$@"
             "Later\n\nKeep me",
         ]);
         repository.git(&["merge", "-q", "--no-ff", "-m", "Merge side", "side"]);
-        let before_trees =
-            repository.git_output(&["log", "--format=%T %an %ad %s", "--date=raw", "HEAD"]);
+        // Rewriting changes committer timestamps. Compare by position in
+        // the merge, not Git's time-dependent ordering of sibling commits.
+        let history = || {
+            assert_eq!(
+                repository
+                    .git_output(&["rev-list", "--count", "HEAD"])
+                    .trim(),
+                "5"
+            );
+            assert_eq!(
+                repository.git_output(&["rev-parse", "HEAD^1^"]),
+                repository.git_output(&["rev-parse", "HEAD^2^"])
+            );
+            repository.git_output(&[
+                "log",
+                "--no-walk=unsorted",
+                "--format=%T %an %ad %s",
+                "--date=raw",
+                "HEAD",
+                "HEAD^1",
+                "HEAD^2",
+                "HEAD~2",
+                "HEAD~3",
+            ])
+        };
+        let before_trees = history();
         let head = snapshot(&repository.path).unwrap().head_oid.unwrap();
         repository.write("dirty.txt", "untracked\n");
         repository.write("a.txt", "modified\n");
@@ -23523,8 +23547,7 @@ exec "$GIT_KHRONOS_REWRITE_CHECKOUT_GIT" "$@"
         )
         .unwrap();
 
-        let after_trees =
-            repository.git_output(&["log", "--format=%T %an %ad %s", "--date=raw", "HEAD"]);
+        let after_trees = history();
         assert_eq!(after_trees, before_trees);
         assert_eq!(
             repository
