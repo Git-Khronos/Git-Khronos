@@ -63,7 +63,26 @@ def stash_hunk_scope(driver, fixtures, report):
     assert 'Stash hunk: Available' in summary, summary
     assert str(repository) not in summary and edited.name not in summary, summary
     driver.click_scrolled_text('.activity-diagnostics button', 'Copy diagnostic summary', wait_for_ready=True)
-    driver.wait("return document.querySelector('.activity-diagnostics [role=status]')?.textContent.includes('summary copied');")
+    feedback = "return document.querySelector('.activity-diagnostics [role=status]')?.textContent.trim();"
+    result = driver.wait(feedback)
+    if result == 'Could not copy automatically. The summary is selected for manual copy.':
+        # A clipboard refusal is a completed action, not a pending write.
+        # Exercise the actual selection without focusing or selecting it for the app.
+        assert driver.script("""const field = document.querySelector('.activity-diagnostics[open] textarea');
+            return field === document.activeElement && field.readOnly && field.value === arguments[0]
+                && field.selectionStart === 0 && field.selectionEnd === field.value.length;""", summary)
+        driver.key('c', modifiers=('\ue009',))
+        assert_private_clipboard(driver, summary, '.activity-diagnostics')
+        report['scenarios'].append('native-support-diagnostics-manual-copy-after-refusal')
+        # Do not let a successful manual paste mask a broken automatic copy.
+        # Replace the clipboard with a known prefix before a fresh keyboard action.
+        driver.script("""const field = document.querySelector('.activity-diagnostics[open] textarea');
+            field.focus(); field.setSelectionRange(0, 1);""")
+        driver.key('c', modifiers=('\ue009',))
+        assert_private_clipboard(driver, summary[:1], '.activity-diagnostics')
+        driver.activate_visible_by_key('.activity-diagnostics button', 'Copy diagnostic summary')
+        result = driver.wait(feedback)
+    assert result == 'Diagnostic summary copied.', result
     assert_private_clipboard(driver, summary, '.activity-diagnostics')
     report['scenarios'].append('native-support-diagnostics-copy-compatibility-without-repository-data')
     return repository, repo_id

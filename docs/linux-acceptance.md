@@ -2489,7 +2489,12 @@ once with Escape, then confirms the second hunk of a nested two-hunk file and ch
 the stored Git tree, remaining hunk, untouched sibling files, index entries,
 and unchanged HEAD.
 It also copies the support summary to the private session clipboard and
-verifies that repository paths and filenames are excluded.
+verifies that repository paths and filenames are excluded. If WebKit refuses
+the pointer copy and the app offers manual copy, verify the full read-only
+selection, copy with Ctrl+C and check an exact paste. Replace the clipboard
+with a verified one-character prefix before activating Copy by keyboard.
+Automatic success and an exact paste are still mandatory; do not retry an
+unknown outcome or count a previous clipboard value as success.
 The exact-artifact Ubuntu 24.04 CI job also runs this suite.
 
 ## Focused patch export
