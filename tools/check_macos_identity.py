@@ -32,7 +32,7 @@ def signature(path, team, *, bundle):
     requirement = f'anchor apple generic and certificate leaf[subject.OU] = "{team}"'
     flags = ["--deep"] if bundle else []
     subprocess.run(["/usr/bin/codesign", "--verify", "--strict", *flags,
-                    "-R", requirement, path], check=True)
+                    "-R=" + requirement, path], check=True)
     details = subprocess.run(["/usr/bin/codesign", "-dv", "--verbose=4", path],
                              check=True, stderr=subprocess.PIPE, text=True).stderr
     lines = details.splitlines()

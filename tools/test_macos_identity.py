@@ -1,7 +1,6 @@
 """Native tool exercise against a pinned third-party fixture, never a release."""
 import hashlib
 import plistlib
-import re
 import subprocess
 import sys
 import tempfile
@@ -33,7 +32,8 @@ class NativeIdentity(unittest.TestCase):
         # supply expected identities from an independent release record.
         details = subprocess.run(["/usr/bin/codesign", "-dv", "--verbose=4", app],
                                  check=True, stderr=subprocess.PIPE, text=True).stderr
-        team = re.search(r"^TeamIdentifier=(\w{10})$", details, re.M)[1]
+        team = "W38PE5Y733"
+        self.assertIn(f"TeamIdentifier={team}", details.splitlines())
         contents = app / "Contents"
         info = plistlib.loads((contents / "Info.plist").read_bytes())
         binary = contents / "MacOS" / info["CFBundleExecutable"]
