@@ -154,7 +154,7 @@ test('the AppImage overlay includes the reviewed launcher and runtime notices', 
     assert.match(pin.noticeSource, /\/blob\/[a-f0-9]{40}\//);
   }
   const inputs = pins.runtime.inputs;
-  assert.deepEqual(Object.keys(inputs).sort(), ['libfuse', 'mimalloc', 'musl', 'squashfuse', 'zlib', 'zstd']);
+  assert.deepEqual(Object.keys(inputs).sort(), ['gcc', 'libfuse', 'mimalloc', 'musl', 'squashfuse', 'zlib', 'zstd']);
   for (const [name, input] of Object.entries(inputs)) {
     assert.match(input.source, /^https:\/\//);
     assert.ok(input.source.includes(input.version));
@@ -164,7 +164,7 @@ test('the AppImage overlay includes the reviewed launcher and runtime notices', 
       assert.match(input.recipe, /aports\/blob\/[a-f0-9]{40}\/.*\/APKBUILD$/);
       assert.ok(input.package.includes('@' + input.version + '-r'));
     }
-    assert.equal(Object.keys(input.notices).length, name === 'libfuse' ? 2 : 1);
+    assert.equal(Object.keys(input.notices).length, ({ gcc: 3, libfuse: 2 })[name] ?? 1);
     for (const [file, hash] of Object.entries(input.notices)) {
       const src = config.bundle.linux.appimage.files['/usr/share/doc/git-khronos/' + file];
       assert.equal(sha(readFileSync(new URL(src, new URL('../apps/desktop/src-tauri/', import.meta.url)))), hash);

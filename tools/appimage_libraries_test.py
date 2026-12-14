@@ -129,6 +129,30 @@ class RuntimeSourceTests(unittest.TestCase):
         (self.root / "APKBUILD").write_bytes(data)
         return {"recipeSha256": sha(data)}
 
+    def test_startup_notices_cover_terms_and_header_only(self):
+        def archive(header, include_exception=True):
+            stream = io.BytesIO()
+            files = {"COPYING3": b"terms", "libgcc/crtstuff.c": header + b"int example;\n"}
+            if include_exception:
+                files["COPYING.RUNTIME"] = b"exception"
+            with tarfile.open(fileobj=stream, mode="w:xz") as source:
+                for name, content in files.items():
+                    member = tarfile.TarInfo("gcc-14.2.0/" + name)
+                    member.size = len(content)
+                    source.addfile(member, io.BytesIO(content))
+            return stream.getvalue()
+
+        header = b"/* notice\n" + b"line\n" * 23 + b"*/\n"
+        self.assertEqual(audit.gcc_notices(archive(header), "gcc-14.2.0"), {
+            "AppImage-gcc-14.2.0-COPYING3.txt": sha(b"terms"),
+            "AppImage-gcc-14.2.0-COPYING.RUNTIME.txt": sha(b"exception"),
+            "AppImage-gcc-14.2.0-crtstuff-LICENSE.txt": sha(header),
+        })
+        with self.assertRaisesRegex(ValueError, "Missing GCC"):
+            audit.gcc_notices(archive(header, False), "gcc-14.2.0")
+        with self.assertRaisesRegex(ValueError, "notice boundary"):
+            audit.gcc_notices(archive(b"extra\n" + header), "gcc-14.2.0")
+
     def test_recipe_covers_archive_and_secondary_input(self):
         pin = self.recipe("extra.patch")
         extra = self.root / "extra.patch"

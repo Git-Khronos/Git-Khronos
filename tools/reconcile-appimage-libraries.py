@@ -133,12 +133,12 @@ def reconcile(inventory, root, inputs, reviewed=REVIEWED):
     return inventory
 
 
-def source_bytes(path):
+def source_bytes(path, limit=32 * 1024**2):
     # Keep verification offline. Only inspect the bytes we hashed, never
     # unpack a source tree on disk or evaluate an upstream build recipe.
     with tempfile.TemporaryDirectory() as scratch:
         copy = Path(scratch) / "input"
-        snapshot(path, copy, 32 * 1024**2)
+        snapshot(path, copy, limit)
         return copy.read_bytes()
 
 
@@ -147,7 +147,7 @@ def alpine_inputs(directory, archive, pin):
     if sha(recipe) != pin["recipeSha256"]:
         raise ValueError("Unreviewed Alpine recipe")
     text = recipe.decode()
-    # Only the literal checksum block used by the four pinned recipes.
+    # Only the literal checksum block used by the pinned recipes.
     block, = re.findall(r'^sha512sums="\n([^"]+)^"$', text, re.M)
     rows = {}
     for line in block.splitlines():
@@ -179,10 +179,37 @@ def verify_mount_patch(directory, original, pin):
             raise ValueError("Unexpected patched libfuse source")
 
 
+def gcc_notices(data, stem):
+    # One sequential pass over the already pinned 88 MiB xz archive.
+    # Retain only license texts and the leading notice, not compiler code.
+    files = {"COPYING3": "COPYING3", "COPYING.RUNTIME": "COPYING.RUNTIME",
+             "libgcc/crtstuff.c": "crtstuff-LICENSE"}
+    notices = {}
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r|xz") as archive:
+        for member in archive:
+            if not member.name.startswith(stem + "/"):
+                continue
+            name = member.name[len(stem) + 1:]
+            if name not in files:
+                continue
+            if not member.isfile() or not 0 < member.size <= 1024**2:
+                raise ValueError(f"Invalid GCC notice source: {name}")
+            content = archive.extractfile(member).read()
+            if name == "libgcc/crtstuff.c":
+                content = b"".join(content.splitlines(keepends=True)[:25])
+                if not content.endswith(b"*/\n"):
+                    raise ValueError("Unexpected GCC startup notice boundary")
+            notices[f"AppImage-{stem}-{files.pop(name)}.txt"] = sha(content)
+            if not files:
+                return notices
+    raise ValueError("Missing GCC runtime notice source")
+
+
 def runtime_sources(root, pins):
-    """Reconcile the six static source inputs with the runtime's notice pins."""
+    """Reconcile the static source inputs with the runtime's notice pins."""
     members = {"libfuse": ("LGPL2.txt", "LICENSE"), "squashfuse": ("LICENSE",),
-               "musl": ("COPYRIGHT",), "mimalloc": ("LICENSE",), "zlib": ("LICENSE",), "zstd": ("LICENSE",)}
+               "musl": ("COPYRIGHT",), "mimalloc": ("LICENSE",), "zlib": ("LICENSE",), "zstd": ("LICENSE",),
+               "gcc": ()}
     if pins.keys() != members.keys():
         raise ValueError("Review changed AppImage static input list")
     properties = []
@@ -190,23 +217,28 @@ def runtime_sources(root, pins):
         pin = pins[name]
         stem = ("fuse" if name == "libfuse" else name) + "-" + pin["version"]
         directory = root / name
-        data = source_bytes(directory / "source.tar")
+        # GCC is the only archive larger than the normal input cap.
+        data = source_bytes(directory / "source.tar", 92_306_460 if name == "gcc" else 32 * 1024**2)
         if sha(data) != pin["sourceSha256"]:
             raise ValueError(f"Unexpected runtime source: {name}")
-        with tarfile.open(fileobj=io.BytesIO(data)) as archive:
-            notices = {}
-            for file in files:
-                member = archive.getmember(stem + "/" + file)
-                if not member.isfile():
-                    raise ValueError(f"Expected regular notice: {file}")
-                notices[f"AppImage-{stem}-{file.removesuffix('.txt')}.txt"] = sha(archive.extractfile(member).read())
-            if notices != pin["notices"]:
-                raise ValueError(f"Runtime notice differs from source: {name}")
-            if name == "libfuse":
-                mount = archive.getmember(stem + "/lib/mount.c")
-                if not mount.isfile():
-                    raise ValueError("Expected regular libfuse source")
-                verify_mount_patch(directory, archive.extractfile(mount).read(), pin)
+        if name == "gcc":
+            if gcc_notices(data, stem) != pin["notices"]:
+                raise ValueError("Runtime notice differs from source: gcc")
+        else:
+            with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+                notices = {}
+                for file in files:
+                    member = archive.getmember(stem + "/" + file)
+                    if not member.isfile():
+                        raise ValueError(f"Expected regular notice: {file}")
+                    notices[f"AppImage-{stem}-{file.removesuffix('.txt')}.txt"] = sha(archive.extractfile(member).read())
+                if notices != pin["notices"]:
+                    raise ValueError(f"Runtime notice differs from source: {name}")
+                if name == "libfuse":
+                    mount = archive.getmember(stem + "/lib/mount.c")
+                    if not mount.isfile():
+                        raise ValueError("Expected regular libfuse source")
+                    verify_mount_patch(directory, archive.extractfile(mount).read(), pin)
         prefix = "gk:runtime:input:" + name + ":"
         if name == "libfuse":
             for key in ("patchSha256", "originalSha256", "patchedSha256"):

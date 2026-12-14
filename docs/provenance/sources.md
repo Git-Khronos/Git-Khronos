@@ -2982,6 +2982,23 @@ addresses of defined, nonempty `mi_` functions within the runtime's
 text section. This corroborates the build's mimalloc link independently
 of package installation. See [retained notices](third-party-code.md#static-inputs-of-the-pinned-x86-64-type-2-runtime).
 
+The same debug asset contains two `crtstuff.c` file records. The four
+local functions following the first record start at 0x2b130, 0x2b160,
+0x2b1a0 and 0x2b200. The second record precedes `__FRAME_END__`.
+The runtime's compiler comment identifies Alpine GCC 14.2.0 and the
+upstream job installed gcc 14.2.0-r4. In the separate local relink, the
+map attributes 0x105 bytes of text to `crtbeginS.o` with the same four
+relative function offsets (0, 0x30, 0x70, 0xd0), and four bytes of
+`.eh_frame` to `crtendS.o`. This corroborates startup object attribution,
+not an exact relink or use of every archive loaded by the linker.
+
+Reviewed the [Alpine GCC recipe](https://github.com/alpinelinux/aports/blob/8f01bd5af18e4f66b7df105bdd7cab10de2ee1fa/main/gcc/APKBUILD)
+and [GCC 14.2.0 release](https://gcc.gnu.org/pub/gcc/releases/gcc-14.2.0/).
+The two license files and
+[startup source](https://github.com/gcc-mirror/gcc/blob/04696df09633baf97cdbbdd6e9929b9d472161d3/libgcc/crtstuff.c)
+were also compared with the GCC release revision. No compiler
+implementation was imported.
+
 ## Windows installer input identification
 
 [Microsoft SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool)

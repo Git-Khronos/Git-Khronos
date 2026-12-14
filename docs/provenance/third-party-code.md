@@ -723,10 +723,10 @@ Only the notice was copied into the repository.
 ### Static inputs of the pinned x86-64 Type 2 runtime
 
 The runtime's own list omits mimalloc. The [build evidence](sources.md#appimage-static-inputs)
-identifies six inputs. The [runtime pins](../../packaging/linux/appimage-launcher.json)
+identifies six libraries plus GCC startup objects. The [runtime pins](../../packaging/linux/appimage-launcher.json)
 record each source archive URL and SHA-256, applicable build recipe or
 patch reference, and each notice filename and SHA-256. Only these
-verbatim notice files were copied from the archives, under
+verbatim notices were copied from the archives, under
 `packaging/licenses/AppImage-<archive-root>-<notice>.txt` (one .txt suffix).
 
 | Archive root | Original files | Scope |
@@ -737,6 +737,13 @@ verbatim notice files were copied from the archives, under
 | musl-1.2.5 | COPYRIGHT | MIT and additional file-specific terms |
 | zlib-1.3.2 | LICENSE | zlib |
 | zstd-1.5.6 | LICENSE | BSD option |
+| gcc-14.2.0 | COPYING3, COPYING.RUNTIME, libgcc/crtstuff.c lines 1–25 (crtstuff-LICENSE) | GPL-3.0-or-later with GCC Runtime Library Exception 3.1 |
+
+For GCC, only the opening comment from the startup source is retained
+alongside the two complete license texts. This concerns the outer reader,
+not the separately reviewed Ubuntu toolchain in the payload. Check the
+[exception conditions](https://github.com/gcc-mirror/gcc/blob/04696df09633baf97cdbbdd6e9929b9d472161d3/COPYING.RUNTIME)
+against the actual compilation process before distribution.
 
 This records upstream source origins, not a reconstruction of the
 patched build. Before distribution, review all compiled inputs and

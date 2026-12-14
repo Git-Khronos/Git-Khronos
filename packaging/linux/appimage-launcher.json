@@ -77,6 +77,19 @@
           "AppImage-zstd-1.5.6-LICENSE.txt": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
         },
         "recipeSha256": "7344ccab938fb86eb3eb437f1caa11c99ceca58c475b31458d3ab04cce2e2388"
+      },
+      "gcc": {
+        "version": "14.2.0",
+        "source": "https://distfiles.alpinelinux.org/distfiles/v3.21/gcc-14.2.0.tar.xz",
+        "sourceSha256": "a7b39bc69cbf9e25826c5a60ab26477001f7c08d85cec04bc0e29cabed6f3cc9",
+        "recipe": "https://github.com/alpinelinux/aports/blob/8f01bd5af18e4f66b7df105bdd7cab10de2ee1fa/main/gcc/APKBUILD",
+        "package": "gcc@14.2.0-r4",
+        "notices": {
+          "AppImage-gcc-14.2.0-COPYING3.txt": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
+          "AppImage-gcc-14.2.0-COPYING.RUNTIME.txt": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",
+          "AppImage-gcc-14.2.0-crtstuff-LICENSE.txt": "17b9f4c14d694081978108a8cdec4d1a0096b7d3370fbcd3a3535ed07a361cd0"
+        },
+        "recipeSha256": "392e19a434cd12e8eb6d3ef2b941fdc6a170d4e2e4f74d6014125fe0852660cb"
       }
     }
   },

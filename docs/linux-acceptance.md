@@ -2157,12 +2157,12 @@ paths under `$mirror`. This is an offline check, not a downloader.
 Also populate `$mirror/runtime/<input>/` from the reviewed URLs and
 digests in `packaging/linux/appimage-launcher.json` under `runtime.inputs`:
 
-- For libfuse, squashfuse, mimalloc, musl, zlib and zstd, store the
+- For libfuse, squashfuse, mimalloc, musl, zlib, zstd and gcc, store the
   original compressed archive as `source.tar` without recompression.
 - For libfuse, add `mount.c.diff`. Replay checks the original source,
   applies the pinned diff privately without fuzz or offsets and checks
   the result.
-- For mimalloc, musl, zlib and zstd, add the pinned `APKBUILD` and every
+- For mimalloc, musl, zlib, zstd and gcc, add the pinned `APKBUILD` and every
   file after the archive in its SHA-512 list, using the listed basenames
   from the same recipe directory. Recipes are read as data, never run.
 
@@ -2483,7 +2483,7 @@ open. Evidence: `target/local-review/runtime-notice-94-IYGVOj/`.
 
 The [build and debug evidence](provenance/sources.md#appimage-static-inputs)
 also identifies mimalloc, absent from the upstream list. Builder and
-replay now require seven pinned notices for six static inputs. Replay
+replay initially required seven pinned notices for six static inputs. Replay
 adds source identities and notice references to the runtime component,
 not six fictitious standalone files. The preceding 398-entry repack
 fails the new check at libfuse.
@@ -2496,6 +2496,30 @@ schema check (formats excluded) passed for 405 entries. Evidence:
 `target/local-review/static-94-ieachV/`. This is not a full dependency
 audit, source or relinking offer, publisher signature or launch test.
 Repeat acceptance on the exact new publisher build.
+
+#### GCC startup objects in the Type 2 runtime (#94)
+
+The [debug and link evidence](provenance/sources.md#appimage-static-inputs)
+also identified GCC startup objects. The pinned runtime now requires ten
+notices across seven inputs. The three additions are the original GCC
+14.2.0 license, runtime exception and startup copyright notice. The
+offline check verifies the 92,306,460-byte archive before reading those
+members. The larger size limit applies only to that input. Supply all 39
+additional recipe files in `$mirror/runtime/gcc/`.
+
+The previous `74e82c29…` archive failed the new GCC notice check. An
+unsigned, non-executed diagnostic repack (SHA-256
+`93bd6bb543bfc43520ff68ab654abb99b619a748b110cd369f0cd0158d5169e0`)
+retained the 405 prior hashes and added only these three notices. The
+builder notice check, offline replay, library reconciliation and CycloneDX
+1.7 JSON schema validation (formats excluded) passed. All 40 GCC source
+digests matched the inventory. Changing the expected source or exception
+digest failed replay. Evidence: `target/local-review/gcc14-94-tqIGx4/`.
+
+This is not a new qualified build. Do not apply the earlier launch,
+link or signature results to the repack. The compilation and
+redistribution review, exact publisher build and its acceptance are
+still required.
 
 #### Relink the Type 2 runtime with modified libfuse (#94)
 
