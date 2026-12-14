@@ -218,6 +218,19 @@ export function rendererRanges(records, packageId, release, binary) {
   return ranges.sort((a, b) => a.offset - b.offset);
 }
 
+export function elfTextSection(executable, binary) {
+  const elf = execFileSync('readelf', ['-SW', executable], {
+    encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' }, timeout: 30000,
+  });
+  const sections = [...elf.matchAll(/\]\s+\.text\s+PROGBITS\s+([\da-f]+)\s+([\da-f]+)\s+([\da-f]+)\s+\w+\s+AX\s/gi)];
+  if (sections.length !== 1) throw new Error('Expected one executable ELF text section');
+  const [start, offset, size] = sections[0].slice(1).map(value => Number.parseInt(value, 16));
+  if (!Number.isSafeInteger(start + size) || !size || offset + size > binary.length) {
+    throw new Error('Invalid ELF text section bounds');
+  }
+  return { start, offset, size, sha256: sha(binary.subarray(offset, offset + size)) };
+}
+
 export function reportThinLink(workspace, executable, messages, mapPath) {
   const cargo = read(messages);
   const records = utf8.decode(cargo).trimEnd().split('\n').map(line => JSON.parse(line));
@@ -232,14 +245,8 @@ export function reportThinLink(workspace, executable, messages, mapPath) {
   checkIdentity(bins[0], workspace);
   const archives = artifacts.filter(record => record.target.kind.some(kind => ['lib', 'rlib'].includes(kind)))
     .map(record => archiveEvidence(record, workspace, dirname(executable))).filter(Boolean);
-  const elf = execFileSync('readelf', ['-SW', executable], { encoding: 'utf8' });
-  const text = /\]\s+\.text\s+PROGBITS\s+(\w+)\s+(\w+)\s+(\w+)\s+\w+\s+AX\s/.exec(elf);
-  if (!text) throw new Error('Missing ELF text section');
   const binary = read(executable);
-  const offset = Number.parseInt(text[2], 16);
-  const size = Number.parseInt(text[3], 16);
-  const section = { start: Number.parseInt(text[1], 16), offset, size,
-    sha256: sha(binary.subarray(offset, offset + size)) };
+  const section = elfTextSection(executable, binary);
   const map = read(mapPath);
   const launcher = basename(executable).replaceAll('-', '_');
   const ranges = linkRanges(utf8.decode(map), archives, section, launcher, binary);

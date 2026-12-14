@@ -2412,8 +2412,11 @@ python3 -I tools/reconcile-appimage-libraries.py --verify-signed-set \
 Require exit zero. The verifier authenticates the manifest before
 unpacking, checks private copies of all seven files and repeats the
 notice and library checks without launching the AppImage. It matches
-the packaged executable hash, checks the notice catalogs against the
-source inventory and reconstructs the native inventory byte for byte
+the packaged executable hash and uses readelf to locate the packaged
+`.text` section. Its digest and length must match the link report, and
+the byte categories including alignment gaps must sum to that length.
+The verifier checks the notice catalogs against the source inventory
+and reconstructs the native inventory byte for byte
 using the signed builder observations. It does not rerun the linker,
 patchelf or renderer build. The publisher remains responsible for the
 private build evidence. Keep the receipt with the exact files and
@@ -2426,6 +2429,16 @@ Separate test signatures over changed source inventory bytes, a different
 link map digest and changed native inventory bytes also failed replay.
 Evidence: `target/local-review/native-set-94-49t70M/`. This tested the
 verification procedure, not publisher identity or release approval.
+
+On the local `b546b5b1…` build, an independent objcopy extraction
+matched 23,002,390 bytes of code (SHA-256
+`c87f9a490a9e79ba56f021eddd145b622ebc2a1ff489ab61b205039e901f4bb4`).
+The former native replay accepted an incorrect section digest in
+mutually consistent **unsigned** copies of the report and inventory.
+The revised replay rejected those copies; the original seven-file
+test-signed set returned the same receipt. This checks section identity,
+not the attribution of individual ranges to dependencies. Evidence:
+`target/local-review/schema-94-f83h3o/`.
 
 #### Repository and external terminal host libraries (#94)
 

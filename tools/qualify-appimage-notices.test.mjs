@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { appImageInventory, checkInventory } from './appimage-file-inventory.mjs';
 import { verifyTransformation } from './check-appimage-link.mjs';
-import { verifyNativeOrigins } from './appimage-native-inventory.mjs';
+import { verifyAppImageText, verifyNativeOrigins } from './appimage-native-inventory.mjs';
 import { checkAssetPayload, configuredNotices, planDigest, replayAppImageNotices, verifyAppImageNotices } from './qualify-appimage-notices.mjs';
 
 test('AppImage native coverage must match the installed executable, notice groups and reviewed inputs', () => {
@@ -64,6 +64,30 @@ test('AppImage packaging replay binds every byte and requires a unique original 
 });
 
 const linux = { skip: process.platform !== 'linux' };
+test('AppImage replay checks linked code and byte totals against the packaged ELF', linux, t => {
+  if (['cc', 'objcopy', 'readelf'].some(cmd => spawnSync(cmd, ['--version']).error?.code === 'ENOENT')) {
+    return t.skip('requires Linux packaging tools');
+  }
+  const cwd = mkdtempSync(join(tmpdir(), 'gk-text-test-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  execFileSync('cc', ['-x', 'c', '-', '-o', 'app'], { cwd, input: 'int main(void) { return 0; }' });
+  execFileSync('objcopy', ['--dump-section', '.text=code', 'app', 'copy'], { cwd });
+  const app = readFileSync(join(cwd, 'app'));
+  const code = readFileSync(join(cwd, 'code'));
+  const textBytes = { total: code.length, registry: 0, workspace: code.length, toolchain: 0,
+    startup: 0, unattributed: 0, gaps: 0 };
+  const link = { textBytes, textRanges: 1, textSha256: createHash('sha256').update(code).digest('hex') };
+  verifyAppImageText(link, app);
+  for (const change of [
+    { textSha256: '0'.repeat(64) }, { textRanges: code.length + 1 },
+    { textBytes: { ...textBytes, total: code.length + 1 } },
+    { textBytes: { ...textBytes, gaps: 1 } },
+    { textBytes: { ...textBytes, registry: -1, workspace: code.length + 1 } },
+  ]) {
+    assert.throws(() => verifyAppImageText({ ...link, ...change }, app), /text evidence/);
+  }
+});
+
 const sha = value => createHash('sha256').update(value).digest('hex');
 const typ = 'usr/lib/girepository-1.0/Test.typelib';
 const typSource = 'usr/lib/x86_64-linux-gnu/girepository-1.0/Test.typelib';

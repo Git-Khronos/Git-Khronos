@@ -1,7 +1,8 @@
 // Shared inventory reconstruction. No linker, patcher or downloaded code runs here.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
 import { basename, join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -10,6 +11,7 @@ import { reconcileNotices, registryOriginGroups, releasePins } from './check-deb
 import { isCliEntry } from './cli-entry.mjs';
 import { linkedLibraries, appendLibraries } from './scope-debian-artifact-inventory.mjs';
 import { frontendIdentities } from './prepare-frontend-notices.mjs';
+import { elfTextSection } from './report-thin-link.mjs';
 import { replayAppImageNotices } from './qualify-appimage-notices.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -48,6 +50,7 @@ export async function nativeInventory(image, archiveSha256, receiptSha256, sourc
     const coverage = { archiveSha256, receiptSha256, sourceInventorySha256: sha(sourceBytes), patchSha256,
       ...notices, ...evidence };
     verifyNativeOrigins(coverage, bundled, rust);
+    verifyAppImageText(coverage.link, bundled);
     const files = { executable: component('usr/bin/git-khronos'), notices: component(docs + 'THIRD_PARTY_NOTICES.md'),
       rust: component(docs + 'rust-dependency-notices.json.gz'), npm: component(docs + 'frontend-dependency-notices.txt.gz') };
     const additions = linkedLibraries(files, coverage, frontendIdentities(frontend.toString('utf8'), pins),
@@ -58,6 +61,25 @@ export async function nativeInventory(image, archiveSha256, receiptSha256, sourc
     result = { coverage, bytes };
   });
   return { bytes: result.bytes, coverage: { ...result.coverage, artifactInventorySha256: sha(result.bytes) } };
+}
+
+// Packaging changes the ELF layout, but not the linked .text bytes.
+export function verifyAppImageText(link, bundled) {
+  const dir = mkdtempSync(join(tmpdir(), 'gk-appimage-text-'));
+  try {
+    const file = join(dir, 'application');
+    writeFileSync(file, bundled, { flag: 'wx', mode: 0o600 });
+    const section = elfTextSection(file, bundled);
+    const bytes = link.textBytes;
+    const counts = ['registry', 'workspace', 'toolchain', 'startup', 'unattributed', 'gaps'].map(k => bytes?.[k]);
+    if (section.sha256 !== link.textSha256 || section.size !== bytes?.total
+        || !counts.every(n => Number.isSafeInteger(n) && n >= 0)
+        || counts.reduce((a, b) => a + b) !== section.size || link.textRanges > section.size - bytes.gaps) {
+      throw new Error('AppImage text evidence disagrees with packaged ELF');
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // Bind public observations to the reviewed catalogs and the installed ELF.
