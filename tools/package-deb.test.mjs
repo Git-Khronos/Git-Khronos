@@ -343,7 +343,11 @@ test('packaged CI gates the native lanes on one verified archive and not on each
   assert.match(regressionJob, /runs-on: ubuntu-24\.04/);
   assert.doesNotMatch(regressionJob, /jammy-git/);
   assert.match(regressionJob, /actions\/setup-python@v7\.1\.0\n\s+with:\n\s+python-version-file: \.github\/python-version/);
-  assert.match(regressionJob, /sources=\/etc\/apt\/sources\.list\.d\/ubuntu\.sources/);
+  const checks = await readFile(join(repositoryRoot, '.github/actions/linux-ci-checks/action.yml'), 'utf8');
+  for (const job of [regressionJob, checks]) {
+    assert.ok(job.includes('sources="$(bash tools/ci-ubuntu-sources.sh 24.04)"'));
+    assert.ok(job.includes('Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-'));
+  }
   assert.match(regressionJob, /sudo apt-get "\$\{apt_sources\[@\]\}" install --yes[^\n]*\bfile\b[^\n]*\bdbus\b[^\n]*\bdpkg-dev\b[^\n]*\bbuild-essential\b[^\n]*\bjq\b[^\n]*\blibatomic1\b/);
   assert.ok(regressionJob.indexOf('Install package fixture prerequisites') < regressionJob.indexOf('actions/setup-node@v6'));
   assert.match(regressionJob, /uses: \.\/\.github\/actions\/debian-package-regressions/);
@@ -1138,6 +1142,57 @@ test('installed CI pins producer archives and separately verifies publisher mani
   await assert.rejects(readFile(envFile), { code: 'ENOENT' });
 });
 
+async function ubuntuSourcesFixture(root) {
+  const helper = (await readFile(join(repositoryRoot, 'tools/ci-ubuntu-sources.sh'), 'utf8'))
+    .replace('/etc/os-release', '"$RUNNER_TEMP/os-release"')
+    .replace('/usr/share/keyrings/ubuntu-archive-keyring.gpg', '"$RUNNER_TEMP/keyring"')
+    .replace('/etc/apt/sources.list.d/ubuntu.sources', '"$RUNNER_TEMP/ubuntu.sources"');
+  await mkdir(join(root, 'tools'));
+  await writeFile(join(root, 'tools/ci-ubuntu-sources.sh'), helper);
+  await writeFile(join(root, 'keyring'), 'fixture');
+  await writeFile(join(root, 'bin/dpkg'),
+    '#!/bin/sh\n[ "$1" = --print-architecture ] && printf "%s\\n" "${FIXTURE_ARCH:-amd64}"\n', { mode: 0o755 });
+  return (version = '24.04', codename = 'noble', id = 'ubuntu') =>
+    writeFile(join(root, 'os-release'), `ID=${id}\nVERSION_ID="${version}"\nVERSION_CODENAME=${codename}\n`);
+}
+
+test('Ubuntu CI builds a scoped source file only on supported runners without ubuntu.sources', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'gk ubuntu sources '));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'bin'));
+  const release = await ubuntuSourcesFixture(root);
+  const env = { ...process.env, RUNNER_TEMP: root, PATH: `${root}/bin${delimiter}${process.env.PATH}` };
+  const run = (version = '24.04', arch = 'amd64') => spawnSync('bash', ['tools/ci-ubuntu-sources.sh', version],
+    { cwd: root, encoding: 'utf8', env: { ...env, FIXTURE_ARCH: arch } });
+  for (const [version, codename] of [['24.04', 'noble'], ['26.04', 'resolute']]) {
+    await release(version, codename);
+    const result = run(version);
+    assert.equal(result.status, 0, result.stderr);
+    const path = result.stdout.trim();
+    assert.equal(dirname(path), root);
+    assert.match(path, /\.sources$/);
+    assert.equal(await readFile(path, 'utf8'), [
+      'Types: deb', 'URIs: https://archive.ubuntu.com/ubuntu/',
+      `Suites: ${codename} ${codename}-updates ${codename}-security`,
+      'Components: main universe', 'Architectures: amd64', `Signed-By: ${root}/keyring`, '',
+    ].join('\n'));
+    await unlink(path);
+  }
+  assert.notEqual(run().status, 0, 'wrong matrix release');
+  await release('24.04', 'noble', 'debian');
+  assert.notEqual(run().status, 0);
+  await release('24.04', 'resolute');
+  assert.notEqual(run().status, 0);
+  await release();
+  assert.notEqual(run('24.04', 'arm64').status, 0);
+  const keyring = join(root, 'keyring');
+  await writeFile(keyring, '');
+  assert.notEqual(run().status, 0);
+  await unlink(keyring);
+  assert.notEqual(run().status, 0);
+  assert.ok(!(await readdir(root)).some(name => name.endsWith('.sources')));
+});
+
 test('Linux runtime CI provisions authenticated X11, D-Bus and matching WebDriver packages', async (t) => {
   const workflow = (await readFile(join(repositoryRoot, '.github/workflows/linux-package-acceptance.yml'), 'utf8')).replaceAll('\r\n', '\n');
   assert.equal((workflow.match(/USE_SHARED_WEBDRIVER: \$\{\{ inputs\.shared-webdriver-artifact != '' && !inputs\.expect-update-trust \}\}/g) ?? []).length, 2);
@@ -1145,8 +1200,7 @@ test('Linux runtime CI provisions authenticated X11, D-Bus and matching WebDrive
   const step = workflow.match(/      - name: Install runtime acceptance prerequisites\n([\s\S]*?)(?=      - )/)?.[1];
   assert.ok(step, 'Missing runtime prerequisite step');
   assert.match(step, /UBUNTU_RELEASE: \$\{\{ matrix\.ubuntu \}\}/);
-  const script = step.split('        run: |\n')[1]?.replace(/^          /gm, '')
-    .replace('sources=/etc/apt/sources.list.d/ubuntu.sources', 'sources="$OFFICIAL_APT_SOURCES"');
+  const script = step.split('        run: |\n')[1]?.replace(/^          /gm, '');
   assert.ok(script, 'Missing runtime prerequisite commands');
   const root = await mkdtemp(join(tmpdir(), 'git-khronos-webdriver-ci-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -1166,7 +1220,6 @@ esac
     'apt-get': '#!/bin/sh\nprintf "%s\\n" "$*" >> "$COMMAND_LOG"\n',
     install: '#!/bin/sh\nprintf "install %s\\n" "$*" >> "$COMMAND_LOG"\n',
     useradd: '#!/bin/sh\nprintf "useradd %s\\n" "$*" >> "$COMMAND_LOG"\n',
-    dpkg: '#!/bin/sh\n[ "$1" = --print-architecture ] && printf "amd64\\n"\n',
     cargo: '#!/bin/sh\nprintf "cargo %s\\n" "$*" >> "$COMMAND_LOG"\n',
     rustup: '#!/bin/sh\nprintf "rustup %s\\n" "$*" >> "$COMMAND_LOG"\n',
     WebKitWebDriver: '#!/bin/sh\nexit 99\n',
@@ -1184,14 +1237,16 @@ esac
   for (const [name, content] of Object.entries(commands)) {
     await writeFile(join(bin, name), content, { mode: 0o755 });
   }
+  const configureRelease = await ubuntuSourcesFixture(root);
   for (const [release, expected] of [
     ['22.04', 'webkit2gtk-driver'], ['24.04', 'webkit2gtk-driver'], ['26.04', 'webkitgtk-webdriver'],
   ]) {
+    await configureRelease(release, release === '24.04' ? 'noble' : 'resolute');
     const log = join(root, release);
     const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, COMMAND_LOG: log,
-      OFFICIAL_APT_SOURCES: sources, RUNNER_TEMP: root, FAIL_APT_REFRESH: '',
+      RUNNER_TEMP: root, FAIL_APT_REFRESH: '',
       UBUNTU_RELEASE: release, ACCEPTANCE_LANE: 'runtime', EXPECT_UPDATE_TRUST: 'false', RUNTIME_VERSION: '2.52.0-1' };
-    const result = spawnSync('bash', ['-c', script], { encoding: 'utf8', env });
+    const result = spawnSync('bash', ['-c', script], { cwd: root, encoding: 'utf8', env });
     assert.equal(result.status, 0, result.stderr);
     for (const tool of ['WebKitWebDriver', 'dbus-daemon', 'dbus-send', 'dbus-run-session']) {
       assert.ok(result.stdout.includes(join(bin, tool)), `Missing discovery check for ${tool}`);
@@ -1213,7 +1268,7 @@ esac
     assert.doesNotMatch(calls, / iproute2 util-linux/);
     assert.match(calls, /cargo install tauri-driver --locked --version 2\.0\.6/);
     await writeFile(log, '');
-    const shared = spawnSync('bash', ['-c', script], {
+    const shared = spawnSync('bash', ['-c', script], { cwd: root,
       encoding: 'utf8', env: { ...env, USE_SHARED_WEBDRIVER: 'true' },
     });
     assert.equal(shared.status, 0, shared.stderr);
@@ -1221,33 +1276,42 @@ esac
     assert.match(sharedCalls, new RegExp(`install --yes ${expected} libwebkit2gtk-4\\.1-0 `));
     assert.doesNotMatch(sharedCalls, /cargo install/);
     await writeFile(log, '');
-    const trusted = spawnSync('bash', ['-c', script], {
+    const trusted = spawnSync('bash', ['-c', script], { cwd: root,
       encoding: 'utf8', env: { ...env, EXPECT_UPDATE_TRUST: 'true' },
     });
     assert.equal(trusted.status, 0, trusted.stderr);
     assert.equal((await readFile(log, 'utf8')).includes(' iproute2 util-linux'), release === '24.04');
     if (release === '24.04') {
       await writeFile(log, '');
-      const review = spawnSync('bash', ['-c', script], {
+      const review = spawnSync('bash', ['-c', script], { cwd: root,
         encoding: 'utf8', env: { ...env, ACCEPTANCE_LANE: 'workspace-review', EXPECT_UPDATE_TRUST: 'true' },
       });
       assert.equal(review.status, 0, review.stderr);
       assert.doesNotMatch(await readFile(log, 'utf8'), / iproute2 util-linux/);
       await writeFile(log, '');
-      const missing = spawnSync('bash', ['-c', script], {
-        encoding: 'utf8', env: { ...env, OFFICIAL_APT_SOURCES: join(root, 'missing.sources') },
-      });
-      assert.equal(missing.status, 1);
-      assert.match(missing.stderr, /Missing Ubuntu archive configuration/);
+      await writeFile(sources, '');
+      const empty = spawnSync('bash', ['-c', script], { cwd: root, encoding: 'utf8', env });
+      assert.equal(empty.status, 1);
+      assert.match(empty.stderr, /Invalid Ubuntu archive configuration/);
       assert.equal(await readFile(log, 'utf8'), '');
-      const failedRefresh = spawnSync('bash', ['-c', script], {
+      await unlink(sources);
+      const fallback = spawnSync('bash', ['-c', script], { cwd: root, encoding: 'utf8', env });
+      assert.equal(fallback.status, 0, fallback.stderr);
+      assert.equal(await readFile(log, 'utf8'), calls);
+      const generated = await readFile(scopedSources, 'utf8');
+      assert.match(generated, /^URIs: https:\/\/azure\.archive\.ubuntu\.com\/ubuntu\/$/m);
+      assert.match(generated, /^Suites: noble noble-updates noble-security$/m);
+      assert.ok(generated.includes(`Signed-By: ${root}/keyring\n`));
+      await writeFile(sources, originalSources);
+      await writeFile(log, '');
+      const failedRefresh = spawnSync('bash', ['-c', script], { cwd: root,
         encoding: 'utf8', env: { ...env, FAIL_APT_REFRESH: '1' },
       });
       assert.equal(failedRefresh.status, 100);
       assert.equal(await readFile(log, 'utf8'), update + '\n');
     }
     await writeFile(log, '');
-    const mismatch = spawnSync('bash', ['-c', script], {
+    const mismatch = spawnSync('bash', ['-c', script], { cwd: root,
       encoding: 'utf8', env: { ...env, RUNTIME_VERSION: '2.50.0-1' },
     });
     assert.notEqual(mismatch.status, 0);
@@ -3331,8 +3395,7 @@ test('renderer CI scopes Chromium dependency installation to the signed Ubuntu a
   assert.ok(contracts.targets.check.dependsOn.includes('fast-check'));
   assert.equal(contracts.targets.check.options.command, 'node tools/generate-ipc.mjs --check');
   assert.match(fast, /desktop:e2e:smoke [^\n]*--workers=2 --retries=0/);
-  const recipe = (await readFile(join(repositoryRoot, 'tools/install-ci-chromium.sh'), 'utf8'))
-    .replace('sources=/etc/apt/sources.list.d/ubuntu.sources', 'sources="$FIXTURE_SOURCES"');
+  const recipe = await readFile(join(repositoryRoot, 'tools/install-ci-chromium.sh'), 'utf8');
   const root = await mkdtemp(join(tmpdir(), 'gk-chromium-apt-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const bin = join(root, 'bin');
@@ -3354,8 +3417,10 @@ exit "$INSTALL_STATUS"
     pnpm: '#!/bin/sh\nprintf "%s\\n" "$*" >> "$RUNNER_TEMP/calls"\n',
   };
   for (const [name, script] of Object.entries(commands)) await writeFile(join(bin, name), script, { mode: 0o755 });
-  const env = { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, RUNNER_TEMP: root, FIXTURE_SOURCES: sources };
-  const run = (extra = {}) => spawnSync('bash', ['-c', recipe], { env: { ...env, ...extra }, encoding: 'utf8' });
+  const configureRelease = await ubuntuSourcesFixture(root);
+  await configureRelease();
+  const env = { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, RUNNER_TEMP: root };
+  const run = (extra = {}) => spawnSync('bash', ['-c', recipe], { cwd: root, env: { ...env, ...extra }, encoding: 'utf8' });
   assert.equal(run({ INSTALL_STATUS: '0' }).status, 0);
   assert.equal(await readFile(join(root, 'apt-scope'), 'utf8'),
     `Dir::Etc::sourcelist "${sources}";\nDir::Etc::sourceparts "-";\nAPT::Update::Error-Mode "any";\n`);
@@ -3367,6 +3432,11 @@ exit "$INSTALL_STATUS"
   assert.equal(await readFile(calls, 'utf8'), dependencyCall, 'Do not download Chromium after dependency failure.');
   assert.ok(!(await readdir(root)).some(name => name.startsWith('chromium-apt.')));
   await writeFile(calls, '');
-  assert.equal(run({ FIXTURE_SOURCES: join(root, 'missing') }).status, 1);
+  await unlink(sources);
+  assert.equal(run({ INSTALL_STATUS: '0' }).status, 0);
+  assert.match(await readFile(join(root, 'apt-scope'), 'utf8'), /ci-ubuntu-.*\.sources";/);
+  await writeFile(calls, '');
+  await writeFile(sources, '');
+  assert.equal(run().status, 1);
   assert.equal(await readFile(calls, 'utf8'), '');
 });

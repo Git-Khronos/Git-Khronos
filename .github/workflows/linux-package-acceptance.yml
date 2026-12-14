@@ -138,11 +138,7 @@ jobs:
           if [[ "$UBUNTU_RELEASE" != 22.04 ]]; then
             # These prerequisites come from Ubuntu, not runner-vendor feeds.
             # Jammy provisions its newer Git separately through jammy-git.
-            sources=/etc/apt/sources.list.d/ubuntu.sources
-            if [[ ! -s "$sources" ]]; then
-              echo "Missing Ubuntu archive configuration: $sources" >&2
-              exit 1
-            fi
+            sources="$(bash tools/ci-ubuntu-sources.sh "$UBUNTU_RELEASE")"
             # Keep Ubuntu's suites, architectures and signing key, but avoid
             # the hosted runner mirror list for these isolated test installs.
             scoped_sources="$RUNNER_TEMP/git-khronos-ubuntu.sources"

@@ -26,8 +26,7 @@ runs:
       run: |
         set -euo pipefail
         # Keep Ubuntu's configured mirrors and signed security updates.
-        sources=/etc/apt/sources.list.d/ubuntu.sources
-        test -s "$sources"
+        sources="$(bash tools/ci-ubuntu-sources.sh 24.04)"
         apt_sources=(-o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=-)
         sudo apt-get "${apt_sources[@]}" -o APT::Update::Error-Mode=any update
         sudo apt-get "${apt_sources[@]}" install --yes libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf git-lfs openssh-client gnupg gpgsm openssl libssl-dev pkg-config
