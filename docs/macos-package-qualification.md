@@ -121,7 +121,7 @@ cd "$repo"
 git config core.autocrlf false
 printf 'original\n' > 'selected file.txt'
 printf 'control\n' > control.txt
-git add -- 'selected file.txt' control.txt
+git add --chmod=-x -- 'selected file.txt' control.txt
 git -c user.name=Tester -c user.email=tester@example.invalid \
     -c commit.gpgsign=false commit -qm 'Owned baseline'
 head=$(git rev-parse HEAD)
@@ -145,17 +145,25 @@ verify_checkout() (
   cd "$repo"
   test "$(git symbolic-ref HEAD)" = refs/heads/main
   test "$(git rev-parse HEAD)" = "$head"
-  test "$(git rev-parse ':selected file.txt')" = "$selected"
-  test "$(git rev-parse ':control.txt')" = "$original_control"
   test "$(git hash-object --no-filters 'selected file.txt')" = "$selected"
   test "$(git hash-object --no-filters control.txt)" = "$control"
-  expected=$(printf 'selected file.txt\0' | git hash-object --stdin)
-  staged=$(git diff --cached --name-only -z | git hash-object --stdin)
-  test "$staged" = "$expected"
+  expected_index=$(printf '100644 %s 0\tcontrol.txt\000100644 %s 0\tselected file.txt\000' \
+      "$original_control" "$selected" | git hash-object --stdin)
+  actual_index=$(git ls-files --stage -z | git hash-object --stdin)
+  test "$actual_index" = "$expected_index"
+  expected_status=$(printf ' M control.txt\000M  selected file.txt\000' | git hash-object --stdin)
+  actual_status=$(git status --porcelain=v1 -z --untracked-files=all --ignored | git hash-object --stdin)
+  test "$actual_status" = "$expected_status"
   printf 'Verified HEAD %s, staged %s, working control %s\n' "$head" "$selected" "$control"
 )
 verify_checkout
 ```
+
+Run the function as a standalone command, not inside a conditional that
+suppresses Bash error handling. The first comparison of NUL-delimited
+records checks the entire index (paths, modes, stages and object IDs).
+The second requires exactly one unstaged control edit and one staged
+selection, without additional untracked or ignored files.
 
 Quit normally. Confirm the process exited. Remove the test installation
 through its normal OS mechanism and repeat `verify_checkout` in the same
