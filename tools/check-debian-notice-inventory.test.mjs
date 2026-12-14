@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import test from 'node:test';
 import { gzipSync } from 'node:zlib';
@@ -18,6 +19,7 @@ const toolchain = { release: '1.2.3', commit: 'a'.repeat(40),
   files: { 'COPYRIGHT-library.html': sha256('library'), 'licenses/MIT.txt': sha256('terms') } };
 
 const pins = {
+  registrySourcesSha256: sha256('reviewed catalog'),
   adapter: { name: 'faster-hex', version: '0.10.1+git-khronos.1', license: 'GPL-3.0-only',
     files: [{ file: 'crates/git-hex/lib.rs', sha256: sha256('adapter') }] },
   registrySha256: sha256(JSON.stringify(['sample', '1.0.0+build', 'MIT',
@@ -257,6 +259,46 @@ test('checks frontend terms independently of ordering and refuses missing or sub
   assert.throws(() => check(frontend.replace(parts[2], parts[1])), /duplicate frontend/);
 });
 
+test('builder checks the reviewed lock, compressed crate and unpacked sources separately',
+  { skip: process.platform !== 'linux' }, t => {
+    const root = mkdtempSync(join(tmpdir(), 'gk source review '));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const src = join(root, 'registry/src/index');
+    const cache = join(root, 'registry/cache/index');
+    const pkg = join(src, 'sample-1.0.0');
+    mkdirSync(pkg, { recursive: true });
+    mkdirSync(cache, { recursive: true });
+    const manifest = join(pkg, 'Cargo.toml');
+    const code = join(pkg, 'lib.rs');
+    const archive = join(cache, 'sample-1.0.0.crate');
+    writeFileSync(manifest, '[package]');
+    writeFileSync(code, 'pub fn f() {}');
+    const bytes = execFileSync('tar', ['czf', '-', 'sample-1.0.0/Cargo.toml', 'sample-1.0.0/lib.rs'], { cwd: src });
+    writeFileSync(archive, bytes);
+    writeFileSync(join(pkg, '.cargo-ok'), '{}');
+    const lock = checksum => writeFileSync(join(root, 'Cargo.lock'),
+      `[[package]]\nname="sample"\nversion="1.0.0"\nsource="${registry.url}"\nchecksum="${checksum}"\n`);
+    const pin = sha256(JSON.stringify(['sample', '1.0.0', sha256(bytes)]) + '\n');
+    const check = () => JSON.parse(execFileSync('python3',
+      ['-I', fileURLToPath(new URL('./check-registry-sources.py', import.meta.url))],
+      { cwd: root, input: JSON.stringify({ packages: [['sample', '1.0.0', manifest]], pin }), stdio: 'pipe' }));
+    lock(sha256(bytes));
+    assert.deepEqual(check(), { archives: 1, files: 2, sha256: pin });
+    writeFileSync(archive, 'other');
+    assert.throws(check, /Archive differs/);
+    lock(sha256('other'));
+    assert.throws(check, /Cargo.lock differs/);
+    lock(sha256(bytes));
+    writeFileSync(archive, bytes);
+    writeFileSync(code, 'pub fn g() {}');
+    assert.throws(check, /Unpacked file differs/);
+    writeFileSync(code, 'pub fn f() {}');
+    writeFileSync(join(pkg, 'extra.rs'), 'extra');
+    assert.throws(check, /Extra unpacked/);
+    rmSync(code);
+    assert.throws(check, /Missing or unexpected/);
+  });
+
 test('reads exact archive members and rejects a substituted archive or stale notice receipt',
   { skip: process.platform !== 'linux' }, async t => {
     const { source, rust, frontend } = fixture();
@@ -319,14 +361,21 @@ test('reads exact archive members and rejects a substituted archive or stale not
 6f 6f 5 1 crtbeginS.o:(.text)
 74 74 6 1 git_khronos.sample-member.rcgu.o.rcgu.o:(.text)
 7c 7c 7 1 git_khronos.sample-member.rcgu.o.rcgu.o:(.text)`;
-    const messages = [workspaceArchive, registryArchive('sample@1.0.0+build')].map(archive =>
+    const compilerMessages = archives => archives.map(archive =>
       JSON.stringify({ reason: 'compiler-artifact', package_id: archive.packageId,
         filenames: [archive.file], target: { kind: ['lib'] } })).join('\n');
+    const inputs = [workspaceArchive, registryArchive('sample@1.0.0+build')];
+    let messages = compilerMessages(inputs);
     writeFileSync(join(root, 'artifacts.jsonl'), messages);
     writeFileSync(join(root, 'final.map'), map);
     const file = join(root, 'libstd-abc.rlib');
     writeFileSync(file, 'library archive');
     const platform = {
+      registrySources: (catalog, pin) => {
+        assert.deepEqual(catalog.packages, rust.packages);
+        assert.equal(pin, pins.registrySourcesSha256);
+        return { archives: 1, files: 2, sha256: pin };
+      },
       compilerLibraries: () => [{ file, name: 'libstd-abc.rlib', members: ['std.rcgu.o'] }],
       debianStartupOrigins: () => startup,
     };
@@ -346,6 +395,17 @@ test('reads exact archive members and rejects a substituted archive or stale not
       return checkDebianNoticeInventory(deb, receipt, inventory, pins, linkPath, platform);
     };
     const coverage = await linked();
+    assert.equal(coverage.registrySources.sha256, pins.registrySourcesSha256);
+    assert.equal(coverage.link.registryInputs, 1);
+    // Both private records agree on a compiler input with no direct text range.
+    const extra = [...inputs, { ...registryArchive('other@0.1.0'),
+      file: '/private/other.rlib', members: ['other.rcgu.o'] }];
+    messages = compilerMessages(extra);
+    writeFileSync(join(root, 'artifacts.jsonl'), messages);
+    await assert.rejects(linked(undefined, undefined, undefined, startup, undefined, {}, extra),
+      /Registry archive missing/);
+    messages = compilerMessages(inputs);
+    writeFileSync(join(root, 'artifacts.jsonl'), messages);
     assert.equal(coverage.link.installedSha256, sha256(bundled));
     assert.deepEqual(coverage.link.positiveRegistryOrigins, ['sample@1.0.0+build']);
     assert.equal(coverage.link.workspaceArchives, 1);

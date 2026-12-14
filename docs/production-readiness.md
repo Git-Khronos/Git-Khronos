@@ -5603,3 +5603,25 @@ measurements, not a signed build receipt. Reconcile the exact next
 publisher candidate and independently review remaining source and notice
 obligations. This does not resolve attribution in the published 0.2.0
 archive or transfer its installation results to a new build.
+
+### Registry archive and unpacked-source reconciliation (#8)
+
+On the local `8e09c187…` archive above, 405 distinct registry packages
+produced Cargo library archives. Only 166 had positive text ranges.
+An additional library absent from the notice catalog but present in
+both compiler messages and archive records previously passed the fixture
+when no text range referred to it. The builder check now refuses it.
+The larger count describes inputs, not proof of inclusion.
+
+An independent reconstruction matched the 459 catalog archive hashes
+from the public-source review against Cargo.lock and the local cache.
+The builder replay checked 33,127,205 compressed bytes and matched all
+18,184 unpacked files (184,073,882 bytes). Fixtures refused a changed
+archive, an accompanying lockfile change, a same-length source edit,
+an extra file and a missing file. The three-argument replay of the
+hosted Jammy archive `a0ae57b8…` remained byte-identical in its output.
+
+This is a point-in-time comparison on the builder, not a reconstruction
+of compiler reads or a publisher review. Retained local evidence:
+`target/local-review/registry-inputs-8-e8DVqg/`. See the
+[maintenance procedure](linux-acceptance.md) before changing either pin.

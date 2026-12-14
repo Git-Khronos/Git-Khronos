@@ -144,6 +144,7 @@ const releaseEvidenceSpecs = [
   'tools/package-deb.test.mjs',
 ];
 const packageSourceTests = new Map([
+  ['tools/check-registry-sources.py', 'tools/check-debian-notice-inventory.test.mjs'],
   ['tools/check-hosted-debian-release.sh', 'tools/check-debian-update-evidence.test.mjs'],
   ['tools/cargo-jammy-evidence.sh', 'tools/report-thin-link.test.mjs'],
   ['tools/finish-linux-package-cache.mjs', 'tools/finish-linux-package-cache.test.mjs'],

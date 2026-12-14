@@ -4211,6 +4211,24 @@ keys recursively and sort the resulting lines in JavaScript string
 order. Use LF after every line including the last. The order of crates,
 notices and object keys in the shipped catalog does not matter.
 
+With the fourth argument (the private link report), run on the trusted
+builder before removing Cargo registry caches. This mode needs Python
+3.11+ and the release checkout. It checks every registry library reported
+by Cargo, including libraries without their own linker text ranges. The
+separate `registrySources` result covers **all** registry packages in
+the Linux catalog. Offline locked metadata locates the builder's unpacked
+source and corresponding cached `.crate` files. Missing sources, archive
+hash changes and unpacked file differences fail the check. Only the
+regular root `.cargo-ok` marker is exempt from file comparison.
+
+To update `releasePins.registrySourcesSha256`, independently obtain the
+reviewed archive bytes for each catalog entry and compare their SHA-256
+values to the crates.io entries in the root Cargo.lock. Sort compact
+JSON lines `[name,version,lowercaseSha256]` by byte value and hash the
+UTF-8 stream including LF after each line. Do not derive the reference
+from the builder cache alone. A three-argument inventory replay checks
+neither the builder sources nor the linked inputs.
+
 For the toolchain, the checker additionally requires the exact file set,
 hashes, compiler release, commit and corresponding source URLs recorded
 or derived from `tools/rust-toolchain-notice-pins.json`. Use the checker

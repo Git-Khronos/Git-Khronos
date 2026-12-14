@@ -26,6 +26,7 @@ function verifyTexts(notices) {
 // Keep the reference independent of both the archive and its build receipt.
 // Offline review must not use the reviewer's currently active Rust installation.
 const releasePins = {
+  registrySourcesSha256: 'ee70038efcb5ae30b5ad670b2b0f88117b752fc6c73d3fd1f8aabda1a69661d5',
   adapter: {
     name: 'faster-hex', version: '0.10.1+git-khronos.1', license: 'GPL-3.0-only',
     files: [
@@ -308,6 +309,15 @@ function reconcileLink(report, executable, bundled, rust, toolchainPins, source)
     registry.add(id);
   }
   if (!registry.size) throw new Error('No positive registry text attribution');
+  // ThinLTO can import functions without retaining a separate text range.
+  const registryInputs = new Set();
+  for (const { packageId } of report.archives) {
+    if (workspace.has(packageId)) continue;
+    if (!packageId.startsWith(prefix) || !catalog.has(packageId.slice(prefix.length))) {
+      throw new Error('Registry archive missing from the Debian notice catalog');
+    }
+    registryInputs.add(packageId);
+  }
   const toolchainOrigins = [];
   if (!report.toolchain?.length) throw new Error('Missing Rust toolchain link evidence');
   for (const { name, sha256, lines } of report.toolchain) {
@@ -347,8 +357,27 @@ function reconcileLink(report, executable, bundled, rust, toolchainPins, source)
   return { installedSha256, executableSha256, mapSha256: report.mapSha256,
     messagesSha256: report.messagesSha256, textRanges: report.ranges.length,
     textBytes: textCoverage(report, bundled.length),
-    workspaceArchives: workspace.size, toolchainOrigins, startupOrigins,
+    workspaceArchives: workspace.size, registryInputs: registryInputs.size, toolchainOrigins, startupOrigins,
     unattributedRanges: remaining.size, positiveRegistryOrigins: [...registry].sort() };
+}
+
+// Use fresh locked metadata for local paths. Never follow paths supplied
+// by the package, an inventory, or the private link report.
+function registrySources(rust, pin) {
+  const cwd = resolve(import.meta.dirname, '..');
+  const metadata = JSON.parse(execFileSync('cargo', [
+    'metadata', '--offline', '--locked', '--format-version', '1', '--filter-platform', rust.target,
+  ], { cwd, encoding: 'utf8', maxBuffer: 16 * MiB }));
+  const manifests = new Map(metadata.packages.filter(pkg => pkg.source === cratesIo)
+    .map(pkg => [pkg.name + '@' + pkg.version, pkg.manifest_path]));
+  const packages = rust.packages.map(({ name, version }) => {
+    const manifest = manifests.get(name + '@' + version);
+    if (!manifest) throw new Error('Missing locked registry source for ' + name + '@' + version);
+    return [name, version, manifest];
+  });
+  return JSON.parse(execFileSync('python3', ['-I', 'tools/check-registry-sources.py'], {
+    cwd, input: JSON.stringify({ packages, pin }), encoding: 'utf8', timeout: 120000,
+  }));
 }
 
 // The private report, compiler messages and LLD map are siblings from the
@@ -387,7 +416,7 @@ function verifyLinkInputs(report, directory, platform) {
 }
 
 export async function checkDebianNoticeInventory(archive, receiptPath, sourcePath, pins = releasePins, linkPath,
-  platform = { compilerLibraries, debianStartupOrigins }) {
+  platform = { compilerLibraries, debianStartupOrigins, registrySources }) {
   const receipt = JSON.parse(utf8.decode(boundedFile(receiptPath, MiB)));
   const sourceBytes = boundedFile(sourcePath, 64 * MiB);
   const source = JSON.parse(utf8.decode(sourceBytes));
@@ -413,6 +442,7 @@ export async function checkDebianNoticeInventory(archive, receiptPath, sourcePat
     coverage.link = reconcileLink(report, receipt.outputs.executable,
       member('./usr/bin/git-khronos', 128 * MiB), rust, pins.toolchain.linuxX64Archives, source);
     verifyLinkInputs(report, dirname(linkPath), platform);
+    coverage.registrySources = platform.registrySources(rust, pins.registrySourcesSha256);
   }
   await checkArchive(archive, receipt.outputs.package);
   return { archiveSha256, sourceInventorySha256: sha256(sourceBytes), ...coverage };
