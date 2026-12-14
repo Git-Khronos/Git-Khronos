@@ -1454,13 +1454,14 @@ saved output for this pin. Unpinning or explicitly closing the tab removes
 it too. **Clear all history for this checkout** asks for confirmation and
 turns off saving for all of its tabs. These controls don't erase the live
 screen or the shell's history file. Turning saving back on can include
-text that is still in the terminal. The native store also targets macOS
-(untested); native Windows does not yet support saved output.
+text that is still in the terminal. The native store passed its tests on
+Apple Silicon. A packaged macOS restart remains unverified. Native Windows
+does not yet support saved output.
 
 **Terminal sessions → Start new background tab** starts a separate
 pinned terminal with the current default program. It requires a local tmux
-installation (tested with 3.6 on Linux/WSL; macOS paths supported but
-untested; not available on native Windows). Git Khronos does not install
+installation (tested with 3.6 on Linux/WSL and 3.8 in native macOS tests;
+not available on native Windows). Git Khronos does not install
 tmux, import your tmux settings or convert an existing process. Each
 background pin uses its own private server. Jobs, the shell's environment,
 command recall and the screen can survive app exit or an update while that

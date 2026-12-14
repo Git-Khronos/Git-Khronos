@@ -63,22 +63,20 @@ jobs:
         run: |
           git rev-parse HEAD
           $log = Join-Path $env:RUNNER_TEMP 'terminal-results.log'
-          pnpm exec nx exec -p desktop --excludeTaskDependencies -- cargo test --locked -p git-khronos-desktop --lib -- terminal_history:: | Tee-Object -FilePath $log
+          # Tauri links its application manifest to binary targets, not the
+          # library test harness. Pass one MSVC option per argument to the
+          # test link only. Read Cargo's artifact identity, never a glob.
+          $controls = "/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'"
+          $artifacts = cargo rustc --locked -p git-khronos-desktop --lib --profile test --message-format=json-render-diagnostics -- '-Clink-arg=/MANIFEST:EMBED' "-Clink-arg=$controls"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $tests = @($artifacts | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object {
+            $_.reason -eq 'compiler-artifact' -and $_.target.name -eq 'git_khronos_desktop' -and $_.profile.test -and $_.executable
+          })
+          if ($tests.Count -ne 1) { throw 'Expected one native desktop test executable' }
+          & ($tests[0].executable) 'terminal_history::' | Tee-Object -FilePath $log
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($case in @('encrypted_history_is_bound_to_the_checkout_and_pin', 'history_rejects_redirected_application_data', 'retention_requires_explicit_consent_per_pin_per_checkout')) {
             if (!(Select-String -Quiet -SimpleMatch "terminal_history::tests::$case ... ok" -Path $log)) {
               throw "Missing passing history check: $case"
             }
-          }
-      - name: Identify Windows test loader failures
-        if: failure() && inputs.platform == 'windows'
-        shell: pwsh
-        run: |
-          $events = Get-WinEvent -FilterHashtable @{LogName='Application'; Id=26,1000; StartTime=(Get-Date).AddMinutes(-10)} -ErrorAction SilentlyContinue
-          $events | Where-Object Message -Match 'git_khronos_desktop-' | Select-Object -First 3 -ExpandProperty Message
-          $test = Get-ChildItem target/debug -Filter 'git_khronos_desktop-*.exe' -Recurse | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-          if ($test) {
-            $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
-            $dumpbin = & $vswhere -latest -products '*' -find 'VC/Tools/MSVC/**/bin/Hostx64/x64/dumpbin.exe' | Select-Object -First 1
-            if ($dumpbin) { & $dumpbin /nologo /dependents $test.FullName }
           }

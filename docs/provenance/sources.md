@@ -2846,3 +2846,13 @@ solver behavior with RPM and DNF. No external code was copied.
 Used for user-scoped data protection, optional entropy, returned-buffer
 ownership, directory handles and Windows sharing flags. Independent Rust
 implementation with the existing windows-sys bindings. No examples copied.
+
+## Windows desktop library test harness
+
+- [Tauri issue 13419](https://github.com/tauri-apps/tauri/issues/13419)
+- [Windows common controls](https://learn.microsoft.com/en-us/windows/win32/controls/cookbook-overview)
+- [MSVC manifest dependencies](https://learn.microsoft.com/en-us/cpp/build/reference/manifestdependency-specify-manifest-dependencies)
+- [MSVC manifest embedding](https://learn.microsoft.com/en-us/cpp/build/reference/manifest-create-side-by-side-assembly-manifest)
+
+Used to diagnose the Windows library test loader and specify the standard
+common-controls assembly for that test executable only. No code copied.

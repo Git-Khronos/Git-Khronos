@@ -5637,6 +5637,14 @@ Review the job lifecycle, checkout isolation, output limits, deletion and
 permission results. This does not test a packaged window, application
 restart, signing, notarization or a second CPU architecture.
 
+[Run 49187681582](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49187681582)
+passed all eight tests on Apple Silicon, macOS 26.7.3 and tmux 3.8 at
+`482974c4`. Two independent PTY clients attached in turn to the same
+background process. The test required a matching PID and an advancing
+counter, rejected a second attachment while busy and confirmed explicit
+shutdown. History checks included per-pin consent, checkout isolation,
+record limits, permission checks, deletion and no recreation by late saves.
+
 Select **windows** in the same workflow to exercise the native Windows
 history candidate. Require both the common consent/retention tests and the
 Windows-specific record binding test. These run with disposable checkout
