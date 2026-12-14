@@ -108,7 +108,7 @@ jobs:
       - name: Build native release executable for disposable bundle inspection
         if: inputs.inspect_nsis || inputs.install_rehearsal
         env:
-          CARGO_BUILD_JOBS: "2"
+          CARGO_BUILD_JOBS: ${{ inputs.install_rehearsal && '4' || '2' }}
         run: pnpm nx run desktop:tauri-build --args="--no-bundle --ci -- --locked" --output-style=static
       - name: Bundle notices with the Windows executable
         if: inputs.inspect_nsis || inputs.install_rehearsal

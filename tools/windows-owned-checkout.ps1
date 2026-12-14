@@ -35,9 +35,20 @@ $scope = [Windows.Automation.TreeScope]::Descendants
 $dialogTitle = 'Open a Git repository'
 $app = Get-Process -Id $ApplicationId
 
-function Get-OwnedWindows {
-    [Windows.Automation.AutomationElement]::RootElement.FindAll(
+function Get-OwnedWindows([bool]$IncludeDialogs) {
+    $roots = [Windows.Automation.AutomationElement]::RootElement.FindAll(
         [Windows.Automation.TreeScope]::Children, $owned)
+    foreach ($root in $roots) {
+        $root
+        # A modal picker can be nested under its disabled owner in the UIA tree.
+        if ($IncludeDialogs) {
+            $dialogs = [Windows.Automation.PropertyCondition]::new(
+                [Windows.Automation.AutomationElement]::ClassNameProperty, '#32770')
+            foreach ($child in $root.FindAll($scope, $dialogs)) {
+                if ($child.Current.ProcessId -eq $ApplicationId) { $child }
+            }
+        }
+    }
 }
 
 function Wait-ForControl([string]$Phase) {
@@ -46,12 +57,14 @@ function Wait-ForControl([string]$Phase) {
     do {
         if ($app.HasExited) { throw "Early application exit during $Phase" }
         try {
-            foreach ($window in Get-OwnedWindows) {
+            $picking = $Phase -eq 'folder picker'
+            $last = ''
+            foreach ($window in Get-OwnedWindows $picking) {
                 $info = $window.Current
+                $last += " window=$($info.Name) class=$($info.ClassName) enabled=$($info.IsEnabled)"
                 if (!$info.NativeWindowHandle -or $info.IsOffscreen -or !$info.IsEnabled) { continue }
-                $last = "window=$($info.Name) class=$($info.ClassName)"
-                if ($Phase -eq 'folder picker') {
-                    if ($info.Name -ne $dialogTitle) { continue }
+                if ($picking) {
+                    if ($info.Name -ne $dialogTitle -and $info.ClassName -ne '#32770') { continue }
                     $field = $null
                     foreach ($edit in $window.FindAll($scope, $edits)) {
                         $item = $edit.Current
@@ -65,7 +78,8 @@ function Wait-ForControl([string]$Phase) {
                         $item = $button.Current
                         $last += " button=$($item.Name)/$($item.AutomationId)"
                         if ($field -and !$item.IsOffscreen -and $item.IsEnabled -and
-                            $item.Name -eq 'Select Folder') {
+                            ($item.Name -eq 'Select Folder' -or ($item.AutomationId -eq '1' -and $info.Name -eq $dialogTitle))) {
+                            Write-Host "Found picker: $last"
                             return @{ Field = $field; Select = $button }
                         }
                     }
@@ -96,7 +110,7 @@ function Wait-ForControl([string]$Phase) {
         }
         Start-Sleep -Milliseconds 250
     } while ($timer.Elapsed.TotalSeconds -lt 45)
-    throw "Timeout waiting for $Phase. $($last.Substring(0, [Math]::Min(600, $last.Length)))"
+    throw "Timeout waiting for $Phase. $($last.Substring(0, [Math]::Min(1800, $last.Length)))"
 }
 
 function Invoke-Button($Button) {
@@ -119,7 +133,7 @@ try {
     try {
         foreach ($target in @($dialogTitle, '*Git Khronos*')) {
             if ($app.HasExited) { break }
-            foreach ($window in Get-OwnedWindows) {
+            foreach ($window in Get-OwnedWindows ($target -eq $dialogTitle)) {
                 $info = $window.Current
                 if ($info.ProcessId -eq $ApplicationId -and !$info.IsOffscreen -and
                     $info.IsEnabled -and $info.Name -like $target) {
