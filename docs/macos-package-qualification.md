@@ -15,9 +15,12 @@ in this diagnostic only; the package build still fails without a complete
 catalog. The counts cover normal and build dependencies, not an app SBOM.
 
 At [7c8aaaf3](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49314582408)
-the native Intel check (macOS 26.7.3, Xcode 26.6) found 13 missing notices
-among 383 packages. The Linux cross-check for Apple Silicon found the
-same 13 among 382 packages. See the [archive and upstream revision checks](provenance/sources.md#macos-rust-notice-review-93)
+both native checks ran on macOS 26.7.3 with Xcode 26.6.
+[Intel](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49314582408/job/151740979832)
+found 13 missing notices among 383 packages and
+[Apple Silicon](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49314582408/job/151753232580)
+found the same 13 among 382. All names and versions matched the Linux
+cross-check. See the [archive and upstream revision checks](provenance/sources.md#macos-rust-notice-review-93)
 before reviewing replacement versions or proposing any notice exception.
 
 ## Before distribution
