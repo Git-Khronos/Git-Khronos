@@ -3055,6 +3055,15 @@ temporary runner. No fixture code or binaries are included in Git Khronos
 or published as artifacts. The fixture tests session behavior, not Unicode
 rendering; it uses the host's character-width support instead of utf8proc.
 
+## Windows installed workflow (#63)
+
+- [NSIS command line](https://nsis.sourceforge.io/Docs/Chapter3.html):
+  silent install and uninstall options for the disposable runner.
+- [Tauri Windows installer guidance](https://v2.tauri.app/distribute/windows-installer/)
+  and [installer template](https://github.com/tauri-apps/tauri/blob/f5702eddfb05dd99207091e3e2ff562f322f93d7/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi):
+  expected per-user location, uninstall registration and shortcut behavior.
+  The probe checks observable results. No installer code copied.
+
 ## macOS Rust notice review (#93)
 
 For the [native diagnostic](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49314582408),
@@ -3112,6 +3121,9 @@ at those revisions. A filename search cannot rule out embedded notices.
 
 The maintainer [confirmed the license declarations](https://github.com/madsmtm/objc2/issues/826#issuecomment-6103078978)
 but [flagged other contributors](https://github.com/madsmtm/objc2/issues/826#issuecomment-6107377999).
+The [later clarification request](https://github.com/madsmtm/objc2/issues/901#issuecomment-7397611056)
+points back to that discussion. The separate [packaged notice request](https://github.com/madsmtm/objc2/issues/836#issuecomment-4755524851)
+was declined. Neither supplies version-specific notices.
 Ancestry alone does not establish which attribution applies to each
 release. Neither historical file was substituted for a release notice.
 Keep packaging blocked pending a reviewed per-package attribution record

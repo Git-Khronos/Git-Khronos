@@ -136,7 +136,7 @@ This is not a signing job; never publish the rehearsal output.
 
 The separate [private project handoff](project-package-signing.md#windows-no-paths-or-checksums-to-enter)
 uses an explicit one-time delivery certificate on main. Only that mode
-adds application launch checks and uploads encrypted bytes plus a receipt;
+launches the pre-install executable and uploads encrypted bytes plus a receipt;
 no plaintext installer is uploaded. A normal inspection still discards
 its outputs. Neither mode invokes the installer or grants release approval.
 
@@ -172,6 +172,43 @@ notices. The unsigned installer SHA-256 was
 The original, post-bundle and extracted executable hashes all matched
 `9622d729b53c732d602b85baa5dc48147543198309bc776663dcda3e59578e47`.
 These are not publisher pins or results for a later build.
+
+### Disposable installed workflow
+
+Dispatch **Windows package notice preflight** on `dev` or `main` with
+only `install_rehearsal=true`. Leave inspection-only mode unchecked and
+the delivery certificate empty. This mode builds and inspects a new NSIS
+installer in the same Windows Server 2025 x64 job. It accepts no installer
+path or URL, uploads no package and does not test a previously signed file.
+
+The [runner](../tools/rehearse-windows-install.ps1) checks the source,
+run, attempt and hashes before silent installation. It expects no previous
+installation, checks the per-user registration, executable and notices,
+then launches the installed Start menu shortcut. The
+[UI probe](../tools/windows-owned-checkout.ps1) looks for the fixture's
+unique commit and both modified files before staging just one. After the
+window closes, Git must confirm the index, branch, HEAD and working files.
+The same checks run again after uninstall, along with checks for leftover
+shortcuts, binaries and uninstall registration.
+
+Keep the job log with the source and installer hashes. A pass exercises
+the installed workflow on Server, not publisher identity, a standard-user
+Windows 11 session, or the exact bytes from a separate signing handoff.
+
+The [first install](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49410360968/job/152083645958)
+launched the expected executable but the probe timed out looking for the
+picker among top-level windows. The [rerun](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49413601455/job/152095202823)
+at `b4ba3e440a285939acd3983e5e252085bb43ff62` also searched under the
+disabled application window. It found the enabled picker and passed on
+Server 2025 Datacenter build 26100 with Git 2.56.1.windows.2.
+Only `selected file.txt` was staged; `control.txt` stayed modified but
+unstaged. Git confirmed both states before and after uninstall.
+
+| Installed rehearsal artifact | SHA-256 |
+| --- | --- |
+| NSIS installer | `44b5a1f4b14b200d801d7424b404caf2424f084927457d4fc7b685cc0b3393e5` |
+| Installed application | `489736bec670b7489b7b4a249d286413f06928d6230803224935f56bbb8f9ca5` |
+| Installed uninstaller | `958bb733428bd8c98ef70a181b47e8cce8ded9fa19731528d3da104b25375470` |
 
 ## Identity and signing
 
