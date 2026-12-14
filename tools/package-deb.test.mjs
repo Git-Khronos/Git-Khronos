@@ -897,6 +897,12 @@ test('task sign wrapper selects one qualified download and rejects ambiguity or 
   const tools = join(root, 'tools');
   await mkdir(tools);
   const wrapper = join(repositoryRoot, 'tools/sign-downloaded-release.sh');
+  await writeFile(join(tools, 'check-debian-candidate-run.mjs'), `
+    const [mode, dir, report, tag] = process.argv.slice(2);
+    if (mode !== '--inventories' || !dir.endsWith('/candidate') ||
+        report !== dir + '-notices/debian-notice-coverage.json' || !['v0.1.6', 'v0.1.7'].includes(tag)) process.exit(6);
+    if (process.env.OWNED_INVENTORIES === 'stale') process.exit(7);
+  `);
   await writeFile(join(tools, 'check-debian-update-evidence.mjs'), 'console.log(process.env.OWNED_QUALIFIED_DIGEST);');
   await writeFile(join(tools, 'report-installed-acceptance.mjs'),
     'if (process.argv.at(-2) !== "--reports-dir" || process.env.OWNED_MATRIX === "missing") process.exit(8);');
@@ -909,8 +915,8 @@ test('task sign wrapper selects one qualified download and rejects ambiguity or 
     await writeFile(join(directory, 'qualified-package.sha256'), `${digest}  ${filename}\n`);
     return directory;
   };
-  const run = (args = [], evidenceDigest = digest, matrix = 'complete') => spawnSync('bash', [wrapper, ...args], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, HOME: root, OWNED_QUALIFIED_DIGEST: evidenceDigest, OWNED_MATRIX: matrix },
+  const run = (args = [], evidenceDigest = digest, matrix = 'complete', inventories = 'current') => spawnSync('bash', [wrapper, ...args], {
+    cwd: root, encoding: 'utf8', env: { ...process.env, HOME: root, OWNED_QUALIFIED_DIGEST: evidenceDigest, OWNED_MATRIX: matrix, OWNED_INVENTORIES: inventories },
   });
   assert.match(run().stderr, /No unsigned qualified release found/);
   const selected = await create('run-1');
@@ -943,6 +949,9 @@ test('task sign wrapper selects one qualified download and rejects ambiguity or 
   assert.equal(mismatch.status, 1);
   assert.match(mismatch.stderr, /evidence and saved checksum disagree/);
   assert.equal(mismatch.stdout, '');
+  const stale = run([selected], digest, 'complete', 'stale');
+  assert.equal(stale.status, 7);
+  assert.equal(stale.stdout, '');
   const missingMatrix = run([selected], digest, 'missing');
   assert.equal(missingMatrix.status, 8);
   assert.equal(missingMatrix.stdout, '');

@@ -19,6 +19,29 @@ const run = {
 };
 const candidate = { schema: 1, repository: repo, runId: '123456', attempt: '2', tag: 'v0.1.6', commit };
 
+async function writeInventories(retained, pkgName, bytes) {
+  const hash = data => createHash('sha256').update(data).digest('hex');
+  const sha = hash(bytes);
+  const report = { archiveSha256: sha, sourceInventorySha256: hash('source') };
+  const artifact = JSON.stringify({
+    bomFormat: 'CycloneDX',
+    metadata: { component: { name: pkgName, type: 'file', version: 'sha256:' + sha, 'bom-ref': 'archive' } },
+    components: [{ 'bom-ref': 'payload:/usr/bin/git-khronos', properties: [
+      { name: 'gk:debian:notice-coverage-sha256', value: hash(JSON.stringify(report)) },
+    ] }],
+  });
+  const inventories = { [pkgName]: bytes, 'Git-Khronos_0.1.6_amd64.cdx.json': artifact,
+    'Git-Khronos_0.1.6_source.cdx.json': 'source' };
+  for (const [name, content] of Object.entries(inventories)) await writeFile(join(retained, 'candidate', name), content);
+  await writeFile(join(retained, 'candidate/SHA256SUMS'),
+    Object.entries(inventories).map(([name, content]) => hash(content) + '  ' + name + '\n').join(''));
+  await mkdir(join(retained, 'candidate-notices'));
+  await writeFile(join(retained, 'candidate-notices/debian-notice-coverage.json'), JSON.stringify({
+    ...report, artifactInventorySha256: hash(artifact),
+  }));
+  return sha;
+}
+
 test('selects the exact successful official main workflow attempt and identifies its tagged candidate', () => {
   assert.deepEqual(selectCandidateRun(run, '123456'), { head, attempt: '2' });
   assert.doesNotThrow(() => matchCandidateIdentity(run, candidate, '123456', 'v0.1.6', commit));
@@ -133,25 +156,7 @@ printf '%s\\trefs/tags/v0.1.6\\n%s\\trefs/tags/v0.1.6^{}\\n' '${head}' '${commit
 
     const retained = join(defaultOutput, defaultWork);
     const pkgName = 'Git-Khronos_0.1.6_amd64.deb';
-    const hash = data => createHash('sha256').update(data).digest('hex');
-    const sha = hash('candidate package');
-    const report = { archiveSha256: sha, sourceInventorySha256: hash('source') };
-    const artifact = JSON.stringify({
-      bomFormat: 'CycloneDX',
-      metadata: { component: { name: pkgName, type: 'file', version: 'sha256:' + sha, 'bom-ref': 'archive' } },
-      components: [{ 'bom-ref': 'payload:/usr/bin/git-khronos', properties: [
-        { name: 'gk:debian:notice-coverage-sha256', value: hash(JSON.stringify(report)) },
-      ] }],
-    });
-    const inventories = { [pkgName]: 'candidate package', 'Git-Khronos_0.1.6_amd64.cdx.json': artifact,
-      'Git-Khronos_0.1.6_source.cdx.json': 'source' };
-    for (const [name, content] of Object.entries(inventories)) await writeFile(join(retained, 'candidate', name), content);
-    await writeFile(join(retained, 'candidate/SHA256SUMS'),
-      Object.entries(inventories).map(([name, content]) => hash(content) + '  ' + name + '\n').join(''));
-    await mkdir(join(retained, 'candidate-notices'));
-    await writeFile(join(retained, 'candidate-notices/debian-notice-coverage.json'), JSON.stringify({
-      ...report, artifactInventorySha256: hash(artifact),
-    }));
+    const sha = await writeInventories(retained, pkgName, 'candidate package');
     await writeFile(join(retained, 'candidate/candidate.json'), JSON.stringify(candidate));
     await writeFile(join(retained, 'qualified-package.sha256'), `${sha}  ${pkgName}\n`);
     await writeFile(join(fixtureTools, 'check-debian-update-evidence.mjs'),
@@ -232,8 +237,7 @@ test('signed submission pins the candidate and dispatches only the verified publ
   const name = 'Git-Khronos_0.1.6_amd64.deb';
   const packagePath = join(candidateDir, name);
   const bytes = 'qualified bytes';
-  const sha = createHash('sha256').update(bytes).digest('hex');
-  await writeFile(packagePath, bytes);
+  const sha = await writeInventories(root, name, bytes);
   await writeFile(join(root, 'qualified-package.sha256'), `${sha}  ${name}\n`);
   await writeFile(join(root, 'candidate-run.json'), JSON.stringify(run));
   await writeFile(join(candidateDir, 'candidate.json'), JSON.stringify(candidate));
@@ -286,6 +290,14 @@ cat > "$CAPTURED"
   assert.match(invoke().stderr, /does not match the qualified SHA-256/);
   await assert.rejects(readFile(captured), { code: 'ENOENT' });
   await writeFile(packagePath, bytes);
+  const coverage = join(root, 'candidate-notices/debian-notice-coverage.json');
+  const original = await readFile(coverage);
+  await writeFile(coverage, JSON.stringify({ ...JSON.parse(original), rustNotices: 0 }));
+  const changed = invoke();
+  assert.equal(changed.status, 1);
+  assert.match(changed.stderr, /builder notice evidence/);
+  await assert.rejects(readFile(captured), { code: 'ENOENT' });
+  await writeFile(coverage, original);
   const result = invoke();
   assert.equal(result.status, 0, result.stderr);
   const lightweight = invoke(commit, comment, 'lightweight');

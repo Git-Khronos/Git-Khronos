@@ -41,6 +41,10 @@ separately. This catches changes to findings even when the three file
 hashes still match. It does not authenticate the workflow or prove the
 findings correct. Older candidates without this property need a fresh
 qualification; do not edit the downloaded inventory to add it.
+Keep the report and both inventories with the download. `task sign` repeats
+this check before prompting, and `task release:submit` repeats it even
+when resuming with an existing signature. The signature covers the Debian
+archive, not the separate report or inventories.
 
 ## Rust review worksheet
 

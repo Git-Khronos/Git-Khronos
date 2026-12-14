@@ -47,6 +47,8 @@ entry=$(<"$receipt")
 digest=${BASH_REMATCH[1]}
 package="$directory/candidate/${BASH_REMATCH[2]}"
 tag="v${BASH_REMATCH[3]}"
+node tools/check-debian-candidate-run.mjs --inventories "$directory/candidate" \
+  "$directory/candidate-notices/debian-notice-coverage.json" "$tag" >/dev/null
 key="${HOME:?Set HOME to the publisher home directory}/.config/git-khronos-signing/git-khronos.key"
 actual=$(node tools/check-debian-update-evidence.mjs --release-package "$package" \
   "$directory/candidate/build-receipt.json" "$directory/candidate-evidence/report.json" "$key.pub")

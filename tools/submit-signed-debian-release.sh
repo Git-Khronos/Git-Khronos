@@ -50,6 +50,9 @@ trap cleanup EXIT
 cp -- "$archive" "$work/$name"
 actual="$(sha256sum < "$work/$name")"
 [[ "${actual%% *}" == "$digest" ]] || { echo 'Installer does not match the qualified SHA-256.' >&2; exit 1; }
+# Resuming with an existing signature skips the offline signing wrapper.
+node "$tools/check-debian-candidate-run.mjs" --inventories "$candidate" \
+  "$directory/candidate-notices/debian-notice-coverage.json" "$tag" >/dev/null
 # The Tauri sidecar is a small, canonical base64 string. Bound reads and
 # refuse appended data before exposing anything to the workflow inputs.
 head -c 4097 -- "$signature" | base64 -d > "$work/decoded-signature"
