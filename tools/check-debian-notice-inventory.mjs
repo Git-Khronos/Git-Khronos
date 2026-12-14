@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { compilerLibraries, debianStartupOrigins, linkRanges, toolchainOrigins } from './report-thin-link.mjs';
 import { frontendIdentities, verifyFrontendSources } from './prepare-frontend-notices.mjs';
@@ -384,16 +384,39 @@ function registrySources(rust, pin) {
   }));
 }
 
+// ThinLTO may leave no separate text range for the project adapter. Require
+// its compiler input anyway. Only read fixed paths under the builder root.
+export function verifyAdapterInput(records, root, adapter = releasePins.adapter) {
+  const directory = join(root, 'crates/git-hex');
+  const id = 'path+' + pathToFileURL(directory).href + '#' + adapter.name + '@' + adapter.version;
+  const matches = records.filter(row => row.reason === 'compiler-artifact'
+    && (row.package_id === id || row.target.name === 'faster_hex'));
+  const [record] = matches;
+  if (matches.length !== 1 || record.package_id !== id || record.target.name !== 'faster_hex'
+      || !isDeepStrictEqual(record.target.kind, ['lib']) || !isDeepStrictEqual(record.features, ['std'])
+      || record.manifest_path !== join(directory, 'Cargo.toml') || record.target.src_path !== join(directory, 'lib.rs')
+      || record.filenames.filter(file => file.endsWith('.rlib')).length !== 1) {
+    throw new Error('Missing or inconsistent Git hex adapter compiler input');
+  }
+  for (const name of ['Cargo.toml', 'lib.rs']) {
+    const expected = adapter.files.find(row => row.file === 'crates/git-hex/' + name);
+    if (sha256(boundedFile(join(directory, name), MiB)) !== expected?.sha256) {
+      throw new Error('Git hex adapter differs from reviewed source: ' + name);
+    }
+  }
+}
+
 // The private report, compiler messages and LLD map are siblings from the
 // same build. Reconcile them before emitting a path-free coverage summary.
 // Do not dereference paths recorded by Cargo: the build may have pruned them.
-function verifyLinkInputs(report, directory, platform, bundled) {
+function verifyLinkInputs(report, directory, platform, bundled, adapter) {
   const cargo = boundedFile(join(directory, 'artifacts.jsonl'), 64 * MiB);
   const map = boundedFile(join(directory, 'final.map'), 256 * MiB);
   if (sha256(cargo) !== report.messagesSha256 || sha256(map) !== report.mapSha256) {
     throw new Error('Private link input digest mismatch');
   }
   const records = utf8.decode(cargo).trimEnd().split('\n').map(line => JSON.parse(line));
+  verifyAdapterInput(records, platform.repositoryRoot ?? resolve(import.meta.dirname, '..'), adapter);
   const inputs = records.filter(record => record.reason === 'compiler-artifact'
       && record.target.kind.some(kind => kind === 'lib' || kind === 'rlib'))
     .flatMap(record => record.filenames.filter(file => file.endsWith('.rlib'))
@@ -512,7 +535,7 @@ export async function checkDebianNoticeInventory(archive, receiptPath, sourcePat
     const bundled = member('./usr/bin/git-khronos', 128 * MiB);
     coverage.link = reconcileLink(report, receipt.outputs.executable,
       Buffer.from(bundled), rust, pins.toolchain.linuxX64Archives, source);
-    verifyLinkInputs(report, dirname(linkPath), platform, bundled);
+    verifyLinkInputs(report, dirname(linkPath), platform, bundled, pins.adapter);
     coverage.link.textSha256 = report.section.sha256;
     coverage.registrySources = platform.registrySources(rust, pins.registrySourcesSha256);
     const root = resolve(import.meta.dirname, '..');

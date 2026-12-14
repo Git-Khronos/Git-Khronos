@@ -5608,6 +5608,26 @@ publisher candidate and independently review remaining source and notice
 obligations. This does not resolve attribution in the published 0.2.0
 archive or transfer its installation results to a new build.
 
+#### Check the adapter against compiler inputs (#8)
+
+The source inventory and notice pins identify the intended adapter, but
+previously a fixture could omit it from both Cargo messages and archive
+records without failing the link check. ThinLTO need not retain a distinct
+text range. Instead, require one library record with the workspace package
+ID, manifest, source path, standard feature and one rlib. Rehash the two
+fixed checkout files against the reviewed pins. Never open a path taken
+from the compiler record.
+
+The focused test failed before this change. All 321 package tests passed
+afterward. The adapter check also passed on original compiler messages
+for local Debian builds `8e09c187…`, `13114b54…` and `34416b14…`.
+Each replay matched the recorded archive and message hashes, packaged
+source digests and rlib entry. The latter two used the matching checkout
+sources mounted read-only at the original builder path. Omitting the
+record or changing the expected root failed for all three. This checks
+input consistency, not byte-level attribution or publisher approval.
+Replay and logs: `target/local-review/hex-link-8-ovykn1/`.
+
 ### Registry archive and unpacked-source reconciliation (#8)
 
 On the local `8e09c187…` archive above, 405 distinct registry packages

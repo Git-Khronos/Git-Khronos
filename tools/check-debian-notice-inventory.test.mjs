@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
@@ -22,7 +22,8 @@ const toolchain = { release: '1.2.3', commit: 'a'.repeat(40),
 const pins = {
   registrySourcesSha256: sha256('reviewed catalog'),
   adapter: { name: 'faster-hex', version: '0.10.1+git-khronos.1', license: 'GPL-3.0-only',
-    files: [{ file: 'crates/git-hex/lib.rs', sha256: sha256('adapter') }] },
+    files: [{ file: 'crates/git-hex/Cargo.toml', sha256: sha256('manifest') },
+      { file: 'crates/git-hex/lib.rs', sha256: sha256('adapter') }] },
   registrySha256: sha256(JSON.stringify(['sample', '1.0.0+build', 'MIT',
     'https://static.crates.io/crates/sample/sample-1.0.0+build.crate',
     { file: 'LICENSE', sha256: sha256('terms') }]) + '\n'),
@@ -400,17 +401,26 @@ test('reads exact archive members and rejects a substituted archive or stale not
 6f 6f 5 1 crtbeginS.o:(.text)
 74 74 6 1 git_khronos.sample-member.rcgu.o.rcgu.o:(.text)
 7c 7c 7 4 git_khronos.sample-member.rcgu.o.rcgu.o:(.text)`;
+    const hex = join(root, 'crates/git-hex');
+    mkdirSync(hex, { recursive: true });
+    writeFileSync(join(hex, 'Cargo.toml'), 'manifest');
+    writeFileSync(join(hex, 'lib.rs'), 'adapter');
+    const adapterArchive = { packageId: 'path+' + pathToFileURL(hex).href + '#faster-hex@' + pins.adapter.version,
+      file: '/private/hex.rlib', members: ['hex-member.rcgu.o'] };
+    const adapterRecord = { manifest_path: join(hex, 'Cargo.toml'), features: ['std'],
+      target: { kind: ['lib'], name: 'faster_hex', src_path: join(hex, 'lib.rs') } };
     const compilerMessages = archives => archives.map(archive =>
       JSON.stringify({ reason: 'compiler-artifact', package_id: archive.packageId,
-        filenames: [archive.file], target: { kind: ['lib'] } })).join('\n');
-    const inputs = [workspaceArchive, registryArchive('sample@1.0.0+build')];
+        filenames: [archive.file], target: { kind: ['lib'] },
+        ...(archive.file === adapterArchive.file ? adapterRecord : {}) })).join('\n');
+    const inputs = [workspaceArchive, adapterArchive, registryArchive('sample@1.0.0+build')];
     let messages = compilerMessages(inputs);
     writeFileSync(join(root, 'artifacts.jsonl'), messages);
     writeFileSync(join(root, 'final.map'), map);
     const file = join(root, 'libstd-abc.rlib');
     writeFileSync(file, 'library archive');
     const platform = {
-      iconDirectory,
+      repositoryRoot: root, iconDirectory,
       verifyEmbeddedRenderer: (directory, hash, renderer, bytes) => {
         assert.equal(hash, sha256('fixture stats'));
         assert.deepEqual(bytes, bundled);
@@ -432,7 +442,7 @@ test('reads exact archive members and rejects a substituted archive or stale not
     let artifact;
     const linked = (id = 'sample@1.0.0+build', hash = outputs.executable.sha256,
       library = { name: 'libstd-abc.rlib', sha256: sha256('library archive'), lines: [4] }, origins = startup,
-      section = { start: 101, size: 30, offset: 0, sha256: sha256(text) }, last = {}, archives = [workspaceArchive, registryArchive(id)]) => {
+      section = { start: 101, size: 30, offset: 0, sha256: sha256(text) }, last = {}, archives = [workspaceArchive, adapterArchive, registryArchive(id)]) => {
       writeFileSync(linkPath, JSON.stringify({
         executableSha256: hash, mapSha256: sha256(map), messagesSha256: sha256(messages),
         toolchain: [library], startup: origins, section, archives,
@@ -540,7 +550,33 @@ test('reads exact archive members and rejects a substituted archive or stale not
     writeFileSync(join(root, 'artifacts.jsonl'), messages);
     assert.equal(coverage.link.installedSha256, sha256(bundled));
     assert.deepEqual(coverage.link.positiveRegistryOrigins, ['sample@1.0.0+build']);
-    assert.equal(coverage.link.workspaceArchives, 1);
+    assert.equal(coverage.link.workspaceArchives, 2);
+    // Even matching compiler and archive reports must identify the reviewed checkout.
+    for (const archives of [inputs.filter(a => a !== adapterArchive),
+      [...inputs, adapterArchive],
+      inputs.map(a => a === adapterArchive ? { ...a, packageId: a.packageId.replace('git-hex', 'other') } : a)]) {
+      messages = compilerMessages(archives);
+      writeFileSync(join(root, 'artifacts.jsonl'), messages);
+      await assert.rejects(linked(undefined, undefined, undefined, startup, undefined, {}, archives), /Git hex adapter/);
+    }
+    for (const change of [{ features: [] }, { manifest_path: '/other/Cargo.toml' },
+      { target: { ...adapterRecord.target, src_path: '/other/lib.rs' } }]) {
+      messages = compilerMessages(inputs).split('\n').map(line => {
+        const row = JSON.parse(line);
+        return row.package_id === adapterArchive.packageId ? JSON.stringify({ ...row, ...change }) : line;
+      }).join('\n');
+      writeFileSync(join(root, 'artifacts.jsonl'), messages);
+      await assert.rejects(linked(), /Git hex adapter/);
+    }
+    messages = compilerMessages(inputs);
+    writeFileSync(join(root, 'artifacts.jsonl'), messages);
+    for (const file of ['Cargo.toml', 'lib.rs']) {
+      const path = join(hex, file);
+      const original = readFileSync(path);
+      writeFileSync(path, 'different');
+      await assert.rejects(linked(), /Git hex adapter/);
+      writeFileSync(path, original);
+    }
     // ThinLTO may leave no separately attributed range for a local input.
     await assert.rejects(linked(undefined, undefined, undefined, startup, undefined, {},
       [{ packageId: workspaceId }, { packageId: 'path+file:///private/adapter#local-adapter@1.2.3' }]),
@@ -562,7 +598,7 @@ test('reads exact archive members and rejects a substituted archive or stale not
     await assert.rejects(linked(undefined, undefined, undefined, startup, undefined, {},
       [workspaceArchive]), /Cargo archive list/);
     await assert.rejects(linked(undefined, undefined, undefined, startup, undefined, {},
-      [workspaceArchive, { ...registryArchive('sample@1.0.0+build'), members: workspaceArchive.members }]), /Ambiguous/);
+      [workspaceArchive, adapterArchive, { ...registryArchive('sample@1.0.0+build'), members: workspaceArchive.members }]), /Ambiguous/);
     for (const [file, text] of [['final.map', map], ['artifacts.jsonl', messages]]) {
       writeFileSync(join(root, file), text + '\n');
       await assert.rejects(linked(), /input digest mismatch/);
