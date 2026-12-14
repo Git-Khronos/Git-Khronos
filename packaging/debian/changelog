@@ -1,3 +1,13 @@
+git-khronos (0.2.2) unstable; urgency=medium
+
+  * Include module-level dependency notices and Ubuntu startup terms.
+  * Link release sources and build instructions to the exact commit.
+  * Include the improvements since 0.2.0: first-parent merge changes,
+    history search, branch actions without checkout, pinned terminal
+    tabs and more responsive startup on large repositories.
+
+ -- Maurizio Casciano <maurizio.casciano@eng.it>  Mon, 14 Dec 2026 13:23:22 +0100
+
 git-khronos (0.2.1) unstable; urgency=medium
 
   * Show merge changes relative to the first parent and search changed
