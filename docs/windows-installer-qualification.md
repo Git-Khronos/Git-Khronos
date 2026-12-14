@@ -80,6 +80,26 @@ files with the build outputs. It does not run the installer or upload the
 package. A match proves neither installation paths nor a complete SBOM.
 This is not a signing job; never publish the rehearsal output.
 
+#### Verified rehearsal, not Windows 11 acceptance
+
+The [Windows Server 2025 x64 rehearsal](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49209871260)
+at `6b69783ea3dc38a5ad0571c49e17841555ad762c` passed. The previous
+[inspection failure](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49207407267)
+was a lookup error. In the pinned Cargo 1.100.1 layout, the build script
+compiler, script execution and library each have an output directory.
+The verifier requires a single script execution unit and matches its
+static loader against the SDK pin and Rust catalog.
+
+| Unsigned rehearsal output | SHA-256 |
+| --- | --- |
+| NSIS installer | `192105f73e871a59c72ad1f8f98eb007060f3e6e8c903dd63b19e1a3f903c5b0` |
+| Application before bundling, after bundling and inside NSIS | `e01b38dfebd433c8195da1385f0cc0ce1c2367deab9179abd7c79adfc3a3665e` |
+
+Both catalog hashes matched the separate [preflight](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49209870408)
+at the same commit. The installer copies of `LICENSE` and
+`THIRD_PARTY_NOTICES.md` matched the Windows checkout with CRLF endings.
+Neither the installer nor the application was launched.
+
 ## Identity and signing
 
 1. Build on a pinned Windows runner from a reviewed commit and locked

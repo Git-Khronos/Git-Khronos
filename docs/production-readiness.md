@@ -5626,6 +5626,56 @@ of compiler reads or a publisher review. Retained local evidence:
 `target/local-review/registry-inputs-8-e8DVqg/`. See the
 [maintenance procedure](linux-acceptance.md) before changing either pin.
 
+### Jammy link and startup source reconciliation (#8)
+
+An unprivileged, offline build from
+`6b69783ea3dc38a5ad0571c49e17841555ad762c` ran `desktop:package-ubuntu`
+with private link evidence in the release workflow's pinned Jammy base
+image. All 1,508 regular source files matched the Git archive after the
+build. This was an **unsigned local rehearsal**, not a publisher run.
+
+| Local input or result | SHA-256 |
+| --- | --- |
+| Debian package | `d3d6e2a0ed9d7184a8b5c71b4ad978a95c7add5a11d770cd90db49d9c1df8bec` |
+| Packaged executable | `72079c439071b0498a945a7286746e5fd61d3af310c8c9c5b748910457747770` |
+| Build receipt | `1576929fd963df735ca6e27ae2cd56b3f7424d308364a48f22a12cf338a38c02` |
+| Source inventory | `c9f36ce3d9873470b5bb24e4927aa22067c6ac703196cd7d8f2a635d5d45682e` |
+| Artifact inventory | `a138028d79b69e3035427f665776cd5567e969d796b9322ee9ac7c32647277c3` |
+| Coverage report | `e3afb3029ff3f7633df7620e1442d3c356ab460bde42ee2b8224a50c43abe8a1` |
+
+Syft 1.57.1 found only the package and archive in the artifact scan;
+its composition remains incomplete. The four-input notice check produced
+byte-identical coverage on replay. It checked 18,184 files from 459 Rust
+registry archives, 826 package notices, 13 toolchain notices, 24 frontend
+package identities and 87 emitted frontend source inputs. Of 405 registry
+archive identities from Cargo, 166 had positive text ranges.
+
+The linker map recorded 27,232 ranges. Of 22,986,806 bytes in `.text`,
+196,065 matched the amd64 alignment fill check, and 115 input ranges
+(321,660 bytes) still lacked attribution. The two distribution startup
+objects accounted for 223 bytes. Both matched the original amd64 packages:
+
+- `Scrt1.o`: `libc6-dev` from glibc `2.35-0ubuntu3.19`.
+- `crtbeginS.o`: `libgcc-11-dev` from gcc-11 `11.4.0-1ubuntu1~22.04.4`.
+  Its documentation link resolves to the same version of `gcc-11-base`.
+
+The signed Jammy **security** index contained both exact versions; the
+updates index still listed the previous GCC revision. Checked the binary
+and source index digests against InRelease, all three package digests,
+both source descriptors and every source file they list. Both installed
+copyright files matched the respective source packages' `debian/copyright`.
+This verifies availability and byte identity, not a rebuild from source
+or an independent review of obligations.
+
+The [Desktop CI run](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49209870431)
+at the same commit produced a different Debian archive
+(`99366b4942d9b801d09edde65381ce72bc2b8bc2b68c3e8ce33851d4dd1c3f25`).
+All ten non-executable regular payload files matched, including both
+catalogs. The application executable differed. Do not transfer the
+local link report to CI or a publisher candidate. Local evidence:
+`target/local-review/jammy-link-8-ht07QH/` (including `evidence.sha256`,
+`startup-archives.json`, `desktop-link/`, `release-assets/` and `hosted/`).
+
 ### Native terminal checks on macOS (#104)
 
 Dispatch **Native terminal verification** on the exact candidate revision.
