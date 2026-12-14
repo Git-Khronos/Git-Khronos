@@ -3189,6 +3189,45 @@ or enable the experiment. No new benchmark or compositor measurement.
 Local replay: `target/local-review/cross-size-3-Jq43gr/`, run
 `python3 replay.py` then `python3 within.py`.
 
+#### Separating fixture setup from restore (#3)
+
+In the same 360 restores, measure the interval from the 20k first-file
+callback to the **start** of the 100k launch. Reconstruct the latter
+from the navigation epoch minus launch-to-navigation, using the GTK
+clock alignment. This assumes no wall-clock step between launches.
+The gap includes closing out 20k checks, preparing 100k history and
+worktrees, seeding tabs and preparing the restart. It excludes the
+measured 100k launch. Compare this gap with the 100k launch-to-file
+time, using the rank method above.
+
+| Candidate | Median gap | Rank correlation (30) | Within-block differences (15) |
+|---|---:|---:|---:|
+| `71667af7` | 4,679 ms | 0.73 | 0.21 |
+| `51f2a657` | 3,924 ms | 0.57 | 0.79 |
+| `da4bf09e` | 4,055 ms | 0.80 | 0.66 |
+
+The corresponding baseline correlations are 0.85, 0.62 and 0.74.
+A longer gap did not reliably mean a faster next launch. The previous
+app can still be active while fixtures are built. Neither host load
+nor the cost of the fixture itself can be isolated from this replay.
+
+For the next diagnostic order comparison, combine `--startup-only`
+and `--diagnose-startup-process-cpu`. Each milestone's `beforeRestore`
+reports monotonic wall intervals for history, tip preparation, branches
+and worktrees, dirty files including the initial footprint, tab seeding
+and restart preparation. They do not cover the whole inter-test gap.
+Compare history creation with the subsequent launch in both orders
+before attributing the association to the previous fixture. Never
+subtract these intervals from launch times or use them to exclude runs.
+
+A private Xvfb smoke test on the same extracted `17449804…` archive
+observed all six fields for both orders and neither record in the
+unprofiled control. Creating the 100k history took 2,500 / 2,526 ms
+(default / largest first), **outside** the launch measurement. These
+are single checks, not WSLg performance estimates. No rollout change.
+Local evidence: `target/local-review/observed-3-2XuE4Z/` (`replay.py`,
+`gaps.py`, `check.sh`, extracted-package reports and harness patch).
+
 ### Deferred graph viewport measurement trial
 
 The candidate delayed initial graph measurement until the first

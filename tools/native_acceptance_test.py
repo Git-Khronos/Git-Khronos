@@ -30,7 +30,7 @@ from native_acceptance import (
     wait_webdriver_ready, webdriver_ports, probe_signed_tag_toolchain, probe_signed_commit_toolchain,
     headless_display_argument, startup_size_argument, verify_startup_size, verify_file_menu_zoom, STARTUP_GRAPH_PROBE,
     STATUS_TIMER_PROBE_SETUP, STATUS_TIMER_PROBE_CAPTURE,
-    captures_native_screenshots, performance_dirty_file_count, performance_render_overrides,
+    captures_native_screenshots, performance, performance_dirty_file_count, performance_render_overrides,
 )
 
 
@@ -190,6 +190,38 @@ class RepositoryRestoreTimingTests(unittest.TestCase):
             call.script(STARTUP_GRAPH_PROBE),
             call.wait("return document.querySelectorAll('.commit-row[data-commit-oid]').length > 0", 60),
         ])
+
+    def test_fixture_timings_are_separate_from_launch_and_absent_in_qualification(self):
+        for enabled in (False, True):
+            with self.subTest(cpu=enabled), tempfile.TemporaryDirectory() as root:
+                fixtures = MagicMock(root=Path(root))
+                fixtures.repository.return_value = Path(root)
+                report = {"artifactsDirectory": root, "scenarios": []}
+                phases = {"seedPersistedTabsMs": 15, "relaunchPreparationMs": 25}
+                with (
+                    patch("native_acceptance.restore_ui", return_value=phases),
+                    patch("native_worktree_scenarios.checkout_footprint", return_value={}),
+                    patch("native_startup_milestones.milestones", return_value={"firstFileFrameMs": 900}),
+                    patch("native_startup_process_cpu.StartupProcessCpu") as cpu,
+                    patch("native_acceptance.time.monotonic", side_effect=[1, 3, 6, 10, 15, 21, 28, 36, 45]),
+                ):
+                    cpu.return_value.__enter__.return_value.result.return_value = {
+                        "samples": [], "error": None, "limitReached": False,
+                    }
+                    performance(MagicMock(), fixtures, report, fixture_order=(20000,), dirty_file_count=3,
+                                startup_only=True, cold_process=True, diagnose_startup=True,
+                                diagnose_process_cpu=enabled)
+                row, = report["startupMilestones"]
+                self.assertEqual(row["firstFileFrameMs"], 900)
+                if enabled:
+                    self.assertEqual(row["beforeRestore"], {
+                        "createHistoryMs": 2000, "prepareTipMs": 3000,
+                        "branchesAndWorktreesMs": 4000, "dirtyFilesAndFootprintMs": 5000,
+                        "seedPersistedTabsMs": 15, "relaunchPreparationMs": 25,
+                    })
+                else:
+                    self.assertNotIn("beforeRestore", row)
+                    cpu.assert_not_called()
 
     def test_graph_model_diagnostic_opt_in_is_installed_with_the_cold_graph_observer(self):
         driver = MagicMock()

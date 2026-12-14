@@ -1706,8 +1706,13 @@ def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_ord
         from native_interaction_performance import measure_interactions
         secondary = fixtures.repository("interaction-secondary", 2)
     report["performance"] = []
+    measure_setup = startup_only and diagnose_process_cpu
     for count in fixture_order:
+        if measure_setup:
+            fixture_start = time.monotonic()
         repository = fixtures.repository(f"history-{count}", count)
+        if measure_setup:
+            history_ready = time.monotonic()
         extra_dirty = tuple(f"perf-tree-{index:04d}.txt" for index in range(dirty_file_count - 2))
         if extra_dirty:
             for name in extra_dirty:
@@ -1716,10 +1721,14 @@ def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_ord
             # Preserve the fixture's commit count. Only the current tip needs
             # these paths; linked checkouts rooted earlier still use the same data.
             fixtures.git(repository, "commit", "--amend", "--no-edit")
+        if measure_setup:
+            tip_ready = time.monotonic()
         for index in range(64):
             fixtures.git(repository, "branch", f"fixture-{index:02d}", f"HEAD~{index}")
         for index in range(36):
             fixtures.git(repository, "worktree", "add", "--detach", "-q", str(fixtures.root / f"linked-{count}-{index}"), f"HEAD~{index}")
+        if measure_setup:
+            refs_ready = time.monotonic()
         dirty_files = ("fixture.txt", "perf-staged.txt", *extra_dirty)
         (repository / "perf-staged.txt").write_text("staged change\n")
         fixtures.git(repository, "add", "--", "perf-staged.txt")
@@ -1728,6 +1737,8 @@ def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_ord
             (repository / name).write_text("modified line\n")
         unstaged_totals = (dirty_file_count, dirty_file_count - 1)
         before = checkout_footprint(fixtures, repository, dirty_files)
+        if measure_setup:
+            fixture_ready = time.monotonic()
         if diagnose_process_cpu:
             from native_startup_process_cpu import StartupProcessCpu
             probe_context = StartupProcessCpu(max_samples=800 if startup_only else 200)
@@ -1793,6 +1804,16 @@ def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_ord
                 record["rendererDomCosts"] = restore_phases["rendererDomCosts"]
             if diagnose_process_cpu:
                 record["startupProcessCpu"] = restore_phases["startupProcessCpu"]
+                # Outside the timed launch. The previous application can
+                # still be running; these are not isolated Git CPU times.
+                record["beforeRestore"] = {
+                    "createHistoryMs": (history_ready - fixture_start) * 1000,
+                    "prepareTipMs": (tip_ready - history_ready) * 1000,
+                    "branchesAndWorktreesMs": (refs_ready - tip_ready) * 1000,
+                    "dirtyFilesAndFootprintMs": (fixture_ready - refs_ready) * 1000,
+                    "seedPersistedTabsMs": restore_phases["seedPersistedTabsMs"],
+                    "relaunchPreparationMs": restore_phases["relaunchPreparationMs"],
+                }
             assert checkout_footprint(fixtures, repository, dirty_files) == before
             report.setdefault("startupMilestones", []).append({"commits": count, **record})
             continue
