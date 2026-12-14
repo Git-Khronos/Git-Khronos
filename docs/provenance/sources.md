@@ -2962,3 +2962,19 @@ hashes are recorded in [the Windows manifest](../../packaging/windows/nsis-input
 Used for the proposed disk image checks and the distinction between
 native architecture preflights and installed first-launch acceptance.
 No implementation or assets copied.
+
+## Intel macOS terminal test fixture
+
+The disposable Intel runner builds a tmux fixture only when none of the
+application's supported locations contains an executable. Upstream inputs:
+
+- [tmux 3.8a](https://github.com/tmux/tmux/releases/tag/3.8a), ISC-style
+  terms in COPYING and individual source notices.
+- [libevent 2.1.13](https://github.com/libevent/libevent/releases/tag/release-2.1.13-stable),
+  BSD-3-Clause and the additional notices in LICENSE.
+
+The workflow checks the upstream release archive digests before extraction
+and uses the static libevent core. Sources and their licenses stay on the
+temporary runner. No fixture code or binaries are included in Git Khronos
+or published as artifacts. The fixture tests session behavior, not Unicode
+rendering; it uses the host's character-width support instead of utf8proc.

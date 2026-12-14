@@ -70,12 +70,46 @@ jobs:
           pnpm nx run desktop:git-core-unit-test --output-style=static -- "${cases[@]}" | tee "$log"
           for case_name in "${cases[@]}"; do grep -F "::$case_name ... ok" "$log"; done
       - run: pnpm nx run desktop:generate-native-icons
+      # On Intel, Homebrew rebuilt OpenSSL and CMake from source before it
+      # even reached tmux. Build only the fixture and its event loop instead.
+      - name: Prepare Intel tmux fixture
+        if: inputs.platform == 'macos-intel'
+        run: |
+          set -euo pipefail
+          for binary in /opt/homebrew/bin/tmux /usr/local/bin/tmux /usr/bin/tmux; do
+            if [[ -x "$binary" ]]; then "$binary" -V; exit 0; fi
+          done
+          work=$(mktemp -d "$RUNNER_TEMP/tmux.XXXXXXXX")
+          cd "$work"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            https://github.com/libevent/libevent/releases/download/release-2.1.13-stable/libevent-2.1.13-stable.tar.gz -o libevent.tar.gz
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            https://github.com/tmux/tmux/releases/download/3.8a/tmux-3.8a.tar.gz -o tmux.tar.gz
+          printf '%s  %s\n' \
+            f7e9383b8c0baa81b687e5b5eecc01beefaf1b19b64151d95ed61647fe7a315c libevent.tar.gz \
+            fabf29af2d69e2760f3d07aed912f281907290a25ec4459e31e4b8cff154d0c9 tmux.tar.gz | shasum -a 256 -c -
+          tar xzf libevent.tar.gz
+          tar xzf tmux.tar.gz
+          cd libevent-2.1.13-stable
+          ./configure --quiet --disable-shared --disable-openssl --disable-samples --disable-libevent-regress
+          make include/event2/event-config.h
+          make -j 3 libevent_core.la
+          cd ../tmux-3.8a
+          event="$work/libevent-2.1.13-stable"
+          LIBEVENT_CORE_CFLAGS="-I$event/include" LIBEVENT_CORE_LIBS="$event/.libs/libevent_core.a" \
+            ./configure --quiet --disable-utf8proc
+          make -j 3
+          # The application deliberately does not resolve tmux via PATH.
+          ln -s "$PWD/tmux" /usr/local/bin/tmux
+          /usr/local/bin/tmux -V
       - name: Verify native tmux lifecycle and private history
         if: runner.os == 'macOS'
         run: |
           set -o pipefail
-          command -v tmux || brew install tmux
-          tmux -V
+          if [[ "${{ inputs.platform }}" == macos ]]; then
+            command -v tmux || brew install tmux
+            tmux -V
+          fi
           log="$RUNNER_TEMP/terminal-results.log"
           pnpm exec nx exec -p desktop --excludeTaskDependencies -- cargo test --locked -p git-khronos-desktop --lib -- terminal_live:: terminal_history:: | tee "$log"
           grep -F 'terminal_live::tests::owned_tmux_preserves_arguments_and_refuses_duplicate_or_wrong_checkout ... ok' "$log"
