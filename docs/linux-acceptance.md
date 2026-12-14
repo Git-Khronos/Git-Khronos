@@ -2214,6 +2214,35 @@ Retained under `target/local-review/schemas-94-EFLWzk-`: suffixes
 `python`, `candidate`, `pty` and `pty-new`. The candidate records the
 base commit, exact source patch, checksums and paired probe scripts.
 
+#### Host image loader discovery (#94)
+
+The GTK hook's `GDK_PIXBUF_MODULE_FILE` also reached host applications.
+Compare two fresh processes in each owned file-manager and editor probe:
+enumerate GdkPixbuf formats and load an original SVG, then repeat without
+that variable. Use the same offline VM snapshots, mounted and extracted.
+Compare the sorted lists **including multiplicities**, not a set of names.
+
+| Guest | Registrations with fa8dd6e2… | Without the override | Fixed build |
+| --- | ---: | ---: | ---: |
+| Ubuntu 26.04.1 | 34 | 22 | 22 |
+| Fedora 44 | 29 | 18 | 18 |
+
+All eight child environments previously added a second SVG registration.
+All eight now match the host; SVG decoding worked before and after.
+Ubuntu's own repeated XBM and XPM entries are unchanged. This measures
+format discovery, not a crash, visible application menu or speedup.
+Remove only the exact cache path injected by the current bundle. Preserve
+custom host cache paths and leave the application's own loaders alone.
+
+Local offline Jammy build on `578a8efd` plus the retained Rust patch:
+AppImage SHA-256 `7002201772a2561a002676730039b1edfbc4aee0a128dd6770fa57e7e8c2af3b`,
+live executable `5d7533e42cfe4fc5da2814819f44c74ad8f3d7d4880a1733025a23cbd17e3556`.
+The 405-entry replay, library reconciliation and CycloneDX schema check
+(formats excluded) passed. Private evidence: `target/local-review/pixbuf-94-EbaDVc`
+(Fedora and extracted Ubuntu), suffix `-control` (mounted Ubuntu and
+combined logs), and `-new` (build, receipts, comparison and guest checks).
+This does not qualify a publisher image.
+
 #### Replay the AppImage asset notice check
 
 On Linux with `/proc` mounted, use stable, private extraction directories.

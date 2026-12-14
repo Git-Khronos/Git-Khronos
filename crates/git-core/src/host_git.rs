@@ -54,6 +54,12 @@ fn host_overrides(
     // where even the host interpreter's startup modules are absent.
     for (key, relative) in [
         ("GIO_MODULE_DIR", "usr/lib/gio/modules"),
+        // Host GdkPixbuf can register duplicate formats if it also
+        // reads the GTK hook's cache from the mounted or extracted app.
+        (
+            "GDK_PIXBUF_MODULE_FILE",
+            "usr/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache",
+        ),
         ("PYTHONHOME", "usr"),
     ] {
         if env(key).is_some_and(|path| Path::new(&path) == root.join(relative)) {
@@ -131,6 +137,20 @@ mod tests {
         assert_eq!(host_overrides(root, &exe, gio), [("GIO_MODULE_DIR", None)]);
         assert!(host_overrides(root, Path::new("/usr/bin/git-khronos"), gio).is_empty());
         assert!(host_overrides(root, &exe, |_| Some(OsString::from("/host/modules"))).is_empty());
+    }
+
+    #[test]
+    fn host_image_loaders_ignore_only_the_current_appimage_cache() {
+        let root = Path::new("/tmp/App Dir");
+        let exe = root.join("usr/bin/git-khronos");
+        let key = "GDK_PIXBUF_MODULE_FILE";
+        let cache = "/tmp/App Dir//usr/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache";
+        let bundled = |name: &str| (name == key).then(|| OsString::from(cache));
+        assert_eq!(host_overrides(root, &exe, bundled), [(key, None)]);
+        assert!(host_overrides(root, Path::new("/usr/bin/git-khronos"), bundled).is_empty());
+        let custom =
+            |name: &str| (name == key).then(|| OsString::from("/opt/custom/loaders.cache"));
+        assert!(host_overrides(root, &exe, custom).is_empty());
     }
 
     #[test]
