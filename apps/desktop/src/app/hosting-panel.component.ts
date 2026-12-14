@@ -93,8 +93,10 @@ type PullPageScope = { scope: HostedPullFilterScope; account: string };
     }
     @if (visibleReview(); as review) {
       <section aria-label="Pull request inspection" data-hosted-review-status tabindex="-1"><h3>Pull request #{{ reviewNumber() }}</h3><p>{{ review.headBranch }} → {{ review.baseBranch }}</p><code>Head commit: {{ review.headOid }}</code>
-        <p>This inspection describes the captured head commit. Prepare a separate submission to review or merge it.</p>
-        <div class="tools"><button type="button" [disabled]="busy() || git.busy()" (click)="openWrite('review', review.headOid)">Review pull request</button><button type="button" [disabled]="busy() || git.busy()" (click)="openReviewerRequest(review)">Request reviewers</button><button type="button" [disabled]="busy() || git.busy()" (click)="openWrite('merge', review.headOid)">Merge pull request</button>
+        <p>This snapshot does not update automatically. Refresh to check the same head commit again.</p>
+        <div class="tools">
+          <button type="button" [disabled]="busy() || git.busy() || !!writeIntent()" (click)="refreshInspection(review)">Refresh inspection</button>
+          <button type="button" [disabled]="busy() || git.busy()" (click)="openWrite('review', review.headOid)">Review pull request</button><button type="button" [disabled]="busy() || git.busy()" (click)="openReviewerRequest(review)">Request reviewers</button><button type="button" [disabled]="busy() || git.busy()" (click)="openWrite('merge', review.headOid)">Merge pull request</button>
           @if (review.cleanupBranch && review.commitRevision) {
             <button type="button" [disabled]="busy() || git.busy() || git.browserPreview()" (click)="openCleanup(review)">Review source branch deletion…</button>
           }
@@ -132,7 +134,7 @@ type PullPageScope = { scope: HostedPullFilterScope; account: string };
         @if (review.sections.checks) {
           <gk-hosted-pager label="check runs" [page]="review.query.checksPage" [more]="review.checksMayHaveMore" [disabled]="busy() || git.busy()" (pageChange)="reviewPage('checksPage', $event)" />
           @if (review.checks.length) {
-            <p>Run history for this commit. Different suites can report different results for the same check.</p>
+            <p>Latest runs returned by GitHub. Earlier attempts may be omitted. Different suites can report different results for the same check.</p>
           }
           @for (item of review.checks; track $index) {
             <p>{{ item.name }} · {{ item.state }}<br><small>{{ item.body || 'Run details unavailable' }}</small></p>
@@ -333,6 +335,10 @@ export class HostingPanelComponent implements OnDestroy {
       const value = await ipc.load_hosted_review({ repoId, remote, pullNumber: Number(entry.number), expectedHeadOid: entry.commitOid, query, operationId: id });
       if (!this.destroyed && !this.operation?.cancelled && key === this.readKey()) { this.review.set({ key, value }); this.focusResult('[data-hosted-review-status]', key); }
     });
+  }
+  refreshInspection(review: HostedReview): void {
+    const entry = this.selectedReview;
+    if (entry && this.visibleReview() === review && !this.writeIntent()) void this.inspect(entry);
   }
   reviewPage(field: keyof HostedReviewQuery, page: number): void {
     const review = this.visibleReview(), entry = this.selectedReview;

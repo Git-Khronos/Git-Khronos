@@ -3617,6 +3617,12 @@ withhold the affected section with a warning, not just individual rows.
 Check names are not unique on a head. Keep every returned run with its
 own conclusion, check ID, suite ID and start time when supplied. Neither
 provider ordering nor the name identifies a single current verdict.
+GitHub's latest filter can omit earlier attempts within a suite. This is
+a snapshot, not an attempt history or a live subscription. **Refresh
+inspection** repeats the read from page one with the same selected PR
+and expected head. Clear the inspection before reading; replace, never
+append, results. A stale head clears the list too, requiring a new list
+read and explicit selection. Do not refresh through an open write intent.
 The final pull head read still invalidates the entire inspection on drift.
 Review events retain their own commit IDs independently of the latest
 decision per reviewer. Both views distinguish the inspected head from
