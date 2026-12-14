@@ -1,3 +1,16 @@
+git-khronos (0.2.1) unstable; urgency=medium
+
+  * Show merge changes relative to the first parent and search changed
+    lines in history.
+  * Push another local branch or fast-forward it to the checked-out tip
+    from the branch menu without switching the working tree.
+  * Restore pinned terminal tabs and optionally retain their output.
+  * Improve large-repository startup and WSLg window handling.
+  * Expand dependency notices and verify installed package contents on
+    Ubuntu and Debian.
+
+ -- Maurizio Casciano <maurizio.casciano@eng.it>  Mon, 14 Dec 2026 11:57:42 +0100
+
 git-khronos (0.2.0) unstable; urgency=medium
 
   * Browse GitHub Actions runs in the CI/CD sidebar and open hosted
