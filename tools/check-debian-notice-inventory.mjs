@@ -445,10 +445,12 @@ export async function checkDebianNoticeInventory(archive, receiptPath, sourcePat
   }
   // The generated dependency catalogs do not contain the project's own
   // terms or all attributions for embedded components.
+  const projectDocs = {};
   for (const [file, input] of [['copyright', '../packaging/debian/copyright'],
                                ['THIRD_PARTY_NOTICES.md', '../THIRD_PARTY_NOTICES.md']]) {
     const expected = boundedFile(new URL(input, import.meta.url), MiB);
-    if (!member('./usr/share/doc/git-khronos/' + file, MiB).equals(expected)) {
+    projectDocs[file] = member('./usr/share/doc/git-khronos/' + file, MiB);
+    if (!projectDocs[file].equals(expected)) {
       throw new Error('Packaged project notice differs from the checkout: ' + file);
     }
   }
@@ -478,7 +480,7 @@ export async function checkDebianNoticeInventory(archive, receiptPath, sourcePat
     }
     const inventory = JSON.parse(utf8.decode(boundedFile(artifactPath, 64 * MiB)));
     const enriched = withDebianBuildEvidence(inventory, basename(archive), result, receipt.outputs,
-      frontendIdentities(frontend, pins.frontend), pins.startup);
+      frontendIdentities(frontend, pins.frontend), pins.startup, projectDocs);
     const bytes = Buffer.from(JSON.stringify(enriched, null, 2) + '\n');
     writeFileSync(artifactPath, bytes);
     result.artifactInventorySha256 = sha256(bytes);

@@ -5750,6 +5750,26 @@ incomplete with 115 unattributed text ranges. Neither archive is publisher
 evidence. Private records: `target/local-review/renderer-8-SIkY3J/`
 (`evidence.sha256`, `change.patch`, `post.log`, `hosted.log`).
 
+### Embedded port attribution in the Debian artifact inventory (#8)
+
+On the same `13114b54…` archive the generated Rust catalog lists the
+licenses for gix-utils but not the btoi notice, which ships separately.
+The artifact inventory now hashes both `THIRD_PARTY_NOTICES.md` and
+`copyright`. For a positive gix-utils 0.5.1 link record it also checks
+the reviewed btoi section and records the port's upstream identity,
+crate digest and notice file reference on the **parent** library.
+This identifies the credited origin, not a byte match between the port
+and upstream code or a separately linked btoi dependency.
+
+Rechecked the locked gix-utils archive's credit, the retained upstream
+btoi archive and its exact MIT text in the package. The private link map
+contains nonzero entries naming `gix_utils::btoi`. Replaying the inventory
+step changed only the two file records and three properties, preserved
+the incomplete assembly and passed the CycloneDX 1.7 JSON schema check
+(formats not evaluated). An altered author name failed even when passed
+directly to the enrichment step. This is a local replay, not publisher
+evidence. Retained checks: `target/local-review/port-8-tuNMZO/`.
+
 ### Native terminal checks on macOS (#104)
 
 Dispatch **Native terminal verification** on the exact candidate revision.

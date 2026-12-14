@@ -456,7 +456,10 @@ test('reads exact archive members and rejects a substituted archive or stale not
     const published = JSON.parse(readFileSync(artifact));
     assert.deepEqual(published.components[0], scanner);
     assert.deepEqual(published.compositions, [{ aggregate: 'incomplete', assemblies: ['archive'] }]);
-    const [, exe, rustFile, npmFile, ...libraries] = published.components;
+    const [, exe, rustFile, npmFile, notices, copyright, ...libraries] = published.components;
+    for (const doc of [notices, copyright]) {
+      assert.equal(doc.hashes[0].content, sha256(projectDocs[doc.name.split('/').at(-1)]));
+    }
     const evidence = Object.fromEntries(exe.properties.map(p => [p.name, p.value]));
     assert.equal(evidence['gk:debian:startup:Scrt1.o:object-sha256'], sha256('entry'));
     assert.equal(evidence['gk:debian:startup:crtbeginS.o:source-descriptor'], 'gcc-11_11.4-1~22.04.1.dsc');

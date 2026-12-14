@@ -33,7 +33,7 @@ export function scopeDebianArtifactInventory(inventory, archiveName, archiveSha2
 
 // Called only with the trusted builder's verified results, never a downloaded
 // coverage report. Do not copy scanner locations, private paths or raw inputs.
-export function withDebianBuildEvidence(inventory, archiveName, coverage, outputs, frontend, startupPins) {
+export function withDebianBuildEvidence(inventory, archiveName, coverage, outputs, frontend, startupPins, projectDocs) {
   const scoped = scopeDebianArtifactInventory(inventory, archiveName, coverage.archiveSha256);
   const { link, embeddedRenderer } = coverage;
   const properties = fields => Object.entries(fields).map(([name, value]) => ({
@@ -71,7 +71,10 @@ export function withDebianBuildEvidence(inventory, archiveName, coverage, output
   }
   const rust = file('/usr/share/doc/git-khronos/rust-dependency-notices.json.gz', outputs.rustNotices.sha256);
   const npm = file('/usr/share/doc/git-khronos/frontend-dependency-notices.txt.gz', outputs.frontendNotices.sha256);
-  const additions = [executable, rust, npm];
+  const projectFile = name => file('/usr/share/doc/git-khronos/' + name,
+    createHash('sha256').update(projectDocs[name]).digest('hex'));
+  const notices = projectFile('THIRD_PARTY_NOTICES.md');
+  const additions = [executable, rust, npm, notices, projectFile('copyright')];
   for (const [kind, ids, notice, evidence] of [
     ['cargo', link.positiveRegistryOrigins, rust, 'positive-linker-text-range'],
     ['npm', [...frontend].sort(), npm, 'production-renderer-input'],
@@ -80,9 +83,23 @@ export function withDebianBuildEvidence(inventory, archiveName, coverage, output
       const split = id.lastIndexOf('@');
       const name = id.slice(0, split), version = id.slice(split + 1);
       const purl = 'pkg:' + kind + '/' + name.split('/').map(encodeURIComponent).join('/') + '@' + encodeURIComponent(version);
+      const attribution = { evidence, executable: executable['bom-ref'], notice: notice['bom-ref'] };
+      // A credited port inside this crate, not a separately linked Cargo package.
+      if (kind === 'cargo' && id === 'gix-utils@0.5.1') {
+        const sections = projectDocs['THIRD_PARTY_NOTICES.md'].toString('utf8').split(/^## /m)
+          .filter(section => section.startsWith('btoi 0.4.3 (port in gix-utils 0.5.1)\n'));
+        if (sections.length !== 1 || createHash('sha256').update('## ' + sections[0].trimEnd() + '\n').digest('hex')
+            !== 'f3db7beb760cf8e7eb7187b5b9aae00a65f8b903d0538c63856b9e01b2f2ef9a') {
+          throw new Error('Missing or changed btoi port attribution in packaged notices');
+        }
+        attribution['port:src/btoi.rs:origin'] = 'btoi@0.4.3';
+        attribution['port:src/btoi.rs:upstream-crate-sha256'] =
+          '9dd6407f73a9b8b6162d8a2ef999fe6afd7cc15902ebf42c5cd296addf17e0ad';
+        attribution['port:src/btoi.rs:notice'] = notices['bom-ref'];
+      }
       additions.push({
         type: 'library', name, version, purl, 'bom-ref': purl,
-        properties: properties({ evidence, executable: executable['bom-ref'], notice: notice['bom-ref'] }),
+        properties: properties(attribution),
       });
     }
   }
