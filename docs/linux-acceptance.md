@@ -4448,6 +4448,23 @@ digest and multiplicity with the standalone top-level JS and CSS outputs.
 It does not prove runtime URL mappings, cover rewritten HTML or inventory
 other asset types. Three-argument archive replay does not run this check.
 
+On the trusted builder, a fifth argument updates the **freshly scoped**
+Syft artifact inventory in place before checksumming. Start each replay
+from the original scan, not an already enriched copy:
+
+```bash
+node tools/check-debian-notice-inventory.mjs "$deb" "$receipt" "$source_cdx" \
+  "$private_link_report" "${deb%.deb}.cdx.json"
+```
+
+Three- and four-argument checks remain read-only. Only after verification
+does the builder add the executable and compressed notice hashes, registry
+libraries with positive linker text ranges and production renderer inputs.
+The inventory retains the scanner entries and incomplete composition.
+Evidence properties distinguish the two kinds of library and reference
+the relevant payload files. They do not establish direct dependency edges
+or prove unlisted code is absent. Keep the raw link report private.
+
 To update `releasePins.registrySourcesSha256`, independently obtain the
 reviewed archive bytes for each catalog entry and compare their SHA-256
 values to the crates.io entries in the root Cargo.lock. Sort compact

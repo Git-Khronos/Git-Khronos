@@ -31,6 +31,55 @@ export function scopeDebianArtifactInventory(inventory, archiveName, archiveSha2
   };
 }
 
+// Called only with the trusted builder's verified results, never a downloaded
+// coverage report. Do not copy scanner locations, private paths or raw inputs.
+export function withDebianBuildEvidence(inventory, archiveName, coverage, outputs, frontend) {
+  const scoped = scopeDebianArtifactInventory(inventory, archiveName, coverage.archiveSha256);
+  const { link, embeddedRenderer } = coverage;
+  const properties = fields => Object.entries(fields).map(([name, value]) => ({
+    name: 'gk:debian:' + name, value: String(value),
+  }));
+  const file = (name, digest) => ({
+    type: 'file', name, 'bom-ref': 'payload:' + name, hashes: [{ alg: 'SHA-256', content: digest }],
+  });
+  const executable = file('/usr/bin/git-khronos', link.installedSha256);
+  executable.properties = properties({
+    'source-inventory-sha256': coverage.sourceInventorySha256,
+    'link-map-sha256': link.mapSha256,
+    'unattributed-text-ranges': link.unattributedRanges,
+    'renderer-chunks': embeddedRenderer.chunks,
+    'renderer-inventory-sha256': embeddedRenderer.sha256,
+  });
+  const rust = file('/usr/share/doc/git-khronos/rust-dependency-notices.json.gz', outputs.rustNotices.sha256);
+  const npm = file('/usr/share/doc/git-khronos/frontend-dependency-notices.txt.gz', outputs.frontendNotices.sha256);
+  const additions = [executable, rust, npm];
+  for (const [kind, ids, notice, evidence] of [
+    ['cargo', link.positiveRegistryOrigins, rust, 'positive-linker-text-range'],
+    ['npm', [...frontend].sort(), npm, 'production-renderer-input'],
+  ]) {
+    for (const id of ids) {
+      const split = id.lastIndexOf('@');
+      const name = id.slice(0, split), version = id.slice(split + 1);
+      const purl = 'pkg:' + kind + '/' + name.split('/').map(encodeURIComponent).join('/') + '@' + encodeURIComponent(version);
+      additions.push({
+        type: 'library', name, version, purl, 'bom-ref': purl,
+        properties: properties({ evidence, executable: executable['bom-ref'], notice: notice['bom-ref'] }),
+      });
+    }
+  }
+  const seen = new Set([scoped.metadata.component['bom-ref']]);
+  for (const component of scoped.components) {
+    seen.add(component['bom-ref']);
+    if (component.purl) seen.add(component.purl);
+  }
+  for (const component of additions) {
+    const ref = component['bom-ref'];
+    if (seen.has(ref)) throw new Error('Overlapping Debian artifact evidence: ' + ref);
+    seen.add(ref);
+  }
+  return { ...scoped, components: [...scoped.components, ...additions] };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [inventoryPath, archivePath, ...extra] = process.argv.slice(2);
   if (!inventoryPath || !archivePath || extra.length || inventoryPath === archivePath) {

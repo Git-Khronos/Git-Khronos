@@ -176,7 +176,8 @@ jobs:
           node tools/check-debian-notice-inventory.mjs \
             "release-assets/$asset" release-assets/build-receipt.json \
             "release-assets/Git-Khronos_${version}_source.cdx.json" \
-            "$RUNNER_TEMP/desktop-link/report.json" > test-results/debian-notice-coverage.json
+            "$RUNNER_TEMP/desktop-link/report.json" \
+            "release-assets/${asset%.deb}.cdx.json" > test-results/debian-notice-coverage.json
           jq -e '.link.positiveRegistryOrigins | length > 0' test-results/debian-notice-coverage.json
           (
             cd release-assets

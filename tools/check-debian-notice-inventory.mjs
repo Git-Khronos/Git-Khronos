@@ -1,12 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { createReadStream, lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { isDeepStrictEqual } from 'node:util';
 import { compilerLibraries, debianStartupOrigins, linkRanges, toolchainOrigins } from './report-thin-link.mjs';
 import { frontendIdentities, verifyFrontendSources } from './prepare-frontend-notices.mjs';
 import { isCliEntry } from './cli-entry.mjs';
+import { withDebianBuildEvidence } from './scope-debian-artifact-inventory.mjs';
 
 const MiB = 1024 * 1024;
 const cratesIo = 'registry+https://github.com/rust-lang/crates.io-index';
@@ -401,7 +402,8 @@ export function verifyEmbeddedRenderer(directory, statsSha256, ranges, bundled) 
 }
 
 export async function checkDebianNoticeInventory(archive, receiptPath, sourcePath, pins = releasePins, linkPath,
-  platform = { compilerLibraries, debianStartupOrigins, registrySources, verifyFrontendSources, verifyEmbeddedRenderer }) {
+  platform = { compilerLibraries, debianStartupOrigins, registrySources, verifyFrontendSources, verifyEmbeddedRenderer },
+  artifactPath) {
   const receipt = JSON.parse(utf8.decode(boundedFile(receiptPath, MiB)));
   const sourceBytes = boundedFile(sourcePath, 64 * MiB);
   const source = JSON.parse(utf8.decode(sourceBytes));
@@ -447,12 +449,23 @@ export async function checkDebianNoticeInventory(archive, receiptPath, sourcePat
     coverage.embeddedRenderer = platform.verifyEmbeddedRenderer(directory, inputs.statsSha256, report.renderer, bundled);
   }
   await checkArchive(archive, receipt.outputs.package);
-  return { archiveSha256, sourceInventorySha256: sha256(sourceBytes), ...coverage };
+  const result = { archiveSha256, sourceInventorySha256: sha256(sourceBytes), ...coverage };
+  if (artifactPath !== undefined) {
+    if (!result.link || resolve(artifactPath) !== resolve(archive).replace(/\.deb$/, '.cdx.json')) {
+      throw new Error('Expected private link evidence and the matching Debian artifact inventory path');
+    }
+    const inventory = JSON.parse(utf8.decode(boundedFile(artifactPath, 64 * MiB)));
+    const enriched = withDebianBuildEvidence(inventory, basename(archive), result, receipt.outputs,
+      frontendIdentities(frontend, pins.frontend));
+    writeFileSync(artifactPath, JSON.stringify(enriched, null, 2) + '\n');
+  }
+  return result;
 }
 
 if (isCliEntry(import.meta)) {
-  if (![5, 6].includes(process.argv.length)) {
-    throw new Error('Expected ARCHIVE.deb BUILD-RECEIPT.json SOURCE.cdx.json [PRIVATE-LINK.json]');
+  if (![5, 6, 7].includes(process.argv.length)) {
+    throw new Error('Expected ARCHIVE.deb BUILD-RECEIPT.json SOURCE.cdx.json [PRIVATE-LINK.json [ARTIFACT.cdx.json]]');
   }
-  console.log(JSON.stringify(await checkDebianNoticeInventory(...process.argv.slice(2, 5), releasePins, process.argv[5])));
+  console.log(JSON.stringify(await checkDebianNoticeInventory(...process.argv.slice(2, 5), releasePins,
+    process.argv[5], undefined, process.argv[6])));
 }

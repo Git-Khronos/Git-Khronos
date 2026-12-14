@@ -5698,6 +5698,22 @@ publisher package or independent obligations review. Private evidence:
 `diagnostic.patch`, `relink/summary.json` and `recheck-coverage.json`).
 Do not distribute the linker input archive.
 
+### Debian artifact inventory replay (#8)
+
+A local Jammy build of `cc38ad9b1349cc641a91b32a619ad840445387d2` produced
+Debian archive SHA-256 `34416b146d7a3f6aa5904246240d75c04b7e8dfc66bfe2e1f98aa9721356ec38`.
+The original verifier and the updated post-build verifier produced identical
+coverage. Starting from the same two-component scan, repeated enrichment
+produced artifact inventory SHA-256
+`6fb36733ac875490c9c20ed2e5dbc8ebed13d7edca69ccefa5dd76d52fd530d1`.
+An independent script checked three file hashes, 166 registry libraries
+with positive text ranges and 24 renderer inputs against the package,
+link report and source scan. Both inventories passed CycloneDX 1.7 JSON
+schema checks (formats not evaluated). The assembly remains incomplete:
+115 ranges lack attribution. This is not a publisher build or independent
+obligations review. Private evidence: `target/local-review/sbom-8-i5YAlq/`
+(`evidence.sha256`, `diagnostic.patch`, `recheck`, `validate.py`, `repeat.log`).
+
 ### Native terminal checks on macOS (#104)
 
 Dispatch **Native terminal verification** on the exact candidate revision.

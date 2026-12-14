@@ -407,6 +407,7 @@ test('reads exact archive members and rejects a substituted archive or stale not
       compilerLibraries: () => [{ file, name: 'libstd-abc.rlib', members: ['std.rcgu.o'] }],
       debianStartupOrigins: () => startup,
     };
+    let artifact;
     const linked = (id = 'sample@1.0.0+build', hash = outputs.executable.sha256,
       library = { name: 'libstd-abc.rlib', sha256: sha256('library archive'), lines: [4] }, origins = startup,
       section = { start: 101, size: 30, offset: 0, sha256: sha256(text) }, last = {}, archives = [workspaceArchive, registryArchive(id)]) => {
@@ -420,14 +421,45 @@ test('reads exact archive members and rejects a substituted archive or stale not
           .map((range, i) => ({ line: i + 3, start: [101, 102, 104, 107, 111, 116, 124][i],
             size: i + 1, ...range, ...(i === 6 ? last : {}) })),
       }));
-      return checkDebianNoticeInventory(deb, receipt, inventory, pins, linkPath, platform);
+      return checkDebianNoticeInventory(deb, receipt, inventory, pins, linkPath, platform, artifact);
     };
     const coverage = await linked();
     assert.equal(coverage.embeddedRenderer.chunks, 1);
     assert.equal(coverage.frontendSources.files, 2);
+    artifact = deb.replace(/\.deb$/, '.cdx.json');
+    const scanner = { type: 'library', 'bom-ref': 'package', name: 'git-khronos' };
+    const artifactScan = {
+      bomFormat: 'CycloneDX', specVersion: '1.7', components: [scanner],
+      metadata: { component: { type: 'file', 'bom-ref': 'archive', name: 'Git-Khronos_0.2.0_amd64.deb',
+        version: 'sha256:' + outputs.package.sha256 } },
+    };
+    writeFileSync(artifact, JSON.stringify(artifactScan));
+    await assert.rejects(checkDebianNoticeInventory(deb, receipt, inventory, pins, undefined, platform, artifact),
+      /Expected private link/);
     writeFileSync(receipt, JSON.stringify({ version: 1, outputs: { ...outputs, frontendStats: digest('changed stats') } }));
     await assert.rejects(linked(), /build receipt/);
+    assert.deepEqual(JSON.parse(readFileSync(artifact)), artifactScan);
     writeFileSync(receipt, JSON.stringify({ version: 1, outputs }));
+    assert.deepEqual(await linked(), coverage);
+    const published = JSON.parse(readFileSync(artifact));
+    assert.deepEqual(published.components[0], scanner);
+    assert.deepEqual(published.compositions, [{ aggregate: 'incomplete', assemblies: ['archive'] }]);
+    const [, exe, rustFile, npmFile, ...libraries] = published.components;
+    assert.deepEqual([exe, rustFile, npmFile].map(c => c.hashes[0].content), [bundled, cargo, npm].map(sha256));
+    assert.deepEqual(libraries.map(c => c.purl), [
+      'pkg:cargo/sample@1.0.0%2Bbuild', 'pkg:npm/%40tauri-apps/api@2.0.0', 'pkg:npm/tslib@2.9.1',
+    ]);
+    for (const lib of libraries) {
+      const cargo = lib.purl.startsWith('pkg:cargo/');
+      const props = Object.fromEntries(lib.properties.map(p => [p.name, p.value]));
+      assert.equal(props['gk:debian:notice'], (cargo ? rustFile : npmFile)['bom-ref']);
+      assert.equal(props['gk:debian:executable'], exe['bom-ref']);
+      assert.equal(props['gk:debian:evidence'], cargo ? 'positive-linker-text-range' : 'production-renderer-input');
+    }
+    assert.ok(!JSON.stringify(published).includes('/private/'));
+    await assert.rejects(linked(), /Overlapping Debian artifact/);
+    assert.deepEqual(JSON.parse(readFileSync(artifact)), published);
+    artifact = undefined;
     assert.equal(coverage.registrySources.sha256, pins.registrySourcesSha256);
     assert.equal(coverage.link.registryInputs, 1);
     // Both private records agree on a compiler input with no direct text range.
