@@ -422,7 +422,7 @@ implemented in-app capability.
 | H03 | List/filter/search/sort/page open, closed, merged and draft review requests; support applicable text, people, branch, review, CI, metadata and date filters with combination/exclusion semantics | Partial: [GitHub paged filters](linux-acceptance.md#paged-github-pull-request-filters) combine literal title/description text and exact author, source, and destination branch inclusion/exclusion within the selected state. Filtered pages retain repository and account identity. Other filters, sorting choices and full provider coverage remain |
 | H04 | Create PRs/MRs with pushed source/base refs, forks, descriptions/templates, draft state and reviewer metadata | Partial: reviewed GitHub creation/forks/drafts and [repository templates](linux-acceptance.md#github-pull-request-templates-in-creation-review) implemented; reviewer metadata and other providers remain |
 | H05 | Inspect descriptions, revisions, changed files/patches, binary limits and commits | Partial: GitHub paged text inspection exists; complete metadata/binary/commit and provider coverage remains |
-| H06 | Display current review decisions, review history, check runs and legacy commit statuses, tied to exact commits | Partial: GitHub decision/status coverage implemented; live account and other-provider qualification remain |
+| H06 | Display current review decisions, review history, check runs and legacy commit statuses, tied to exact commits | [GitHub head change and rerun verified](#github-review-head-change-and-rerun-88); approval transition tested with fixtures. Other providers remain separate. |
 | H07 | Add comments, inline review threads, approvals/change requests, resolve threads and apply/post code suggestions | Partial: GitHub review-level comments/approvals/change requests, on-demand inline reads and conversation status, reviewed replies, whole-file/single-line/range threads, replacement suggestions on added lines, incoming suggestion previews and reviewed local working-file application on eligible Linux checkouts, and reviewed resolve/reopen. Provider-side application opens the exact GitHub comment. GitLab supports [reviewed top-level comments](linux-acceptance.md#reviewed-gitlab-comments), not inline review actions. |
 | H08 | Merge/squash/rebase a PR/MR, respect branch protections and expected head; close/reopen/delete source branches explicitly | Partial: reviewed GitHub merge/squash/rebase and [explicit close/reopen](linux-acceptance.md#github-pull-request-close-and-reopen) with uncertain-outcome protection and [separate merged source cleanup](linux-acceptance.md#merged-source-branch-cleanup) for eligible same-repository branches; cross-fork cleanup and other providers remain |
 | H09 | Work with stacked review requests and their branch/dependency relationships where supported | [Read-only discovery prototype](specifications/review-dependencies.md) for declared GitHub stacks and GitLab blockers; no live integration or merge automation |
@@ -430,6 +430,36 @@ implemented in-app capability.
 | H11 | Integrate the documented Jira/Trello and provider issue-tracker workflows | Missing dedicated tracker adapters and account configuration |
 | H12 | Inspect CI/workflow status and actionable logs/artifacts for current review/repository context | Partial: provider-neutral CI/CD view (GitHub Actions is the only provider) with run list, browser links and a read-only per-attempt job/step view (failed steps first, validated GitHub job-log links) exist; a completed job also supports a bounded plain-text preview, validated against the exact run attempt. Full log/artifact export and reruns remain unimplemented |
 | H13 | Diagnose access, SSO, certificate, authentication, rate-limit and transient network failures | Partial: generic diagnostics and uncertain-write protection exist; provider-specific recovery and live qualification remain |
+
+### GitHub review head change and rerun (#88)
+
+The [CI build](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49246816501)
+from `50a3b2d2ba8049f46eba46ecfed32bd413847f7f` ran under WebKitGTK on
+private Xvfb. SHA-256 of the extracted Debian archive:
+`7675ebf64af45006b607c5e5523094945f0b41f9a9e711609452ad4dd26558d6`;
+executable: `ae0b74f5c96a59623f3250f0551faf3cc2883fb9a60f64c9fb2feff0270c90ac`.
+The app made only live GitHub reads. A separate controller changed
+[test PR #1](https://github.com/Git-Khronos/Test-Repo/pull/1), posted
+commit statuses and reran the check. The same window observed:
+
+| Inspection | Check displayed | Combined commit status | Earlier review |
+| --- | --- | --- | --- |
+| [Head 7c44b7b](https://github.com/Git-Khronos/Test-Repo/actions/runs/49247343792) | 151508449137 success | success | On inspected head |
+| [Head c9d3e2f](https://github.com/Git-Khronos/Test-Repo/actions/runs/49247677579/attempts/1) | 151509597781 failure | pending | Another commit, full 7c44b7b… ID |
+| [Same head, rerun](https://github.com/Git-Khronos/Test-Repo/actions/runs/49247677579/attempts/2) | 151509893546 success | success | Still another commit |
+
+Refreshing the first head after the push retired both the inspection
+and list. An explicit stale native read returned `hostingStale`.
+Only after reloading the list and reselecting the PR did the second
+head appear. Refreshing after the rerun replaced the failed check in
+suite 133129124187 rather than appending another verdict.
+
+The live review was a comment, **not an approval**. The separate
+`hosting-center.spec.ts` regression uses a controlled approval and
+requires the original commit label in both latest decisions and history
+after a head change and rerun. Neither test establishes merge eligibility.
+The test PR was closed unmerged and the branch removed. Local receipts:
+`target/local-review/pr88-huX9Nz/` (reports, rendered text and API IDs).
 
 ## Workspaces, identities and external tools
 

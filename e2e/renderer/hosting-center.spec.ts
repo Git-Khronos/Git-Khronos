@@ -18,7 +18,7 @@ test.beforeEach(async ({ page }) => {
     const git = app.git;
     git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer test' }));
     git.repositories.update((items: any[]) => items.map(repo => ({ ...repo, remotes: [{ name: 'origin', fetchUrl: 'git@github.com:team/repo.git', pushUrl: 'git@github.com:fork/repo.git' }] })));
-    const fixture = { discussionFailure: null as string | null, issueAccount: 'U_reader', issueBody: 'Original issue text', issueLost: false, calls: [] as any[], hold: false, jobsHold: false, inlineHold: false, inlineSuggestion: false, threadsHold: false, jobsFail: false, fail: false, partial: false, rerun: false, staleHead: false, emptyIssuesFirst: false, changedFilterAccount: false, finish: null as (() => void) | null };
+    const fixture = { discussionFailure: null as string | null, issueAccount: 'U_reader', issueBody: 'Original issue text', issueLost: false, calls: [] as any[], hold: false, jobsHold: false, inlineHold: false, inlineSuggestion: false, threadsHold: false, jobsFail: false, fail: false, partial: false, rerun: false, pullHead: 'a'.repeat(40), emptyIssuesFirst: false, changedFilterAccount: false, finish: null as (() => void) | null };
     (window as any).__hosting = fixture;
     (window as any).__TAURI_INTERNALS__ = { invoke: async (command: string, args: any) => {
       fixture.calls.push({ command, args });
@@ -34,7 +34,7 @@ test.beforeEach(async ({ page }) => {
       if (command === 'load_hosting_page') {
         if (fixture.fail) throw { kind: 'hostingUnavailable', message: 'GitHub data could not be loaded.', hint: 'Check gh authentication.' };
         const index = args.query?.page ?? 1;
-        const page = { repository: 'team/repo', page: index, nextPage: index < 3 ? index + 1 : null, mayHaveMore: index < 3, entries: fixture.emptyIssuesFirst && args.section === 'issues' && index === 1 ? [] : [{ issueId: args.section === "issues" ? "I_12" : undefined, number: String(11 + index), title: '<script>literal title</script>', state: `${args.query?.state ?? 'open'} · draft`, author: 'reviewer', url: `https://github.com/team/repo/${args.section === "issues" ? "issues" : "pull"}/${11 + index}`, branch: 'feature', commitOid: 'a'.repeat(40), body: 'Original pull description', runAttempt: 2 }] };
+        const page = { repository: 'team/repo', page: index, nextPage: index < 3 ? index + 1 : null, mayHaveMore: index < 3, entries: fixture.emptyIssuesFirst && args.section === 'issues' && index === 1 ? [] : [{ issueId: args.section === "issues" ? "I_12" : undefined, number: String(11 + index), title: '<script>literal title</script>', state: `${args.query?.state ?? 'open'} · draft`, author: 'reviewer', url: `https://github.com/team/repo/${args.section === "issues" ? "issues" : "pull"}/${11 + index}`, branch: 'feature', commitOid: fixture.pullHead, body: 'Original pull description', runAttempt: 2 }] };
         if (fixture.hold) return new Promise(resolve => fixture.finish = () => resolve(page));
         return page;
       }
@@ -56,7 +56,7 @@ test.beforeEach(async ({ page }) => {
         return page;
       }
       if (command === 'load_hosted_review') {
-        if (fixture.staleHead) throw { kind: 'hostingStale', message: 'The pull request changed while loading. Reload before reviewing.' };
+        if (args.expectedHeadOid !== fixture.pullHead) throw { kind: 'hostingStale', message: 'The pull request changed while loading. Reload before reviewing.' };
         const query = args.query ?? { filesPage: 1, reviewsPage: 1, checksPage: 1, statusesPage: 1 };
         return { headOid: args.expectedHeadOid, baseBranch: 'main', headBranch: 'feature', query,
           ...(fixture.commitRevision ? { commitRevision: { repository: 'team/repo', repositoryNodeId: 'R_owned',
@@ -464,7 +464,7 @@ test('refresh replaces rerun results on the captured head and retires the snapsh
   await expect(region).toContainText('Check #43 · Suite #8');
   await expect(region).not.toContainText('Check #42');
   await expect(region.getByRole('navigation', { name: 'check runs pages' })).toContainText('Page 1');
-  await page.evaluate(() => (window as any).__hosting.staleHead = true);
+  await page.evaluate(() => (window as any).__hosting.pullHead = 'c'.repeat(40));
   await refresh.click();
   await expect(dialog).toContainText('The pull request changed while loading');
   await expect(region).toHaveCount(0);
@@ -472,6 +472,38 @@ test('refresh replaces rerun results on the captured head and retires the snapsh
   const heads = await page.evaluate(() => (window as any).__hosting.calls
     .filter((c: any) => c.command === 'load_hosted_review').map((c: any) => c.args.expectedHeadOid));
   expect(heads).toEqual(Array(4).fill('a'.repeat(40)));
+});
+
+test('an approval follows its original commit through a head change and check rerun', async ({ page }) => {
+  const dialog = await open(page);
+  const load = dialog.getByRole('button', { name: 'Load from GitHub', exact: true });
+  const inspect = dialog.getByRole('button', { name: 'Inspect #12', exact: true });
+  const region = dialog.getByRole('region', { name: 'Pull request inspection' });
+  const refresh = region.getByRole('button', { name: 'Refresh inspection' });
+  const approval = region.getByRole('listitem').filter({ hasText: 'APPROVED' });
+  const historical = 'Review on another commit: ' + 'b'.repeat(40);
+
+  await page.evaluate(() => (window as any).__hosting.pullHead = 'b'.repeat(40));
+  await load.click();
+  await inspect.click();
+  await expect(approval).toContainText('Review on inspected head');
+  await page.evaluate(() => (window as any).__hosting.pullHead = 'c'.repeat(40));
+  await refresh.click();
+  await expect(dialog).toContainText('The pull request changed while loading');
+  await expect(region).toHaveCount(0);
+  await expect(inspect).toHaveCount(0);
+
+  await load.click();
+  await inspect.click();
+  await expect(region).toContainText('Head commit: ' + 'c'.repeat(40));
+  await expect(approval).toContainText(historical);
+  await expect(region).toContainText('Check #42');
+  await page.evaluate(() => (window as any).__hosting.rerun = true);
+  await refresh.click();
+  await expect(region).toContainText('Check #43');
+  await expect(region).not.toContainText('Check #42');
+  await expect(approval).toContainText(historical);
+  await expect(region.getByRole('article').filter({ hasText: 'Old approval' })).toContainText(historical);
 });
 
 test('unavailable checks remain explicit while accessible files and review history stay usable', async ({ page }) => {
