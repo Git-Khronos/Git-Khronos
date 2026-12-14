@@ -174,6 +174,31 @@ function supplementFixture(t) {
   return { ...f, generated, packageRoot, retainedRoot, policy, refresh, prepare: () => prepareFrontendNotices(f.file, { repositoryRoot: f.root }) };
 }
 
+test('production bundling refuses lost attribution even with unchanged metadata and license declaration', t => {
+  const f = supplementFixture(t);
+  const separator = '\n' + '-'.repeat(80) + '\n';
+  const generated = separator + f.generated + separator;
+  writeFileSync(f.file, generated);
+  const supplement = gunzipSync(f.prepare()).toString('utf8').slice(generated.length);
+  const { name, version, license } = f.policy;
+  const pins = {
+    packages: { [name + '@' + version]: { license,
+      sha256: identities(f.generated.split('\n\n')[1].trim()).sha256 } },
+    supplementSha256: identities(supplement).sha256,
+    vendored: {},
+  };
+  mkdirSync(join(f.root, 'tools'));
+  writeFileSync(join(f.root, 'tools/frontend-notice-pins.json'), JSON.stringify(pins));
+  const inputs = { ['node_modules/' + name + '/index.js']: { bytesInOutput: 1 } };
+  writeFileSync(join(f.root, 'browser-stats.json'), JSON.stringify({
+    outputs: { 'fixture.css': { inputs, bytes: 1 } },
+  }));
+  const prepare = () => prepareFrontendNotices(f.file, { repositoryRoot: f.root, rendererDirectory: f.root });
+  assert.ok(gunzipSync(prepare()).toString('utf8').startsWith(generated + supplement));
+  writeFileSync(f.file, generated.replace('Owned fixture metadata only.', ''));
+  assert.throws(prepare, /Cannot prepare generated frontend notices/);
+});
+
 test('reviewed frontend supplement retains generated prefix and both exact license texts deterministically', t => {
   const f = supplementFixture(t);
   const result = f.prepare();

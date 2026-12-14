@@ -217,6 +217,7 @@ tasks:
       - tools/prepare-linux-package.mjs
       - tools/prepare-rust-notices.mjs
       - tools/prepare-frontend-notices.mjs
+      - tools/frontend-notice-pins.json
       - tools/collect-rust-notices.mjs
       - tools/manage-linux-package.sh
       - tools/build-linux-package.sh

@@ -15,6 +15,7 @@ on:
       - packaging/licenses/**
       - Cargo.lock
       - tools/prepare-*-notices.mjs
+      - tools/frontend-notice-pins.json
       - tools/collect-rust-notices.mjs
       - tools/prepare-linux-package.mjs
 

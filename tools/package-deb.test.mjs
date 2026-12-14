@@ -1913,6 +1913,7 @@ test('input edits, additions, renames and deletions invalidate the build', async
     'tools/prepare-linux-package.mjs',
     'tools/prepare-rust-notices.mjs',
     'tools/prepare-frontend-notices.mjs',
+    'tools/frontend-notice-pins.json',
     'tools/collect-rust-notices.mjs',
     'packaging/licenses/reviewed-rust-notices.json',
     'packaging/licenses/supplemental-rust-notices.json',

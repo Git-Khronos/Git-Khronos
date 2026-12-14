@@ -5,7 +5,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { isDeepStrictEqual } from 'node:util';
 import { compilerLibraries, debianStartupOrigins, linkRanges, toolchainOrigins } from './report-thin-link.mjs';
-import { verifyFrontendSources } from './prepare-frontend-notices.mjs';
+import { frontendIdentities, verifyFrontendSources } from './prepare-frontend-notices.mjs';
 import { isCliEntry } from './cli-entry.mjs';
 
 const MiB = 1024 * 1024;
@@ -62,55 +62,6 @@ function verifyToolchain(toolchain, pins) {
     throw new Error('Rust toolchain notices differ from the pinned distribution');
   }
   return count;
-}
-
-function frontendIdentities(text, pins) {
-  const sections = text.split('\nFrontend package identities from the production build output metadata:\n');
-  if (sections.length !== 2) throw new Error('Expected one versioned frontend inventory');
-  // The bundler can reorder whole blocks. Check each release identity
-  // against the root license in its lockfile-verified upstream tarball.
-  const blocks = sections[0].split('\n' + '-'.repeat(80) + '\n');
-  const supplement = blocks.pop();
-  if (blocks.shift() !== '' || !supplement.endsWith('\n')
-      || sha256(supplement.slice(0, -1)) !== pins.supplementSha256) {
-    throw new Error('Missing or changed reviewed frontend supplement');
-  }
-  const notices = new Map();
-  for (const block of blocks) {
-    const match = /^Package: (\S+)\r?\nLicense: ([^\r\n]+)\r?\n/.exec(block);
-    if (!match || notices.has(match[1])) throw new Error('Invalid or duplicate frontend notice');
-    notices.set(match[1], { license: JSON.parse(match[2]), digest: sha256(block.slice(match[0].length).trim()) });
-  }
-  const [packages, vendored, ...extra] = sections[1].trimEnd().split(
-    '\n\nKnown vendored inputs (parent package identity; not a standalone npm version):\n');
-  const identities = new Set();
-  const emitted = new Set();
-  for (const line of packages.split('\n')) {
-    const match = /^- ((?:@[\w.-]+\/)?[\w.-]+)@(\d+\.\d+\.\d+[\w.+-]*)$/.exec(line);
-    if (!match || identities.has(line.slice(2)) || !notices.has(match[1])) {
-      throw new Error('Invalid or unrecognized frontend package identity');
-    }
-    const pin = pins.packages[line.slice(2)];
-    const notice = notices.get(match[1]);
-    if (!pin || pin.license !== notice.license || pin.sha256 !== notice.digest) {
-      throw new Error('Frontend notice differs from pinned upstream package: ' + line.slice(2));
-    }
-    identities.add(line.slice(2));
-    emitted.add(match[1]);
-  }
-  if (emitted.size !== notices.size) throw new Error('Generated frontend notice lacks a versioned identity');
-  if (identities.size !== Object.keys(pins.packages).length) throw new Error('Incomplete frontend package set');
-  if (extra.length) throw new Error('Duplicate vendored input section');
-  // A vendored helper has a parent package, not an inferred standalone npm version.
-  const remaining = new Set(Object.keys(pins.vendored));
-  for (const line of vendored?.split('\n') ?? []) {
-    const match = /^- (\S+)\/external\/tslib\/tslib\.es6\.js SHA-256 [a-f0-9]{64}$/.exec(line);
-    if (!match || !identities.has(match[1])) throw new Error('Invalid vendored frontend parent');
-    const [path, digest] = line.slice(2).split(' SHA-256 ');
-    if (!remaining.delete(path) || pins.vendored[path] !== digest) throw new Error('Unexpected vendored frontend input');
-  }
-  if (remaining.size) throw new Error('Missing vendored frontend input');
-  return identities;
 }
 
 // The release scans the whole source directory. A matching identity in

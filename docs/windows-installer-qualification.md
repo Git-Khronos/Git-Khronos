@@ -38,6 +38,13 @@ are pinned by SHA-256. Do not repair a mismatch by normalizing the notice
 in the verifier. Check the installed payload for the actual notices and
 review the separate loader and runtime terms before signing.
 
+The shared pre-bundle hook checks each frontend notice against the
+reviewed package version, license and text digest in
+`tools/frontend-notice-pins.json`, including separate checks for the
+supplement and vendored helper. The bundler may reorder whole blocks;
+do not infer equivalence or a change in terms from gzip hashes alone.
+Within one build, still require byte-identical catalogs in the installer.
+
 For x64 MSVC, the Rust catalog's `webview2Loader` record identifies the
 static library in the binding crate, separately from its MIT notice.
 The NSIS inspection checks the same digest in the single Cargo build
