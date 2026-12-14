@@ -1607,19 +1607,25 @@ publisher qualification.
 ### Verify the RPM at each transaction boundary
 
 Run the following read-only checks as an ordinary user in the guest,
-with the source tree for the build and an independently recorded SHA-256.
+with an independently recorded RPM SHA-256. Keep a separate trusted
+`build_root` for each release. Preserve the paths of the nine inputs
+listed in `SOURCE_FILES` in the checker, including the generated icons
+in `apps/desktop/src-tauri/icons/`, both compressed catalogs in
+`target/package-assets/` and the unpatched `target/release/git-khronos`.
+Do not reconstruct these inputs from the RPM under test. Without
+`--build-root`, the checker looks in its own project tree.
 Check **each** release before and after the transaction, then check the
 PID obtained from the visible desktop window, not the launcher command.
 Use the removal check only after final uninstall.
 
 ```bash
-python3 tools/native_rpm_identity.py "$rpm" "$sha256" archive > archive.json
+python3 tools/native_rpm_identity.py "$rpm" "$sha256" archive --build-root "$build_root" > archive.json
 # After installing or upgrading:
-python3 tools/native_rpm_identity.py "$rpm" "$sha256" installed > installed.json
+python3 tools/native_rpm_identity.py "$rpm" "$sha256" installed --build-root "$build_root" > installed.json
 # With the window still open, as its owner:
-python3 tools/native_rpm_identity.py "$rpm" "$sha256" installed --launcher-pid "$pid" > window.json
+python3 tools/native_rpm_identity.py "$rpm" "$sha256" installed --build-root "$build_root" --launcher-pid "$pid" > window.json
 # After uninstalling the final version:
-python3 tools/native_rpm_identity.py "$rpm" "$sha256" removed > removed.json
+python3 tools/native_rpm_identity.py "$rpm" "$sha256" removed --build-root "$build_root" > removed.json
 ```
 
 Keep each successful report separately. The Fedora 44 checker uses
@@ -1628,9 +1634,11 @@ release and architecture. Two local builds reported the same
 `git-khronos-0:0.2.0-1.x86_64` but different header and payload hashes.
 Do not accept an already-installed copy on version alone.
 
-The checker compares the launcher, license and top-level notices with
-the source, checks for both compressed catalogs, and records the file
-digests and requirement tuples. Installed verification also compares the
+The checker matches the nine RPM header file hashes to the build inputs.
+Only one change is allowed: Tauri's `__TAURI_BUNDLE_TYPE_VAR_UNK` marker
+becomes `__TAURI_BUNDLE_TYPE_VAR_RPM` in the executable. This comparison
+is in memory; the original stays unchanged. It does not independently
+decompress the RPM payload. Installed verification also compares the
 RPM database with the archive, runs `rpm -V --noscripts` and hashes every
 installed file. Removal requires both database and file absence. These
 checks do not establish publisher signatures, catalog completeness,
@@ -1656,6 +1664,16 @@ stayed `154f7b9e…` and failed the new check. The relaunched window matched
 release 3 (`a34f563c…`). Private evidence:
 `target/local-review/upgrade-95-FhXRE6/` (`evidence.sha256`, `bundle`,
 `check1.log`, `check2.log`, `audit.py`). These are unsigned local builds.
+
+Repeated that upgrade on another offline Fedora 44 snapshot with the
+nine-input check. The unbundled executables (`c7dcb484…` and `8807c1af…`)
+reproduced the two running hashes above after changing only the marker.
+Both archives failed against the other release's inputs. Release 3
+also failed with **only** the Rust notice catalog replaced by release
+1's. The matched inputs passed both installed checks, the mapped-window
+and stale-process controls, stage/unstage, checkout restore and removal.
+Evidence: `target/local-review/assets-95-D0ggTW-all/` (`inputs.sha256`,
+`check2.log`, `audit.py`). This does not declare Fedora supported.
 
 ## Experimental AppImage launch
 

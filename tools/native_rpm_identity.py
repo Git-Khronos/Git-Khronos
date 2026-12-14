@@ -14,12 +14,18 @@ PACKAGE = 'git-khronos'
 BINARY = '/usr/bin/git-khronos'
 DESKTOP = '/usr/share/applications/Git Khronos.desktop'
 DOC = '/usr/share/doc/git-khronos/'
+ICONS = '/usr/share/icons/hicolor/'
 SOURCE_FILES = {
+    BINARY: 'target/release/git-khronos',
     DESKTOP: 'packaging/linux/git-khronos.desktop.hbs',
     '/usr/share/licenses/git-khronos/LICENSE': 'LICENSE',
     DOC + 'THIRD_PARTY_NOTICES.md': 'THIRD_PARTY_NOTICES.md',
+    DOC + 'frontend-dependency-notices.txt.gz': 'target/package-assets/frontend-dependency-notices.txt.gz',
+    DOC + 'rust-dependency-notices.json.gz': 'target/package-assets/rust-dependency-notices.json.gz',
+    ICONS + '32x32/apps/git-khronos.png': 'apps/desktop/src-tauri/icons/32x32.png',
+    ICONS + '128x128/apps/git-khronos.png': 'apps/desktop/src-tauri/icons/128x128.png',
+    ICONS + '256x256@2/apps/git-khronos.png': 'apps/desktop/src-tauri/icons/128x128@2x.png',
 }
-CATALOGS = {DOC + 'frontend-dependency-notices.txt.gz', DOC + 'rust-dependency-notices.json.gz'}
 GIT = '(git-core >= 2.39 and /usr/bin/git)'
 REQUIRES = {GIT, 'libssl.so.3()(64bit)', 'libcrypto.so.3()(64bit)',
             'libgtk-3.so.0()(64bit)', 'libwebkit2gtk-4.1.so.0()(64bit)'}
@@ -62,12 +68,19 @@ def inspect_header(text, source):
     missing = REQUIRES - {name for name, flags, version in requirements if not flags and not version}
     if missing:
         raise ValueError(f'Missing RPM requirements: {sorted(missing)}')
-    expected = {BINARY, *SOURCE_FILES, *CATALOGS}
-    icons = {name for name in files if re.fullmatch(r'/usr/share/icons/hicolor/\d+x\d+(@2)?/apps/git-khronos.png', name)}
-    if not icons or files.keys() != expected | icons:
+    if files.keys() != SOURCE_FILES.keys():
         raise ValueError('Unexpected RPM file inventory')
     for name, relative in SOURCE_FILES.items():
-        if sha256((source / relative).read_bytes()).hexdigest() != files[name]:
+        data = (source / relative).read_bytes()
+        if name == BINARY:
+            # Tauri changes only the bundle kind between the release link
+            # and the RPM. Never rewrite the retained build output.
+            marker = b'__TAURI_BUNDLE_TYPE_VAR_UNK'
+            bundled = b'__TAURI_BUNDLE_TYPE_VAR_RPM'
+            if data.count(marker) != 1 or bundled in data:
+                raise ValueError('Expected a single unpatched bundle marker in the release executable')
+            data = data.replace(marker, bundled, 1)
+        if sha256(data).hexdigest() != files[name]:
             raise ValueError(f'RPM differs from source: {name}')
     return dict(nevra=nevra, headerSha256=header, payloadSha256=payload, requirements=sorted(requirements), files=files)
 
@@ -125,7 +138,8 @@ if __name__ == '__main__':
     parser.add_argument('archive', type=Path)
     parser.add_argument('sha256')
     parser.add_argument('phase', choices=['archive', 'installed', 'removed'])
+    parser.add_argument('--build-root', type=Path, default=Path(__file__).resolve().parents[1],
+                        help='Source tree with the generated icons and notice catalogs for this exact RPM')
     parser.add_argument('--launcher-pid', type=int, help='PID of the mapped desktop window (installed phase only)')
     args = parser.parse_args()
-    print(json.dumps(verify(args.archive, args.sha256, args.phase, Path(__file__).resolve().parents[1],
-                            args.launcher_pid), indent=2))
+    print(json.dumps(verify(args.archive, args.sha256, args.phase, args.build_root, args.launcher_pid), indent=2))

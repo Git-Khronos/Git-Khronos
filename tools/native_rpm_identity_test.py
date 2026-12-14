@@ -24,11 +24,19 @@ class RpmIdentityTests(unittest.TestCase):
             path = self.root / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(self.archive.read_bytes())
-        paths = [identity.BINARY, *identity.SOURCE_FILES, *identity.CATALOGS,
-                 '/usr/share/icons/hicolor/32x32/apps/git-khronos.png']
+        self.link = self.root / 'target/release/git-khronos'
+        self.link.write_bytes(b'prefix\0__TAURI_BUNDLE_TYPE_VAR_UNK\0suffix')
+        bundled = sha256(b'prefix\0__TAURI_BUNDLE_TYPE_VAR_RPM\0suffix').hexdigest()
+        self.icons = [f'/usr/share/icons/hicolor/{size}/apps/git-khronos.png'
+                      for size in ('32x32', '128x128', '256x256@2')]
+        paths = [identity.BINARY, identity.DESKTOP, '/usr/share/licenses/git-khronos/LICENSE',
+                 identity.DOC + 'THIRD_PARTY_NOTICES.md', *self.icons,
+                 identity.DOC + 'frontend-dependency-notices.txt.gz',
+                 identity.DOC + 'rust-dependency-notices.json.gz']
         for name in paths:
             mode = '-rwxr-xr-x' if name == identity.BINARY else '-rw-r--r--'
-            rows.append(f'file\t{name}\t{self.digest}\t{mode}')
+            digest = bundled if name == identity.BINARY else self.digest
+            rows.append(f'file\t{name}\t{digest}\t{mode}')
         self.query = '\n'.join(rows)
 
     def verify(self, phase):
@@ -75,6 +83,32 @@ class RpmIdentityTests(unittest.TestCase):
         for changed in (rows + [rows[-1]], [row for row in rows if 'rust-dependency-notices' not in row]):
             with self.assertRaises(ValueError):
                 identity.inspect_header('\n'.join(changed), self.root)
+
+    def test_require_exact_launcher_icon_set(self):
+        for icon in self.icons:
+            missing = '\n'.join(row for row in self.query.splitlines() if icon not in row)
+            for query in (missing, self.query.replace(icon, '/usr/share/icons/hicolor/16x16/apps/git-khronos.png')):
+                with self.subTest(icon=icon), self.assertRaisesRegex(ValueError, 'inventory'):
+                    identity.inspect_header(query, self.root)
+
+    def test_only_the_bundle_kind_may_change_in_the_executable(self):
+        source = self.link.read_bytes()
+        identity.inspect_header(self.query, self.root)
+        self.assertEqual(self.link.read_bytes(), source)
+        for data in (source + source, source.replace(b'_UNK', b'_RPM'), source + b'__TAURI_BUNDLE_TYPE_VAR_RPM'):
+            self.link.write_bytes(data)
+            with self.assertRaisesRegex(ValueError, 'bundle marker'):
+                identity.inspect_header(self.query, self.root)
+        self.link.write_bytes(source + b'other change')
+        with self.assertRaisesRegex(ValueError, 'differs from source'):
+            identity.inspect_header(self.query, self.root)
+
+    def test_generated_inputs_must_match_this_build(self):
+        for path in [*self.icons, identity.DOC + 'frontend-dependency-notices.txt.gz',
+                     identity.DOC + 'rust-dependency-notices.json.gz']:
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, 'differs from source'):
+                other = self.query.replace(path + '\t' + self.digest, path + '\t' + self.payload)
+                identity.inspect_header(other, self.root)
 
     def test_same_version_different_header_or_payload_is_not_an_installed_match(self):
         for digest in (self.header, self.payload):
