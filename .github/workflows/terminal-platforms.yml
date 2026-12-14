@@ -2,13 +2,20 @@ name: Native terminal verification
 
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Native runner
+        type: choice
+        options: [macos, windows]
+        default: macos
+        required: true
 
 permissions:
   contents: read
 
 jobs:
-  macos-terminal:
-    runs-on: macos-latest
+  native-terminal:
+    runs-on: ${{ inputs.platform }}-latest
     timeout-minutes: 45
     env:
       NX_DAEMON: "false"
@@ -30,8 +37,9 @@ jobs:
           toolchain: 1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
-          prefix-key: macos-terminal-v1
+          prefix-key: ${{ inputs.platform }}-terminal-v1
       - name: Record native host and prepare the disposable job
+        if: inputs.platform == 'macos'
         run: |
           git rev-parse HEAD
           sw_vers
@@ -42,9 +50,21 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm nx run desktop:generate-native-icons
       - name: Verify native tmux lifecycle and private history
+        if: inputs.platform == 'macos'
         run: |
           set -o pipefail
           log="$RUNNER_TEMP/terminal-results.log"
           pnpm exec nx exec -p desktop --excludeTaskDependencies -- cargo test --locked -p git-khronos-desktop --lib -- terminal_live:: terminal_history:: | tee "$log"
           grep -F 'terminal_live::tests::owned_tmux_preserves_arguments_and_refuses_duplicate_or_wrong_checkout ... ok' "$log"
+          grep -F 'terminal_history::tests::retention_requires_explicit_consent_per_pin_per_checkout ... ok' "$log"
+      - name: Verify native Windows private history
+        if: inputs.platform == 'windows'
+        shell: bash
+        run: |
+          set -o pipefail
+          git rev-parse HEAD
+          uname -m
+          log="$(mktemp)"
+          pnpm exec nx exec -p desktop --excludeTaskDependencies -- cargo test --locked -p git-khronos-desktop --lib -- terminal_history:: | tee "$log"
+          grep -F 'terminal_history::tests::encrypted_history_is_bound_to_the_checkout_and_pin ... ok' "$log"
           grep -F 'terminal_history::tests::retention_requires_explicit_consent_per_pin_per_checkout ... ok' "$log"

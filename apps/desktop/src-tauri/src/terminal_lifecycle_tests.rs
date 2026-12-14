@@ -54,7 +54,7 @@ impl portable_pty::Child for FailingChild {
     #[cfg(windows)]
     fn as_raw_handle(&self) -> Option<std::os::windows::io::RawHandle> {
         use std::os::windows::io::AsRawHandle;
-        Some(self.process.lock().unwrap().as_raw_handle())
+        Some(AsRawHandle::as_raw_handle(&*self.process.lock().unwrap()))
     }
 }
 

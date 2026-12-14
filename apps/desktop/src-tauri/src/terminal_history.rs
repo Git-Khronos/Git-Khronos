@@ -120,22 +120,29 @@ pub async fn clear_terminal_history(
         .map(|_| ())
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, all(test, windows)))]
 mod storage {
+    #[cfg(windows)]
+    mod windows;
     use super::*;
     use git_khronos_git_core::draft_recovery::recovery_text_sha256;
     use std::fs::{self, OpenOptions};
     use std::io::{ErrorKind, Read, Write};
+    #[cfg(unix)]
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
     use std::path::Path;
+    #[cfg(windows)]
+    use windows::check_file;
 
     const MAX_PINS: usize = 64;
     const MAX_BYTES: u64 = 512 * 1024;
 
     // A concurrent PTY fork may retain the file description until exec.
     // Release the lock explicitly, rather than relying on the last close.
+    #[cfg(unix)]
     struct DirectoryLock<'a>(&'a fs::File);
 
+    #[cfg(unix)]
     impl Drop for DirectoryLock<'_> {
         fn drop(&mut self) {
             let _ = self.0.unlock();
@@ -167,7 +174,7 @@ mod storage {
     #[cfg(target_os = "linux")]
     use crate::effective_uid as uid;
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(all(unix, not(target_os = "linux")))]
     fn uid() -> u32 {
         // SAFETY: geteuid has no arguments or preconditions.
         #[expect(unsafe_code)]
@@ -176,6 +183,7 @@ mod storage {
         }
     }
 
+    #[cfg(unix)]
     fn directory(path: &Path, create: bool, private: bool) -> Result<bool, AppError> {
         if create {
             match fs::DirBuilder::new()
@@ -200,6 +208,7 @@ mod storage {
         Ok(true)
     }
 
+    #[cfg(unix)]
     fn check_file(meta: &fs::Metadata) -> Result<(), AppError> {
         if !meta.is_file()
             || meta.uid() != uid()
@@ -213,11 +222,12 @@ mod storage {
     }
 
     fn read(path: &Path) -> Result<Option<TerminalHistory>, AppError> {
-        let file = match OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)
-        {
+        let mut options = OpenOptions::new();
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        #[cfg(windows)]
+        windows::no_follow(&mut options);
+        let file = match options.read(true).open(path) {
             Ok(file) => file,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
             Err(_) => return Err(refused()),
@@ -230,6 +240,8 @@ mod storage {
         if bytes.len() as u64 > MAX_BYTES {
             return Err(refused());
         }
+        #[cfg(windows)]
+        let bytes = windows::decrypt(path, &bytes)?;
         let history = serde_json::from_slice(&bytes).map_err(|_| refused())?;
         validate(&history)?;
         Ok(Some(history))
@@ -241,11 +253,15 @@ mod storage {
         if bytes.len() as u64 > MAX_BYTES {
             return Err(refused());
         }
+        #[cfg(windows)]
+        let bytes = windows::encrypt(path, &bytes)?;
         let pending = path.with_extension("pending");
-        let mut file = OpenOptions::new()
+        let mut options = OpenOptions::new();
+        #[cfg(unix)]
+        options.mode(0o600);
+        let mut file = options
             .write(true)
             .create_new(true)
-            .mode(0o600)
             .open(&pending)
             .map_err(|_| refused())?;
         let result = file
@@ -294,6 +310,7 @@ mod storage {
     }
 
     #[test]
+    #[cfg(unix)]
     fn release_lock_even_when_a_duplicate_descriptor_survives() {
         let temp = tempfile::tempdir().unwrap();
         let handle = fs::File::open(temp.path()).unwrap();
@@ -343,26 +360,36 @@ mod storage {
             checkout.to_str().ok_or_else(refused)?,
         )?);
         let create = matches!(action, Action::Enable);
-        if !directory(data, create, false)?
-            || !directory(&root, create, true)?
-            || !directory(&dir, create, true)?
-        {
+        #[cfg(unix)]
+        let available = directory(data, create, false)?
+            && directory(&root, create, true)?
+            && directory(&dir, create, true)?;
+        #[cfg(windows)]
+        let guards = windows::lock(&dir, checkout, create)?;
+        #[cfg(windows)]
+        let available = guards.is_some();
+        if !available {
             return if matches!(action, Action::Write(_)) {
                 Err(refused())
             } else {
                 Ok(None)
             };
         }
-        let handle = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
-            .open(&dir)
-            .map_err(|_| refused())?;
-        let meta = handle.metadata().map_err(|_| refused())?;
-        if meta.uid() != uid() || meta.mode() & 0o077 != 0 {
-            return Err(refused());
-        }
-        handle.try_lock().map_err(|_| refused())?;
+        #[cfg(unix)]
+        let handle = {
+            let handle = OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
+                .open(&dir)
+                .map_err(|_| refused())?;
+            let meta = handle.metadata().map_err(|_| refused())?;
+            if meta.uid() != uid() || meta.mode() & 0o077 != 0 {
+                return Err(refused());
+            }
+            handle.try_lock().map_err(|_| refused())?;
+            handle
+        };
+        #[cfg(unix)]
         let _lock = DirectoryLock(&handle);
         // Use the locked directory even if its pathname changes mid-operation.
         #[cfg(target_os = "linux")]
@@ -408,11 +435,14 @@ mod storage {
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 mod tests {
     use super::{storage::run, *};
+    use std::fs;
+    #[cfg(unix)]
     use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
-    use std::{fs, path::Path};
+    #[cfg(unix)]
+    use std::path::Path;
 
     fn cell(text: &str) -> TerminalHistoryRun {
         TerminalHistoryRun {
@@ -432,6 +462,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     fn first_entry(dir: &Path) -> std::path::PathBuf {
         fs::read_dir(dir).unwrap().next().unwrap().unwrap().path()
     }
@@ -440,8 +471,10 @@ mod tests {
     fn retention_requires_explicit_consent_per_pin_per_checkout() {
         let temp = tempfile::tempdir().unwrap();
         let data = temp.path().join("app");
-        let repo = Path::new("/work/repo");
-        let linked = Path::new("/work/repo-linked");
+        let repo = &temp.path().join("repo");
+        let linked = &temp.path().join("repo-linked");
+        fs::create_dir(repo).unwrap();
+        fs::create_dir(linked).unwrap();
         let a = Some("a");
         let b = Some("b");
         assert!(run(&data, repo, a, Action::Read).unwrap().is_none());
@@ -476,7 +509,9 @@ mod tests {
     fn refuses_unsafe_or_oversized_content_and_preserves_last_good_snapshot() {
         let temp = tempfile::tempdir().unwrap();
         let data = temp.path().join("app");
-        let act = |action| run(&data, Path::new("/work"), Some("id"), action);
+        let checkout = temp.path().join("work");
+        fs::create_dir(&checkout).unwrap();
+        let act = |action| run(&data, &checkout, Some("id"), action);
         act(Action::Enable).unwrap();
         act(Action::Write(snapshot(&"é".repeat(32_000)))).unwrap();
         let mut bad_color = snapshot("text");
@@ -503,6 +538,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn private_file_checks_and_clear_never_follow_links() {
         let temp = tempfile::tempdir().unwrap();
         let data = temp.path().join("app");
@@ -540,17 +576,66 @@ mod tests {
         assert!(act(Action::Enable).is_err());
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn encrypted_history_is_bound_to_the_checkout_and_pin() {
+        use git_khronos_git_core::draft_recovery::recovery_text_sha256 as hash;
+        let temp = tempfile::tempdir().unwrap();
+        let data = temp.path().join("app");
+        let checkout = temp.path().join("checkout");
+        let linked = temp.path().join("linked");
+        for repo in [&checkout, &linked] {
+            fs::create_dir(repo).unwrap();
+            run(&data, repo, Some("a"), Action::Enable).unwrap();
+        }
+        let dir = |path: &std::path::Path| {
+            data.join("terminal-history-v1")
+                .join(hash(path.to_str().unwrap()).unwrap())
+        };
+        let file = |path: &std::path::Path, pin: &str| {
+            dir(path).join(hash(pin).unwrap()).with_extension("json")
+        };
+        let act = |action| run(&data, &checkout, Some("a"), action);
+        let marker = "owned terminal output";
+        act(Action::Write(snapshot(marker))).unwrap();
+        let original = file(&checkout, "a");
+        let bytes = fs::read(&original).unwrap();
+        assert!(
+            !bytes
+                .windows(marker.len())
+                .any(|part| part == marker.as_bytes())
+        );
+        for (repo, pin) in [(&linked, "a"), (&checkout, "b")] {
+            fs::write(file(repo, pin), &bytes).unwrap();
+            assert!(run(&data, repo, Some(pin), Action::Read).is_err());
+        }
+        let guard = fs::File::open(dir(&checkout).with_extension("lock")).unwrap();
+        assert!(act(Action::Clear).is_err());
+        assert!(act(Action::Write(snapshot("refused"))).is_err());
+        drop(guard);
+        assert_eq!(act(Action::Read).unwrap().unwrap().lines[0][0].text, marker);
+        fs::write(&original, b"not encrypted").unwrap();
+        assert!(act(Action::Read).is_err());
+        act(Action::Clear).unwrap();
+        assert!(!original.exists());
+        let inside = checkout.join("data");
+        assert!(run(&inside, &checkout, Some("a"), Action::Enable).is_err());
+        assert!(!inside.exists());
+    }
+
     #[test]
     fn checkout_pin_limit_allows_replacement_but_not_unbounded_growth() {
         let temp = tempfile::tempdir().unwrap();
         let data = temp.path().join("app");
-        let enable = |id: &str| run(&data, Path::new("/work"), Some(id), Action::Enable);
+        let checkout = temp.path().join("work");
+        fs::create_dir(&checkout).unwrap();
+        let enable = |id: &str| run(&data, &checkout, Some(id), Action::Enable);
         for id in 0..64 {
             enable(&id.to_string()).unwrap();
         }
         assert!(enable("extra").is_err());
         enable("7").unwrap();
-        run(&data, Path::new("/work"), Some("7"), Action::Clear).unwrap();
+        run(&data, &checkout, Some("7"), Action::Clear).unwrap();
         enable("extra").unwrap();
     }
 }

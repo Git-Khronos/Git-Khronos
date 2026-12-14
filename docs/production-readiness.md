@@ -5636,3 +5636,9 @@ to run, even though a developer without tmux can skip the live fixture.
 Review the job lifecycle, checkout isolation, output limits, deletion and
 permission results. This does not test a packaged window, application
 restart, signing, notarization or a second CPU architecture.
+
+Select **windows** in the same workflow to exercise the native Windows
+history candidate. Require both the common consent/retention tests and the
+Windows-specific record binding test. These run with disposable checkout
+and application-data folders, not the runner's installed desktop profile.
+The candidate is test-only until verified; this is not installer acceptance.

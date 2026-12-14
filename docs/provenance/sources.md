@@ -2836,3 +2836,13 @@ tmux is a separately installed optional program, not bundled.
 Used for the Git version and executable requirement and to select a
 disposable Fedora 44 x86-64 guest. Checked actual dependency tags and
 solver behavior with RPM and DNF. No external code was copied.
+
+## Windows terminal output storage (#104)
+
+- [CryptProtectData](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata)
+- [CryptUnprotectData](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptunprotectdata)
+- [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew)
+
+Used for user-scoped data protection, optional entropy, returned-buffer
+ownership, directory handles and Windows sharing flags. Independent Rust
+implementation with the existing windows-sys bindings. No examples copied.
