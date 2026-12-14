@@ -1008,11 +1008,46 @@ test('signed publication requires installed reports and the exact archive from t
   await mkdir(join(root, 'candidate'));
   const file = join(root, 'candidate/Git-Khronos_0.1.6_amd64.deb');
   const bytes = 'qualified workspace fixture';
-  const checksum = createHash('sha256').update(bytes).digest('hex');
+  const hash = data => createHash('sha256').update(data).digest('hex');
+  const checksum = hash(bytes);
+  const names = ['Git-Khronos_0.1.6_amd64.deb', 'Git-Khronos_0.1.6_amd64.cdx.json', 'Git-Khronos_0.1.6_source.cdx.json'];
+  const contents = [bytes, 'artifact scan', 'source scan'];
+  const manifest = values => values.map((value, i) => hash(value) + '  ' + names[i] + '\n').join('');
+  const sums = join(root, 'candidate/SHA256SUMS');
+  const notices = join(root, 'candidate-notices/debian-notice-coverage.json');
+  await mkdir(join(root, 'tools'));
+  for (const name of ['check-debian-candidate-run.mjs', 'cli-entry.mjs']) {
+    await copyFile(join(repositoryRoot, 'tools', name), join(root, 'tools', name));
+  }
+  const output = join(root, 'output');
+  const report = { archiveSha256: checksum, artifactInventorySha256: hash(contents[1]), sourceInventorySha256: hash(contents[2]) };
+  await mkdir(join(root, 'candidate-notices'));
+  await writeFile(notices, JSON.stringify(report));
+  const env = { ...process.env, RELEASE_TAG: 'v0.1.6', GITHUB_OUTPUT: output };
+  const gate = qualification.match(/id: inventories\n +run: \|\n([\s\S]*?)(?=      - name:)/)?.[1].replace(/^          /gm, '');
+  assert.ok(gate);
+  assert.ok(qualification.includes('name: debian-notice-coverage-${{ steps.candidate.outputs.attempt }}'));
+  assert.ok(publish.includes('QUALIFIED_INVENTORIES: ${{ needs.qualify.outputs.inventories-sha256 }}'));
+  const qualify = async values => {
+    for (const [i, value] of values.entries()) await writeFile(join(root, 'candidate', names[i]), value);
+    await writeFile(sums, manifest(values));
+    return spawnSync('bash', ['-c', gate], { cwd: root, env }).status;
+  };
+  assert.equal(await qualify(contents), 0);
+  const approved = hash(manifest(contents));
+  assert.equal(await readFile(output, 'utf8'), 'sha256=' + approved + '\n');
   const check = () => spawnSync('bash', ['-c', script], { cwd: root,
-    env: { ...process.env, QUALIFIED_SHA256: checksum, RELEASE_TAG: 'v0.1.6' } }).status;
-  await writeFile(file, bytes);
+    env: { ...env, QUALIFIED_SHA256: checksum, QUALIFIED_INVENTORIES: approved } }).status;
   assert.equal(check(), 0);
+  // Even a fresh, internally consistent candidate manifest cannot replace
+  // the separately retained archive or either reviewed inventory.
+  for (const i of [0, 1, 2]) {
+    assert.notEqual(await qualify(contents.with(i, 'substitute')), 0);
+    assert.notEqual(check(), 0);
+  }
+  await writeFile(notices, JSON.stringify({ ...report, artifactInventorySha256: undefined }));
+  assert.notEqual(await qualify(contents), 0);
+  assert.equal(await readFile(output, 'utf8'), 'sha256=' + approved + '\n');
   await writeFile(file, 'replaced workspace fixture');
   assert.equal(check(), 1);
 });

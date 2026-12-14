@@ -479,7 +479,9 @@ export async function checkDebianNoticeInventory(archive, receiptPath, sourcePat
     const inventory = JSON.parse(utf8.decode(boundedFile(artifactPath, 64 * MiB)));
     const enriched = withDebianBuildEvidence(inventory, basename(archive), result, receipt.outputs,
       frontendIdentities(frontend, pins.frontend), pins.startup);
-    writeFileSync(artifactPath, JSON.stringify(enriched, null, 2) + '\n');
+    const bytes = Buffer.from(JSON.stringify(enriched, null, 2) + '\n');
+    writeFileSync(artifactPath, bytes);
+    result.artifactInventorySha256 = sha256(bytes);
   }
   return result;
 }

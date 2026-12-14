@@ -414,14 +414,17 @@ changes and deletion.
    release reviewers. Set repository variable
    `GIT_KHRONOS_SIGNED_PUBLICATION_ENABLED` to `true` only after configuring
    those protections. The private key and passphrase never enter GitHub.
-2. Dispatch **Qualify Debian release candidate** on `main` with the existing
-   stable tag (for example, `v0.1.6`). Wait for the whole run to pass. Download
-   `debian-candidate-<attempt>` and `debian-candidate-evidence-<attempt>`
+2. Dispatch **Qualify Debian release candidate** on `main` with a stable
+   tag containing the inventory digest check. Wait for the whole run to pass.
+   Download `debian-candidate-<attempt>`, `debian-candidate-evidence-<attempt>`
+   and `debian-notice-coverage-<attempt>`
    plus all `debian-runtime-reports-<attempt>-*` artifacts from that run.
    The package is built once and qualifies unchanged on five Linux baselines.
    The Jammy publisher suite runs separately from Jammy smoke and GitLab.
    If a rerun does not produce the complete artifact set under its own
    attempt, start a fresh candidate run rather than mixing attempts.
+   Older tags whose checker does not emit `artifactInventorySha256`
+   cannot qualify this way. Do not move a tag or fill in a digest by hand.
 3. On the publisher's Linux checkout, use the same command for each release:
 
    ```sh
@@ -444,10 +447,21 @@ changes and deletion.
    it. Repeating the default command rechecks and reuses the same qualified
    attempt instead of creating a second copy. To override both, append `"$PUBLIC_KEY_FILE" "$OUTPUT_PARENT"` to the
    command and give it an existing output directory. The task prints the package path and qualified digest only after checking
-   the tag, workflow attempt, package evidence and installed matrix. It
+   the tag, workflow attempt, package evidence, both inventories and installed matrix. It
    does not sign, install, or publish. If downloading manually, use the
    downloaded `.deb`, `build-receipt.json`, and evidence
    `report.json` for the strict preflight and offline signature command above.
+   Keep the package, both CycloneDX files and `SHA256SUMS` under `candidate/`
+   and the separate builder report under `candidate-notices/`. For a manual
+   download, verify this handoff before signing:
+
+   ```sh
+   node tools/check-debian-candidate-run.mjs --inventories candidate \
+     candidate-notices/debian-notice-coverage.json "$RELEASE_TAG"
+   ```
+
+   The result is the SHA-256 of the three-file checksum manifest, not the
+   package digest. This checks transfer consistency, not license obligations.
    Preserve the runtime artifacts in separate directories under
    `candidate-matrix/`. Before signing, verify the installed matrix with
    `node tools/report-installed-acceptance.mjs --verify-release "$BUILD_RECEIPT" "$PUBLIC_KEY_FILE" "$PACKAGE" --reports-dir candidate-matrix`.

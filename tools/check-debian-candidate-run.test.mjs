@@ -133,7 +133,17 @@ printf '%s\\trefs/tags/v0.1.6\\n%s\\trefs/tags/v0.1.6^{}\\n' '${head}' '${commit
 
     const retained = join(defaultOutput, defaultWork);
     const pkgName = 'Git-Khronos_0.1.6_amd64.deb';
-    const sha = 'a'.repeat(64);
+    const hash = data => createHash('sha256').update(data).digest('hex');
+    const sha = hash('candidate package');
+    const inventories = { [pkgName]: 'candidate package', 'Git-Khronos_0.1.6_amd64.cdx.json': 'artifact',
+      'Git-Khronos_0.1.6_source.cdx.json': 'source' };
+    for (const [name, content] of Object.entries(inventories)) await writeFile(join(retained, 'candidate', name), content);
+    await writeFile(join(retained, 'candidate/SHA256SUMS'),
+      Object.entries(inventories).map(([name, content]) => hash(content) + '  ' + name + '\n').join(''));
+    await mkdir(join(retained, 'candidate-notices'));
+    await writeFile(join(retained, 'candidate-notices/debian-notice-coverage.json'), JSON.stringify({
+      archiveSha256: sha, artifactInventorySha256: hash('artifact'), sourceInventorySha256: hash('source'),
+    }));
     await writeFile(join(retained, 'candidate/candidate.json'), JSON.stringify(candidate));
     await writeFile(join(retained, 'qualified-package.sha256'), `${sha}  ${pkgName}\n`);
     await writeFile(join(fixtureTools, 'check-debian-update-evidence.mjs'),
@@ -147,6 +157,13 @@ printf '%s\\trefs/tags/v0.1.6\\n%s\\trefs/tags/v0.1.6^{}\\n' '${head}' '${commit
     assert.equal(directoryOnly.status, 0, directoryOnly.stderr);
     assert.equal(directoryOnly.stdout, retained + '\n');
     assert.match(directoryOnly.stderr, /Qualified SHA-256:/);
+    const source = join(retained, 'candidate/Git-Khronos_0.1.6_source.cdx.json');
+    await writeFile(source, 'other source');
+    const staleInventory = invoke(true, '--directory-only');
+    assert.equal(staleInventory.stdout, '');
+    assert.equal(staleInventory.status, 1);
+    assert.match(staleInventory.stderr, /Builder notice report does not match/);
+    await writeFile(source, 'source');
     await writeFile(join(retained, 'qualified-package.sha256'), `${'b'.repeat(64)}  ${pkgName}\n`);
     const tampered = invoke(true);
     assert.equal(tampered.status, 1, tampered.stderr);

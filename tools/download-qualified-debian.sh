@@ -45,6 +45,8 @@ commit="$(awk -v ref="refs/tags/$tag" '$2 == ref { raw=$1 } $2 == ref "^{}" { pe
 
 verify_package() {
   local receipt="$work/candidate/build-receipt.json"
+  node "$tools/check-debian-candidate-run.mjs" --inventories "$work/candidate" \
+    "$work/candidate-notices/debian-notice-coverage.json" "$tag" > /dev/null
   package="$work/candidate/Git-Khronos_${tag#v}_amd64.deb"
   digest="$(node "$tools/check-debian-update-evidence.mjs" --release-package "$package" \
     "$receipt" "$work/candidate-evidence/report.json" "$public_key")"
@@ -95,6 +97,7 @@ download=(gh run download "$run" --repo "github.com/$repo")
 node "$tools/check-debian-candidate-run.mjs" "$work/candidate-run.json" "$run" \
   "$work/candidate/candidate.json" "$tag" "$commit"
 "${download[@]}" --name "debian-candidate-evidence-$attempt" --dir "$work/candidate-evidence" >&2
+"${download[@]}" --name "debian-notice-coverage-$attempt" --dir "$work/candidate-notices" >&2
 "${download[@]}" --pattern "debian-runtime-reports-$attempt-*" --dir "$work/candidate-matrix" >&2
 verify_package "$work/installed-release-matrix.json"
 printf '%s  %s\n' "$digest" "${package##*/}" > "$work/qualified-package.sha256"

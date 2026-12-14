@@ -48,6 +48,7 @@ jobs:
       tag-commit: ${{ steps.candidate.outputs.commit }}
       attempt: ${{ steps.candidate.outputs.attempt }}
       package-sha256: ${{ steps.qualified-bytes.outputs.sha256 }}
+      inventories-sha256: ${{ steps.inventories.outputs.sha256 }}
       lanes: ${{ steps.qualified-bytes.outputs.lanes }}
     steps:
       - name: Require exactly one signing mode and explicit hosted opt-in
@@ -140,6 +141,13 @@ jobs:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           run-id: ${{ inputs.candidate_run_id }}
+          name: debian-notice-coverage-${{ steps.candidate.outputs.attempt }}
+          path: candidate-notices
+      - uses: actions/download-artifact@v7
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.candidate_run_id }}
           name: debian-candidate-evidence-${{ steps.candidate.outputs.attempt }}
           path: candidate-evidence
       - uses: actions/download-artifact@v7
@@ -156,6 +164,14 @@ jobs:
         run: |
           node tools/check-debian-candidate-run.mjs "$RUNNER_TEMP/candidate-run.json" \
             "$RUN_ID" candidate/candidate.json "$RELEASE_TAG" "$TAG_COMMIT"
+      - name: Match both inventories and package to the separate builder report
+        id: inventories
+        run: |
+          set -euo pipefail
+          digest="$(node tools/check-debian-candidate-run.mjs --inventories candidate \
+            candidate-notices/debian-notice-coverage.json "$RELEASE_TAG")"
+          [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
+          printf 'sha256=%s\n' "$digest" >> "$GITHUB_OUTPUT"
       - name: Verify the installed release matrix for the exact candidate
         run: |
           set -euo pipefail
@@ -319,6 +335,7 @@ jobs:
       - name: Recheck the transferred archive against the qualified digest
         env:
           QUALIFIED_SHA256: ${{ needs.qualify.outputs.package-sha256 }}
+          QUALIFIED_INVENTORIES: ${{ needs.qualify.outputs.inventories-sha256 }}
         run: |
           set -euo pipefail
           [[ "$QUALIFIED_SHA256" =~ ^[a-f0-9]{64}$ ]]
@@ -326,6 +343,9 @@ jobs:
           package="candidate/Git-Khronos_${RELEASE_TAG#v}_amd64.deb"
           [[ -f "$package" && ! -L "$package" ]]
           printf '%s  %s\n' "$QUALIFIED_SHA256" "$package" | sha256sum --check --strict
+          [[ "$QUALIFIED_INVENTORIES" =~ ^[a-f0-9]{64}$ ]]
+          [[ -f candidate/SHA256SUMS && ! -L candidate/SHA256SUMS ]]
+          printf '%s  candidate/SHA256SUMS\n' "$QUALIFIED_INVENTORIES" | sha256sum --check --strict
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1

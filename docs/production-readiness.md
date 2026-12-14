@@ -352,7 +352,11 @@ release. Dry-run verification does not need the environment.
    `GIT_KHRONOS_SIGNED_PUBLICATION_ENABLED` unset, the workflow verifies
    and retains the signed assets without publishing. It rechecks all
    installed reports from that same candidate attempt against the exact
-   archive before staging. Before retaining the signed assets,
+   archive before staging. Qualification also compares the package and
+   both CycloneDX inventories with the separate notice report from that
+   attempt. The verification job checks the transferred checksum manifest
+   against its qualified digest before staging rechecks all three files.
+   This is a transfer check, not independent review. Before retaining the signed assets,
    it also checks that the updater library accepts the exact staged offer
    in a mock runtime set to the previous stable version. This does not run
    the previous public app. To publish, set the variable

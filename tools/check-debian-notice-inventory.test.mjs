@@ -451,7 +451,8 @@ test('reads exact archive members and rejects a substituted archive or stale not
       assert.deepEqual(JSON.parse(readFileSync(artifact)), artifactScan);
     }
     startupPins['crtbeginS.o'] = reviewed;
-    assert.deepEqual(await linked(), coverage);
+    const enrichedCoverage = await linked();
+    assert.deepEqual(enrichedCoverage, { ...coverage, artifactInventorySha256: sha256(readFileSync(artifact)) });
     const published = JSON.parse(readFileSync(artifact));
     assert.deepEqual(published.components[0], scanner);
     assert.deepEqual(published.compositions, [{ aggregate: 'incomplete', assemblies: ['archive'] }]);
