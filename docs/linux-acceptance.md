@@ -7996,6 +7996,46 @@ both saved tab lists before starting a separate new tab. Verify the recorder
 sees only the requested profiles and directories. Use a disposable guest
 without tmux for this check, not a modified user installation.
 
+#### Pinned terminal acceptance (#104)
+
+The Windows-history activation candidate's extracted Linux archive
+(`7f0a86124873a4b9c0125cb200a0e1623057b9a12a3919726671f9482ed09716`)
+passed all 22 restart scenarios on WSL with tmux and all 14 applicable
+scenarios without tmux in an offline Ubuntu 26.04 KVM guest. Both used
+private Xvfb displays.
+
+A separate cross-build run started with the extracted archive
+`928d1cf801e176cf239bca7d704c1be3a9be811048fe0f8bca265ca41045080c`.
+Once both checkouts had live jobs and ordinary pins, the next three
+launches used the candidate in the same private profile. Check the
+executable digest of the process owning the private session bus on each
+restart. The executable changed from `201d873d…` to `b35dede7…`.
+All 22 scenarios passed, including original job PIDs and advancing counters,
+pin names and selection, scrollback, shell recall without submission,
+independent job shutdown and an unrelated tmux server. This tests a
+change of application bytes, not an installer or an updater transaction.
+
+For a separate startup diagnostic, use two eight-commit checkouts, one
+tracked change in the active checkout and a fresh process for each
+restore. Seed only layout metadata, interleaving none, inactive, both,
+both, inactive, none five times. Inactive pins were marked as background;
+active pins were ordinary. Observe pin storage reads from probe installation,
+the selected tab, PTY views and focus. At 1632 × 918, scale 1, each group
+had ten observations. Renderer frame callbacks in ms from navigation
+origin, median (range):
+
+| Saved pins | Graph | First changed file |
+| --- | ---: | ---: |
+| None | 412 (368–499) | 508.5 (477–594) |
+| 64 inactive | 388.5 (363–459) | 493 (469–566) |
+| 64 active + 64 inactive | 397.5 (359–515) | 509 (469–635) |
+
+No inactive pin reads, opened terminal views for inactive tabs, active
+PTY screens or terminal focus were observed. The active layout restored
+its 64 named tabs and selection. No median slowdown was observed with
+inactive pins alone. This is not a speedup claim, compositor paint
+measurement or a WSLg rollout comparison.
+
 ### Integrity in a partial clone
 
 The packaged `integrity-ui` suite also checks a real filtered file-transport

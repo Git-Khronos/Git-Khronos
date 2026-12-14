@@ -206,7 +206,7 @@ interface TerminalTab extends TerminalInfo, TabMetadata {
                   @if (nameError()) { <span role="alert">{{ nameError() }}</span> }
                 </form>
               }
-              @if (historyAvailable) {
+              @if (!windowsHost) {
                 <p>A new pinned tab runs {{ tools.defaultTerminal()?.name ?? 'the system shell' }} in {{ repositoryPath() }} using tmux.
                   Jobs and the terminal screen stay in memory after you quit, until the session ends or the host shuts down.
                   Existing tabs are not converted. Saving output to disk is separate.</p>
@@ -223,9 +223,7 @@ interface TerminalTab extends TerminalInfo, TabMetadata {
             <div class="history-actions">
               <strong>Terminal history · {{ tab.customName ?? tab.fallbackTitle }}</strong>
               <button type="button" class="history-back" (click)="closeHistory()">Back to terminal</button>
-              @if (!historyAvailable) {
-                <span>Saving terminal output is not available on Windows.</span>
-              } @else if (tab.pinId && tab.historyLimit === 'clear-pending') {
+              @if (tab.pinId && tab.historyLimit === 'clear-pending') {
                 <button type="button" class="history-clear" [disabled]="historyBusy()" (click)="clearHistory(tab.pinId)">Retry clear</button>
               } @else if (tab.pinId && tab.historyLimit) {
                 <span>Up to {{ tab.historyLimit }} lines</span>
@@ -239,13 +237,13 @@ interface TerminalTab extends TerminalInfo, TabMetadata {
               @if (confirmClear()) {
                 <button type="button" [disabled]="historyBusy()" (click)="clearHistory(null)">Confirm clear for {{ repositoryLabel() }}</button>
                 <button type="button" (click)="confirmClear.set(false)">Cancel</button>
-              } @else if (historyAvailable) {
+              } @else {
                 <button type="button" [disabled]="historyBusy()" (click)="confirmClear.set(true)">Clear all history for this checkout</button>
               }
             </div>
-            @if (historyAvailable) {
-              <p>Current and future output may contain secrets. Saved locally without encryption until cleared, unpinned or closed. Clearing turns off saving but leaves the live screen and shell history alone.</p>
-            }
+            <p>Current and future output may contain secrets.
+              {{ windowsHost ? 'Saved locally and protected by your Windows account' : 'Saved locally without encryption' }}
+              until cleared, unpinned or closed. Clearing turns off saving but leaves the live screen and shell history alone.</p>
             @if (tab.liveId) {
               <p>Background tabs save snapshots of the attached screen, including full-screen programs. Output while detached or between snapshots may be missing.</p>
             }
@@ -603,7 +601,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     if (!deliberate) void this.checkBackground(saved);
   }
 
-  protected readonly historyAvailable = !/^win/i.test(navigator.platform);
+  protected readonly windowsHost = /^win/i.test(navigator.platform);
   protected readonly journal = new TerminalHistoryJournal(() => this.repositoryId(), () => this.repositoryPath());
   private readonly historyId = signal<string | null>(null);
   protected readonly historyTab = computed(() => this.historyId() === this.activeId()

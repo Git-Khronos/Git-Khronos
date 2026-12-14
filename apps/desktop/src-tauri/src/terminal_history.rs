@@ -48,7 +48,7 @@ async fn dispatch(
         return Err(refused());
     }
     let repository = crate::repository_session(&repo_id, &window.state())?;
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     {
         if let Action::Write(history) = action {
             drop(history);
@@ -60,7 +60,7 @@ async fn dispatch(
             hint: None,
         })
     }
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     {
         let data = window.path().app_local_data_dir().map_err(|_| refused())?;
         tauri::async_runtime::spawn_blocking(move || {
@@ -120,7 +120,7 @@ pub async fn clear_terminal_history(
         .map(|_| ())
 }
 
-#[cfg(any(unix, all(test, windows)))]
+#[cfg(any(unix, windows))]
 mod storage {
     #[cfg(windows)]
     mod windows;

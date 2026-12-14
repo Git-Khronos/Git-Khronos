@@ -1024,3 +1024,29 @@ test('pinned names reject blank or conflicting labels and can retry a refused sa
   await expect(button('Unpin Tests')).toBeVisible();
   await expect(button('Unpin bash 1')).toBeVisible();
 });
+
+test('Windows history is independent of tmux and restores output without starting a shell', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'Win32' }));
+  const { button, panel, calls } = await savedCheckout(page);
+  await panel.locator('.terminal-sessions-button:visible').click();
+  await expect(button('Start new background tab')).toHaveCount(0);
+  await button('Back to terminal').click();
+  await button('Pin bash 1').click();
+  await button('Terminal history').click();
+  await expect(button('Keep 100 lines')).toBeVisible();
+  await expect(panel.getByText(/protected by your Windows account/)).toBeVisible();
+  await button('Keep 100 lines').click();
+  await expect(panel.locator('.history-saved')).toBeVisible();
+  await button('Back to terminal').click();
+  await panel.evaluate(element => new Promise<void>(resolve => {
+    (window as any).ng.getComponent(element).activeTab().terminal.write('previous output', resolve);
+  }));
+  await button('Terminal history').click();
+  await expect(panel.locator('.history-lines')).toContainText('previous output');
+  await page.reload();
+  await button('Terminal history').click();
+  await expect(panel.locator('.history-lines')).toContainText('previous output');
+  await button('Clear and turn off').click();
+  await expect(button('Keep 100 lines')).toBeEnabled();
+  expect((await calls()).filter(call => call.startsWith('open_terminal:'))).toEqual([]);
+});

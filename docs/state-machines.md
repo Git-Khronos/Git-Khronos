@@ -3180,7 +3180,13 @@ guarantee.
 
 The main window uses a registered checkout and pin ID. Unix stores
 bounded records in private application data outside the checkout. Native
-Windows refuses storage. Clearing cancels observers and queues deletion
+Windows uses the same content validation, consent, size and pin limits.
+It protects the serialized output with user-scoped DPAPI before writing
+even a temporary file. The checkout and pin hashes bind each record.
+Hold the directory chain without delete sharing and reject reparse points;
+serialize checkout access with an exclusive sibling lock. Refuse failures
+rather than falling back to plain text. This does not enable tmux.
+Clearing cancels observers and queues deletion
 behind pending writes. A write cannot recreate an absent record. Failed
 deletion keeps the pin available to retry. Before awaiting deletion the
 panel replaces each affected numeric limit with `clear-pending` and

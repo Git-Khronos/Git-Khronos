@@ -5649,4 +5649,9 @@ Select **windows** in the same workflow to exercise the native Windows
 history candidate. Require both the common consent/retention tests and the
 Windows-specific record binding test. These run with disposable checkout
 and application-data folders, not the runner's installed desktop profile.
-The candidate is test-only until verified; this is not installer acceptance.
+The [Windows Server 2025 check](https://github.com/Git-Khronos/Git-Khronos/actions/runs/49188477613)
+passed five tests at `f686723a` before activation. They included real
+DPAPI round trips, refusal across pins and checkouts, an unavailable
+lock, a redirected data directory, limits and deletion. The job links
+the test executable with Common Controls v6, without changing the app
+manifest. This is not installer or packaged WebView acceptance.

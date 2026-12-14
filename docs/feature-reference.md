@@ -1435,11 +1435,15 @@ reconnections. **Use automatic name** restores the generated label and lets
 the shell update the title again. Names are saved locally even when output
 history is off, so keep sensitive information out of them.
 
-**Terminal history** is off by default, even for pins. On Linux and WSL,
+**Terminal history** is off by default, even for pins. To save output,
 pin a tab, open the history button and choose **Keep 100 lines** or
 **Keep 500 lines**. Saving includes the current screen and recent output.
-It can include secrets, echoed commands and file contents. The local files
-are user-private, not encrypted. Don't enable saving on sensitive tabs.
+It can include secrets, echoed commands and file contents. On Linux,
+WSL and macOS, the app uses private local files without encryption. On
+native Windows, saved output is encrypted for your Windows account.
+Other programs running as you may still read it. Tab names and folder
+paths are separate layout data, not encrypted output. Don't enable
+saving on sensitive tabs.
 Reopen the history view to see a read-only snapshot, including after app
 restart. No saved text is sent to the shell. Command recall with Up/Down
 depends on the shell's own history settings.
@@ -1454,9 +1458,10 @@ saved output for this pin. Unpinning or explicitly closing the tab removes
 it too. **Clear all history for this checkout** asks for confirmation and
 turns off saving for all of its tabs. These controls don't erase the live
 screen or the shell's history file. Turning saving back on can include
-text that is still in the terminal. The native store passed its tests on
-Apple Silicon. A packaged macOS restart remains unverified. Native Windows
-does not yet support saved output.
+text that is still in the terminal. Windows supports saved output with
+fresh shells on demand, not live jobs. Native storage tests passed on
+Windows Server 2025 and Apple Silicon. Packaged restart checks were run
+on Linux and WSL, not on Windows or macOS.
 
 **Terminal sessions → Start new background tab** starts a separate
 pinned terminal with the current default program. It requires a local tmux
