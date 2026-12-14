@@ -61,7 +61,8 @@ For an explicit packaging rehearsal, dispatch the same workflow with
 followed by a separate NSIS bundle step. The bundle-only overlay
 `packaging/windows/nsis.conf.json` uses Tauri's
 [resource mapping](https://v2.tauri.app/develop/resources/) to place the
-project license, attribution file and both generated catalogs in `notices/`.
+project license, attribution file, both generated catalogs and four
+[installer notices](provenance/third-party-code.md#windows-installer-components) in `notices/`.
 A plain build without this overlay does not prove that the files shipped.
 
 For this single-format NSIS profile use Tauri's
@@ -75,8 +76,13 @@ release file and extracted application to match that exact hash.
 
 Only run this on a clean, disposable Windows runner. The inspection reads
 the freshly built unsigned installer with 7-Zip, records its SHA-256 and
-the extracted file hashes, then compares the executable and four notice
-files with the build outputs. It does not run the installer or upload the
+the extracted file hashes, then compares the executable and original four
+notices with the build inputs. The other four notices, five DLLs and
+wizard image must match [reviewed hashes](../packaging/windows/nsis-inputs.json).
+Require the generated uninstaller and record its hash without comparing
+it to a fixed input. Reject any other extracted file. This checks files
+visible to 7-Zip, not the bundler download, embedded compression code,
+static dependencies or SDK terms. It does not run the installer or upload the
 package. A match proves neither installation paths nor a complete SBOM.
 This is not a signing job; never publish the rehearsal output.
 
@@ -99,6 +105,11 @@ Both catalog hashes matched the separate [preflight](https://github.com/Git-Khro
 at the same commit. The installer copies of `LICENSE` and
 `THIRD_PARTY_NOTICES.md` matched the Windows checkout with CRLF endings.
 Neither the installer nor the application was launched.
+
+A subsequent comparison matched all six installer helpers from that log
+to the [upstream release files](provenance/sources.md#windows-installer-input-identification)
+by SHA-256. That package predates the four added installer notices and
+does not satisfy the expanded check.
 
 ## Identity and signing
 

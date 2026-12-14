@@ -743,3 +743,16 @@ patched build. Before distribution, review all compiled inputs and
 patches, applicable source availability and relinking requirements,
 particularly for statically linked libfuse. Notices alone do not
 establish compliance.
+
+## Windows installer components
+
+The Windows overlay installs four verbatim notices from
+`packaging/licenses/`. The three `NSIS-3.13-*` files retain the
+[NSIS distribution](https://github.com/tauri-apps/binary-releases/releases/tag/nsis-3.13)
+`COPYING` (zlib/libpng-style default and separate compression terms),
+`Docs/NSISdl/License.txt` and `Docs/Modern UI 2/License.txt`. Preserve
+the original line endings and the Modern UI copyright byte (Latin-1).
+For nsis-tauri-utils 0.5.3 we select MIT from the upstream dual license
+and retain [LICENSE_MIT](https://github.com/tauri-apps/nsis-tauri-utils/blob/13d9edd27b69310e108d6fbd49f90992f8a05390/LICENSE_MIT)
+as `nsis-tauri-utils-0.5.3-LICENSE-MIT.txt`. No installer code, plugin
+binaries or images are vendored here. See the [inspection scope](../windows-installer-qualification.md#package-notice-preflight).

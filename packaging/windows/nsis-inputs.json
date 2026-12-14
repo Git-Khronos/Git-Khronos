@@ -1,0 +1,26 @@
+{
+  "sources": {
+    "nsis": {
+      "asset": "https://api.github.com/repos/tauri-apps/binary-releases/releases/assets/623832696",
+      "sha256": "ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8"
+    },
+    "utils": {
+      "asset": "https://api.github.com/repos/tauri-apps/nsis-tauri-utils/releases/assets/345882097",
+      "sha256": "5ba143b5db4a87d32d6e7802e033330aae56cbceabe0d1e3ba41948385ad4709"
+    }
+  },
+  "helpers": {
+    "$PLUGINSDIR/modern-wizard.bmp": "3ad2dc318056d0a2024af1804ea741146cfc18cc404649a44610cbf8b2056cf2",
+    "$PLUGINSDIR/nsDialogs.dll": "9c76f4d53ceee2a471c936e0899688405e1009ce962d140e9acb49ed68d114cb",
+    "$PLUGINSDIR/nsis_tauri_utils.dll": "5ba143b5db4a87d32d6e7802e033330aae56cbceabe0d1e3ba41948385ad4709",
+    "$PLUGINSDIR/NSISdl.dll": "d3e61c4df837625ac0503cea5b6765a04d37fc35399899a5503b53a3108bfbf6",
+    "$PLUGINSDIR/StartMenu.dll": "39870682e7d1c026cd2b33ca25591db28250dde17de7eb1feec404222d534ffc",
+    "$PLUGINSDIR/System.dll": "afe032f942e2ed0bf7494ec08ba813f5739fb522c640bde81d30ecaf9f894432"
+  },
+  "notices": {
+    "NSIS-3.13-LICENSE.txt": "388357c1215ff403c5ebde3a5ecd273e68f8b79a579996775245d1ee65442aba",
+    "NSIS-3.13-NSISdl-LICENSE.txt": "326e587f36ca58e14bd09cca153f9e69f1c5ed701189aa47d2d0627af7e16280",
+    "NSIS-3.13-Modern-UI-2-LICENSE.txt": "36608f72902ac188e45eab9bf6f673df72dd76f871f61d0c6d60592dfc15461c",
+    "nsis-tauri-utils-0.5.3-LICENSE-MIT.txt": "1c1020fa10a6bf318717e82c911bcc54ebdfb9bb280460ae332bcb2f82f57fbe"
+  }
+}

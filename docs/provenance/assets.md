@@ -28,3 +28,12 @@ project assets. No proprietary application artwork is incorporated.
 Pillow 12.1.1, a fixture-generation tool rather than an application dependency.
 The adjacent manifest records byte hashes, encoded dimensions, frames and EXIF
 orientation. No competitor or externally sourced artwork is included.
+
+## NSIS installer wizard
+
+The installer toolchain includes `$PLUGINSDIR/modern-wizard.bmp`.
+Its SHA-256 matches `Contrib/Graphics/Wizard/win.bmp` in the
+[NSIS 3.13 distribution](https://github.com/tauri-apps/binary-releases/releases/tag/nsis-3.13).
+Only the digest is stored here, not the bitmap. It is not used in the
+application UI. The overlay retains the distribution and Modern UI 2
+notices; a digest match does not establish separate artwork rights.

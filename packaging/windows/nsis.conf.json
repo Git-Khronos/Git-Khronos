@@ -5,7 +5,11 @@
       "../../../LICENSE": "notices/LICENSE",
       "../../../THIRD_PARTY_NOTICES.md": "notices/THIRD_PARTY_NOTICES.md",
       "../../../target/package-assets/rust-dependency-notices.json.gz": "notices/rust-dependency-notices.json.gz",
-      "../../../target/package-assets/frontend-dependency-notices.txt.gz": "notices/frontend-dependency-notices.txt.gz"
+      "../../../target/package-assets/frontend-dependency-notices.txt.gz": "notices/frontend-dependency-notices.txt.gz",
+      "../../../packaging/licenses/NSIS-3.13-LICENSE.txt": "notices/NSIS-3.13-LICENSE.txt",
+      "../../../packaging/licenses/NSIS-3.13-NSISdl-LICENSE.txt": "notices/NSIS-3.13-NSISdl-LICENSE.txt",
+      "../../../packaging/licenses/NSIS-3.13-Modern-UI-2-LICENSE.txt": "notices/NSIS-3.13-Modern-UI-2-LICENSE.txt",
+      "../../../packaging/licenses/nsis-tauri-utils-0.5.3-LICENSE-MIT.txt": "notices/nsis-tauri-utils-0.5.3-LICENSE-MIT.txt"
     }
   }
 }

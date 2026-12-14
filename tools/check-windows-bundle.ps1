@@ -39,7 +39,7 @@ foreach ($item in Get-ChildItem -LiteralPath $payload -Recurse -Force) {
     if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link in bundle' }
     if ($item.PSIsContainer) { continue }
     $name = [IO.Path]::GetRelativePath($payload, $item.FullName).Replace('\', '/')
-    if ($item.Length -eq 0 -and $expected.Contains($name)) { throw "Empty payload: $name" }
+    if ($item.Length -eq 0) { throw "Empty payload: $name" }
     $actual.Add($name, (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash)
 }
 if ((Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash -ne $before) {
@@ -53,10 +53,10 @@ if ((Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash -ne $before) {
     applicationInputSha256 = $env:NSIS_INPUT_SHA256
     files = $actual
 } | ConvertTo-Json -Depth 3
+$inputs = [ordered]@{}
 foreach ($name in $expected.Keys) {
-    $sourceHash = (Get-FileHash -LiteralPath $expected[$name] -Algorithm SHA256).Hash
-    if (!$actual.Contains($name) -or $actual[$name] -ne $sourceHash) {
-        throw "Missing or changed NSIS payload: $name"
-    }
+    $inputs.Add($name, (Get-FileHash -LiteralPath $expected[$name] -Algorithm SHA256).Hash)
 }
-Write-Output 'Matched release executable and all four notice files.'
+if ($inputs['git-khronos.exe'] -ne $env:NSIS_INPUT_SHA256) { throw 'Application changed during inspection' }
+@{ files = $actual; inputs = $inputs } | ConvertTo-Json -Compress -Depth 3 | node tools/check-windows-bundle.mjs
+if ($LASTEXITCODE) { throw 'Could not reconcile NSIS inputs' }

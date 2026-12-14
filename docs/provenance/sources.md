@@ -2939,3 +2939,16 @@ and its debug-link CRC32 `101f03b8`. Symbol metadata shows 242 distinct
 addresses of defined, nonempty `mi_` functions within the runtime's
 text section. This corroborates the build's mimalloc link independently
 of package installation. See [retained notices](third-party-code.md#static-inputs-of-the-pinned-x86-64-type-2-runtime).
+
+## Windows installer input identification
+
+- [NSIS licensing](https://nsis.sourceforge.io/License) and the
+  [NSIS 3.13 archive](https://github.com/tauri-apps/binary-releases/releases/tag/nsis-3.13):
+  compare the four DLLs in `Plugins/x86-unicode/` (NSISdl, nsDialogs,
+  StartMenu, System) and the wizard bitmap with the extracted installer.
+- [nsis-tauri-utils 0.5.3](https://github.com/tauri-apps/nsis-tauri-utils/releases/tag/nsis_tauri_utils-v0.5.3):
+  compare the release DLL and check the [plugin manifest](https://github.com/tauri-apps/nsis-tauri-utils/blob/13d9edd27b69310e108d6fbd49f90992f8a05390/crates/nsis-tauri-utils/Cargo.toml)
+  against its [workspace license](https://github.com/tauri-apps/nsis-tauri-utils/blob/13d9edd27b69310e108d6fbd49f90992f8a05390/Cargo.toml).
+
+Asset IDs, release SHA-256 values, extracted input hashes and notice
+hashes are recorded in [the Windows manifest](../../packaging/windows/nsis-inputs.json).
