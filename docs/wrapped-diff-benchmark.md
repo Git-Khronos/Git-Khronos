@@ -34,6 +34,13 @@ counts. Durations use the page's monotonic clock, exclude WebDriver transport
 and fixture setup, and include the observation cost. They are **not paint
 latencies** or times to final layout stability.
 
+When the windowed source region itself has focus, unmodified Page Down and
+Page Up move by seven eighths of the viewport, keeping some context visible.
+The viewer mounts the destination rows before moving the scroll offset.
+This replaces the WebView's intermediate animation, so a shorter time to
+the verified destination does not imply faster initial key delivery. Keys
+from child controls and modified shortcuts retain their existing handling.
+
 For a comparison, use `tools/run-native-performance-comparison.py` with
 `--suite wrapped-diff-performance`, both original package paths and reviewed
 SHA-256 values, and a fresh `--output` directory. This interleaves samples

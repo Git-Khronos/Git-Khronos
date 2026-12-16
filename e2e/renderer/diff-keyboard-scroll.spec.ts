@@ -251,3 +251,30 @@ test('diff change navigation respects reduced-motion preferences', { tag: '@diff
   await page.keyboard.press('F7');
   await expect.poll(() => page.evaluate(() => (window as any).__diffScrollOptions)).toEqual([{behavior: 'auto', block: 'center'}]);
 });
+
+for (const mode of ['split', 'inline']) {
+  test(`windowed ${mode} pages overlap, reverse and leave modified keys alone`, async ({ page }) => {
+    await page.goto('/?compare-commits&diff-viewer=' + mode);
+    const scroller = page.locator(mode === 'split' ? '.split-diff-body' : '.focus-diff-view');
+    await expect(scroller).toBeVisible();
+    await page.evaluate(() => {
+      const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+      const patch = '@@ -1,2000 +1,2000 @@\n'
+        + Array.from({ length: 2000 }, (_, i) => ` source ${i}\n`).join('');
+      app.git.comparisonFileDiff.update((diff: any) => ({ ...diff, patch }));
+    });
+    await expect(scroller).toHaveClass(/diff-windowed/);
+    await scroller.focus();
+    const distance = await scroller.evaluate(el => Math.round(el.clientHeight * 7 / 8));
+    const top = () => scroller.evaluate(el => el.scrollTop);
+    await scroller.press('PageDown');
+    await expect.poll(top).toBe(distance);
+    await expect(scroller).toBeFocused();
+    expect(await scroller.evaluate(el => el.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'PageDown', shiftKey: true, cancelable: true,
+    })))).toBe(true);
+    await scroller.press('PageUp');
+    await expect.poll(top).toBe(0);
+    await expect(scroller).toBeFocused();
+  });
+}

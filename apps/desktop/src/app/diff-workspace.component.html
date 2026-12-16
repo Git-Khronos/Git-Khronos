@@ -138,7 +138,7 @@
       @if (view.diffViewMode() === 'split') {
         <div class="split-diff diff-primary-view workspace-focus-region" role="region" aria-label="Before and after file changes" tabindex="-1">
           <div class="split-diff-head"><span>Before</span><span>After</span><span class="split-diff-stacked-head">Stacked comparison · before then after</span></div>
-          <div #diffScroller class="split-diff-body workspace-focus-region" [class.diff-windowed]="windowed()" (scroll)="updateDiffScroll($event)" tabindex="0" role="region" aria-label="Before and after source lines">
+          <div #diffScroller class="split-diff-body workspace-focus-region" [class.diff-windowed]="windowed()" (scroll)="updateDiffScroll($event)" (keydown)="pageDiff($event)" tabindex="0" role="region" aria-label="Before and after source lines">
             <div class="diff-lines">
             @if (windowed()) { <div aria-hidden="true" [style.height.px]="beforeRows()"></div> }
               @for (row of splitVisible(); track row; let slot = $index) {
@@ -161,7 +161,7 @@
           </div>
         </div>
       } @else {
-        <div #diffScroller class="focus-diff-view diff-primary-view {{ view.diffViewMode() }}" [class.diff-windowed]="windowed()" (scroll)="updateDiffScroll($event)" role="region" aria-label="File changes" tabindex="-1">
+        <div #diffScroller class="focus-diff-view diff-primary-view {{ view.diffViewMode() }}" [class.diff-windowed]="windowed()" (scroll)="updateDiffScroll($event)" (keydown)="pageDiff($event)" role="region" aria-label="File changes" tabindex="-1">
           <div class="diff-lines">
             @if (windowed()) { <div aria-hidden="true" [style.height.px]="beforeRows()"></div> }
             @for (line of unifiedVisible(); track line; let slot = $index) {

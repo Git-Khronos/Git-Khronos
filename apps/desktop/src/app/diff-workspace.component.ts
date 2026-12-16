@@ -294,6 +294,20 @@ export class DiffWorkspaceComponent {
     onCleanup(() => resize.disconnect());
   });
 
+  protected pageDiff(event: KeyboardEvent): void {
+    if ((event.key !== 'PageDown' && event.key !== 'PageUp') || event.defaultPrevented
+        || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing
+        || event.target !== event.currentTarget || !this.windowed()) return;
+    const element = event.currentTarget as HTMLElement;
+    // Mount the destination rows before jumping, rather than animating through
+    // intermediate windows. Keep one eighth of the previous page for context.
+    const top = this.viewportMoveFor(element)?.top ?? element.scrollTop;
+    const distance = Math.round(element.clientHeight * 7 / 8);
+    event.preventDefault();
+    this.layoutAnchor = null;
+    this.moveViewport(element, top + (event.key === 'PageDown' ? distance : -distance), element.scrollLeft);
+  }
+
   protected updateDiffScroll(event: Event): void {
     if (!this.windowed()) return;
     const element = event.currentTarget as HTMLElement;

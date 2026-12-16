@@ -92,7 +92,7 @@ def wrapped_diff_performance(driver, fixtures, report):
             if phase == "resize":
                 resize(1000)
             else:
-                driver.key("\ue00f")  # W3C Page Down, native default scroll.
+                driver.key("\ue00f")  # Trusted Page Down; let the focused viewer handle it.
             try:
                 sample[phase] = driver.wait("return window.__wrappedDiffProbe.result", 16)
             except TimeoutError:
