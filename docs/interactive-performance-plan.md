@@ -221,3 +221,69 @@ fell from 346 to 262 MiB visible and rose from 268 to 331 MiB unmapped.
 This separate private display overlapped other build and test activity,
 so shared-page accounting may vary. Repeat with private memory sampling on
 an otherwise idle host before drawing leak conclusions. No polling change.
+
+## Third execution — graph rows and hidden references
+
+Baseline: d27075ed (archive above). Clean build: 743e0dc3, Debian
+SHA-256 `1043a727425a2f982eb85eadb5bf855dfb978d1f4c1a18d5fe5f62492121ea27`.
+Drivers, reports, source deltas and build receipts: local
+`test-results/perf-cycle4/` (ignored). Timed tests used private
+Xvfb/WebKitGTK and never the installed application.
+
+### Attribution
+
+On isolated arrows a zero-delay timer and the file reply both reached
+JavaScript around 47 ms after input (20 measured keys). This does not
+attribute all that time to Git. Diagnostic styles suppressing transitions,
+making individual panels transparent or applying paint containment did
+not produce a clear improvement. No CSS change shipped.
+
+Avoid creating a reference group when there are no visible references.
+With an empty query, bind text directly rather than running the highlight
+pipe and creating a loop for each field. In the first ten alternating
+pairs this reduced median last-key delay from 234.5 to 188 ms. Three
+cold-process pilots per package did not show a startup benefit. The
+retained version also shares subject rendering between stashes and commits.
+
+For explicitly hidden reference panes, skip the list body even when the
+saved disclosure is expanded. The heading and preference remain intact.
+A renderer test hides, reloads and reopens Worktrees and checks both
+the expanded state and the original list. 41 unit tests and 54 renderer
+checks across Chromium/WebKit passed.
+
+### Clean build comparison
+
+Ten alternating pairs, reversing launch order each pair. The workspace
+probe switches from 100 commits to 20k with 36 linked worktrees and the
+Worktrees pane explicitly hidden, then checks a cached return. This is
+not the default expanded-pane workload. All baseline runs mounted 37
+hidden items and all candidates mounted zero. The keyboard replay uses
+the same trusted 30 Down / 10 Up sequence and exact destination file as
+above. Do not compare absolute times between cohorts.
+
+| Median, ms | Baseline | Clean build |
+|---|---:|---:|
+| Uncached switch, hidden Worktrees | 142.5 | 130 |
+| Cached return, hidden Worktrees | 54.5 | 45 |
+| Last key to handler | 396 | 308 |
+| First key to confirmed final file DOM | 1,758.5 | 1,667.5 |
+
+The uncached switch improved in eight pairs, tied once and regressed
+once. Last-key delay improved in only five pairs. All 20 runs visited
+the exact expected rows and finished on the right file with focus intact.
+Keep the simpler no-query rendering path, but treat the keyboard timing
+as inconclusive. There is still input backlog.
+
+Separate diagnostics (one launch per build per scenario, **not** median
+decisions): process-to-graph callback 732/735 → 690/716 ms and uncached
+default large workspace switch 182/159 → 152/156 ms (20k/100k). Isolated
+selection/file feedback was 14/57 → 13/59 ms (20 measured keys each).
+The 500 ms process, 150 ms default switch and 40 ms file goals remain open.
+
+Ten paired 20k filtered wheel launches confirmed the new median and count
+against the raw timestamps. Median per-run callback interval was 19.5 →
+20 ms, peak 36.5 → 35 ms, and first wheel to grown frame 41 → 39 ms.
+These mixed changes do not demonstrate smoother scrolling or meet the
+16.7 ms goal. Next measure renderer layout and paint separately from IPC
+delivery on the same display; do not infer a Git bottleneck or prefetch
+additional commits from callback delays.
