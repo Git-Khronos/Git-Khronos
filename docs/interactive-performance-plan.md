@@ -438,3 +438,64 @@ switch took 147 ms, and process to graph callback was 695/677 ms
 (20k/100k). Do not mark the 150 ms goal met from one switch. Next
 separate the cost of growing the graph from the cost of scrolling it
 by repeating the burst over an already paged and settled window.
+
+## Cycle 7 — history growth and repeated arrow input
+
+Repeat the 3,035-commit fixture on a private display with trusted Down ×30,
+Up ×10 at 33 ms intervals. Focus HEAD with the pointer stationary. Start
+after three frame callbacks. Count commit-panel preference writes and
+history replies, verify each key's source OID and require focus, selection
+and the unique file on HEAD~20. Input delay here means event timestamp to
+the capturing keydown listener, not presentation time.
+
+### Does fetching a page explain the backlog?
+
+Four diagnostic pairs on 6c0c129f, normal first then preloaded. For the
+second launch scroll to the end, wait for the list height to grow, return
+to the top and wait for HEAD. Both start with 41 mounted rows. The normal
+run appended 160 commits during navigation; the preloaded run appended none.
+Median last-key delay was 217.5 vs 173.5 ms. Median delay growth from key
+17 to 40 was 160.5 vs 112 ms. The page reply itself took 12 ms at the
+median. Preloading changes both timing and the starting graph, so this
+does not isolate the cost of the Git read. Keep pagination demand-driven.
+
+### Avoid redundant inspector preference writes
+
+9eab7441 skips opening an already visible inspector for plain arrow
+selection. A hidden panel still opens and persists its state once.
+The Debian package SHA-256 is
+`bacd90fdc2be4da0ac7a4e6cfc8ae189cec70257e10fcd0a3b25b8eebd8c62f2`.
+
+Ten alternating pairs against 6c0c129f with normal pagination:
+
+| Per launch | Baseline | Updated |
+| --- | ---: | ---: |
+| Panel preference writes, every run | 40 | 0 |
+| Median inspection replies | 2 | 2 |
+| Median last-key delay | 214.5 ms | 163.5 ms |
+| Median first input to correct file | 1,574.5 ms | 1,523.5 ms |
+
+Only five pairs improved on last-key delay, and the updated build ranged
+from 118 to 386 ms. Retain the deterministic reduction in synchronous
+storage calls, not a latency claim. All 20 runs visited the expected
+rows and ended with correct focus and file.
+
+52 focused Chromium/WebKit checks passed, including reopening a closed
+inspector and keeping focus through reversal. In a single isolated-key
+launch per package, median file confirmation was 34.5 vs 39.5 ms.
+That is too little evidence to assess a change in isolated latency.
+
+### Crossing the viewport edge
+
+Four alternating pairs on 9eab7441 with history already loaded. Compare
+the usual burst with Down ×15, Up ×5, then twice Down ×5 and Up ×5.
+Both send 40 keys, with two median inspection replies and no page loads.
+Within the viewport, median last-key delay was 18 ms versus 183.5 ms
+with scrolling (0 vs 13 median scroll events). The scrolling case was
+slower in all four pairs. Treat near-zero readings within a few milliseconds
+of zero as timestamp noise. The control changes reversal frequency and
+destination, so it is directional, not a pure scroll-cost estimate.
+
+Next measure layout and rendering on keys 18–30 while preserving one
+visible, focused row per key. Prioritize this over speculative page reads
+or changing the inspection debounce. The no-growing-backlog goal remains open.
