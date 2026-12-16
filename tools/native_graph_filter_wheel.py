@@ -2,6 +2,7 @@
 
 import json
 import math
+import statistics
 import time
 
 from native_pointer import _X11Pointer, require_owned_xvfb
@@ -275,11 +276,14 @@ def graph_filter_wheel(driver, fixtures, report, *, size, mode):
     final_label = assert_initial_labels(driver, head)
     assert filter_state(driver) == expected_filters
     assert fixtures.git(repo, 'show-ref') == before and not fixtures.git(repo, 'status', '--porcelain')
+    wheel_gaps = gaps_in_window(frames, first, last)
     report['graphFilterWheel'].update({
         'initialRefLabel': initial_label, 'returnRefLabel': final_label, 'firstPageGrowthAt': grown,
         'selectedAfterWheel': painted_new, 'mountCap': cap,
         'peakMounted': max(frame[1] for frame in frames),
-        'peakWheelFrameGapMs': max(gaps_in_window(frames, first, last)),
+        'wheelFrameGapCount': len(wheel_gaps),
+        'medianWheelFrameGapMs': statistics.median(wheel_gaps),
+        'peakWheelFrameGapMs': max(wheel_gaps),
         'peakPagingFrameGapMs': max(gaps_in_window(frames, pages[0]['registeredAt'], first_grown_frame)),
         'firstWheelToGrownFrameMs': first_grown_frame - first,
         'firstPageReadyDuringWheelDelivery': pages[0]['replyAt'] <= last,

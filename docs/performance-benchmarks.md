@@ -3590,6 +3590,11 @@ ref topology. The run selects a newly paged commit, checks the inspector
 OID, and checks the readable branch label before and after paging, without
 clearing the filters or changing the checkout.
 
+The current harness reports the count, median and peak of animation-frame
+callback gaps overlapping the interval from first to last wheel event.
+The median describes a typical interval; check the peak separately for
+stalls. These callbacks are not a measurement of compositor presentation.
+
 Ten serial, rotating launches per size/filter state used an extracted
 archive from clean source `4f8e4c18` (SHA-256
 `00a333b4bfef3b220709569ac56a7e9440c64b0ee0e5d9183d2bc1617805f44a`).
