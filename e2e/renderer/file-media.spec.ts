@@ -24,7 +24,9 @@ async function prepare(page: Page, side = raster(), mode = 'ready', before = sid
     const details = git.commitDetails();
     const state: any = { app, git, calls: [], mode, cancelReplies: [], response: { before: { ...before, label: 'First parent' }, after: side } };
     (window as any).__media = state;
-    (window as any).__TAURI_INTERNALS__ = { invoke: (command: string, args: any) => {
+    if (mode.startsWith('binary')) (window as any).isTauri = true;
+    (window as any).__TAURI_INTERNALS__ = {
+      invoke: (command: string, args: any) => {
       state.calls.push({ command, args });
       if (command === 'inspect_gitlink_range') {
         if (args.page) return new Promise(resolve => { state.finishRange = resolve; });
@@ -33,7 +35,19 @@ async function prepare(page: Page, side = raster(), mode = 'ready', before = sid
           { oid: args.old, subject: 'Owned outgoing', added: false },
         ] });
       }
+      if (command === 'read_raster') {
+        if (mode === 'binary-held' && args.after) return new Promise(resolve => { state.resumeImage = () => resolve(state.frames[1]); });
+        if (mode === 'binary-empty' && !args.after) return Promise.resolve(new ArrayBuffer(0));
+        return new Promise(resolve => setTimeout(() => resolve(state.frames[Number(args.after)]), args.after ? 1 : 40));
+      }
       if (command === 'inspect_file_media') {
+        if (mode.startsWith('binary') && args.binary) {
+          state.frames = [state.response.before, state.response.after].map(image => {
+            const bytes = Uint8Array.from(atob(image.dataUrl.split(',')[1]), c => c.charCodeAt(0));
+            image.dataUrl = null;
+            return bytes.buffer;
+          });
+        }
         if (state.mode === 'held') return new Promise(resolve => { state.finish = () => resolve(state.response); });
         if (state.mode === 'error') return Promise.reject({ message: 'Owned media read refused' });
         return Promise.resolve(state.response);
@@ -125,6 +139,34 @@ for (const [file, mime, width, height] of [
     expect(calls[0].args.request).toMatchObject({ context: { kind: 'commit' }, path: 'extensionless', previousPath: 'previous.png' });
   });
 }
+
+test('dismisses a missing raster immediately without waiting for cancellation acknowledgement', async ({ page }) => {
+  await prepare(page, raster(), 'binary-held');
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__media.resumeImage)).toBe('function');
+  await page.evaluate(() => { (window as any).__media.cancelReplies = ['held']; });
+  await page.getByRole('button', { name: 'Cancel content load' }).click();
+  await expect(page.getByText('Content load dismissed.', { exact: false })).toBeVisible({ timeout: 500 });
+  await page.evaluate(() => (window as any).__media.resumeImage());
+  await expect(page.locator('gk-file-media img')).toHaveCount(0);
+});
+
+test('rejects a missing binary side without publishing a partial comparison', async ({ page }) => {
+  await prepare(page, raster(), 'binary-empty');
+  await expect(page.locator('gk-file-media')).toContainText('Incomplete image transfer.');
+  await expect(page.locator('gk-file-media img')).toHaveCount(0);
+});
+
+test('pairs delayed binary images with their metadata and releases URLs on dismissal', async ({ page }) => {
+  await prepare(page, raster('rotated.jpg', 'image/jpeg'), 'binary', raster());
+  const images = page.locator('gk-file-media img');
+  await expect(images.first()).toHaveJSProperty('naturalWidth', 3);
+  await expect(images.last()).toHaveJSProperty('naturalWidth', 2);
+  const urls = await images.evaluateAll(nodes => nodes.map(node => (node as HTMLImageElement).src));
+  expect(urls).toEqual([expect.stringMatching(/^blob:/), expect.stringMatching(/^blob:/)]);
+  await page.getByRole('group', { name: 'File view', exact: true }).getByRole('button', { name: 'Diff', exact: true }).click();
+  await expect(images).toHaveCount(0);
+  expect(await page.evaluate(urls => Promise.all(urls.map(url => fetch(url).then(() => false, () => true))), urls)).toEqual([true, true]);
+});
 
 test('retains JPEG orientation and offers keyboard-operated fit, zoom and side controls', async ({ page }) => {
   await prepare(page, raster('rotated.jpg', 'image/jpeg'));

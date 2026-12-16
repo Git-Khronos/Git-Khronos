@@ -439,13 +439,15 @@ test('a refused close discards pre-close queued input without replaying it', asy
   ]);
 });
 
-async function startPendingTerminal(page: Page, failFirstExitListener = false): Promise<void> {
+async function startPendingTerminal(page: Page, failFirstExitListener = false, binary = false): Promise<void> {
   await page.goto('/');
   await expect(page.locator('.commit-row').first()).toBeVisible();
-  await page.evaluate((failFirstExitListener) => {
+  await page.evaluate(({ failFirstExitListener, binary }) => {
     const state = window as any;
     const app = state.ng.getComponent(document.querySelector('gk-app'));
     app.git.systemInfo.set({ appVersion: 'renderer test', gitVersion: '2.50.0', gitSupported: true, minimumGitVersion: '2.39.0' });
+    state.isTauri = binary;
+    state.reads = [];
     let nextId = 0;
     const callbacks = new Map<number, (event: unknown) => void>();
     const handlers = new Map<string, (event: unknown) => void>();
@@ -456,6 +458,10 @@ async function startPendingTerminal(page: Page, failFirstExitListener = false): 
     state.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => undefined };
     state.__TAURI_INTERNALS__ = {
       invoke: (command: string, args: any) => {
+        if (command === 'read_terminal_output') {
+          return new Promise((resolve, reject) => state.reads.push({ args, resolve, reject }));
+        }
+        if (command === 'close_terminal' && state.refuseClose) return Promise.reject(new Error('Retry cleanup'));
         if (command === 'open_terminal') {
           state.terminalOpenCalls++;
           state.terminalRequestId = args.requestId;
@@ -465,7 +471,7 @@ async function startPendingTerminal(page: Page, failFirstExitListener = false): 
         if (command === 'plugin:event|listen') {
           state.terminalListenerCalls.push(args.event);
           if (args.event === 'terminal-exit' && failFirstExitListener) {
-            failFirstExitListener = false;
+            failFirstExitListener = false, binary = false;
             return new Promise((_, reject) => { state.failTerminalListener = () => reject(new Error('Exit listener unavailable')); });
           }
           handlers.set(args.event, callbacks.get(args.handler)!);
@@ -479,8 +485,45 @@ async function startPendingTerminal(page: Page, failFirstExitListener = false): 
       },
       unregisterCallback: () => undefined,
     };
-  }, failFirstExitListener);
+  }, { failFirstExitListener, binary });
   await page.getByTitle('Open repository terminal (Alt+T or Ctrl+`)').click();
+}
+
+for (const fault of ['none', 'missing', 'invalid', 'failed']) {
+  test('binary terminal reads through mount without listeners: ' + fault, async ({ page }) => {
+    await startPendingTerminal(page, false, true);
+    const panel = page.locator('gk-terminal-panel');
+    await expect.poll(() => page.evaluate(() => typeof (window as any).finishTerminalStartup)).toBe('function');
+    await page.evaluate(() => (window as any).finishTerminalStartup({ id: 'binary', label: 'bash', cwd: '/fixture' }));
+    await expect.poll(() => page.evaluate(() => (window as any).reads.length)).toBe(1);
+    expect(await page.evaluate(() => {
+      const state = window as any;
+      const first = state.reads[0];
+      first.resolve(Uint8Array.of(1, 65, 0xcf).buffer);
+      return [state.terminalListenerCalls, first.args.sessionId, first.args.requestId === state.terminalRequestId];
+    })).toEqual([[], 'binary', true]);
+    await expect.poll(() => page.evaluate(() => (window as any).reads.length)).toBe(2);
+    await page.evaluate(fault => {
+      const state = window as any;
+      state.refuseClose = true;
+      const read = state.reads[1];
+      if (fault === 'failed') read.reject(new Error('Lost output'));
+      if (fault === 'invalid') read.resolve(new ArrayBuffer(0));
+      if (fault === 'none') read.resolve(Uint8Array.of(2, 0x80, 66).buffer);
+    }, fault);
+    if (fault === 'none') {
+      await expect(panel.locator('.xterm-rows')).toHaveText(/^\s*AπB\s*\[Process exited\]\s*$/);
+    } else {
+      await expect(panel.getByRole('status')).toContainText('output interrupted', { timeout: 18000 });
+      await expect(panel.locator('.terminal-tab.ended')).toHaveCount(0);
+      await panel.locator('.terminal-tab-close').click();
+      await expect(panel.getByRole('status')).toContainText('Retry cleanup');
+      await page.evaluate(() => { (window as any).refuseClose = false; });
+      await panel.getByRole('button', { name: 'Retry closing terminal' }).click();
+      await expect(panel.locator('.terminal-tab')).toHaveCount(0);
+    }
+    expect(await page.evaluate(() => (window as any).reads.length)).toBe(2);
+  });
 }
 
 test('requires both listeners before admitting new tabs and reinstalls them on retry', async ({ page }) => {
