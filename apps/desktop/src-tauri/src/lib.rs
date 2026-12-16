@@ -101,6 +101,7 @@ mod terminal_io;
 #[cfg(test)]
 mod terminal_lifecycle_tests;
 mod terminal_live;
+mod terminal_output;
 use portable_pty::{Child, CommandBuilder, MasterPty, NativePtySystem, PtySize, PtySystem};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -183,6 +184,7 @@ struct AppState {
     branch_workflow_plans: Mutex<HashMap<String, branch_workflow_commands::CachedPlan>>,
     rasters: Arc<Mutex<HashMap<String, RasterTransfer>>>,
     active_operations: Arc<Mutex<HashMap<String, CancellationToken>>>,
+    streams: Mutex<HashMap<String, Arc<terminal_output::Stream>>>,
     terminals: Mutex<HashMap<String, TerminalSession>>,
     next_id: AtomicU64,
     next_terminal_id: AtomicU64,
@@ -262,6 +264,7 @@ struct TerminalSession {
 
 #[derive(Default)]
 struct TerminalLifecycle {
+    binary: bool,
     request_id: Option<String>,
     reader_finished: bool,
     reaped: bool,
@@ -5564,6 +5567,7 @@ fn stop_terminal_child(child: &mut (dyn Child + Send + Sync)) -> Result<(), AppE
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 async fn open_terminal(
+    binary: Option<bool>,
     repo_id: String,
     rows: u16,
     cols: u16,
@@ -5579,6 +5583,7 @@ async fn open_terminal(
             request_id,
             cwd,
             TerminalLaunch::Default,
+            binary.unwrap_or(false),
             app,
         )
     })
@@ -5635,6 +5640,7 @@ fn terminal_launch_spec(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn open_terminal_program(
     repo_id: String,
     rows: u16,
@@ -5642,6 +5648,7 @@ fn open_terminal_program(
     request_id: Option<String>,
     cwd: Option<String>,
     program: TerminalLaunch,
+    binary: bool,
     app: tauri::AppHandle,
 ) -> Result<TerminalInfo, AppError> {
     if request_id.as_ref().is_some_and(|id| id.len() > 64) {
@@ -5655,7 +5662,7 @@ fn open_terminal_program(
     let launch = terminal_launch_spec(program, &repository.path)?;
     let directory = terminal_directory::resolve(&repository.path, cwd.as_deref())?;
     open_terminal_pty(
-        repo_id, rows, cols, request_id, launch, directory, None, app,
+        repo_id, rows, cols, request_id, launch, directory, None, binary, app,
     )
 }
 
@@ -5668,6 +5675,7 @@ fn open_terminal_pty(
     launch: TerminalLaunchSpec,
     directory: PathBuf,
     pin_id: Option<String>,
+    binary: bool,
     app: tauri::AppHandle,
 ) -> Result<TerminalInfo, AppError> {
     let state = app.state::<AppState>();
@@ -5714,6 +5722,7 @@ fn open_terminal_pty(
             hint: None,
         });
     }
+    let mut streams = state.streams.lock().map_err(state_error)?;
     let child = pair.slave.spawn_command(command).map_err(|error| {
         terminal_error(
             &format!("start {label}; install and authenticate this program separately if needed"),
@@ -5725,7 +5734,15 @@ fn open_terminal_pty(
         "terminal-{}",
         state.next_terminal_id.fetch_add(1, Ordering::Relaxed) + 1
     );
+    let output = binary.then(|| {
+        let (tx, stream) = terminal_output::Stream::new(request_id.clone());
+        streams.insert(id.clone(), stream);
+        terminal_output::expire(app.clone(), id.clone());
+        tx
+    });
+    drop(streams);
     let lifecycle = Arc::new(Mutex::new(TerminalLifecycle {
+        binary,
         request_id: request_id.clone(),
         ..Default::default()
     }));
@@ -5750,13 +5767,30 @@ fn open_terminal_pty(
     drop(terminals);
     let output_id = id.clone();
     std::thread::spawn(move || {
-        let mut buffer = vec![0_u8; 8192];
+        use terminal_output::Frame;
+        let mut failed = false;
+        let mut buffer = vec![0_u8; terminal_output::CHUNK];
         loop {
             match reader.read(&mut buffer) {
                 Ok(0) => break,
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(_) => break,
+                // Linux PTYs report EIO when the slave closes.
+                #[cfg(target_os = "linux")]
+                Err(error) if error.raw_os_error() == Some(libc::EIO) => break,
+                Err(_) => {
+                    failed = true;
+                    break;
+                }
                 Ok(length) => {
+                    if let Some(tx) = &output {
+                        if tx
+                            .blocking_send(Frame::Bytes(buffer[..length].to_vec()))
+                            .is_err()
+                        {
+                            break;
+                        }
+                        continue;
+                    }
                     let _ = TerminalOutput {
                         session_id: output_id.clone(),
                         request_id: request_id.clone(),
@@ -5767,23 +5801,35 @@ fn open_terminal_pty(
             }
         }
         if let Err(error) = close_terminal_session(&app.state::<AppState>(), &output_id) {
-            // EOF is not proof that the process was reaped. Retain the
-            // handle for an explicit close retry and do not announce exit.
-            let _ = TerminalOutput {
-                session_id: output_id.clone(),
-                request_id,
-                data: format!(
-                    "\r\nTerminal cleanup failed: {} Close this tab to retry.\r\n",
-                    error.message,
-                )
-                .into_bytes(),
+            if binary {
+                failed = true;
+            } else {
+                // EOF is not proof that the process was reaped. Retain the
+                // handle for an explicit close retry and do not announce exit.
+                let _ = TerminalOutput {
+                    session_id: output_id.clone(),
+                    request_id,
+                    data: format!(
+                        "\r\nTerminal cleanup failed: {} Close this tab to retry.\r\n",
+                        error.message,
+                    )
+                    .into_bytes(),
+                }
+                .emit(&app);
             }
-            .emit(&app);
         }
         if let Ok(mut lifecycle) = lifecycle.lock() {
             lifecycle.reader_finished = true;
         }
-        announce_terminal_exit(&app, &output_id, &lifecycle);
+        if let Some(tx) = output {
+            let _ = tx.blocking_send(if failed {
+                Frame::Interrupted
+            } else {
+                Frame::Exit
+            });
+        } else {
+            announce_terminal_exit(&app, &output_id, &lifecycle);
+        }
     });
     Ok(TerminalInfo {
         id,
@@ -5860,6 +5906,11 @@ fn resize_terminal(
 #[specta::specta]
 async fn close_terminal(session_id: String, app: tauri::AppHandle) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || {
+        app.state::<AppState>()
+            .streams
+            .lock()
+            .map_err(state_error)?
+            .remove(&session_id);
         if let Some(lifecycle) = close_terminal_session(&app.state::<AppState>(), &session_id)? {
             announce_terminal_exit(&app, &session_id, &lifecycle);
         }
@@ -5875,7 +5926,7 @@ fn announce_terminal_exit(
     lifecycle: &Mutex<TerminalLifecycle>,
 ) {
     let event = lifecycle.lock().ok().and_then(|mut lifecycle| {
-        lifecycle.claim_exit().then(|| TerminalExit {
+        (!lifecycle.binary && lifecycle.claim_exit()).then(|| TerminalExit {
             session_id: session_id.to_owned(),
             request_id: lifecycle.request_id.clone(),
         })
@@ -6475,6 +6526,7 @@ macro_rules! desktop_commands {
             terminal_history::enable_terminal_history,
             terminal_history::write_terminal_history,
             terminal_history::clear_terminal_history,
+            terminal_output::read_terminal_output,
             write_terminal,
             resize_terminal,
             close_terminal,

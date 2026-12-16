@@ -85,6 +85,7 @@ pub async fn set_live_terminal_pinned(
 #[specta::specta]
 #[allow(clippy::too_many_arguments)]
 pub async fn open_live_terminal(
+    binary: Option<bool>,
     repo_id: String,
     pin_id: String,
     attach: bool,
@@ -94,8 +95,8 @@ pub async fn open_live_terminal(
     cols: u16,
     request_id: Option<String>,
     window: WebviewWindow,
-    app: AppHandle,
 ) -> Result<TerminalInfo, AppError> {
+    let app = window.app_handle().clone();
     let path = root(&window, &repo_id)?;
     if request_id.as_ref().is_some_and(|id| id.len() > 64) {
         return Err(unavailable());
@@ -123,6 +124,7 @@ pub async fn open_live_terminal(
             server.client(),
             directory,
             Some(pin_id),
+            binary.unwrap_or(false),
             app,
         )
     })

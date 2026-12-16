@@ -3006,7 +3006,7 @@ under review to disambiguate. Test-only modules are evidence, not owners.
 | `N13` | `renderer_recovery` | — |
 | `N15` | `repository_watcher` | — |
 | `N14` | `external_terminal` | — |
-| `N03`, `F37` | `terminal_io`, `terminal_directory`, `terminal_live` | — |
+| `N03`, `F37` | `terminal_io`, `terminal_output`, `terminal_directory`, `terminal_live` | — |
 | `F37` | `terminal_history`, `terminal_history/storage/windows` | — |
 | `F37`, `F43` | `terminal_profile_commands` | `configured_tools` |
 | `F55` | `windows_launcher` | — |
@@ -3265,10 +3265,19 @@ writes and before a subsequent clear or reattach read. This cannot recover
 unparsed bytes or intervening output while detached. See `terminal_live.rs`,
 `terminal-pins.spec.ts` and `native_terminal_live_scenarios.py`.
 
-Initial open, New, profile selection, the keyboard shortcut and Try again
-share one admission condition: both output and exit subscriptions must be
-ready before opening a PTY. Registration failure admits no open; retry must
-not duplicate listeners or an outstanding open intent.
+Desktop default, configured and live PTYs use one bounded native FIFO per
+session (32 × 8192 bytes). Before mount or under a slow consumer, a full
+FIFO blocks only its producer. One outstanding read per mounted screen
+checks the session and open request; xterm must consume the payload before
+the next read or exit. The leading byte identifies idle (0), data (1),
+reaped EOF (2), or interruption (3). Final batches can carry data too.
+Read failure or a missing reply disables input and offers close, never
+synthetic exit or replay. Explicit close drops the receiver, even on cleanup
+failure; the process handle remains retryable. Abandoned streams expire
+after 60–120 seconds. Renderer dismissal releases its own screen.
+
+Only legacy event callers need both subscriptions ready before open.
+Registration failure admits no open; retry must not duplicate listeners.
 
 While open is pending, buffer early events by session ID only when they
 carry this open request's correlation ID. Other sessions cannot fill this

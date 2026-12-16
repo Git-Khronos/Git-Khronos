@@ -25,6 +25,7 @@ pub fn validate_tool_profile(profile: ToolProfile, window: WebviewWindow) -> Res
 #[specta::specta]
 #[allow(clippy::too_many_arguments)]
 pub async fn open_configured_terminal(
+    binary: Option<bool>,
     repo_id: String,
     profile: ToolProfile,
     rows: u16,
@@ -43,6 +44,7 @@ pub async fn open_configured_terminal(
             request_id,
             cwd,
             TerminalLaunch::Configured(profile),
+            binary.unwrap_or(false),
             app,
         )
     })

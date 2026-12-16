@@ -21,6 +21,7 @@ import {
 } from '@angular/core';
 import { ipc, events, type LiveTerminalState, type TerminalHistory, type TerminalInfo, type ToolProfile } from '@git-khronos/contracts';
 import { type UnlistenFn } from '@tauri-apps/api/event';
+import { isTauri } from '@tauri-apps/api/core';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal, type IDisposable } from '@xterm/xterm';
 import type { AppTheme } from './app-theme';
@@ -937,37 +938,16 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
   private async ensureListeners(): Promise<void> {
     if (this.unlistenExit) return;
     const output = await events.terminalOutput.listen(({ payload }) => {
-      if (this.destroyed) return;
-      const pending = this.pendingOutput.get(payload.sessionId);
-      if (pending) pending.push(new Uint8Array(payload.data));
-      else {
-        const tab = this.tabs().find((candidate) => candidate.id === payload.sessionId);
-        if (tab && !tab.dormant) {
-          tab.terminal.write(new Uint8Array(payload.data));
-          if (tab.pinId) this.scheduleDirectory(tab.id);
-        }
-        else if (this.pendingRequestId && payload.requestId === this.pendingRequestId) {
-          this.pendingOutput.set(payload.sessionId, [new Uint8Array(payload.data)]);
-        }
+      if (this.pendingOutput.has(payload.sessionId) || (this.pendingRequestId && this.pendingRequestId === payload.requestId)
+        || this.tabs().some(tab => tab.id === payload.sessionId)) {
+        this.receiveOutput(payload.sessionId, new Uint8Array(payload.data), payload.requestId);
       }
     });
     if (this.destroyed) { output(); return; }
     this.unlistenOutput = output;
     try {
       const exit = await events.terminalExit.listen(({ payload }) => {
-        if (this.destroyed) return;
-        const tab = this.tabs().find((tab) => tab.id === payload.sessionId);
-        if (!tab) {
-          if (this.pendingRequestId && payload.requestId === this.pendingRequestId) this.pendingExits.add(payload.sessionId);
-          return;
-        }
-        if (tab.dormant || tab.ended) return;
-        if (tab.liveId && tab.pinId && !this.pendingOutput.has(tab.id) && !this.closingTabs.has(tab.id)) {
-          this.disconnected(tab, false);
-          return;
-        }
-        this.tabs.update((tabs) => tabs.map((tab) => !tab.dormant && tab.id === payload.sessionId ? { ...tab, ended: true } : tab));
-        if (!this.pendingOutput.has(tab.id)) tab.terminal.write(TERMINAL_EXIT_MESSAGE);
+        this.receiveExit(payload.sessionId, payload.requestId);
       });
       if (this.destroyed) exit();
       else this.unlistenExit = exit;
@@ -976,6 +956,78 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
       this.unlistenOutput = undefined;
       throw cause;
     }
+  }
+
+  // Pull only after mount. The next batch acknowledges xterm consumption,
+  // not just delivery to JavaScript. Never replay a possibly consumed batch.
+  private async consumeOutput(tab: TerminalTab, requestId: string): Promise<void> {
+    const owns = () => !this.destroyed && this.tabs().some(item =>
+      item.id === tab.id && !item.dormant && !item.ended && item.terminal === tab.terminal);
+    try {
+      while (owns()) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const deadline = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error('Terminal output timed out.')), 15_000);
+          });
+          const body = await Promise.race([
+            ipc.read_terminal_output({ sessionId: tab.id, requestId }), deadline,
+          ]);
+          if (!owns()) return;
+          if (!(body instanceof ArrayBuffer) || !body.byteLength || body.byteLength > 262145)
+            throw new Error('Invalid terminal batch.');
+          const bytes = new Uint8Array(body);
+          const status = bytes[0];
+          if (status === 0 && bytes.length === 1) continue;
+          if (![1, 2, 3].includes(status) || (status === 1 && bytes.length === 1))
+            throw new Error('Invalid terminal status.');
+          if (bytes.length > 1) {
+            await Promise.race([new Promise<void>(resolve => tab.terminal.write(bytes.subarray(1), resolve)), deadline]);
+            if (!owns()) return;
+            if (this.tabs().find(item => item.id === tab.id)?.pinId) this.scheduleDirectory(tab.id);
+          }
+          if (status === 2) { this.receiveExit(tab.id); return; }
+          if (status === 3) throw new Error('Terminal reader or cleanup failed.');
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    } catch {
+      if (!owns()) return;
+      this.interrupted.add(tab.id);
+      tab.terminal.write('\r\n[Terminal output interrupted]\r\n');
+      this.error.set('Terminal output interrupted. Close this tab to stop the session.');
+      this.failedCloseId.set(tab.id);
+    }
+  }
+
+  private readonly interrupted = new Set<string>();
+
+  private receiveOutput(id: string, bytes: Uint8Array, requestId?: string | null): void {
+    if (this.destroyed) return;
+    const pending = this.pendingOutput.get(id);
+    if (pending) { pending.push(bytes); return; }
+    const tab = this.tabs().find(candidate => candidate.id === id);
+    if (tab && !tab.dormant && !tab.ended) {
+      tab.terminal.write(bytes);
+      if (tab.pinId) this.scheduleDirectory(id);
+    } else if (!tab && this.pendingRequestId && this.pendingRequestId === requestId) this.pendingOutput.set(id, [bytes]);
+  }
+
+  private receiveExit(id: string, requestId?: string | null): void {
+    if (this.destroyed) return;
+    const tab = this.tabs().find(candidate => candidate.id === id);
+    if (!tab) {
+      if (this.pendingRequestId && requestId === this.pendingRequestId) this.pendingExits.add(id);
+      return;
+    }
+    if (tab.dormant || tab.ended) return;
+    if (tab.liveId && tab.pinId && !this.pendingOutput.has(id) && !this.closingTabs.has(id)) {
+      this.disconnected(tab, false);
+      return;
+    }
+    this.tabs.update(tabs => tabs.map(item => item === tab ? { ...tab, ended: true } : item));
+    if (!this.pendingOutput.has(id)) tab.terminal.write(TERMINAL_EXIT_MESSAGE);
   }
 
   ngOnDestroy(): void {
@@ -1065,7 +1117,8 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     let createdInput: IDisposable | undefined;
     let createdTitleChange: IDisposable | undefined;
     try {
-      await this.ensureListeners();
+      const binary = isTauri();
+      if (!binary) await this.ensureListeners();
       if (this.destroyed || (saved && (!this.visible() || !this.repositoryActive() || !this.tabs().includes(saved)))
         || (live === 'restore' && (this.activeTab() !== saved || this.minimized()))) {
         if (live === 'create' && saved?.liveId) this.markBackend(saved.liveId, 'missing');
@@ -1075,6 +1128,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
       this.pendingRequestId = crypto.randomUUID();
       const args = {
         repoId: this.repositoryId(), rows: 24, cols: 80, requestId: this.pendingRequestId,
+        binary,
         ...(saved && !atRoot && saved.cwd !== this.repositoryPath() ? { cwd: saved.cwd } : {}),
       };
       const info = live && saved?.liveId
@@ -1119,11 +1173,11 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
       let inputEpoch = 0;
       const input = terminal.onData((data) => {
         const current = this.tabs().find((tab) => tab.id === info.id);
-        if (this.destroyed || !current || current.ended || this.closingTabs.has(info.id)) return;
+        if (this.destroyed || !current || current.ended || this.closingTabs.has(info.id) || this.interrupted.has(info.id)) return;
         const epoch = inputEpoch;
         inputTail = inputTail.then(async () => {
           const tab = this.tabs().find((candidate) => candidate.id === info.id);
-          if (epoch !== inputEpoch || this.destroyed || !tab || tab.ended || this.closingTabs.has(info.id)) return;
+          if (epoch !== inputEpoch || this.destroyed || !tab || tab.ended || this.closingTabs.has(info.id) || this.interrupted.has(info.id)) return;
           await ipc.write_terminal({ sessionId: info.id, data: [...new TextEncoder().encode(data)] });
         }).catch((cause: unknown) => {
           // A failed write may have sent a prefix. Never replay it or dispatch
@@ -1159,7 +1213,10 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
           resolve();
         }, { injector: this.injector });
       });
-      if (!this.destroyed) this.mount(tab, live !== 'restore');
+      if (!this.destroyed) {
+        this.mount(tab, live !== 'restore');
+        if (binary) void this.consumeOutput(tab, args.requestId);
+      }
     } catch (cause: unknown) {
       if (live && saved?.liveId) this.markBackend(saved.liveId, 'unavailable');
       const message = this.errorMessage(cause);
@@ -1363,6 +1420,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     const state = terminalTabStateAfterClose(tabs.map((candidate) => candidate.id), this.activeId(), id);
     const remaining = tabs.filter((candidate) => candidate.id !== id);
     this.closingTabs.delete(id);
+    this.interrupted.delete(id);
     this.pendingOutput.delete(id);
     if (tab.pinId && (!cleared || !this.persistPins(remaining, state.activeId))) {
       // A refused forget must preserve recovery for a possibly running job.

@@ -853,7 +853,7 @@ export const gitlab_connections: (args?: {}) => Promise<GitLabConnection[]> = /*
 export const load_gitlab_projects: (args: { request: GitLabProjectsRequest }) => Promise<GitLabProjectPage> = /* @__PURE__ */ __bindCommand__("load_gitlab_projects");
 export const disconnect_gitlab_account: (args: { connectionId: string }) => Promise<boolean> = /* @__PURE__ */ __bindCommand__("disconnect_gitlab_account");
 export const validate_tool_profile: (args: { profile: ToolProfile }) => Promise<null> = /* @__PURE__ */ __bindCommand__("validate_tool_profile");
-export const open_configured_terminal: (args: { repoId: string; profile: ToolProfile; rows: number; cols: number; requestId?: string | null; cwd?: string | null }) => Promise<TerminalInfo> = /* @__PURE__ */ __bindCommand__("open_configured_terminal");
+export const open_configured_terminal: (args: { binary?: boolean | null; repoId: string; profile: ToolProfile; rows: number; cols: number; requestId?: string | null; cwd?: string | null }) => Promise<TerminalInfo> = /* @__PURE__ */ __bindCommand__("open_configured_terminal");
 export const prepare_file_tool_launch: (args: { request: PrepareFileToolLaunchRequest }) => Promise<PreparedFileToolLaunch> = /* @__PURE__ */ __bindCommand__("prepare_file_tool_launch");
 export const launch_reviewed_file_tool: (args: { request: ExecuteFileToolReviewRequest }) => Promise<FileToolSessionSnapshot> = /* @__PURE__ */ __bindCommand__("launch_reviewed_file_tool");
 export const list_file_tool_sessions: (args?: {}) => Promise<FileToolSessionSnapshot[]> = /* @__PURE__ */ __bindOptionalCommand__("list_file_tool_sessions");
@@ -1152,9 +1152,9 @@ export const apply_working_tree_hunk: (args: { repoId: string; path: string; sta
 export const apply_working_tree_lines: (args: { repoId: string; path: string; staged: boolean; hunkIndex: number; lineIndices: number[]; action: string; expectedPatch?: string | null }) => Promise<RepositoryStatus> = /* @__PURE__ */ __bindCommand__("apply_working_tree_lines");
 export const undo_discard: (args: { repoId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("undo_discard");
 export const redo_discard: (args: { repoId: string }) => Promise<RepositorySnapshot> = /* @__PURE__ */ __bindCommand__("redo_discard");
-export const open_terminal: (args: { repoId: string; rows: number; cols: number; requestId?: string | null; cwd?: string | null }) => Promise<TerminalInfo> = /* @__PURE__ */ __bindCommand__("open_terminal");
+export const open_terminal: (args: { binary?: boolean | null; repoId: string; rows: number; cols: number; requestId?: string | null; cwd?: string | null }) => Promise<TerminalInfo> = /* @__PURE__ */ __bindCommand__("open_terminal");
 export const live_terminal_state: (args: { repoId: string; pinId: string }) => Promise<LiveTerminalState> = /* @__PURE__ */ __bindCommand__("live_terminal_state");
-export const open_live_terminal: (args: { repoId: string; pinId: string; attach: boolean; profile?: ToolProfile | null; cwd?: string | null; rows: number; cols: number; requestId?: string | null }) => Promise<TerminalInfo> = /* @__PURE__ */ __bindCommand__("open_live_terminal");
+export const open_live_terminal: (args: { binary?: boolean | null; repoId: string; pinId: string; attach: boolean; profile?: ToolProfile | null; cwd?: string | null; rows: number; cols: number; requestId?: string | null }) => Promise<TerminalInfo> = /* @__PURE__ */ __bindCommand__("open_live_terminal");
 export const end_live_terminal: (args: { repoId: string; pinId: string }) => Promise<null> = /* @__PURE__ */ __bindCommand__("end_live_terminal");
 export const set_live_terminal_pinned: (args: { repoId: string; pinId: string; pinned: boolean }) => Promise<null> = /* @__PURE__ */ __bindCommand__("set_live_terminal_pinned");
 export const terminal_working_directory: (args: { repoId: string; sessionId: string }) => Promise<string | null> = /* @__PURE__ */ __bindCommand__("terminal_working_directory");
@@ -1162,6 +1162,7 @@ export const read_terminal_history: (args: { repoId: string; pinId: string }) =>
 export const enable_terminal_history: (args: { repoId: string; pinId: string }) => Promise<null> = /* @__PURE__ */ __bindCommand__("enable_terminal_history");
 export const write_terminal_history: (args: { repoId: string; pinId: string; history: TerminalHistory }) => Promise<null> = /* @__PURE__ */ __bindCommand__("write_terminal_history");
 export const clear_terminal_history: (args: { repoId: string; pinId?: string | null }) => Promise<null> = /* @__PURE__ */ __bindCommand__("clear_terminal_history");
+export const read_terminal_output: (args: { sessionId: string; requestId?: string | null }) => Promise<BinaryBody> = /* @__PURE__ */ __bindCommand__("read_terminal_output");
 export const write_terminal: (args: { sessionId: string; data: number[] }) => Promise<null> = /* @__PURE__ */ __bindCommand__("write_terminal");
 export const resize_terminal: (args: { sessionId: string; rows: number; cols: number }) => Promise<null> = /* @__PURE__ */ __bindCommand__("resize_terminal");
 export const close_terminal: (args: { sessionId: string }) => Promise<null> = /* @__PURE__ */ __bindCommand__("close_terminal");
@@ -1532,6 +1533,7 @@ export type CommandMap = DeferredHostingCommandMap & {
   enable_terminal_history: typeof enable_terminal_history;
   write_terminal_history: typeof write_terminal_history;
   clear_terminal_history: typeof clear_terminal_history;
+  read_terminal_output: typeof read_terminal_output;
   write_terminal: typeof write_terminal;
   resize_terminal: typeof resize_terminal;
   close_terminal: typeof close_terminal;
