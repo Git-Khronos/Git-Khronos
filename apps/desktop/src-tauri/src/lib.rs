@@ -4426,13 +4426,12 @@ async fn inspect_file_media(
             drop(transfers);
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_secs(15)).await;
-                if let Ok(mut transfers) = registry.lock() {
-                    if transfers
+                if let Ok(mut transfers) = registry.lock()
+                    && transfers
                         .get(&operation_id)
                         .is_some_and(|t| Arc::ptr_eq(&lease, &t.lease))
-                    {
-                        transfers.remove(&operation_id);
-                    }
+                {
+                    transfers.remove(&operation_id);
                 }
             });
         }
