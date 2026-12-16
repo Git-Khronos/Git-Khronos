@@ -608,3 +608,24 @@ test('checks the new page extent before requesting more history', async ({ page 
   await list.evaluate(element => { element.scrollTop = element.scrollHeight; });
   await expect.poll(reads).toBe(2);
 });
+
+test('arrow navigation exposes the new selected row in the first frame while inspection is pending', async ({ page }) => {
+  await loadLongHistory(page);
+  const first = page.locator('.commit-row[data-commit-oid]').first();
+  await first.click();
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await first.focus();
+  await page.evaluate(() => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    app.git.inspectCommit = () => new Promise<void>(() => {});
+    document.addEventListener('keydown', () => {
+      requestAnimationFrame(() => {
+        (window as any).__firstSelection = document.querySelector('.commit-row.selected[aria-pressed="true"]')
+          ?.getAttribute('data-commit-oid') ?? 'missing';
+      });
+    }, { capture: true, once: true });
+  });
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => page.evaluate(() => (window as any).__firstSelection)).toBe('1'.padStart(40, '0'));
+  await expect(page.locator('.commit-row.selected')).toBeFocused();
+});

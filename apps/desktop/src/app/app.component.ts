@@ -10633,6 +10633,9 @@ export class AppComponent implements OnInit, OnDestroy {
     if (range || (!arrow && event.shiftKey)) this.extendCommitSelection(oid, nextOid);
     else this.selectCommit(nextOid);
     this.scrollGraphCommitIntoView(nextOid, 'nearest');
+    // Make the new selection available in the first frame without waiting
+    // for the inspector and the rest of the workspace to render.
+    if (arrow && !range) this.graphViewport()?.render();
     this.focusGraphRowAfterNavigation(nextOid, event.currentTarget as HTMLElement);
   }
 
