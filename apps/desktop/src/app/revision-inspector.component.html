@@ -30,7 +30,7 @@
         <div class="virtual-file-spacer" [style.height.px]="window.topPadding" aria-hidden="true"></div>
         @for (row of window.items; track row.key) {
           @if (row.kind === 'directory') {
-            <button class="file-tree-directory" type="button" [style.padding-left.px]="9 + row.depth * 12" [attr.aria-expanded]="!view.isCommitDirectoryCollapsed(row.path)" (click)="view.toggleCommitDirectory(row.path)"><gk-icon [name]="view.isCommitDirectoryCollapsed(row.path) ? 'chevron-right' : 'chevron-down'" [size]="10" /><gk-icon name="folder-git" [size]="11" /><span>{{ row.label }}</span></button>
+            <button class="file-tree-directory" type="button" [attr.aria-label]="row.path" [style.padding-left.px]="9 + row.depth * 12" [attr.aria-expanded]="!view.isCommitDirectoryCollapsed(row.path)" (click)="view.toggleCommitDirectory(row.path)"><gk-icon [name]="view.isCommitDirectoryCollapsed(row.path) ? 'chevron-right' : 'chevron-down'" [size]="10" /><gk-icon name="folder-git" [size]="11" /><span>{{ row.label }}</span></button>
           } @else if (row.file; as file) {
             @let selected = view.isPanelFileSelected(file.path, source);
             @let moved = file.previousPath && file.status.startsWith('R') && view.fileName(file.previousPath) === view.fileName(file.path);

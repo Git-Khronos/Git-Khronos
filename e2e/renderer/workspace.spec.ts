@@ -10114,3 +10114,25 @@ test('persists diff viewer typography and wrapping preferences', { tag: '@diff-w
     wordWrap: localStorage.getItem('git-khronos.diff.word-wrap'),
   }))).toEqual({ fontSize: '14', tabSize: '8', wordWrap: 'true' });
 });
+
+test('distinguishes nested directories with the same label in the changed files tree', async ({ page }) => {
+  const panel = page.locator('.commit-panel');
+  await panel.getByRole('group', { name: 'File list layout' }).getByRole('button', { name: 'Tree' }).click();
+  await expect(panel.getByRole('region', { name: 'Unstaged files' }).getByRole('button', { name: 'apps/desktop', exact: true })).toBeVisible();
+  await page.locator('[data-commit-oid="f19b263a8af31408d5f665caf7a5508e108c0fd1"]').click();
+  await expect(panel.locator('.commit-file').first()).toBeVisible();
+  await page.evaluate(() => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    app.git.commitDetails.update((details: any) => ({
+      ...details,
+      files: ['one/src/a.ts', 'two/src/b.ts'].map(path => ({ ...details.files[0], path, previousPath: null })),
+    }));
+  });
+  const first = panel.getByRole('button', { name: 'one/src', exact: true });
+  const second = panel.getByRole('button', { name: 'two/src', exact: true });
+  await expect(first).toHaveText('src');
+  await expect(second).toHaveText('src');
+  await first.press('Enter');
+  await expect(first).toHaveAttribute('aria-expanded', 'false');
+  await expect(second).toHaveAttribute('aria-expanded', 'true');
+});
