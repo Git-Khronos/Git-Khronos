@@ -615,6 +615,7 @@ test('checks the new page extent before requesting more history', async ({ page 
 });
 
 test('arrow navigation exposes the new selected row in the first frame while inspection is pending', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await loadLongHistory(page);
   const first = page.locator('.commit-row[data-commit-oid]').first();
   await first.click();
@@ -625,13 +626,19 @@ test('arrow navigation exposes the new selected row in the first frame while ins
     app.git.inspectCommit = () => new Promise<void>(() => {});
     document.addEventListener('keydown', () => {
       requestAnimationFrame(() => {
-        (window as any).__firstSelection = document.querySelector('.commit-row.selected[aria-pressed="true"]')
-          ?.getAttribute('data-commit-oid') ?? 'missing';
+        const row = document.querySelector('.commit-row.selected[aria-pressed="true"]');
+        const action = row?.querySelector('.commit-row-action');
+        (window as any).__firstSelection = {
+          oid: row?.getAttribute('data-commit-oid'),
+          actionOpacity: action && getComputedStyle(action).opacity,
+        };
       });
     }, { capture: true, once: true });
   });
   await page.keyboard.press('ArrowDown');
-  await expect.poll(() => page.evaluate(() => (window as any).__firstSelection)).toBe('1'.padStart(40, '0'));
+  await expect.poll(() => page.evaluate(() => (window as any).__firstSelection)).toEqual({
+    oid: '1'.padStart(40, '0'), actionOpacity: '1',
+  });
   await expect(page.locator('.commit-row.selected')).toBeFocused();
 });
 
