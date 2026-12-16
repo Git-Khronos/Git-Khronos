@@ -28,6 +28,15 @@ export class GraphRowComponent implements OnInit, AfterViewInit {
     if (this.traceInitialView) finishStartupGraphRow();
   }
 
+  // Keep selection dependencies row-local: moving the cursor should not
+  // re-evaluate decorations and graph paths on every mounted row.
+  protected readonly selected = computed(() =>
+    this.presenter().isCommitSelected(this.graphRow().commit.oid));
+  protected readonly tabStop = computed(() =>
+    !this.presenter().changesOpen() && this.presenter().selectedCommit() === this.graphRow().commit.oid);
+  protected readonly rangeSelected = computed(() => this.selected() &&
+    (this.presenter().selectedCommits().length > 1 || !!this.presenter().git.commitComparison()?.workingTree));
+
   protected readonly ghostBranch = computed(() =>
     this.presenter().ghostBranchFor(this.graphRow().commit.oid));
   protected readonly highlighted = computed(() =>

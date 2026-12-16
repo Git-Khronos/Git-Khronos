@@ -1,25 +1,25 @@
 @let view = presenter();
 @let row = graphRow();
-@let selected = view.isCommitSelected(row.commit.oid);
+@let pressed = selected() && !view.changesOpen();
 <div
   class="commit-row"
   [style.top.px]="top()"
   role="button"
   aria-controls="repository-commit-panel"
   data-graph-row
-  [attr.tabindex]="!view.changesOpen() && view.selectedCommit() === row.commit.oid ? 0 : -1"
+  [attr.tabindex]="tabStop() ? 0 : -1"
   [attr.data-commit-oid]="row.commit.oid"
   [class.stash-row]="!!view.stashForOid(row.commit.oid)"
   [style.grid-template-columns]="view.commitRowGridColumns()" [style.width.px]="view.commitRowWidth()"
-  [class.selected]="!view.changesOpen() && selected"
-  [class.range-selected]="(view.selectedCommits().length > 1 || !!view.git.commitComparison()?.workingTree) && selected"
+  [class.selected]="pressed"
+  [class.range-selected]="rangeSelected()"
   [class.branch-highlighted]="highlighted()"
   [class.branch-dimmed]="dimmed()"
   [class.search-match]="view.commitSearchMatchOids().has(row.commit.oid)"
   [class.search-active]="view.activeCommitSearchOid() === row.commit.oid"
   [class.search-dimmed]="!!view.commitFilter().trim() && !view.commitSearchMatchOids().has(row.commit.oid)"
   [attr.aria-label]="(row.commit.subject || 'No commit message') + ', by ' + row.commit.authorName + (row.commit.shallowBoundary ? ', shallow history boundary' : '')"
-  [attr.aria-pressed]="!view.changesOpen() && selected"
+  [attr.aria-pressed]="pressed"
   (mouseenter)="view.previewCommit(row.commit.oid)"
   (mouseleave)="view.previewCommit(null); view.releaseReferenceStack(row.commit.oid)"
   (click)="view.selectCommitWithModifiers($event, row.commit.oid)"

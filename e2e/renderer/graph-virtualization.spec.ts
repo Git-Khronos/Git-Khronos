@@ -525,3 +525,32 @@ test('underfilled history still loads without requiring an impossible scroll', a
   expect(await list.evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
   await expect.poll(() => page.evaluate(() => (window as any).__underfilledReads)).toBe(1);
 });
+
+test('moving the graph selection only rechecks the affected rows', async ({ page }) => {
+  await loadLongHistory(page);
+  const checked = await page.evaluate(async () => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const oid = (index: number) => index.toString(16).padStart(40, '0');
+    const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await app.selectCommit(oid(1));
+    await settle();
+    const presenter = app.graphRowView();
+    const original = presenter.stashForOid;
+    const visited = new Set<string>();
+    presenter.stashForOid = (id: string) => {
+      visited.add(id);
+      return original.call(presenter, id);
+    };
+    try {
+      await app.selectCommit(oid(2));
+      await settle();
+      return [...visited].map(id => parseInt(id, 16)).sort();
+    } finally {
+      presenter.stashForOid = original;
+    }
+  });
+  expect(checked).toEqual([1, 2]);
+  const selected = page.locator('.commit-row.selected[data-commit-oid]');
+  await expect(selected).toHaveAttribute('aria-pressed', 'true');
+  await expect(selected).toHaveAttribute('tabindex', '0');
+});
