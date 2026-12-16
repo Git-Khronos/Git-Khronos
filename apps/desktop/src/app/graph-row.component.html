@@ -1,5 +1,6 @@
 @let view = presenter();
 @let row = graphRow();
+@let query = view.commitFilter();
 @let pressed = selected() && !view.changesOpen();
 <div
   class="commit-row"
@@ -17,7 +18,7 @@
   [class.branch-dimmed]="dimmed()"
   [class.search-match]="view.commitSearchMatchOids().has(row.commit.oid)"
   [class.search-active]="view.activeCommitSearchOid() === row.commit.oid"
-  [class.search-dimmed]="!!view.commitFilter().trim() && !view.commitSearchMatchOids().has(row.commit.oid)"
+  [class.search-dimmed]="!!query.trim() && !view.commitSearchMatchOids().has(row.commit.oid)"
   [attr.aria-label]="(row.commit.subject || 'No commit message') + ', by ' + row.commit.authorName + (row.commit.shallowBoundary ? ', shallow history boundary' : '')"
   [attr.aria-pressed]="pressed"
   (mouseenter)="view.previewCommit(row.commit.oid)"
@@ -34,7 +35,7 @@
     @let decorations = view.visibleDecorations(row.commit);
     @if (view.stashForOid(row.commit.oid); as stash) {
       <span class="ref-pill stash-ref" title="{{ stash.message }}">{{ stash.reference }}</span>
-    } @else { <span
+    } @else if (decorations.length) { <span
       class="commit-ref-stack"
       role="group"
       [class.single-ref]="decorations.length === 1"
@@ -167,11 +168,25 @@
       <span class="shallow-boundary-label" aria-hidden="true" title="This line of history stops here because the repository is shallow">Shallow boundary</span>
     }
     <span class="commit-copy">
-      @if (view.stashForOid(row.commit.oid); as stash) {
-        <span class="subject">@for (segment of (stash.message | searchHighlight: view.commitFilter()); track $index) { @if (segment.matched) { <mark>{{ segment.text }}</mark> } @else { {{ segment.text }} } }</span><span class="commit-description">Stashed changes</span>
-      } @else {
-        <span class="subject">@for (segment of ((row.commit.subject || '(no commit message)') | searchHighlight: view.commitFilter()); track $index) { @if (segment.matched) { <mark>{{ segment.text }}</mark> } @else { {{ segment.text }} } }</span>
-        @if (row.commit.description) { <span class="commit-description">@for (segment of (row.commit.description | searchHighlight: view.commitFilter()); track $index) { @if (segment.matched) { <mark>{{ segment.text }}</mark> } @else { {{ segment.text }} } }</span> }
+      @let stash = view.stashForOid(row.commit.oid);
+      @let subject = stash ? stash.message : (row.commit.subject || '(no commit message)');
+      <span class="subject">
+        @if (!query) { {{ subject }} } @else {
+          @for (segment of (subject | searchHighlight: query); track $index) {
+            @if (segment.matched) { <mark>{{ segment.text }}</mark> } @else { {{ segment.text }} }
+          }
+        }
+      </span>
+      @if (stash) {
+        <span class="commit-description">Stashed changes</span>
+      } @else if (row.commit.description) {
+        <span class="commit-description">
+          @if (!query) { {{ row.commit.description }} } @else {
+            @for (segment of (row.commit.description | searchHighlight: query); track $index) {
+              @if (segment.matched) { <mark>{{ segment.text }}</mark> } @else { {{ segment.text }} }
+            }
+          }
+        </span>
       }
     </span>
   </span> }
@@ -179,11 +194,27 @@
     <span class="row-author" [class.compact]="view.compactAuthorColumn()" [style.order]="view.graphColumnPosition('author')" [class.trailing-cell]="view.trailingGraphColumn() === 'author'" title="{{ view.stashForOid(row.commit.oid) ? 'Stash' : row.commit.authorName + ' <' + row.commit.authorEmail + '>' }}">
       @if (view.compactAuthorColumn()) {
         <span class="compact-author-avatar" [class.stash]="!!view.stashForOid(row.commit.oid)" [class.color-marker]="!view.stashForOid(row.commit.oid) && view.authorMarkerStyle() === 'color'" [style.--author-color]="row.authorColor">@if (view.stashForOid(row.commit.oid)) { S } @else if (view.authorMarkerStyle() === 'initials') { {{ view.initials(row.commit.authorName) }} }</span>
-      } @else { @for (segment of ((view.stashForOid(row.commit.oid) ? 'Stash' : row.commit.authorName) | searchHighlight: view.commitFilter()); track $index) { @if (segment.matched) { <mark>{{ segment.text }}</mark> } @else { {{ segment.text }} } } }
+      } @else {
+        @let author = view.stashForOid(row.commit.oid) ? 'Stash' : row.commit.authorName;
+        @if (!query) { {{ author }} } @else {
+          @for (segment of (author | searchHighlight: query); track $index) {
+            @if (segment.matched) { <mark>{{ segment.text }}</mark> } @else { {{ segment.text }} }
+          }
+        }
+      }
     </span>
   }
   @if (view.showDateColumn() && view.graphCommitDates().get(row.commit.oid); as date) { <span class="row-date" [style.order]="view.graphColumnPosition('date')" [class.trailing-cell]="view.trailingGraphColumn() === 'date'" [title]="date.title"><span>{{ date.primary }}</span><small>{{ date.secondary }}</small></span> }
-  @if (view.showShaColumn()) { <code [style.order]="view.graphColumnPosition('sha')" [class.trailing-cell]="view.trailingGraphColumn() === 'sha'">@for (segment of (view.shortOid(row.commit.oid) | searchHighlight: view.commitFilter()); track $index) { @if (segment.matched) { <mark>{{ segment.text }}</mark> } @else { {{ segment.text }} } }</code> }
+  @if (view.showShaColumn()) {
+    <code [style.order]="view.graphColumnPosition('sha')" [class.trailing-cell]="view.trailingGraphColumn() === 'sha'">
+      @let sha = view.shortOid(row.commit.oid);
+      @if (!query) { {{ sha }} } @else {
+        @for (segment of (sha | searchHighlight: query); track $index) {
+          @if (segment.matched) { <mark>{{ segment.text }}</mark> } @else { {{ segment.text }} }
+        }
+      }
+    </code>
+  }
   <button
     type="button"
     class="row-menu commit-row-action"
