@@ -201,16 +201,21 @@
     </div>
   }
   </section>
-  @if (!view.selectedStash() && git.commitDetails(); as details) {
-    @defer (on immediate) {
-      <gk-commit-signature [signature]="details.signature" />
-    } @placeholder {
-      <div class="commit-signature-placeholder" role="status" aria-label="Loading signature verification">
-        <span class="signature-placeholder-icon" aria-hidden="true"></span>
-        <span class="signature-placeholder-copy" aria-hidden="true"><i></i><i></i></span>
-      </div>
+  @if (!view.selectedStash()) {
+    <!-- Keep the loaded component and its scoped stylesheet across reads. Null clears the old verdict. -->
+    @defer (when git.commitDetails()) {
+      <gk-commit-signature [signature]="git.commitDetails()?.signature ?? null" />
+    } @loading {
+      @if (git.commitDetails()) {
+        <div class="commit-signature-placeholder" role="status" aria-label="Loading signature verification">
+          <span class="signature-placeholder-icon" aria-hidden="true"></span>
+          <span class="signature-placeholder-copy" aria-hidden="true"><i></i><i></i></span>
+        </div>
+      }
     } @error {
-      <p class="inspector-empty" role="alert">Signature view unavailable. Preserve drafts before restarting.</p>
+      @if (git.commitDetails()) {
+        <p class="inspector-empty" role="alert">Signature view unavailable. Preserve drafts before restarting.</p>
+      }
     }
   }
   <dl class="commit-relations">

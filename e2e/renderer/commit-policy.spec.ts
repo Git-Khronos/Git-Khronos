@@ -314,6 +314,33 @@ test('stored but unverifiable signatures are not presented as unsigned or verifi
   await expect(panel.getByLabel('Unsigned', { exact: true })).toContainText('No cryptographic signature is stored');
 });
 
+test('clears the previous signature during a pending read and reuses the loaded view', async ({ page }) => {
+  await page.goto('/');
+  const first = page.locator('[data-commit-oid="f19b263a8af31408d5f665caf7a5508e108c0fd1"]');
+  await first.click();
+  const panel = page.locator('.commit-panel');
+  await expect(panel.getByLabel('Verified signature', { exact: true })).toBeVisible();
+  const signature = await panel.locator('gk-commit-signature').elementHandle();
+  await page.evaluate(() => {
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer test' }));
+    (window as any).__TAURI_INTERNALS__ = { invoke: async (command: string, args: any) => {
+      if (command !== 'inspect_commit') return null;
+      return new Promise(resolve => {
+        (window as any).finishInspection = () => resolve({
+          oid: args.oid, message: 'Next commit', files: [], signature: { status: 'unsigned' },
+        });
+      });
+    } };
+  });
+  await first.press('ArrowDown');
+  await expect(panel.locator('.details-loading')).toBeVisible();
+  await expect(panel.locator('.commit-signature')).toHaveCount(0);
+  await page.evaluate(() => (window as any).finishInspection());
+  await expect(panel.getByLabel('Unsigned', { exact: true })).toBeVisible();
+  expect(await signature.evaluate(element => element.isConnected)).toBe(true);
+});
+
 test('signature chunk failure is explicit without changing the selected commit or draft', async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 720 });
   await page.route('**/chunk-*.js', async route => {

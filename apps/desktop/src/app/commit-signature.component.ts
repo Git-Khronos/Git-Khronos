@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import type { CommitSignature } from '@git-khronos/contracts';
 import { IconComponent, type IconName } from './icon.component';
 
@@ -7,10 +7,14 @@ import { IconComponent, type IconName } from './icon.component';
   imports: [IconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="commit-signature {{ signature().status }}" [attr.aria-label]="label()" [title]="detail()">
-      <span><gk-icon [name]="icon()" [size]="12" /></span>
-      <div><strong>{{ label() }}</strong><small>{{ detail() }}</small></div>
-    </div>
+    @if (signature(); as value) {
+      @let label = labels[value.status];
+      @let description = detail(value);
+      <div class="commit-signature {{ value.status }}" [attr.aria-label]="label" [title]="description">
+        <span><gk-icon [name]="icon(value.status)" [size]="12" /></span>
+        <div><strong>{{ label }}</strong><small>{{ description }}</small></div>
+      </div>
+    }
   `,
   styles: [`
     :host { display: block; }
@@ -35,8 +39,8 @@ import { IconComponent, type IconName } from './icon.component';
   `],
 })
 export class CommitSignatureComponent {
-  readonly signature = input.required<CommitSignature>();
-  readonly label = computed(() => ({
+  readonly signature = input.required<CommitSignature | null>();
+  protected readonly labels: Readonly<Record<string, string>> = {
     valid: 'Verified signature',
     'valid-unknown': 'Valid signature · unknown trust',
     invalid: 'Invalid signature',
@@ -45,19 +49,19 @@ export class CommitSignatureComponent {
     'revoked-key': 'Revoked signing key',
     unverifiable: 'Signature could not be verified',
     unsigned: 'Unsigned',
-  })[this.signature().status]);
-  readonly detail = computed(() => {
-    const signature = this.signature();
+  };
+
+  protected detail(signature: CommitSignature): string {
     if (signature.signer && signature.key) return `${signature.signer} · key ${signature.key}`;
     if (signature.signer) return signature.signer;
     if (signature.key) return `Key ${signature.key}`;
     return signature.status === 'unsigned'
       ? 'No cryptographic signature is stored in this commit.'
       : "Check Git's signing tools and trust configuration.";
-  });
-  readonly icon = computed<IconName>(() => {
-    const status = this.signature().status;
+  }
+
+  protected icon(status: string): IconName {
     if (status === 'valid' || status === 'valid-unknown') return 'check';
     return status === 'unsigned' ? 'edit' : 'warning';
-  });
+  }
 }
