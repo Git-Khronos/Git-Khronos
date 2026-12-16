@@ -139,3 +139,85 @@ page took 661 ms. All 414 matches were verified. There is no before/after
 claim for this workload. One cold-process interaction run per size measured
 uncached workspace switches at 220/232 ms and cached returns at 90/88 ms
 (20k/100k). Prioritize the uncached transition over warm tabs.
+
+## Second execution — workspace, keyboard and search
+
+Compared the previous 7ec8147e archive above with 1822589a plus the workspace
+and focus changes (trial SHA-256
+`9ddd5070e4d6767e6f6eedcee91b60c48e11178a2687aa3f95b77f76e1a6946b`).
+Ten alternating pairs per workload on private Xvfb/WebKitGTK. Each probe
+exercised one change: switching did not use arrow navigation, and the
+keyboard workload did not switch workspaces. These are medians, not p95s
+or presentation times. Local receipts, source delta, drivers and logs are
+under `test-results/perf-cycle3/` (ignored).
+
+| Native measure | Baseline | Trial |
+|---|---:|---:|
+| Uncached workspace, 100 → 20k commits, correct HEAD in DOM | 149.5 ms | 105 ms |
+| Cached return | 24.5 ms | 25 ms |
+| Last of 40 arrow events to handler | 345.5 ms | 263 ms |
+| First event to final unique file DOM | 1,707 ms | 1,623 ms |
+| Last handler to final unique file DOM | 73 ms | 73 ms |
+
+All ten uncached switches improved. The baseline mounted the welcome
+launcher on each switch. The trial showed saved-checkout progress instead,
+with a manual launcher escape and automatic fallback on failure. In a
+separate **single** large-repository interaction run per package, uncached
+20k/100k times were 228/223 → 159/156 ms. This heavier scenario remains
+above 150 ms; do not substitute the focused fixture for it.
+
+For arrows, move focus after the scoped render without waiting for another
+frame. Keep the selection and focus-owner guards. Eight pairs improved on
+last-input delay. All 20 runs traversed the exact same 30 Down / 10 Up
+sequence and finished focused on HEAD~20 with the right file. Median
+detail replies stayed at two. Backlog is smaller, not eliminated.
+One isolated-key diagnostic per build (20 measured keys each) showed a
+trade-off: the first selection callback moved from 5 to 13 ms, still below
+33 ms, while correct file DOM moved from 70.5 to 57 ms, still above 40 ms.
+The first callback now includes the focus change.
+
+### Loaded search
+
+Cache name and email matches for one query, not for the lifetime of the
+graph. Stop hashing after 512 distinct values. Continuing lookups in a full
+map slowed Chromium on 100k unique identities from about 11 to 16 ms.
+With the cutoff, that stress case took 11.4–11.5 ms vs 11.2–11.3 ms
+(Chromium) and 86.5–87 ms vs 83–85.5 ms (WebKit).
+
+On the previous four-query 100k fixture with 100 recurring authors,
+WebKit medians fell from 81–84.5 to 40–41.5 ms, Chromium from 9.9–11.9
+to 8.5–9.5 ms. Same two warm-ups and ten alternating samples per query;
+matched counts agreed. Only the repeated-author filtering step met 50 ms.
+This does not measure end-to-end search or change Git search.
+
+### Startup and scrolling
+
+A cold-process DOM-cost trace found no recorded slow layout reads during
+the 130/155 ms gap from graph DOM to its first frame callback. The 21/23 ms
+header width read started **after** that callback. This is not a CPU profile;
+a delayed timer alone cannot distinguish rendering from scheduling.
+Three paired startup pilots overriding virtual rows to `will-change: auto`
+changed median process-to-frame from 684/675 to 765/668 ms (20k/100k).
+Reject that change. Keep the 500 ms process target and 16.7 ms typical
+wheel interval open. Next isolate work during the renderer's long callback
+gap rather than modifying post-frame header measurement.
+
+### Verification of retained changes
+
+34 focused unit and 32 Chromium/WebKit checks passed. The rapid-repeat
+test dispatches to the current focus owner between microtasks instead of
+manually addressing the expected row. The clean d27075ed Debian build
+(SHA-256 `a96b431d8e95dbd316121441c41ea50abfd00b850e8a9e96adb9d746f9a93c69`)
+passed the native filtered wheel, large repository interaction, workspace,
+single-key and burst checks. Single-run diagnostics, not paired estimates:
+109 ms focused uncached switch, 172/170 ms heavy uncached, 92/97 ms cached,
+14/60 ms isolated feedback/file, 332 ms last-key delay and four detail
+replies. The wheel peak was 38 ms; that is not a typical interval.
+
+On the trial archive, after 15 switches between three 20k tabs, the owned
+process tree used 0.05% of one core over 60 seconds visible and 0.03%
+over 60 seconds unmapped (document.hidden confirmed). Proportional memory
+fell from 346 to 262 MiB visible and rose from 268 to 331 MiB unmapped.
+This separate private display overlapped other build and test activity,
+so shared-page accounting may vary. Repeat with private memory sampling on
+an otherwise idle host before drawing leak conclusions. No polling change.
