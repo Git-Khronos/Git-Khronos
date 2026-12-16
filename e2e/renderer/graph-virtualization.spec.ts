@@ -554,3 +554,31 @@ test('moving the graph selection only rechecks the affected rows', async ({ page
   await expect(selected).toHaveAttribute('aria-pressed', 'true');
   await expect(selected).toHaveAttribute('tabindex', '0');
 });
+
+test('fine scrolling within the same row does not reslice the graph', async ({ page }) => {
+  await loadLongHistory(page);
+  const slices = await page.evaluate(() => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const rows = app.visibleGraphRows();
+    const top = app.graphWorktreeHeight() + 4000;
+    app.graphScrollTop.set(top);
+    app.virtualGraphWindow();
+    let count = 0;
+    const original = rows.slice;
+    rows.slice = function (...args: number[]) {
+      count++;
+      return original.apply(this, args);
+    };
+    try {
+      for (let offset = 1; offset <= 40; offset++) {
+        app.graphScrollTop.set(top + offset);
+        app.virtualGraphWindow();
+      }
+      return count;
+    } finally {
+      delete rows.slice;
+      app.graphScrollTop.set(0);
+    }
+  });
+  expect(slices).toBe(1);
+});

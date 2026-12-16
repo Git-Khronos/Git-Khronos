@@ -3951,12 +3951,17 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly graphWorktreeHeight = computed(() => this.worktreeWipRows().length * WORKTREE_ROW_HEIGHT);
   protected readonly graphHistoryHeight = computed(() => this.visibleGraphRows().length * COMMIT_ROW_HEIGHT);
 
+  // Keep exact pixels for navigation, but only slice history when the first
+  // visible commit changes. WIP rows have a different height from commits.
+  private readonly graphHistoryFirstRow = computed(() =>
+    Math.floor(Math.max(0, this.graphScrollTop() - this.graphWorktreeHeight()) / COMMIT_ROW_HEIGHT));
+
   protected readonly virtualGraphWindow = computed(() => calculateVirtualWindow(
     this.visibleGraphRows(),
-    this.graphScrollTop(),
+    this.graphHistoryFirstRow() * COMMIT_ROW_HEIGHT,
     this.graphViewportHeight(),
     COMMIT_ROW_HEIGHT,
-    this.graphWorktreeHeight(),
+    0,
     Math.max(GRAPH_OVERSCAN_ROWS, Math.ceil(this.graphViewportHeight() / COMMIT_ROW_HEIGHT)),
   ), { equal: sameVirtualWindow });
 
