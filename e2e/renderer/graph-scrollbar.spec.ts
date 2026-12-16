@@ -244,3 +244,39 @@ test('grabs the vertical history thumb near its lower inside edge on long histor
     await page.mouse.up();
   }
 });
+
+test('keeps the graph thumb under the pointer until release before paging history', async ({ page }) => {
+  await page.goto('/');
+  const list = page.locator('.commit-list');
+  await expect(page.locator('.commit-row[data-commit-oid]').first()).toBeVisible();
+  await page.addStyleTag({ content: '.commit-list::after { content: ""; display: block; height: 100000px; }' });
+  await page.evaluate(() => {
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    git.repositories.set([{ ...git.repository(), historyTruncated: true }]);
+    git.loadMoreHistory = async () => {
+      document.querySelector('.commit-list')!.setAttribute('data-paged', 'true');
+      return false;
+    };
+  });
+  const { x, y, travel } = await list.evaluate(element => {
+    element.scrollTop = 0;
+    const rect = element.getBoundingClientRect();
+    return { x: rect.right - 5, y: rect.top + 10, travel: element.clientHeight - 44 };
+  });
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  try {
+    for (const fraction of [0.98, 0.6, 0.99]) {
+      const delta = Math.round(travel * fraction);
+      await page.mouse.move(x, y + delta, { steps: 4 });
+      await expect.poll(() => list.evaluate((element, distance) =>
+        Math.abs((element.clientHeight - 44) * element.scrollTop / (element.scrollHeight - element.clientHeight) - distance),
+      delta)).toBeLessThan(2);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await expect(list).not.toHaveAttribute('data-paged', 'true');
+    }
+  } finally {
+    await page.mouse.up();
+  }
+  await expect(list).toHaveAttribute('data-paged', 'true');
+});

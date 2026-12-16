@@ -944,10 +944,11 @@ export class AppComponent implements OnInit, OnDestroy {
   private attachCommitList(value: ElementRef<HTMLElement> | undefined): void {
     if ((value?.nativeElement ?? null) === this.commitListElement && this.commitListElement) return;
     this.commitListResizeObserver?.disconnect();
-    this.detachGraphWheel();
+    this.detachGraphInput();
     this.commitListElement = value?.nativeElement ?? null;
     if (!this.commitListElement) return;
     const element = this.commitListElement;
+    element.addEventListener('pointerdown', this.beginGraphScrollbarDrag);
     element.addEventListener('wheel', this.handleGraphWheel, { passive: false });
     queueMicrotask(() => {
       if (this.commitListElement === element) {
@@ -2549,7 +2550,36 @@ export class AppComponent implements OnInit, OnDestroy {
     });
   };
 
-  private detachGraphWheel(): void {
+  private graphScrollbarDrag: AbortController | null = null;
+
+  // Appending a history page changes the native thumb's range under the
+  // pointer. Leave dragging to the browser and page at the final position.
+  private readonly beginGraphScrollbarDrag = (event: PointerEvent): void => {
+    const list = this.commitListElement;
+    if (!list || event.target !== list || event.button !== 0 || !event.isPrimary) return;
+    const rect = list.getBoundingClientRect();
+    if (event.clientX < rect.left + list.clientLeft + list.clientWidth
+      || event.clientY >= rect.top + list.clientTop + list.clientHeight) return;
+
+    this.graphScrollbarDrag?.abort();
+    const drag = new AbortController();
+    this.graphScrollbarDrag = drag;
+    const finish = (end: Event) => {
+      if (end instanceof PointerEvent && end.pointerId !== event.pointerId) return;
+      drag.abort();
+      this.graphScrollbarDrag = null;
+      this.prefetchOlderHistory(list);
+    };
+    const options = { capture: true, signal: drag.signal };
+    window.addEventListener('pointerup', finish, options);
+    window.addEventListener('pointercancel', finish, options);
+    window.addEventListener('blur', finish, { signal: drag.signal });
+  };
+
+  private detachGraphInput(): void {
+    this.graphScrollbarDrag?.abort();
+    this.graphScrollbarDrag = null;
+    this.commitListElement?.removeEventListener('pointerdown', this.beginGraphScrollbarDrag);
     this.commitListElement?.removeEventListener('wheel', this.handleGraphWheel);
     if (this.graphWheelFrame !== null) cancelAnimationFrame(this.graphWheelFrame);
     this.graphWheelFrame = null;
@@ -4874,7 +4904,7 @@ export class AppComponent implements OnInit, OnDestroy {
     document.removeEventListener('click', this.dismissOutsideActionMenus, true);
     this.finishResize();
     this.commitListResizeObserver?.disconnect();
-    this.detachGraphWheel();
+    this.detachGraphInput();
     if (this.graphScrollFrame !== null) cancelAnimationFrame(this.graphScrollFrame);
     this.cancelAutoFetchTimer();
     this.cancelLiveStatusRefresh();
@@ -9338,6 +9368,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   private prefetchOlderHistory(list: HTMLElement): void {
+    if (this.graphScrollbarDrag) return;
     const repository = this.git.repository();
     if (!repository?.historyTruncated || this.git.historyLoading()) return;
     const height = list.clientHeight;
