@@ -639,7 +639,7 @@
             <button class="heading-toggle" type="button" [attr.aria-expanded]="worktreesOpen()" (click)="toggleReferenceSectionOpen('worktrees')"><span><i><gk-icon [name]="worktreesOpen() ? 'chevron-down' : 'chevron-right'" [size]="11" /></i> Worktrees</span><b>{{ visibleListWorktrees().length }}</b></button>
             <button type="button" title="Create worktree" aria-label="Create worktree" (click)="openWorktreeDialog()"><gk-icon name="plus" [size]="13" /></button>
           </div>
-          @if (worktreesOpen()) {
+          @if (referencePaneVisible('worktrees') && worktreesOpen()) {
             <div class="reference-content worktree-list">
               @for (worktree of visibleListWorktrees(); track worktree.path) {
                 <div class="worktree-list-item" [class.current]="worktree.current" [class.has-changes]="worktree.changes" [class.prunable]="worktree.prunable" [title]="(worktree.branch || 'Detached HEAD') + ' · ' + worktree.path" (contextmenu)="openWorktreeMenu($event, worktree.path)">
@@ -787,7 +787,7 @@
             <button class="heading-toggle" type="button" [attr.aria-expanded]="remoteBranchesOpen()" (click)="toggleReferenceSectionOpen('remote')"><span><i><gk-icon [name]="remoteBranchesOpen() ? 'chevron-down' : 'chevron-right'" [size]="11" /></i><gk-icon class="branch-scope-heading-icon remote" name="remote" [size]="11" /> Remote</span><b>{{ remoteBranchGroups().length }}</b></button>
             <button type="button" title="Add remote" aria-label="Add remote" (click)="openAddRemoteDialog()"><gk-icon name="plus" [size]="13" /></button>
           </div>
-          @if (remoteBranchesOpen()) {
+          @if (referencePaneVisible('remote') && remoteBranchesOpen()) {
             <div
               class="reference-content remote-locations"
               role="list"
@@ -873,7 +873,7 @@
               <button type="button" title="{{ destination.actionLabel }} on {{ destination.provider }}" [attr.aria-label]="destination.actionLabel + ' on ' + destination.provider" (click)="openHostedReviewRequests()"><gk-icon name="globe" [size]="12" /></button>
             }
           </div>
-          @if (pullRequestsOpen()) {
+          @if (referencePaneVisible('pullRequests') && pullRequestsOpen()) {
             <div class="reference-content">
               @if (hostedReviewRequests(); as destination) {
                 <button class="hosted-review-requests" type="button" [attr.aria-label]="destination.actionLabel" (click)="openHostedReviewRequests()" title="Open {{ destination.reviewRequestsUrl }}">
@@ -893,7 +893,7 @@
             <span><i><gk-icon [name]="tagsOpen() ? 'chevron-down' : 'chevron-right'" [size]="11" /></i> Tags</span>
             @if (git.repositoryMetadataState() === 'ready' || visibleTags().length) { <b>{{ visibleTags().length }}</b> }
           </button>
-          @if (tagsOpen()) {
+          @if (referencePaneVisible('tags') && tagsOpen()) {
             <div role="list" aria-label="Tags" gkViewportSize (gkViewportSize)="updateReferenceListHeight('tags', $event)" (scroll)="updateReferenceListViewport('tags', $event)" (keydown)="handleReferenceListKeydown('tags', $event)" class="reference-content">
               <div class="reference-list-spacer" aria-hidden="true" [style.height.px]="virtualTags().topPadding"></div>
               @for (tag of virtualTags().items; track tag.fullName; let index = $index) {
@@ -926,7 +926,7 @@
           <button class="sidebar-heading collapsible-heading" type="button" [attr.aria-expanded]="stashesOpen()" (click)="toggleReferenceSectionOpen('stashes')" (dblclick)="maximizeReferenceSection('stashes')" (contextmenu)="openReferencePaneMenu($event)">
             <span><i><gk-icon [name]="stashesOpen() ? 'chevron-down' : 'chevron-right'" [size]="11" /></i> Stashes</span><b>{{ visibleStashes().length }}</b>
           </button>
-          @if (stashesOpen()) {
+          @if (referencePaneVisible('stashes') && stashesOpen()) {
             <div role="list" aria-label="Stashes" gkViewportSize (gkViewportSize)="updateReferenceListHeight('stashes', $event)" (scroll)="updateReferenceListViewport('stashes', $event)" (keydown)="handleReferenceListKeydown('stashes', $event)" class="reference-content">
               <div class="reference-list-spacer" aria-hidden="true" [style.height.px]="virtualStashes().topPadding"></div>
               @for (stash of virtualStashes().items; track stash.reference; let index = $index) {
@@ -958,7 +958,7 @@
             <button class="heading-toggle" type="button" [attr.aria-expanded]="submodulesOpen()" (click)="toggleReferenceSectionOpen('submodules')"><span><i><gk-icon [name]="submodulesOpen() ? 'chevron-down' : 'chevron-right'" [size]="11" /></i> Submodules</span><b>{{ visibleSubmodules().length }}</b></button>
             <button type="button" title="Add submodule" aria-label="Add submodule" (click)="openSubmoduleDialog()"><gk-icon name="plus" [size]="13" /></button>
           </div>
-          @if (submodulesOpen()) {
+          @if (referencePaneVisible('submodules') && submodulesOpen()) {
             <div class="reference-content submodule-list">
               <button class="submodule-manager" type="button" title="Manage submodules · Review state, sync, check out, deinitialize, or remove" [disabled]="git.busy()" (click)="openWorktreeRegistrationReview(true, $any($event.currentTarget))">
                 <gk-icon name="settings" [size]="14" />

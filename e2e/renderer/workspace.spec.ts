@@ -4771,6 +4771,26 @@ test('makes submodule management discoverable from the sidebar and command palet
   await expect(palette.getByRole('option', { name: /Add Submodule/ })).toBeVisible();
 });
 
+test('mounts saved expanded worktrees only when the pane is visible', async ({ page }) => {
+  const section = page.locator('#reference-section-worktrees');
+  const rows = section.locator('.worktree-list-item');
+  await expect(rows.first()).toBeVisible();
+  const names = await rows.locator('.worktree-list-main').allTextContents();
+  const toggle = async () => {
+    await page.locator('#reference-section-local .sidebar-heading').click({ button: 'right' });
+    await page.getByRole('menu', { name: 'Left Panel panes' })
+      .getByRole('menuitemcheckbox', { name: 'Worktrees' }).click();
+  };
+  await toggle();
+  await expect(rows).toHaveCount(0);
+  await page.reload();
+  await expect(section).toHaveClass(/pane-hidden/);
+  await expect(rows).toHaveCount(0);
+  await toggle();
+  await expect(section.locator('.heading-toggle')).toHaveAttribute('aria-expanded', 'true');
+  await expect(rows.locator('.worktree-list-main')).toHaveText(names);
+});
+
 test('preserves an explicit choice to hide the submodule pane', async ({ page }) => {
   await page.evaluate(() => localStorage.setItem('git-khronos.ui.pane-submodules', 'false'));
   await page.reload();
