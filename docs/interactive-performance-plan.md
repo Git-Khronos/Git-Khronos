@@ -287,3 +287,99 @@ These mixed changes do not demonstrate smoother scrolling or meet the
 16.7 ms goal. Next measure renderer layout and paint separately from IPC
 delivery on the same display; do not infer a Git bottleneck or prefetch
 additional commits from callback delays.
+
+## Fourth execution — component styles and commit inspection
+
+Baseline: 743e0dc3, archive above. Native measurements used extracted,
+SHA-256-pinned Debian packages on private Xvfb/WebKitGTK. Local probes,
+build identities and raw reports: `test-results/perf-cycle5/` (ignored).
+
+### Why the inspector waited
+
+The zero-delay timer and the inspection reply arrived at almost the same
+time. To separate rendering work from that wait, instrument the callbacks
+scheduled for the first frame after a trusted arrow. Read document geometry
+immediately after each callback in a diagnostic run only. A read after the
+workspace update took about 20 ms, even though the callback itself took
+only a few milliseconds. This measures forced style/layout work, not
+paint or the exclusive cost of the geometry API.
+
+Observing document head mutations showed 22 removals and 22 insertions of
+the signature stylesheet for 22 isolated keys. A diagnostic retaining styles
+reduced the forced read to about 2 ms. Broad containment, changing the grid
+row sizing and suppressing redundant scrolling did not show a similar win.
+Do not globally retain styles: some lazy components have unscoped rules.
+
+Keep only the lazy signature component mounted across ordinary commit
+reads. A null value immediately clears the displayed verdict, signer and
+key. The first result still triggers lazy loading. A delayed chunk test
+caught a missing loading indicator in the initial trial; the retained
+implementation uses the loading block, not a pre-trigger placeholder.
+
+### First comparison
+
+Trial archive `7bb9f2aa7c23c40d8d6b006177edc437feeb6e5fa3c8084d1116fd27d8588327`
+(d892b8a4 with the signature patch before the loading correction). Ten
+alternating pairs, no forced layout instrumentation. On each launch,
+send eleven Down and eleven Up keys, wait for the corresponding unique
+file each time, and exclude two warm-ups. Median of launch medians:
+selection stayed at 13 ms; file confirmation fell from 57 to 36.25 ms.
+Every pair improved. A separate 40-key burst comparison saw median last
+event delay change from 302 to 242 ms, improving in six pairs. One trial
+reached 684 ms. Do not claim that backlog is solved.
+
+### Graph and clean package
+
+In the workspace probe three graph stylesheets disappeared and were
+reinserted when the repository changed. Use the existing working-tree
+viewport pattern for the three display-only hosts and put the virtual
+container's geometry beside its existing row rules. A head observer
+confirmed those three stylesheets no longer cycle. In contrast, a filtered
+wheel probe observed no stylesheet changes during the burst itself.
+
+Compare the signature trial with clean 200485bb, Debian SHA-256
+`f62932cc99a27e7847927829d8ead4666ea2faeb388ef213441826fed092c042`.
+The loading correction is also present but the following workloads don't
+open signature details during the timed switch or wheel delivery.
+
+| Median, ten alternating pairs | Signature trial | Clean build |
+|---|---:|---:|
+| Uncached 100 → 20k workspace switch | 117 ms | 106 ms |
+| Cached return | 22.5 ms | 25 ms |
+| Sum of both measured waits per launch | 140 ms | 131.5 ms |
+| Typical 20k filtered wheel callback gap | 21 ms | 20 ms |
+| Peak wheel callback gap | 38 ms | 38 ms |
+| First wheel to grown frame | 39 ms | 40.5 ms |
+
+The uncached switch improved in nine pairs. Cached returns improved in
+only one pair. Retain the graph change for the larger uncached and combined
+benefit, not as a cached-switch or scrolling improvement. The 16.7 ms goal
+remains open. A callback is not compositor presentation.
+
+### Verification against the original baseline
+
+A fresh ten-pair comparison of **743e0dc3 versus 200485bb**, independent
+of the signature trial, repeated the isolated-arrow protocol. Median of
+launch medians: first selected row **14 → 13.75 ms**, correct changed
+file **61.75 → 37 ms**. All ten pairs improved for the file and nine
+candidate launch medians were below 40 ms. The median goal is met on this
+fixture, not a guarantee for every event or a first-open measurement.
+
+One cold-process diagnostic per package recorded process-to-first-graph
+callbacks of 724/758 → 716/715 ms (20k/100k). One large interaction suite
+per build recorded uncached switches of 157/160 → 178/190 ms. Neither
+measurement meets the target. These are single runs, not evidence that
+the lightweight switch result transfers to the large workload.
+
+To check the graph change under more load, repeat the focused switch
+with 64 fixture branches and 37 expanded worktrees in the 20k destination.
+Ten pairs, signature trial → clean build: 178.5 → 177 ms uncached (six
+wins), 72 → 73 ms cached. The combined median was 251 → 250.5 ms.
+This is effectively flat. Next isolate reference-list construction with
+the same visible entries. Do not hide panes or sacrifice keyboard access
+to hit 150 ms.
+
+41 focused unit tests passed. Chromium and WebKit passed 42 checks for
+the corrected inspector and 40 for graph interactions (overlapping suites).
+The native wheel, selection, burst, startup and workspace probes passed.
+The custom probes reuse native session setup, not the wrapped-diff workload.
