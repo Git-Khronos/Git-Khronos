@@ -1,5 +1,13 @@
 # Informational sources
 
+## Activity log keyboard navigation
+
+The `accessibility` and `tabs` guides from
+[Modern Web Guidance 1.0.5](https://www.npmjs.com/package/modern-web-guidance/v/1.0.5)
+informed the focusable tab panel and separation of the Clear action from
+scope navigation. The drawer retains its own keyboard handling for desktop
+WebViews. No guide code was copied.
+
 ## Git client workflow audit
 
 Documented product behavior:

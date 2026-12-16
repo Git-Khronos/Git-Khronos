@@ -8592,6 +8592,11 @@ test('navigates activity scopes as a familiar tab strip', async ({ page }) => {
   await expect(repositoryTab).toBeFocused();
   await expect(repositoryTab).toHaveAttribute('aria-selected', 'true');
   await expect(drawer.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'activity-tab-repository');
+  await expect(drawer.getByRole('tablist').getByRole('button')).toHaveCount(0);
+  await repositoryTab.press('Tab');
+  await expect(drawer.getByRole('tabpanel')).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(repositoryTab).toBeFocused();
   await repositoryTab.press('ArrowLeft');
   await expect(applicationTab).toBeFocused();
   await expect(applicationTab).toHaveAttribute('aria-selected', 'true');
