@@ -25,6 +25,12 @@ main() {
 
   root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
   cd -- "$root"
+  # Angular resolves an external dependency tree to paths outside this
+  # checkout, which cannot be matched to the reviewed frontend inventory.
+  if [[ -L node_modules && "$(realpath -e node_modules 2>/dev/null || true)" != "$(pwd -P)"/* ]]; then
+    printf '%s\n' 'Git Khronos: node_modules points outside this checkout or is broken. Use a local dependency tree (pnpm install --frozen-lockfile) before packaging.' >&2
+    exit 1
+  fi
   script="$root/tools/build-linux-package.sh"
   script_digest="$(sha256sum -- "$script")"
   mkdir -p -- target

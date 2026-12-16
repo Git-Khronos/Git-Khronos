@@ -1904,6 +1904,42 @@ test('first-time Android icon generation does not invalidate a verified Debian b
   assert.equal(await f.builds(), 2);
 });
 
+test('Linux packaging rejects an external dependency tree before starting Tauri', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'gk-external-dependencies-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const checkout = join(root, 'checkout');
+  await mkdir(join(checkout, 'tools'), { recursive: true });
+  await mkdir(join(root, 'dependencies'));
+  await symlink('../dependencies', join(checkout, 'node_modules'));
+  const wrapper = 'tools/build-linux-package.sh';
+  await copyFile(join(repositoryRoot, wrapper), join(checkout, wrapper));
+  const result = spawnSync('bash', [wrapper, 'local', 'owned', 'unused.json'], {
+    cwd: checkout, encoding: 'utf8', timeout: 3000,
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /node_modules points outside this checkout/);
+  assert.deepEqual((await readdir(checkout)).sort(), ['node_modules', 'tools']);
+});
+
+test('Tauri validates generated notices before Cargo without publishing package assets', async t => {
+  const config = JSON.parse(await readFile(join(repositoryRoot, 'apps/desktop/src-tauri/tauri.conf.json'), 'utf8'));
+  const hook = 'node tools/prepare-linux-package.mjs --check-frontend';
+  assert.ok(config.build.beforeBuildCommand.endsWith('desktop:build --output-style=stream && ' + hook));
+  const root = await mkdtemp(join(tmpdir(), 'gk-notice-preflight-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(join(root, 'tools'));
+  for (const name of ['prepare-linux-package', 'prepare-rust-notices', 'prepare-frontend-notices', 'collect-rust-notices', 'cli-entry']) {
+    await copyFile(join(repositoryRoot, 'tools', name + '.mjs'), join(root, 'tools', name + '.mjs'));
+  }
+  const renderer = join(root, 'dist/apps/desktop');
+  await mkdir(renderer, { recursive: true });
+  await writeFile(join(renderer, '3rdpartylicenses.txt'), 'invalid');
+  const result = spawnSync('bash', ['-c', hook + ' && touch cargo-started'], { cwd: root, encoding: 'utf8', timeout: 3000 });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Cannot prepare generated frontend notices/);
+  assert.deepEqual((await readdir(root)).sort(), ['dist', 'tools']);
+});
+
 test('AppImage fails before compiling if the file command is missing', () => {
   const result = spawnSync('/bin/bash', ['tools/build-linux-package.sh', 'ubuntu-jammy-appimage', 'owned', 'unused.json'], {
     cwd: repositoryRoot,

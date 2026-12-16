@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "pnpm icons:generate && pnpm nx run desktop:serve -- --host 127.0.0.1",
     "devUrl": "http://127.0.0.1:4200",
-    "beforeBuildCommand": "pnpm icons:generate && pnpm nx run desktop:build --output-style=stream",
+    "beforeBuildCommand": "pnpm icons:generate && pnpm nx run desktop:build --output-style=stream && node tools/prepare-linux-package.mjs --check-frontend",
     "beforeBundleCommand": "node tools/prepare-linux-package.mjs",
     "frontendDist": "../../../dist/apps/desktop/browser"
   },
