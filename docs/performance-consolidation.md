@@ -1,6 +1,10 @@
 # Desktop binary transport qualification — 2026-12-16
 
-**Decision: the raster change meets the measured targets. Do not qualify the
+**2026-12-17 update:** The [bounded parse window](#bounded-parse-window)
+passes the terminal delivery goal on a new package. The original measurements
+and release decision below apply to the December 16 packages only.
+
+**December 16 decision: the raster change meets the measured targets. Do not qualify the
 terminal change or combined package for release.** Binary PTY delivery passed
 byte-integrity checks but missed the 7 MiB/s throughput requirement. The
 original indexed-channel candidate is not an acceptable fallback. Immediate
@@ -131,3 +135,54 @@ The terminal-only build reached 4.36 MiB/s against 4.42 for the control.
 The next experiment should test a bounded number of outstanding xterm
 writes while retaining one IPC read, a byte ceiling, and a final parse
 barrier before exit. Do not remove backpressure to improve a timing score.
+
+## Bounded parse window
+
+On December 17, the new Linux amd64 package reached **9.76 MiB/s median**
+on the audited one-MiB command. Nine of ten samples exceeded 7 MiB/s. The
+budget is for delivery, **not** screen completion: including the xterm parse
+barrier and the tab's ended state, the median was 194.5 ms (5.16 MiB/s).
+The longer ten-MiB burst exceeded the target through parsed exit in every
+sample. Neither DOM observation measures physical paint.
+
+| Fixture and package | Delivery MiB/s | Delivery ms | Parsed exit ms |
+|---|---:|---:|---:|
+| 1 MiB, prior combined | 4.28 [3.29–4.78] | 234 [209–304] | 242.5 [211–310] |
+| 1 MiB, parse window | 9.76 [6.29–10.75] | 102.5 [93–159] | 194.5 [172–264] |
+| 10 MiB, prior combined | 10.00 [9.14–10.41] | 1000 [961–1094] | 1003 [970–1097] |
+| 10 MiB, parse window | 14.74 [13.12–15.41] | 678.5 [649–762] | 682.5 [652–765] |
+
+Each row is median [min–max], ten fresh processes with one excluded warm-up
+per package and size. Alternating order AB/BA, same local audit probe and
+private display as above, no concurrent builds or test suites. All 40 timed
+runs matched the expected SHA-256 including the split π and final marker,
+reaped the producer and released the observed callback. In the 1 MiB cohort,
+image and large/small JSON medians were 158.5/234/67 ms on the prior package
+and 158.5/235.5/65.5 ms with the window. This comparison does not repeat
+the earlier cold startup matrix or establish a p95.
+
+The control was the archived combined package above. The new package was
+built from `8b1db215` plus the terminal panel and output window runtime patch
+(SHA-256 `bb0873f55efaed26d7fd1c1323a730757386336352ac923dc04af9a0c7eef72c`).
+Debian package SHA-256:
+`a1b346f31333105e3f157d402a387b21509b6914db7d2325e6651cd5847a3932`.
+
+The renderer keeps a single outstanding IPC read. It can submit multiple
+writes while xterm parses, but reserves space for the next response and
+stops at a hard limit of 1.25 MiB or 32 batches per session. Small arrivals
+flush immediately; bulk bursts use a 24 ms timer and 32 KiB views. Only
+the final ordered slice returns a batch's credit. The first, smaller window
+measured 6.85 MiB/s; a shorter timer with 16 KiB slices measured 5.88 MiB/s
+in a separate comparison. An intermediate package also exposed a native
+detach race: cancellation of a pending read could mask a successful detach.
+The close result now owns that error path.
+
+The `terminal-batches` command above now also runs the mounted panel command
+at both sizes. See `terminalMounted` for delivery, parsed exit and digest.
+This is a single-run correctness and timing diagnostic, not the alternating
+audit: it follows the slow-reader test rather than image and JSON previews.
+
+Final checks: 467 renderer unit tests, 67 Chromium and 67 WebKit terminal
+lifecycle/pin tests passed. The pinned package passed both terminal-batches
+scenarios and all 22 terminal-profile-restart scenarios, including live
+detach/reconnect. No Rust or IPC contract changed in this follow-up.

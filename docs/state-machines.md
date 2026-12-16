@@ -2807,7 +2807,7 @@ specs and the compile-only contract typecheck are not runtime modules.
 | `F27` | `app/workspace-actions`, `app/repository-file-actions` | — |
 | `F27a` | `app/identity-profiles` | — |
 | `F28`, `F29`, `F29a` | `app/remote-hosting` | — |
-| `F37` | `app/terminal-tab-navigation`, `app/terminal-appearance`, `app/terminal-theme`, `app/terminal-pins`, `app/terminal-history`, `app/terminal-history-journal` | — |
+| `F37` | `app/terminal-output-window`, `app/terminal-tab-navigation`, `app/terminal-appearance`, `app/terminal-theme`, `app/terminal-pins`, `app/terminal-history`, `app/terminal-history-journal` | — |
 | `F39` | `app/editor-draft-snapshots` | — |
 | `F40` | `app/editor-draft-recovery` | — |
 | `F42` | `app/file-tool-actions.service`, `app/file-tools-dialog-request` | — |
@@ -3268,8 +3268,17 @@ unparsed bytes or intervening output while detached. See `terminal_live.rs`,
 Desktop default, configured and live PTYs use one bounded native FIFO per
 session (32 × 8192 bytes). Before mount or under a slow consumer, a full
 FIFO blocks only its producer. One outstanding read per mounted screen
-checks the session and open request; xterm must consume the payload before
-the next read or exit. The leading byte identifies idle (0), data (1),
+checks the session and open request. The renderer overlaps reads with
+xterm parsing while at most 1 MiB and fewer than 32 batches are pending.
+One last read can add up to 256 KiB (1.25 MiB hard limit). Only xterm parse
+callbacks return credit. Bulk writes wait at most one 24 ms timer interval
+before submission; small arrivals (<1 KiB) flush the queue immediately in
+order. Writes use 32 KiB views so parsing can yield between slices; the
+last slice acknowledges the batch. Idle, exit and native interruption drain all pending writes. Closing
+a screen cancels its timer and wakes any blocked reader. If an intentional
+detach or close cancels a read, the close result owns the retry UI.
+
+The leading byte identifies idle (0), data (1),
 reaped EOF (2), or interruption (3). Final batches can carry data too.
 Read failure or a missing reply disables input and offers close, never
 synthetic exit or replay. Explicit close drops the receiver, even on cleanup

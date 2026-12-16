@@ -24,6 +24,11 @@ async function savedCheckout(page: Page) {
     // Scope it to the checkout path even if two layouts contain the same pin ID.
     const attached = new Map<string, string>();
     const callbacks = new Map<number, (event: unknown) => void>();
+    const readers = new Map<string, (cancelled?: boolean) => void>();
+    scope.disconnectClient = (sessionId: string) => {
+      if (!attached.delete(sessionId)) throw new Error('No attached client');
+      readers.get(sessionId)!();
+    };
     let callback = 0;
     let session = 0;
     scope.isTauri = true;
@@ -44,10 +49,6 @@ async function savedCheckout(page: Page) {
               sessionStorage.removeItem('holdExitListener');
               await new Promise<void>(resolve => { scope.releaseExitListener = resolve; });
             }
-            scope.disconnectClient = (sessionId: string) => {
-              if (!attached.delete(sessionId)) throw new Error('No attached client');
-              callbacks.get(args.handler)!({ payload: { sessionId } });
-            };
           }
           return ++callback;
         }
@@ -86,6 +87,8 @@ async function savedCheckout(page: Page) {
           const exists = sessionStorage.getItem(key) !== null;
           const connected = [...attached.values()].includes(key);
           if (command === 'live_terminal_state') {
+            // Only the legacy registration test needs the event transport.
+            if (sessionStorage.getItem('holdExitListener')) scope.isTauri = false;
             calls.push(`state:${args.repoId}:${args.pinId}`);
             if (sessionStorage.getItem('holdBackendCheck')) {
               sessionStorage.removeItem('holdBackendCheck');
@@ -114,7 +117,19 @@ async function savedCheckout(page: Page) {
           attached.set(id, key);
           return { id, label: 'bash', cwd: path };
         }
+        if (command === 'read_terminal_output') {
+          if (readers.has(args.sessionId)) throw new Error('Concurrent terminal read');
+          return new Promise<ArrayBuffer>((resolve, reject) => {
+            readers.set(args.sessionId, cancelled => {
+              readers.delete(args.sessionId);
+              if (cancelled) reject(new Error('Reader cancelled by close'));
+              else resolve(Uint8Array.of(2).buffer);
+            });
+          });
+        }
         if (command === 'close_terminal') {
+          readers.get(args.sessionId)?.(true);
+          if (scope.holdClose) await new Promise<void>(resolve => { scope.releaseClose = resolve; });
           const key = attached.get(args.sessionId);
           if (key && sessionStorage.getItem(key) === 'end-on-detach') sessionStorage.removeItem(key);
           attached.delete(args.sessionId);
@@ -650,7 +665,7 @@ test('a disconnect during history enable preserves the choice on the same live p
   expect(await launches()).toEqual(['attach:checkout-2:' + pinId]);
 });
 
-test('interrupted-probe: hiding during listener registration defers automatic attach until return', async ({ page }) => {
+test('interrupted-probe: hiding during legacy listener registration defers automatic attach until return', async ({ page }) => {
   const { panel, button, opener, screen, launches, calls, pinId } = await backgroundTab(page);
   await page.evaluate(() => sessionStorage.setItem('holdExitListener', 'yes'));
   await page.reload();
@@ -745,8 +760,16 @@ test('restarting reconnects the selected live pin once without stealing focus; d
   const attach = 'attach:checkout-2:' + pinId;
   expect(await launches()).toEqual([attach]);
 
+  // The pending read may reject before native cleanup acknowledges detach.
+  await page.evaluate(() => { (window as any).holdClose = true; });
   await sessions.click();
   await panel.locator('.terminal-detach').click();
+  await page.waitForFunction(() => !!(window as any).releaseClose);
+  await expect(panel.locator('.terminal-error')).toHaveCount(0);
+  await page.evaluate(() => {
+    (window as any).holdClose = false;
+    (window as any).releaseClose();
+  });
   await expect(panel.locator('.terminal-reattach')).toBeVisible();
   await expect(screen).toHaveCount(0);
   expect(await page.evaluate(key => sessionStorage.getItem(key), backend)).toBe('keep');

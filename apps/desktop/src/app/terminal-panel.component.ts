@@ -27,6 +27,7 @@ import { Terminal, type IDisposable } from '@xterm/xterm';
 import type { AppTheme } from './app-theme';
 import { CONFIGURED_TOOLS } from './configured-tools.service';
 import { IconComponent } from './icon.component';
+import { MAX_TERMINAL_BATCH, TerminalOutputWindow } from './terminal-output-window';
 import { readTerminalPins, writeTerminalPins, type TerminalPin } from './terminal-pins';
 import { TerminalHistoryJournal } from './terminal-history-journal';
 import { ResizePointer } from './resize-pointer';
@@ -589,6 +590,8 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
   private disconnected(tab: TerminalTab, deliberate: boolean): void {
     const current = this.tabs().find(item => item.id === tab.id);
     if (!current?.pinId || !current.liveId || current.dormant || this.destroyed) return;
+    this.outputWindows.get(current.id)?.dispose();
+    this.interrupted.delete(current.id);
     this.journal.detach(current.pinId);
     this.disposeResources([current.input, current.titleChange, current.terminal]);
     const saved: SavedTab = {
@@ -958,11 +961,15 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     }
   }
 
-  // Pull only after mount. The next batch acknowledges xterm consumption,
-  // not just delivery to JavaScript. Never replay a possibly consumed batch.
+  private readonly outputWindows = new Map<string, TerminalOutputWindow>();
+
+  // Only one read is outstanding. Parsing may overlap delivery, but the
+  // window must have credit for a read and drain completely before exit.
   private async consumeOutput(tab: TerminalTab, requestId: string): Promise<void> {
     const owns = () => !this.destroyed && this.tabs().some(item =>
       item.id === tab.id && !item.dormant && !item.ended && item.terminal === tab.terminal);
+    const output = new TerminalOutputWindow(tab.terminal);
+    this.outputWindows.set(tab.id, output);
     try {
       while (owns()) {
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -974,17 +981,23 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
             ipc.read_terminal_output({ sessionId: tab.id, requestId }), deadline,
           ]);
           if (!owns()) return;
-          if (!(body instanceof ArrayBuffer) || !body.byteLength || body.byteLength > 262145)
+          if (!(body instanceof ArrayBuffer) || !body.byteLength || body.byteLength > MAX_TERMINAL_BATCH + 1)
             throw new Error('Invalid terminal batch.');
           const bytes = new Uint8Array(body);
           const status = bytes[0];
-          if (status === 0 && bytes.length === 1) continue;
+          if (status === 0 && bytes.length === 1) {
+            await Promise.race([output.wait(true), deadline]);
+            continue;
+          }
           if (![1, 2, 3].includes(status) || (status === 1 && bytes.length === 1))
             throw new Error('Invalid terminal status.');
           if (bytes.length > 1) {
-            await Promise.race([new Promise<void>(resolve => tab.terminal.write(bytes.subarray(1), resolve)), deadline]);
-            if (!owns()) return;
+            output.push(bytes.subarray(1));
             if (this.tabs().find(item => item.id === tab.id)?.pinId) this.scheduleDirectory(tab.id);
+          }
+          if (output.full || status !== 1) {
+            await Promise.race([output.wait(status !== 1), deadline]);
+            if (!owns()) return;
           }
           if (status === 2) { this.receiveExit(tab.id); return; }
           if (status === 3) throw new Error('Terminal reader or cleanup failed.');
@@ -995,9 +1008,17 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     } catch {
       if (!owns()) return;
       this.interrupted.add(tab.id);
+      // A deliberate detach/close drops the native receiver before its
+      // cleanup reply. Let the close path own any failure and retry UI.
+      if (this.closingTabs.has(tab.id)) return;
+      // Submit already accepted bytes before the interruption marker.
+      output.flush();
       tab.terminal.write('\r\n[Terminal output interrupted]\r\n');
       this.error.set('Terminal output interrupted. Close this tab to stop the session.');
       this.failedCloseId.set(tab.id);
+    } finally {
+      output.dispose();
+      this.outputWindows.delete(tab.id);
     }
   }
 
@@ -1032,6 +1053,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
 
   ngOnDestroy(): void {
     this.destroyed = true;
+    for (const output of this.outputWindows.values()) output.dispose();
     this.journal.destroy();
     for (const check of this.directoryChecks.values()) clearTimeout(check.timer);
     this.directoryChecks.clear();
@@ -1416,6 +1438,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     const closingIndex = tabs.findIndex((candidate) => candidate.id === id);
     const tab = tabs[closingIndex];
     if (!tab) { this.closingTabs.delete(id); return; }
+    this.outputWindows.get(tab.id)?.dispose();
     if (!tab.dormant) this.disposeResources([tab.input, tab.titleChange, tab.terminal]);
     const state = terminalTabStateAfterClose(tabs.map((candidate) => candidate.id), this.activeId(), id);
     const remaining = tabs.filter((candidate) => candidate.id !== id);

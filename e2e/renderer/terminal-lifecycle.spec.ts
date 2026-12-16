@@ -471,7 +471,7 @@ async function startPendingTerminal(page: Page, failFirstExitListener = false, b
         if (command === 'plugin:event|listen') {
           state.terminalListenerCalls.push(args.event);
           if (args.event === 'terminal-exit' && failFirstExitListener) {
-            failFirstExitListener = false, binary = false;
+            failFirstExitListener = false;
             return new Promise((_, reject) => { state.failTerminalListener = () => reject(new Error('Exit listener unavailable')); });
           }
           handlers.set(args.event, callbacks.get(args.handler)!);
@@ -488,6 +488,56 @@ async function startPendingTerminal(page: Page, failFirstExitListener = false, b
   }, { failFirstExitListener, binary });
   await page.getByTitle('Open repository terminal (Alt+T or Ctrl+`)').click();
 }
+
+test('binary output reads ahead only within parse credit and holds exit behind the last write', async ({ page }) => {
+  await startPendingTerminal(page, false, true);
+  await page.waitForFunction(() => typeof (window as any).finishTerminalStartup === 'function');
+  await page.evaluate(() => (window as any).finishTerminalStartup({ id: 'slow', label: 'bash', cwd: '/fixture' }));
+  await page.waitForFunction(() => (window as any).reads.length === 1);
+  await page.evaluate(() => {
+    const state = window as any;
+    const panel = state.ng.getComponent(document.querySelector('gk-terminal-panel'));
+    const term = panel.tabs()[0].terminal;
+    const write = term.write.bind(term);
+    state.accepted = [];
+    state.release = [];
+    term.write = (data: Uint8Array | string, done?: () => void) => {
+      if (typeof data === 'string') return write(data, done);
+      if (!done) return;
+      state.accepted.push(data[0]);
+      state.release.push(done);
+    };
+  });
+  for (let index = 0; index < 5; index++) {
+    await page.waitForFunction(n => (window as any).reads.length === n, index + 1);
+    await page.evaluate(n => {
+      const frame = new Uint8Array(1 + 256 * 1024);
+      frame.fill(n);
+      frame[0] = 1;
+      (window as any).reads[n].resolve(frame.buffer);
+    }, index);
+  }
+  await page.waitForFunction(() => (window as any).accepted.length === 5);
+  expect(await page.evaluate(() => {
+    const state = window as any;
+    const count = state.reads.length;
+    state.release.shift()();
+    return count;
+  })).toBe(5);
+  await page.waitForFunction(() => (window as any).reads.length === 6);
+  await page.evaluate(() => (window as any).reads[5].resolve(Uint8Array.of(2, 5).buffer));
+  await page.waitForFunction(() => (window as any).accepted.length === 6);
+  expect(await page.evaluate(() => {
+    const state = window as any;
+    while (state.release.length > 1) state.release.shift()();
+    return state.accepted;
+  })).toEqual([0, 1, 2, 3, 4, 5]);
+  const ended = page.locator('gk-terminal-panel .terminal-tab.ended');
+  await expect(ended).toHaveCount(0);
+  await page.evaluate(() => (window as any).release.shift()());
+  await expect(ended).toHaveCount(1);
+  expect(await page.evaluate(() => (window as any).reads.length)).toBe(6);
+});
 
 for (const fault of ['none', 'missing', 'invalid', 'failed']) {
   test('binary terminal reads through mount without listeners: ' + fault, async ({ page }) => {
