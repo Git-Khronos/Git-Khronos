@@ -9391,7 +9391,12 @@ export class AppComponent implements OnInit, OnDestroy {
     if (remaining > threshold) return;
     void this.git.loadMoreHistory().then((loaded) => {
       if (!loaded || this.commitListElement !== list) return;
-      queueMicrotask(() => this.prefetchOlderHistory(list));
+      // A microtask can still see the previous page's scrollHeight.
+      afterNextRender({
+        read: () => {
+          if (this.commitListElement === list) this.prefetchOlderHistory(list);
+        },
+      }, { injector: this.injector });
     });
   }
 

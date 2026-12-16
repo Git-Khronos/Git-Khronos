@@ -582,3 +582,29 @@ test('fine scrolling within the same row does not reslice the graph', async ({ p
   });
   expect(slices).toBe(1);
 });
+
+test('checks the new page extent before requesting more history', async ({ page }) => {
+  await loadLongHistory(page, 40);
+  const list = page.locator('.commit-list');
+  const initial = await list.evaluate(element => element.scrollHeight);
+  await page.evaluate(() => {
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    const repository = git.repository();
+    const commits = Array.from({ length: 160 }, (_, index) => ({
+      ...repository.commits[0], oid: (index + 40).toString(16).padStart(40, '0'), parents: [],
+    }));
+    (window as any).__pageReads = 0;
+    (window as any).__TAURI_INTERNALS__ = { invoke: (command: string) => {
+      if (command !== 'load_more_commits') return Promise.resolve(null);
+      const first = ++(window as any).__pageReads === 1;
+      return Promise.resolve({ commits: first ? commits : [], historyTruncated: first });
+    } };
+    git.repositories.set([{ ...repository, historyTruncated: true }]);
+  });
+  await list.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  await expect.poll(() => list.evaluate(element => element.scrollHeight)).toBeGreaterThan(initial);
+  const reads = () => page.evaluate(() => (window as any).__pageReads);
+  expect(await reads()).toBe(1);
+  await list.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  await expect.poll(reads).toBe(2);
+});
