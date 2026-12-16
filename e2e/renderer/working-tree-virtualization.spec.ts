@@ -319,7 +319,7 @@ test('virtualizes tree rows and preserves directory expand and collapse', async 
   await loadLargeWorkingTree(page);
   await page.getByRole('group', { name: 'File list layout' }).getByRole('button', { name: 'Tree' }).click();
   const unstaged = page.locator('#unstaged-files-list');
-  const directory = unstaged.getByRole('button', { name: 'group-00', exact: true });
+  const directory = unstaged.getByRole('button', { name: 'unstaged/group-00', exact: true });
   await expect(directory).toHaveAttribute('aria-expanded', 'true');
   expect(await directory.evaluate((element) => element.getBoundingClientRect().height)).toBe(ROW_HEIGHT);
   expect(await unstaged.locator('.file-row, .file-tree-directory').count()).toBeLessThan(30);
