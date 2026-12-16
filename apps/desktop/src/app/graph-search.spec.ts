@@ -30,6 +30,17 @@ describe('loaded commit search', () => {
     expect(search(rows, 'detail')).toEqual([]);
   });
 
+  it('matches repeated names and distinct emails beyond the author lookup limit', () => {
+    const search = createLoadedCommitSearch();
+    const rows = Array.from({ length: 600 }, (_, index) => ({
+      commit: { ...commit, authorName: 'Shared Name', authorEmail: `writer-${index}@example.test` },
+    }));
+    expect(search(rows, 'shared')).toEqual(rows);
+    expect(search(rows, 'shared x')).toEqual([]);
+    expect(search(rows, 'writer-')).toEqual(rows);
+    expect(search(rows, 'writer-599')).toEqual([rows[599]]);
+  });
+
   it('does not rescan excluded rows as the query grows', () => {
     const search = createLoadedCommitSearch();
     let excludedReads = 0;

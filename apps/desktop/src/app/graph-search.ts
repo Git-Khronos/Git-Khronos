@@ -25,11 +25,22 @@ export function createLoadedCommitSearch<Row extends SearchableRow>(): (rows: re
       return previousMatches;
     }
     const candidates = source === rows && query.startsWith(previousQuery) ? previousMatches : rows;
+    // Authors recur across history. Bound temporary storage even on imported histories
+    // with a different identity on every commit, and discard it after this query.
+    const authorMatches = new Map<string, boolean>();
+    const matchesAuthor = (value: string) => {
+      if (authorMatches.size >= 512) return containsText(value, query);
+      const known = authorMatches.get(value);
+      if (known !== undefined) return known;
+      const match = containsText(value, query);
+      authorMatches.set(value, match);
+      return match;
+    };
     const matches = candidates.filter(({ commit }) =>
       containsText(commit.subject, query)
       || containsText(commit.description, query)
-      || containsText(commit.authorName, query)
-      || containsText(commit.authorEmail, query)
+      || matchesAuthor(commit.authorName)
+      || matchesAuthor(commit.authorEmail)
       || commit.oid.toLowerCase().startsWith(query));
     source = rows;
     previousQuery = query;
