@@ -499,3 +499,78 @@ destination, so it is directional, not a pure scroll-cost estimate.
 Next measure layout and rendering on keys 18–30 while preserving one
 visible, focused row per key. Prioritize this over speculative page reads
 or changing the inspection debounce. The no-growing-backlog goal remains open.
+
+## Cycle 8 — selection feedback during keyboard scrolling
+
+Instrument the same 40-key native run as cycle 7. Record the time inside
+the list's scrollTo call, the focusin event and the first frame callback
+after each captured keydown. Compare keys 4–16 with keys 18–30, which
+move the viewport. The callback is not a measurement of painted pixels.
+
+Four preloaded launches per diagnostic, alternating order:
+
+| Temporary style override | Last-key delay | Delay growth, key 17 to 30 |
+| --- | ---: | ---: |
+| None | 117 ms | 54 ms |
+| No graph edge filters | 139 ms | 53 ms |
+| No transitions on rows or descendants | 35.5 ms | 18 ms |
+
+Keep the SVG filters. Do not extrapolate the broad transition result
+to ordinary pagination: in four pairs with pagination, limiting the
+change to the row background and action opacity while the list has focus
+gave 175 vs 174 ms last-key delay. The 100 ms fades can outlive three
+keys at 33 ms spacing. Test visible feedback separately from throughput.
+
+With motion enabled the first callback after Down showed the correct
+selection but action opacity 0 in Chromium and 0.605 in WebKit. The
+updated first-frame test requires full opacity while inspection is
+still pending. Both engines passed with the scoped change, including
+the other focus, hover, virtualization and scroll checks (52 total).
+
+### Rejected: suppressing both fades across the focused list
+
+Package ab1384b7 made the selected action fully opaque at 40/40 first
+frame callbacks versus 0/40 in a separate baseline trace. But in ten
+alternating pairs against 9eab7441 last-key delay went from 263 to
+317.5 ms (only two wins), time to the correct file from 1,622.5 to
+1,681.5 ms and median inspection replies from two to three. Both arms
+slowed during the run. Do not retain the list-wide rule or infer that
+removing transitions in general makes the graph faster.
+
+### Rejected: narrow the change to the selected action
+
+Keep the row background, hover and outgoing fade. On the newly selected
+action only, let opacity change immediately while retaining border,
+background and text color transitions. This changes neither the graph
+window nor the history request or keyboard handling.
+
+Both browsers passed all 52 checks. In a separate native trace 6e4df92b made the
+button fully opaque on 40/40 first callbacks (baseline 0/40). Both had
+focus on the selected row on all 40 callbacks. Button opacity transitions
+fell from 85 to 45; background transitions stayed at 93. This is a
+rendering observation, not an input latency win.
+
+| Ten alternating pairs, medians | 9eab7441 | 6e4df92b |
+| --- | ---: | ---: |
+| Delay at key 17, before scrolling | 64 ms | 120.5 ms |
+| Delay growth from key 17 to key 30 | 114.5 ms | 133 ms |
+| Last-key delay | 263 ms | 346 ms |
+| First input to correct file | 1,622 ms | 1,706.5 ms |
+| Inspection replies | 2 | 2 |
+
+Only one pair improved on last-key delay. All runs traversed the expected
+rows with correct final focus and file. In single-launch checks isolated
+keys reached the file in 36 ms on both packages and peak filtered wheel
+gap was 35 ms on both. These checks would have missed the regression.
+
+During scrolling, median time in scrollTo was 5 vs 4 ms and keydown to
+focusin was 15 vs 14 ms. Despite this, the input queue grew faster.
+Do not optimize the synchronous handler based on these timings alone.
+Keep the previous transitions. Next separate time between callbacks
+from time spent processing input, using a fixed-cadence within-viewport
+control and recording frame intervals alongside the key event timestamps.
+Compare only within each run set, not against other cycles' host loads.
+
+Package SHA-256 values for the rejected trials:
+- ab1384b7: `18e04636452f328453fae4948d45e0ab5648cab05a77544c03ca93f29f6ca883`
+- 6e4df92b: `c258c82d340740ce856fa47b6e2022aeb4faacfc6e79514c9d7dcc259779da2e`
