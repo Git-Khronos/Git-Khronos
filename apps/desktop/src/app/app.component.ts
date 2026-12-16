@@ -2536,8 +2536,11 @@ export class AppComponent implements OnInit, OnDestroy {
       this.pendingGraphWheelTop = null;
       this.pendingGraphWheelLeft = 0;
       if (target === null || this.commitListElement !== list) return;
+      // Fine-grained wheel movements often stay inside the same row.
+      // Flush synchronously only when the destination needs new slots.
+      const previousSlots = this.graphRowSlots();
       this.graphScrollTop.set(target);
-      this.graphViewport()?.render();
+      if (this.graphRowSlots() !== previousSlots) this.graphViewport()?.render();
       list.scrollTop = target;
       if (left) list.scrollLeft += left;
       this.updateGraphViewport(list);

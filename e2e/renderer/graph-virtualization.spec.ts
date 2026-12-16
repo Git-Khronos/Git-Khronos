@@ -325,7 +325,11 @@ test('wheel rendering checks only the history viewport, not the working-tree pan
       const list = document.querySelector<HTMLElement>('.commit-list')!;
       list.dispatchEvent(new WheelEvent('wheel', { deltaY: 4000, cancelable: true }));
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      return { rootPanelChecks, panelChecks, renders, top: list.scrollTop };
+      // A sub-row wheel step still scrolls, but doesn't need another synchronous flush.
+      const slots = app.graphRowSlots();
+      list.dispatchEvent(new WheelEvent('wheel', { deltaY: 1, cancelable: true }));
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return { rootPanelChecks, panelChecks, renders, top: list.scrollTop, reused: slots === app.graphRowSlots() };
     } finally {
       app.fileDirectory = originalDirectory;
       viewport.render = originalRender;
@@ -334,7 +338,8 @@ test('wheel rendering checks only the history viewport, not the working-tree pan
   expect(result.rootPanelChecks).toBeGreaterThan(0);
   expect(result.renders).toBe(1);
   expect(result.panelChecks).toBe(0);
-  expect(result.top).toBe(4000);
+  expect(result.top).toBe(4001);
+  expect(result.reused).toBe(true);
   expect(await renderedRowProblems(page)).toEqual([]);
 });
 
