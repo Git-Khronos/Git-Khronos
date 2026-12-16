@@ -8,6 +8,10 @@ type SearchableRow = {
   };
 };
 
+function containsText(value: string, query: string): boolean {
+  return value.length > 0 && value.toLocaleLowerCase().includes(query);
+}
+
 /** Extending a query can only remove matches, provided the graph is unchanged. */
 export function createLoadedCommitSearch<Row extends SearchableRow>(): (rows: readonly Row[], query: string) => Row[] {
   let source: readonly Row[] | null = null;
@@ -22,11 +26,11 @@ export function createLoadedCommitSearch<Row extends SearchableRow>(): (rows: re
     }
     const candidates = source === rows && query.startsWith(previousQuery) ? previousMatches : rows;
     const matches = candidates.filter(({ commit }) =>
-      commit.subject.toLocaleLowerCase().includes(query)
-      || commit.description.toLocaleLowerCase().includes(query)
-      || commit.authorName.toLocaleLowerCase().includes(query)
-      || commit.authorEmail.toLocaleLowerCase().includes(query)
-      || commit.oid.toLocaleLowerCase().startsWith(query));
+      containsText(commit.subject, query)
+      || containsText(commit.description, query)
+      || containsText(commit.authorName, query)
+      || containsText(commit.authorEmail, query)
+      || commit.oid.toLowerCase().startsWith(query));
     source = rows;
     previousQuery = query;
     previousMatches = matches;

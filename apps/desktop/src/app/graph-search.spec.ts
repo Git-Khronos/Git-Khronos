@@ -21,6 +21,15 @@ describe('loaded commit search', () => {
     }
   });
 
+  it('searches past empty descriptions and keeps locale-aware text distinct from hex IDs', () => {
+    const search = createLoadedCommitSearch();
+    const rows = [{ commit: { ...commit, description: '', authorName: 'İpek', authorEmail: 'dev@example.net' } }];
+    expect(search(rows, 'İpek'.toLocaleLowerCase())).toEqual(rows);
+    expect(search(rows, 'dev@example.net')).toEqual(rows);
+    expect(search(rows, 'abcd1234')).toEqual(rows);
+    expect(search(rows, 'detail')).toEqual([]);
+  });
+
   it('does not rescan excluded rows as the query grows', () => {
     const search = createLoadedCommitSearch();
     let excludedReads = 0;
