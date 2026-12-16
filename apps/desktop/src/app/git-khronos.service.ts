@@ -473,8 +473,10 @@ export class GitKhronosService implements OnDestroy {
     const restoration = this.repositoryRestoration();
     return restoration?.workspaceId === this.activeWorkspaceId() ? restoration.paths() : EMPTY_RESTORE_PATHS;
   });
+  readonly restoringSavedRepository = computed(() => this.restoringStartupRepository()
+    || (!this.repository() && [...this.savedRepositoryRestorePaths().values()].includes('opening')));
   readonly startupRepositoryLabel = computed(() => {
-    if (!this.restoringStartupRepository()) return null;
+    if (!this.restoringSavedRepository()) return null;
     const workspace = this.activeWorkspace();
     if (!workspace) return null;
     const restoration = this.repositoryRestoration();

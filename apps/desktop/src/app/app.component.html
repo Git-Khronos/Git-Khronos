@@ -162,7 +162,7 @@
     }
   }
   @if (!git.repository()) {
-    @defer (when !git.restoringStartupRepository() || startupLauncherRequested()) {
+    @defer (when !git.restoringSavedRepository() || startupLauncherRequested()) {
       <gk-welcome-launcher [workspaceControl]="workspaceControl" [restoreNotice]="savedRestoreNotice" [appTheme]="appTheme()" [focusOpenAction]="startupLauncherRequested()"
         [openShortcut]="hint('openRepo', '+')" [openAriaShortcut]="ariaShortcut('openRepo')"
         [reopenShortcut]="hint('reopenRepo', '+')" [favoriteShortcut]="favoriteShortcut"
@@ -170,7 +170,7 @@
         (closedRepositoryReopened)="reopenClosedRepository()" (favoriteOpened)="openFavoriteRepository($event)"
         (repositoryOpened)="openRepositoryPath($event)" (themeToggled)="toggleAppTheme()" (editorDraftRecoveryOpened)="openEditorDraftRecovery()" (applicationUpdatesOpened)="openApplicationUpdates()" />
     } @placeholder {
-      @if (git.restoringStartupRepository()) {
+      @if (git.restoringSavedRepository()) {
         <main class="saved-startup" aria-labelledby="saved-startup-title">
           <img class="brand-mark" src="assets/icon.svg" width="38" height="38" alt="" />
           <h1 id="saved-startup-title">{{ startupMessages.restoringSavedRepository }}</h1>

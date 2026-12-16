@@ -59,6 +59,25 @@ describe('deferred restoration of saved repository tabs', () => {
   const saved = () => (JSON.parse(storage.get(WORKSPACES)!) as RepositoryWorkspace[])
     .find(item => item.id === 'saved')?.repositoryPaths;
 
+  it.each(replyOutcomes)('shows the saved checkout only during an uncached switch (%s)', async outcome => {
+    storage.set(WORKSPACES, JSON.stringify([workspace('empty', []), workspace('saved', ['/a'])]));
+    const opening = heldRead();
+    native.open.mockReturnValueOnce(opening.promise);
+    const service = new GitKhronosService();
+    expect(service.restoringSavedRepository()).toBe(false);
+
+    const switching = service.switchWorkspace('saved');
+    expect(service.restoringSavedRepository()).toBe(true);
+    expect(service.startupRepositoryLabel()).toBe('a');
+
+    if (outcome === 'success') opening.finish(snapshot('/a'));
+    else opening.fail(new Error('Checkout unavailable'));
+    await switching;
+    expect(service.restoringSavedRepository()).toBe(false);
+    expect(service.startupRepositoryLabel()).toBeNull();
+    expect(service.repository()?.path).toBe(outcome === 'success' ? '/a' : undefined);
+  });
+
   it.each(['stay at destination', 'return to source'] as const)(
     'opens a disjoint saved checkout before a source page settles and retires its late error ($0)',
     async (navigation) => {
