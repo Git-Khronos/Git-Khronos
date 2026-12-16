@@ -38,7 +38,7 @@ def terminal_batches(driver, fixtures, report):
                     'read_terminal_output', {sessionId, requestId});
                   const bytes = new Uint8Array(body);
                   if (!(body instanceof ArrayBuffer) || ![0,1,2].includes(bytes[0])
-                      || bytes.length > 262145) throw Error('Invalid batch');
+                      || bytes.length > 262145) throw Error('Invalid batch: ' + Object.prototype.toString.call(body) + ', ' + bytes.length + ' bytes, status ' + bytes[0]);
                   output.set(bytes.subarray(1), offset);
                   offset += bytes.length - 1;
                   largest = Math.max(largest, bytes.length - 1);

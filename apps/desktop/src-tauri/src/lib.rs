@@ -5774,9 +5774,6 @@ fn open_terminal_pty(
             match reader.read(&mut buffer) {
                 Ok(0) => break,
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                // Linux PTYs report EIO when the slave closes.
-                #[cfg(target_os = "linux")]
-                Err(error) if error.raw_os_error() == Some(libc::EIO) => break,
                 Err(_) => {
                     failed = true;
                     break;

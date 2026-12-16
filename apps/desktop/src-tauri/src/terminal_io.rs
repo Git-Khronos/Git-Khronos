@@ -87,7 +87,7 @@ mod unix {
 
     impl Stream {
         #[expect(unsafe_code, reason = "poll the owned terminal descriptor")]
-        fn wait(&self, events: libc::c_short) -> io::Result<()> {
+        fn wait(&self, events: libc::c_short) -> io::Result<bool> {
             loop {
                 if self.cancelled.load(Ordering::Acquire) {
                     return Err(closed());
@@ -110,18 +110,22 @@ mod unix {
                 if ready == 0 {
                     continue;
                 }
-                if descriptor.revents & (libc::POLLERR | libc::POLLNVAL) != 0 {
+                // A drained slave hangup is EOF, not cancellation. POLLIN
+                // can coincide with HUP; drain the last bytes first.
+                if descriptor.revents & libc::POLLNVAL != 0 {
                     return Err(closed());
                 }
-                // Drain buffered output on HUP, but never wait for input space
-                // after the peer has closed. No destructor writes an extra EOT.
-                if descriptor.revents & libc::POLLHUP != 0
-                    && (events == libc::POLLOUT || descriptor.revents & libc::POLLIN == 0)
-                {
+                if descriptor.revents & libc::POLLHUP != 0 {
+                    if events == libc::POLLIN {
+                        return Ok(descriptor.revents & libc::POLLIN != 0);
+                    }
+                    return Err(closed());
+                }
+                if descriptor.revents & libc::POLLERR != 0 {
                     return Err(closed());
                 }
                 if descriptor.revents & events != 0 {
-                    return Ok(());
+                    return Ok(true);
                 }
             }
         }
@@ -137,9 +141,14 @@ mod unix {
                     return Err(closed());
                 }
                 match self.file.read(bytes) {
+                    // Linux also signals a closed slave by EIO on read.
+                    #[cfg(target_os = "linux")]
+                    Err(error) if error.raw_os_error() == Some(libc::EIO) => return Ok(0),
                     Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                     Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                        self.wait(libc::POLLIN)?
+                        if !self.wait(libc::POLLIN)? {
+                            return Ok(0);
+                        }
                     }
                     result => return result,
                 }
@@ -159,7 +168,7 @@ mod unix {
                 match self.file.write(bytes) {
                     Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                     Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                        self.wait(libc::POLLOUT)?
+                        self.wait(libc::POLLOUT)?;
                     }
                     result => return result,
                 }
@@ -177,6 +186,23 @@ mod tests {
     use portable_pty::{CommandBuilder, NativePtySystem, PtySize, PtySystem};
     use std::sync::mpsc;
     use std::time::Duration;
+
+    #[test]
+    fn drained_pty_hangup_is_eof_not_a_transport_failure() {
+        let pair = NativePtySystem::default()
+            .openpty(PtySize::default())
+            .unwrap();
+        let mut endpoints = connect(pair.master.as_ref()).unwrap();
+        let mut command = CommandBuilder::new("/bin/sh");
+        command.args(["-c", "printf final; sleep 0.1"]);
+        let mut child = pair.slave.spawn_command(command).unwrap();
+        drop(pair.slave);
+        let mut bytes = Vec::new();
+        let result = endpoints.reader.read_to_end(&mut bytes);
+        child.wait().unwrap();
+        assert_eq!(bytes, b"final");
+        assert_eq!(result.unwrap(), 5);
+    }
 
     #[test]
     fn cancelling_full_raw_pty_input_settles_without_waiting_for_the_shell() {
