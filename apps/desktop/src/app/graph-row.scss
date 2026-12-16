@@ -4,6 +4,7 @@
 .column-resizer:hover { background: var(--splitter-hover); }
 .column-resizer:active { background: var(--splitter-active); }
 .column-resizer:hover::after, .column-resizer:active::after { background: var(--purple); }
+.virtual-commit-rows { position: relative; width: 100%; height: 100%; }
 /* Each recycled row is its own compositing layer: scrolling and rebinding a row then repaints only
    that row instead of the whole list, which keeps WebKitGTK near one frame per display refresh. */
 .virtual-commit-rows .commit-row { position: absolute; left: 0; will-change: transform; }

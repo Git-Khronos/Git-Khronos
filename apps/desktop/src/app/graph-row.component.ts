@@ -10,7 +10,7 @@ import { beginStartupGraphRow, finishStartupGraphRow } from './startup-graph-tra
   selector: 'gk-graph-row',
   imports: [NgTemplateOutlet, IconComponent, SearchHighlightPipe],
   templateUrl: './graph-row.component.html',
-  styles: ':host { display: contents; }',
+  host: { style: 'display: contents' },
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class GraphRowComponent implements OnInit, AfterViewInit {

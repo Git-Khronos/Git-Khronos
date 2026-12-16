@@ -7,7 +7,7 @@ import { IconComponent } from './icon.component';
   selector: 'gk-worktree-graph-row',
   imports: [TextValueDirective, IconComponent],
   templateUrl: './worktree-graph-row.component.html',
-  styles: ':host { display: contents; }',
+  host: { style: 'display: contents' },
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class WorktreeGraphRowComponent {

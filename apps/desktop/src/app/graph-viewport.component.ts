@@ -12,7 +12,7 @@ import { GraphRowComponent } from './graph-row.component';
       } }
     </div>
   `,
-  styles: ':host { display: contents; } .virtual-commit-rows { position: relative; width: 100%; height: 100%; }',
+  host: { style: 'display: contents' },
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class GraphViewportComponent {
