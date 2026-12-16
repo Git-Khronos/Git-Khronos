@@ -1,5 +1,6 @@
 import { afterNextRender, ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, Injector, input, output, signal, untracked, viewChild } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
+import { isTauri } from '@tauri-apps/api/core';
 import { ipc, type FileComparisonRequest, type FileMediaComparison, type FileMediaSide, type LfsFetchPreview } from '@git-khronos/contracts';
 import { CancellableOperation } from './cancellable-operation';
 import { GitKhronosService } from './git-khronos.service';
@@ -12,6 +13,7 @@ export interface FileMediaSelection { repoId: string; request: FileComparisonReq
 interface MediaOperation {
   read: CancellableOperation;
   dismissed: boolean;
+  interrupt?: () => void;
 }
 
 interface LfsReviewTarget {
@@ -330,6 +332,8 @@ export class FileMediaComponent {
     });
   }
   private stop(): void {
+    for (const url of this.rasterUrls.values()) URL.revokeObjectURL(url);
+    this.rasterUrls.clear();
     this.lfsReview.set(null);
     this.lfsOutcome.set(null);
     this.generation++;
@@ -337,6 +341,7 @@ export class FileMediaComponent {
     this.operation = null;
     if (!operation) return;
     operation.dismissed = true;
+    operation.interrupt?.();
     void operation.read.cancel().then(result => {
       if (operation.read.settled || result === 'accepted' || result === 'finished') return;
       const detail = result === 'unacknowledged'
@@ -350,6 +355,7 @@ export class FileMediaComponent {
     const operation = this.operation;
     if (!operation || this.cancelling() || operation.read.accepted) return;
     operation.dismissed = true;
+    operation.interrupt?.();
     this.cancellationRequested.set(true);
     this.cancelling.set(true);
     this.error.set('');
@@ -377,10 +383,43 @@ export class FileMediaComponent {
     this.operation = operation;
     this.busy.set(true);
     try {
-      const content = await ipc.inspect_file_media({ ...selected, operationId: operation.read.id });
-      if (generation === this.generation && !operation.dismissed) this.content.set(content);
+      const args = { ...selected, operationId: operation.read.id };
+      const binary = isTauri();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const interrupted = new Promise<never>((_, reject) => {
+        if (binary) {
+          operation.interrupt = () => reject(new Error('Content load dismissed.'));
+          timer = setTimeout(() => reject(new Error('Image transfer timed out.')), 15_000);
+        }
+      });
+      const read = async () => {
+        const content = await ipc.inspect_file_media({ ...args, binary });
+        const frames = await Promise.all([content.before, content.after].map(async (side, index) => {
+          if (!binary || operation.dismissed || side.state !== 'raster' || side.dataUrl) return null;
+          const raster = side.raster;
+          if (!raster || !/^image\/(?:png|jpeg|gif|webp|bmp|x-icon)$/.test(raster.mime)
+            || !this.validDimensions(raster)) throw new Error('Invalid image metadata.');
+          const bytes = await ipc.read_raster({ ...args, after: index === 1 });
+          if (!(bytes instanceof ArrayBuffer) || !bytes.byteLength || bytes.byteLength > 8 * 1024 * 1024)
+            throw new Error('Incomplete image transfer.');
+          return { side, blob: new Blob([bytes], { type: raster.mime }) };
+        }));
+        return { content, frames };
+      };
+      const { content, frames } = await Promise.race([read(), interrupted])
+        .finally(() => clearTimeout(timer));
+      if (generation !== this.generation || operation.dismissed) return;
+      for (const frame of frames) {
+        if (frame) this.rasterUrls.set(frame.side, URL.createObjectURL(frame.blob));
+      }
+      this.content.set(content);
     } catch (error: unknown) {
-      if (generation === this.generation && !operation.dismissed) this.error.set(error && typeof error === 'object' && 'message' in error ? String(error.message) : 'Selected content could not load.');
+      if (generation === this.generation && !operation.dismissed) {
+        void operation.read.cancel();
+        for (const url of this.rasterUrls.values()) URL.revokeObjectURL(url);
+        this.rasterUrls.clear();
+        this.error.set(error && typeof error === 'object' && 'message' in error ? String(error.message) : 'Selected content could not load.');
+      }
     } finally {
       operation.read.finish();
       if (this.operation === operation) {
@@ -400,12 +439,17 @@ export class FileMediaComponent {
   changeZoom(direction: number): void { this.zoom.set(Math.max(.25, Math.min(8, (this.zoom() ?? 1) * (direction > 0 ? 2 : .5)))); }
   typeLabel(side: FileMediaSide): string { return side.raster?.mime ?? ({ absent: 'Absent', text: 'Text', binary: 'Binary', raster: 'Image', svg: 'SVG image', invalidRaster: 'Invalid image', overLimit: 'Preview limit', symbolicLink: 'Symbolic link', submodule: 'Submodule', unmerged: 'Unmerged', unavailable: 'Unavailable', lfsPointer: 'Git LFS pointer' }[side.state]); }
   private readonly imageUrls = new WeakMap<FileMediaSide, string | null>();
+  private readonly rasterUrls = new Map<FileMediaSide, string>();
+  private validDimensions({ width, height }: { width: number; height: number }): boolean {
+    return Number.isInteger(width) && Number.isInteger(height)
+      && width > 0 && height > 0 && width <= 16384 && height <= 16384 && width * height <= 40_000_000;
+  }
   safeImage(side: FileMediaSide): string | null {
+    if (this.rasterUrls.has(side)) return this.rasterUrls.get(side)!;
     if (this.imageUrls.has(side)) return this.imageUrls.get(side)!;
     const url = side.dataUrl;
     const raster = side.raster;
-    const safeRaster = side.state === 'raster' && raster && Number.isInteger(raster.width) && Number.isInteger(raster.height)
-      && raster.width > 0 && raster.height > 0 && raster.width <= 16384 && raster.height <= 16384 && raster.width * raster.height <= 40_000_000
+    const safeRaster = side.state === 'raster' && raster && this.validDimensions(raster)
       && url && url.length <= 11_184_920 && /^data:image\/(?:png|jpeg|gif|webp|bmp|x-icon);base64,[A-Za-z0-9+/]*={0,2}$/.test(url)
       && url.startsWith('data:' + raster.mime + ';base64,') ? url : null;
     const safeSvg = side.state === 'svg' && url && url.length <= 5_592_434

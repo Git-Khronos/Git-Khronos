@@ -181,6 +181,7 @@ struct AppState {
     >,
     hosted_clone_plans: Mutex<HashMap<String, hosted_repository_commands::CachedClone>>,
     branch_workflow_plans: Mutex<HashMap<String, branch_workflow_commands::CachedPlan>>,
+    rasters: Arc<Mutex<HashMap<String, RasterTransfer>>>,
     active_operations: Arc<Mutex<HashMap<String, CancellationToken>>>,
     terminals: Mutex<HashMap<String, TerminalSession>>,
     next_id: AtomicU64,
@@ -424,6 +425,11 @@ fn cancel_git_operation(
     operation_id: String,
     state: tauri::State<'_, AppState>,
 ) -> Result<bool, AppError> {
+    // Serialize cancellation with publication after extraction.
+    let mut transfers = state.rasters.lock().map_err(state_error)?;
+    if transfers.remove(&operation_id).is_some() {
+        return Ok(true);
+    }
     let operations = state.active_operations.lock().map_err(state_error)?;
     let Some(cancellation) = operations.get(&operation_id) else {
         return Ok(false);
@@ -4327,18 +4333,107 @@ async fn inspect_gitlink_range(
     .await
 }
 
+// The binding generator maps this non-JSON IPC response to ArrayBuffer.
+#[derive(specta::Type)]
+struct BinaryBody(Vec<u8>);
+
+impl tauri::ipc::IpcResponse for BinaryBody {
+    fn body(self) -> tauri::Result<tauri::ipc::InvokeResponseBody> {
+        Ok(self.0.into())
+    }
+}
+
+struct RasterTransfer {
+    _operation: ActiveOperationGuard,
+    repo_id: String,
+    request: git_khronos_git_core::FileComparisonRequest,
+    images: [Vec<u8>; 2],
+    lease: Arc<()>,
+}
+
+fn transfer_error() -> AppError {
+    AppError {
+        kind: "transferUnavailable".into(),
+        message: "Binary transfer unavailable or expired.".into(),
+        hint: None,
+    }
+}
+
+#[tauri::command(rename_all = "camelCase")]
+#[specta::specta]
+fn read_raster(
+    repo_id: String,
+    request: git_khronos_git_core::FileComparisonRequest,
+    operation_id: String,
+    after: bool,
+    state: tauri::State<'_, AppState>,
+) -> Result<BinaryBody, AppError> {
+    let mut transfers = state.rasters.lock().map_err(state_error)?;
+    let transfer = transfers
+        .get_mut(&operation_id)
+        .filter(|t| t.repo_id == repo_id && t.request == request)
+        .ok_or_else(transfer_error)?;
+    let bytes = std::mem::take(&mut transfer.images[usize::from(after)]);
+    if bytes.is_empty() {
+        return Err(transfer_error());
+    }
+    if transfer.images.iter().all(Vec::is_empty) {
+        transfers.remove(&operation_id);
+    }
+    Ok(BinaryBody(bytes))
+}
+
 #[tauri::command(rename_all = "camelCase")]
 #[specta::specta]
 async fn inspect_file_media(
     repo_id: String,
     request: git_khronos_git_core::FileComparisonRequest,
     operation_id: String,
+    binary: Option<bool>,
     app: AppHandle,
 ) -> Result<git_khronos_git_core::FileMediaComparison, AppError> {
-    let (cancellation, operation) = register_active_operation(&app, operation_id)?;
-    with_repository_background_read(repo_id, app, move |repository| {
-        let _operation = operation;
-        git_khronos_git_core::read_file_media(repository, &request, &cancellation)
+    let (cancellation, operation) = register_active_operation(&app, operation_id.clone())?;
+    let registry = app.state::<AppState>().rasters.clone();
+    with_repository_background_read(repo_id.clone(), app, move |repository| {
+        if binary != Some(true) {
+            let _operation = operation;
+            return git_khronos_git_core::read_file_media(repository, &request, &cancellation);
+        }
+        let (comparison, images) = git_khronos_git_core::read_file_media_with_rasters(
+            repository,
+            &request,
+            &cancellation,
+        )?;
+        if images.iter().any(|side| !side.is_empty()) {
+            let lease = Arc::new(());
+            let mut transfers = registry.lock().map_err(state_error)?;
+            if cancellation.is_cancelled() || transfers.len() >= 16 {
+                return Err(transfer_error());
+            }
+            transfers.insert(
+                operation_id.clone(),
+                RasterTransfer {
+                    _operation: operation,
+                    repo_id,
+                    request,
+                    images,
+                    lease: lease.clone(),
+                },
+            );
+            drop(transfers);
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+                if let Ok(mut transfers) = registry.lock() {
+                    if transfers
+                        .get(&operation_id)
+                        .is_some_and(|t| Arc::ptr_eq(&lease, &t.lease))
+                    {
+                        transfers.remove(&operation_id);
+                    }
+                }
+            });
+        }
+        Ok(comparison)
     })
     .await
 }
@@ -6328,6 +6423,7 @@ macro_rules! desktop_commands {
             inspect_commit_file,
             inspect_gitlink_range,
             inspect_file_media,
+            read_raster,
             repository_link_commands::parse_repository_link,
             repository_link_commands::create_repository_link,
             repository_link_commands::discover_repository_link,

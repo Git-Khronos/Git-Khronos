@@ -38,6 +38,7 @@ export type ApplicationUpdateChanged = { state: ApplicationUpdateStatus }
 export type ApplicationUpdateStatus = { revision: number; phase: UpdatePhase; runningVersion: string; buildInputId?: string | null; installedVersion: string | null; packageFormat: string | null; configured: boolean; automatic: boolean; offerId: string | null; offeredVersion: string | null; notes: string; verified: boolean; downloadedBytes: number; totalBytes: number | null; message: string; storageError: string | null; installBlocker?: string | null; installDiagnostic?: string | null; updateLog?: string[] | null; canCheck: boolean; canDownload: boolean; canInstall: boolean; canInspect: boolean }
 export type AppliedDiscardRecovery = { status: RepositoryStatus; affectedToolbar: boolean }
 export type BackfillReview = { tip: string; remotes: string[]; targetKey: string }
+export type BinaryBody = ArrayBuffer;
 export type BisectCandidate = { oid: string; noCheckout: boolean; firstParent?: boolean; terms?: BisectTerms | null }
 export type BisectResult = { kind: "found"; oid: string; term: string } | { kind: "ambiguous"; possibleOids: string[]; term: string }
 export type BisectStartReview = { badOid: string; goodOid: string; branch: string | null; noCheckout?: boolean; firstParent?: boolean }
@@ -1108,7 +1109,8 @@ export const inspect_commit: (args: { repoId: string; oid: string; parentOid?: s
 export const inspect_tag: (args: { repoId: string; name: string }) => Promise<TagDetails> = /* @__PURE__ */ __bindCommand__("inspect_tag");
 export const inspect_commit_file: (args: { repoId: string; oid: string; path: string; previousPath?: string | null; parentOid?: string | null }) => Promise<CommitFileDiff> = /* @__PURE__ */ __bindCommand__("inspect_commit_file");
 export const inspect_gitlink_range: (args: { repoId: string; request: FileComparisonRequest; beforeOid: string; afterOid: string; page: number; operationId: string }) => Promise<GitlinkRangePage> = /* @__PURE__ */ __bindCommand__("inspect_gitlink_range");
-export const inspect_file_media: (args: { repoId: string; request: FileComparisonRequest; operationId: string }) => Promise<FileMediaComparison> = /* @__PURE__ */ __bindCommand__("inspect_file_media");
+export const inspect_file_media: (args: { repoId: string; request: FileComparisonRequest; operationId: string; binary?: boolean | null }) => Promise<FileMediaComparison> = /* @__PURE__ */ __bindCommand__("inspect_file_media");
+export const read_raster: (args: { repoId: string; request: FileComparisonRequest; operationId: string; after: boolean }) => Promise<BinaryBody> = /* @__PURE__ */ __bindCommand__("read_raster");
 export const parse_repository_link: (args: { rawLink: string }) => Promise<RepositoryLink> = /* @__PURE__ */ __bindCommand__("parse_repository_link");
 export const create_repository_link: (args: { remote: string; target: RepositoryLinkTarget }) => Promise<string> = /* @__PURE__ */ __bindCommand__("create_repository_link");
 export const discover_repository_link: (args: { rawLink: string; knownPaths: string[]; operationId: string }) => Promise<RepositoryLinkDiscovery> = /* @__PURE__ */ __bindCommand__("discover_repository_link");
@@ -1478,6 +1480,7 @@ export type CommandMap = DeferredHostingCommandMap & {
   inspect_commit_file: typeof inspect_commit_file;
   inspect_gitlink_range: typeof inspect_gitlink_range;
   inspect_file_media: typeof inspect_file_media;
+  read_raster: typeof read_raster;
   parse_repository_link: typeof parse_repository_link;
   create_repository_link: typeof create_repository_link;
   discover_repository_link: typeof discover_repository_link;

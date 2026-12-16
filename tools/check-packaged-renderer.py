@@ -41,7 +41,7 @@ class Handler(SimpleHTTPRequestHandler):
         policy = (
             "default-src 'self'; script-src 'self' 'unsafe-inline'; "
             f"style-src 'self' 'unsafe-inline' 'nonce-{NONCE}'; "
-            "img-src 'self' data:; font-src 'self'"
+            "img-src 'self' data: blob:; font-src 'self'"
         )
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")

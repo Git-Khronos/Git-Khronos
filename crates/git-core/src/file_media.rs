@@ -388,7 +388,21 @@ fn is_markdown_path(path: &str) -> bool {
     })
 }
 
+fn data_url(mime: &str, bytes: &[u8]) -> Option<String> {
+    Some(format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
+}
+
+type RasterSink<'a> = dyn FnMut(&str, &[u8]) -> Option<String> + 'a;
+
+#[cfg(test)]
 fn present(side: FileComparisonSide) -> FileMediaSide {
+    present_with_raster(side, &mut data_url)
+}
+
+fn present_with_raster(side: FileComparisonSide, raster: &mut RasterSink<'_>) -> FileMediaSide {
     let mut result = FileMediaSide {
         label: side.label,
         path: side.path,
@@ -443,7 +457,7 @@ fn present(side: FileComparisonSide) -> FileMediaSide {
             Some("Git LFS pointer. Preview does not fetch or materialize its object.".into());
         return result;
     }
-    if present_image(&mut result, &bytes) {
+    if present_image(&mut result, &bytes, raster) {
         return result;
     }
     if Path::new(&result.path)
@@ -473,7 +487,7 @@ fn present(side: FileComparisonSide) -> FileMediaSide {
     result
 }
 
-fn present_image(result: &mut FileMediaSide, bytes: &[u8]) -> bool {
+fn present_image(result: &mut FileMediaSide, bytes: &[u8], raster: &mut RasterSink<'_>) -> bool {
     if let Some(mime) = raster_mime(bytes) {
         result.state = FileMediaState::InvalidRaster;
         match imagesize::blob_size(bytes) {
@@ -498,10 +512,7 @@ fn present_image(result: &mut FileMediaSide, bytes: &[u8]) -> bool {
                     );
                 } else {
                     result.state = FileMediaState::Raster;
-                    result.data_url = Some(format!(
-                        "data:{mime};base64,{}",
-                        base64::engine::general_purpose::STANDARD.encode(bytes)
-                    ));
+                    result.data_url = raster(mime, bytes);
                 }
             }
             Err(_) => result.message = Some("Image metadata is incomplete or invalid.".into()),
@@ -510,10 +521,7 @@ fn present_image(result: &mut FileMediaSide, bytes: &[u8]) -> bool {
     }
     if is_svg_image(bytes) {
         result.state = FileMediaState::Svg;
-        result.data_url = Some(format!(
-            "data:image/svg+xml;base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(bytes)
-        ));
+        result.data_url = data_url("image/svg+xml", bytes);
         return true;
     }
     false
@@ -742,6 +750,7 @@ fn inspect_local_lfs_side(
     side: &mut FileMediaSide,
     objects: Option<&Path>,
     tool: FileLfsToolState,
+    raster: &mut RasterSink<'_>,
 ) {
     use FileLfsCacheState::*;
     let Some(pointer) = side.lfs.as_ref() else {
@@ -764,7 +773,7 @@ fn inspect_local_lfs_side(
             if raw_lfs_hash(&bytes).as_deref() == Some(&pointer.sha256) {
                 cache = Verified;
                 side.message = None;
-                if !present_image(side, &bytes) {
+                if !present_image(side, &bytes, raster) {
                     side.message = Some(
                         "The verified local LFS object is not a supported, bounded image.".into(),
                     );
@@ -791,8 +800,41 @@ pub fn read_file_media(
     request: &FileComparisonRequest,
     cancellation: &CancellationToken,
 ) -> Result<FileMediaComparison, AppError> {
+    read_media(path, request, cancellation, &mut data_url, &mut data_url)
+}
+
+pub fn read_file_media_with_rasters(
+    path: &Path,
+    request: &FileComparisonRequest,
+    cancellation: &CancellationToken,
+) -> Result<(FileMediaComparison, [Vec<u8>; 2]), AppError> {
+    let mut images = [Vec::new(), Vec::new()];
+    let [left, right] = &mut images;
+    let comparison = read_media(
+        path,
+        request,
+        cancellation,
+        &mut |_, bytes| {
+            left.extend_from_slice(bytes);
+            None
+        },
+        &mut |_, bytes| {
+            right.extend_from_slice(bytes);
+            None
+        },
+    )?;
+    Ok((comparison, images))
+}
+
+fn read_media(
+    path: &Path,
+    request: &FileComparisonRequest,
+    cancellation: &CancellationToken,
+    old: &mut RasterSink<'_>,
+    new: &mut RasterSink<'_>,
+) -> Result<FileMediaComparison, AppError> {
     let content = read_file_comparison(path, request, cancellation)?;
-    let mut before = present(content.before);
+    let mut before = present_with_raster(content.before, old);
     if cancellation.is_cancelled() {
         return Err(operation_cancelled());
     }
@@ -800,7 +842,7 @@ pub fn read_file_media(
         content.after.location,
         Some(FileContentLocation::WorkingTree)
     );
-    let mut after = present(content.after);
+    let mut after = present_with_raster(content.after, new);
     if working
         && before.state == FileMediaState::Submodule
         && matches!(
@@ -829,9 +871,18 @@ pub fn read_file_media(
                     // Cache verification is independent of the CLI. Let it
                     // run before an optional executable probe could consume
                     // the remaining inspection budget.
-                    for side in [&mut before, &mut after] {
-                        inspect_local_lfs_side(side, objects.as_deref(), FileLfsToolState::Unknown);
-                    }
+                    inspect_local_lfs_side(
+                        &mut before,
+                        objects.as_deref(),
+                        FileLfsToolState::Unknown,
+                        old,
+                    );
+                    inspect_local_lfs_side(
+                        &mut after,
+                        objects.as_deref(),
+                        FileLfsToolState::Unknown,
+                        new,
+                    );
                     let tool = match ensure_lfs_available(path) {
                         Ok(()) => FileLfsToolState::Available,
                         Err(error) if error.kind == "lfsUnavailable" => {

@@ -153,6 +153,25 @@ fn root_and_parent_commit_sides_use_actual_header_parents_not_message_text() {
 }
 
 #[test]
+fn binary_media_keeps_each_raster_on_its_own_side_without_base64() {
+    let repo = Repository::new("sha1");
+    let png = include_bytes!("../tests/fixtures/media/tiles.png");
+    let jpg = include_bytes!("../tests/fixtures/media/rotated.jpg");
+    repo.write("image", png);
+    repo.commit("PNG");
+    repo.write("image", jpg);
+    let oid = repo.commit("JPEG");
+    let request = repo.request(FileComparisonContext::Commit { oid }, "image", None);
+    let (pair, [before, after]) =
+        read_file_media_with_rasters(&repo.0, &request, &CancellationToken::default()).unwrap();
+    assert_eq!(before, png);
+    assert_eq!(after, jpg);
+    assert!(pair.before.data_url.is_none() && pair.after.data_url.is_none());
+    assert_eq!(pair.before.raster.unwrap().mime, "image/png");
+    assert_eq!(pair.after.raster.unwrap().mime, "image/jpeg");
+}
+
+#[test]
 fn commit_json_preview_uses_parent_and_selected_blobs_not_the_worktree() {
     let repo = Repository::new("sha1");
     repo.write("data.json", br#"{"version":1}"#);

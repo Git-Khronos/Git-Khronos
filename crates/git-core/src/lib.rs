@@ -89,7 +89,7 @@ pub use file_content::{
 };
 pub use file_media::{
     FileLfsPointer, FileMediaComparison, FileMediaSide, FileMediaState, MAX_PREVIEW_DIMENSION,
-    MAX_PREVIEW_PIXELS, RasterMetadata, read_file_media,
+    MAX_PREVIEW_PIXELS, RasterMetadata, read_file_media, read_file_media_with_rasters,
 };
 pub use no_lazy_fetch::{without_lazy_fetch, without_lazy_fetch_cancellable};
 pub use repository_files::{

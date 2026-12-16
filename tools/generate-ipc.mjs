@@ -106,7 +106,7 @@ function __bindOptionalCommand__<Args extends Record<string, unknown>, R>(comman
     + deferred.map(entry => emit(entry, `DeferredHostingCommandMap[${JSON.stringify(entry.command)}]`)).join('\n')
     + '\n';
   // Exported documentation can leave spaces before line breaks.
-  return { main: main.replace(/[ \t]+$/gm, ''), hosted };
+  return { main: main.replace(/^export type BinaryBody = .*$/m, 'export type BinaryBody = ArrayBuffer;').replace(/[ \t]+$/gm, ''), hosted };
 
 }
 

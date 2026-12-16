@@ -468,7 +468,12 @@ impl LfsPreviewFixture {
     }
 
     fn inspect(&self, side: &mut FileMediaSide) -> FileLfsCacheState {
-        inspect_local_lfs_side(side, Some(&self.0), FileLfsToolState::Unavailable);
+        inspect_local_lfs_side(
+            side,
+            Some(&self.0),
+            FileLfsToolState::Unavailable,
+            &mut data_url,
+        );
         side.lfs
             .as_ref()
             .unwrap()
