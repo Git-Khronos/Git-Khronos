@@ -506,7 +506,7 @@ code, kbd { font-family: var(--font-mono); }
 .tab-list-toggle:hover { background: var(--chrome-control-hover); color: white; }
 .tab-list-menu { position: absolute; z-index: 28; top: 32px; right: 0; width: min(310px, calc(100vw - 12px)); max-height: min(430px, calc(100vh - 50px)); display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; border: 1px solid var(--overlay-border); border-radius: 5px; background: var(--overlay-surface); box-shadow: 0 16px 46px #000a; }
 .tab-list-heading { display: flex; justify-content: space-between; padding: 10px 14px 8px; border-bottom: 1px solid var(--overlay-border); color: var(--overlay-muted-low); font-size: 12px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
-.tab-list-scroll { min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 5px; overscroll-behavior: contain; scrollbar-color: var(--overlay-control-border) transparent; scrollbar-gutter: stable; scrollbar-width: thin; }
+.tab-list-scroll { min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 5px; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .tab-list-scroll > button { width: 100%; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 7px 8px; border-radius: 3px; background: transparent; color: var(--overlay-list-text); text-align: left; }
 .tab-list-scroll > button:hover, .tab-list-scroll > button.active { background: var(--overlay-list-hover); color: white; }
 .tab-list-scroll > button:focus-visible { outline: 2px solid color-mix(in srgb, var(--purple) 72%, white); outline-offset: -3px; background: var(--overlay-list-hover); color: white; }
@@ -708,13 +708,8 @@ code, kbd { font-family: var(--font-mono); }
     max-height: calc(100vh - 118px);
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-color: var(--overlay-control-border) transparent;
     scrollbar-gutter: stable;
-    scrollbar-width: thin;
   }
-  .toolbar-menu.compact-action-menu::-webkit-scrollbar { width: 7px; }
-  .toolbar-menu.compact-action-menu::-webkit-scrollbar-track { background: transparent; }
-  .toolbar-menu.compact-action-menu::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 999px; background: var(--overlay-control-border); background-clip: padding-box; }
 }
 @media (max-width: 520px) {
   .toolbar-menu.compact-action-menu { max-height: calc(100vh - 126px); }
@@ -1061,7 +1056,7 @@ button.ref-pill:focus-visible { outline: 2px solid color-mix(in srgb, var(--purp
 .graph-columns { height: 28px; align-items: center; overflow: hidden; margin-right: var(--graph-settings-lane); padding: 0 18px 0 6px; scroll-padding-inline-end: 4px; border-bottom: 1px solid var(--graph-header-border); background: var(--graph-header); color: var(--graph-header-text); font-size: 12px; font-weight: 800; }
 .commit-list-shell::before, .commit-list-shell::after { content: ''; position: absolute; z-index: 7; top: 0; bottom: 10px; width: 16px; opacity: 0; pointer-events: none; transition: opacity var(--motion-disclosure) var(--ease-out); }
 .commit-list-shell::before { left: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--graph-scroll-shadow) 90%, transparent), transparent); }
-.commit-list-shell::after { right: 0; background: linear-gradient(270deg, color-mix(in srgb, var(--graph-scroll-shadow) 90%, transparent), transparent); }
+.commit-list-shell::after { right: var(--graph-scrollbar-gutter, 0px); background: linear-gradient(270deg, color-mix(in srgb, var(--graph-scroll-shadow) 90%, transparent), transparent); }
 .commit-list-shell.can-scroll-left::before { opacity: 1; }
 .commit-list-shell.can-scroll-right::after { opacity: 1; }
 .file-section-bulk-compact { display: none; }

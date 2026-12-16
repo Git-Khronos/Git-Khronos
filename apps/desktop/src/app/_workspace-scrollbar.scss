@@ -1,28 +1,39 @@
-// Keep native thumbs legible even when the pointer leaves the track mid-drag.
-:is(.commit-list, .working-tree-scroll, .working-tree-file-list, .commit-form-body) {
+// Keep the drag target stable before hover and while the pointer is off the track.
+:is(
+  .commit-list, .sidebar, .branch-list, .reference-content,
+  .detail-panel, .revision-inspector-content, .commit-file-list, .file-list,
+  .working-tree-scroll, .working-tree-file-list, .commit-form-body,
+  .focus-diff-view, .split-diff-body, .diff-full-document, .history-list, .blame-lines,
+  .tab-list-scroll, .app-menu-scroll, .compact-action-menu, .column-settings-scroll,
+  .diff-file-menu-viewport, .context-menu, .palette-results
+) {
   --workspace-scroll-thumb: #77749b;
   --workspace-scroll-track: #171723;
+  scrollbar-width: auto;
   scrollbar-color: var(--workspace-scroll-thumb) var(--workspace-scroll-track);
 
-  &::-webkit-scrollbar-track { background: var(--workspace-scroll-track); }
-  &::-webkit-scrollbar-thumb { border: 1px solid var(--workspace-scroll-track); border-radius: 6px; background: var(--workspace-scroll-thumb); }
-  &::-webkit-scrollbar-thumb:hover { background: #9692b6; }
-  &::-webkit-scrollbar-thumb:active { background: #b2aed0; }
-}
+  // A non-auto scrollbar-color suppresses explicit thumb sizing in WebKitGTK
+  // and Chromium. Keep native scrolling, but reserve a full pointer lane.
+  @supports selector(::-webkit-scrollbar) {
+    scrollbar-color: auto;
 
-.commit-list { scrollbar-width: thin; }
-.commit-list::-webkit-scrollbar { width: 9px; height: 9px; }
+    @media not (forced-colors: active) {
+      &::-webkit-scrollbar { width: 10px; height: 10px; }
+      &::-webkit-scrollbar-track, &::-webkit-scrollbar-corner { background: var(--workspace-scroll-track); }
+      &::-webkit-scrollbar-thumb {
+        border: 1px solid var(--workspace-scroll-track);
+        border-radius: 6px;
+        background: var(--workspace-scroll-thumb);
+      }
+      &::-webkit-scrollbar-thumb:vertical { min-height: 44px; }
+      &::-webkit-scrollbar-thumb:hover { background: #9692b6; }
+      &::-webkit-scrollbar-thumb:active { background: #b2aed0; }
+    }
+  }
 
-@media (forced-colors: active) {
-  :is(.commit-list, .working-tree-scroll, .working-tree-file-list, .commit-form-body) {
+  @media (forced-colors: active) {
     --workspace-scroll-thumb: CanvasText;
     --workspace-scroll-track: Canvas;
     scrollbar-color: auto;
-
-    &::-webkit-scrollbar-thumb:hover,
-    &::-webkit-scrollbar-thumb:active { background: var(--workspace-scroll-thumb); }
   }
-
-  .commit-list { scrollbar-width: auto; }
-  .commit-list::-webkit-scrollbar { width: auto; height: auto; }
 }

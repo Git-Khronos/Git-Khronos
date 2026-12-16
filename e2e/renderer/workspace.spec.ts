@@ -2360,7 +2360,7 @@ test('keeps the smallest toolbar collision-free and expands commit search on dem
   expect(shortMenuBox).not.toBeNull();
   expect(shortStatusBox).not.toBeNull();
   expect(shortMenuBox!.y + shortMenuBox!.height).toBeLessThanOrEqual(shortStatusBox!.y);
-  await expect(compactActionMenu).toHaveCSS('scrollbar-width', 'thin');
+  await expect(compactActionMenu).toHaveCSS('scrollbar-width', 'auto');
   expect(await compactActionMenu.evaluate((menu) => menu.scrollHeight > menu.clientHeight)).toBe(true);
   await page.keyboard.press('End');
   const compactLastAction = compactActionMenu.getByRole('menuitem', { name: /Pop latest stash/ });

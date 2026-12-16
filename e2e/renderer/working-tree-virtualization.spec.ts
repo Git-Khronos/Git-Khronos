@@ -97,8 +97,8 @@ test('collapsing Staged Files puts its heading below the expanded Unstaged viewp
   const height = () => unstagedList.evaluate(list => list.clientHeight);
   await expect(staged).toHaveAttribute('aria-expanded', 'true');
   const normalHeight = await height();
-  await expect(unstagedList).toHaveCSS('scrollbar-color', 'rgb(119, 116, 155) rgb(23, 23, 35)');
-  await expect(page.locator('#staged-files-list')).toHaveCSS('scrollbar-color', 'rgb(119, 116, 155) rgb(23, 23, 35)');
+  await expect(unstagedList).toHaveCSS('--workspace-scroll-thumb', '#77749b');
+  await expect(page.locator('#staged-files-list')).toHaveCSS('--workspace-scroll-thumb', '#77749b');
   await staged.press('Enter');
   await expect(staged).toHaveAttribute('aria-expanded', 'false');
   await expect(staged).toBeFocused();
@@ -347,7 +347,7 @@ test('keeps dragging the Unstaged scrollbar after the pointer moves off its trac
     const gutter = element.offsetWidth - element.clientWidth;
     return { x: rect.right - gutter / 2, y: rect.top + gutter + 3, gutter };
   });
-  expect(point.gutter).toBeGreaterThan(0);
+  expect(point.gutter).toBeGreaterThanOrEqual(10);
   await page.mouse.move(point.x, point.y);
   await page.mouse.down();
   try {

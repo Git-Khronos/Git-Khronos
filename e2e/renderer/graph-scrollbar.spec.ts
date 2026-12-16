@@ -16,7 +16,7 @@ test('keeps the last graph column aligned with the settings button at its right 
       return element.offsetWidth - element.clientWidth;
     })).toBeGreaterThan(0);
   }
-  await expect(list).toHaveCSS('scrollbar-color', 'rgb(119, 116, 155) rgb(23, 23, 35)');
+  await expect(list).toHaveCSS('--workspace-scroll-thumb', '#77749b');
   await page.setViewportSize({ width: 1601, height: 700 });
   const dateSeparator = page.getByRole('separator', { name: 'Resize Date and Time column', exact: true });
   const geometry = () => page.evaluate(() => {
@@ -168,7 +168,7 @@ test('uses the system scrollbar palette and width in forced-colors mode', async 
   await page.setViewportSize({ width: 1280, height: 700 });
   await page.goto('/');
   const list = page.locator('.commit-list');
-  await expect(list).toHaveCSS('scrollbar-width', 'thin');
+  await expect(list).toHaveCSS('scrollbar-width', 'auto');
   await page.emulateMedia({ forcedColors: 'active' });
   await expect(list).toHaveCSS('scrollbar-width', 'auto');
   await expect(list).toHaveCSS('scrollbar-color', 'auto');
@@ -179,7 +179,7 @@ test('uses the system scrollbar palette and width in forced-colors mode', async 
     })).toEqual(['CanvasText', 'Canvas']);
   }
   await page.emulateMedia({ forcedColors: 'none' });
-  await expect(list).toHaveCSS('scrollbar-width', 'thin');
+  await expect(list).toHaveCSS('scrollbar-width', 'auto');
 });
 
 test('drags the horizontal history scrollbar even after the pointer leaves the track', async ({ page, browserName }) => {
@@ -208,7 +208,38 @@ test('drags the horizontal history scrollbar even after the pointer leaves the t
     const firstOffset = await list.evaluate(el => el.scrollLeft);
     await page.mouse.move(x + 120, y - 24, { steps: 4 });
     await expect.poll(() => list.evaluate(el => el.scrollLeft)).toBeGreaterThan(firstOffset);
-    await expect(list).toHaveCSS('scrollbar-color', 'rgb(119, 116, 155) rgb(23, 23, 35)');
+    await expect(list).toHaveCSS('--workspace-scroll-thumb', '#77749b');
+  } finally {
+    await page.mouse.up();
+  }
+});
+
+test('grabs the vertical history thumb near its lower inside edge on long histories', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.commit-row').first()).toBeVisible();
+  // Force the minimum thumb size without loading thousands of fixture commits.
+  await page.addStyleTag({ content: '.commit-list::after { content: ""; display: block; height: 100000px; }' });
+  const list = page.locator('.commit-list');
+  const wip = page.locator('.graph-scroll-marker.working').first();
+  await expect(wip).toBeVisible();
+  await expect.poll(() => wip.evaluate(marker => {
+    const history = document.querySelector('.commit-list')!;
+    return marker.getBoundingClientRect().right <= history.getBoundingClientRect().left + history.clientWidth;
+  })).toBe(true);
+  const { x, y, gutter } = await list.evaluate((element: HTMLElement) => {
+    element.scrollTop = 0;
+    const rect = element.getBoundingClientRect();
+    return { x: rect.right - 7, y: rect.top + 38, gutter: element.offsetWidth - element.clientWidth };
+  });
+  expect(gutter).toBeGreaterThanOrEqual(10);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(x, y + 50, { steps: 5 });
+    await expect.poll(() => list.evaluate(el => el.scrollTop)).toBeGreaterThan(3000);
+    const first = await list.evaluate(el => el.scrollTop);
+    await page.mouse.move(x - 24, y + 90, { steps: 4 });
+    await expect.poll(() => list.evaluate(el => el.scrollTop)).toBeGreaterThan(first);
   } finally {
     await page.mouse.up();
   }

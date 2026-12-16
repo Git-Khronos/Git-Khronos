@@ -879,7 +879,7 @@ for (const scrollbar of ['overlay', 'reserved'] as const) {
     await page.addStyleTag({
       content: scrollbar === 'overlay'
         ? '.commit-list { scrollbar-width: none !important; } .commit-list::-webkit-scrollbar { display: none !important; }'
-        : '.commit-list { scrollbar-width: thin !important; scrollbar-gutter: stable !important; }',
+        : '.commit-list { overflow-y: scroll !important; scrollbar-gutter: stable !important; }',
     });
     const list = page.locator('.commit-list');
     const gutter = () => list.evaluate((element) => {
