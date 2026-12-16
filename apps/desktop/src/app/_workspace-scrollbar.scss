@@ -18,7 +18,7 @@
     scrollbar-color: auto;
 
     @media not (forced-colors: active) {
-      &::-webkit-scrollbar { width: 10px; height: 10px; }
+      &::-webkit-scrollbar { width: 8px; height: 10px; }
       &::-webkit-scrollbar-track, &::-webkit-scrollbar-corner { background: var(--workspace-scroll-track); }
       &::-webkit-scrollbar-thumb {
         border: 1px solid var(--workspace-scroll-track);

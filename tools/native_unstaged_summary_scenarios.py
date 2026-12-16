@@ -497,7 +497,7 @@ def unstaged_summary_workflow(driver, fixtures, report):
     """)
     assert (scrollbar['thumb'], scrollbar['track']) == ('#77749b', '#171723'), scrollbar
     if scrollbar['sized']:
-        assert scrollbar['gutter'] >= 10, scrollbar
+        assert scrollbar['gutter'] >= 8, scrollbar
     elif scrollbar['supportsColor']:
         assert scrollbar['color'] == 'rgb(119, 116, 155) rgb(23, 23, 35)', scrollbar
     # This measures the pointer lane, not a native-thumb drag.

@@ -347,7 +347,7 @@ test('keeps dragging the Unstaged scrollbar after the pointer moves off its trac
     const gutter = element.offsetWidth - element.clientWidth;
     return { x: rect.right - gutter / 2, y: rect.top + gutter + 3, gutter };
   });
-  expect(point.gutter).toBeGreaterThanOrEqual(10);
+  expect(point.gutter).toBeGreaterThanOrEqual(8);
   await page.mouse.move(point.x, point.y);
   await page.mouse.down();
   try {

@@ -231,7 +231,7 @@ test('grabs the vertical history thumb near its lower inside edge on long histor
     const rect = element.getBoundingClientRect();
     return { x: rect.right - 7, y: rect.top + 38, gutter: element.offsetWidth - element.clientWidth };
   });
-  expect(gutter).toBeGreaterThanOrEqual(10);
+  expect(gutter).toBeGreaterThanOrEqual(8);
   await page.mouse.move(x, y);
   await page.mouse.down();
   try {
