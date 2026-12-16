@@ -3616,6 +3616,36 @@ qualification. Raw traces, fixture/harness digests, receipt and summary:
 in `target/local-review/batch-clone-24-bMrIPF/`.
 
 
+### Keyboard feedback and page growth (2026-12-16)
+
+Compared the 8 px scrollbar build (b08d6871) with row-boundary slicing,
+post-render paging and scoped arrow-key rendering. Private Xvfb/WebKitGTK,
+ten fresh processes per build per workload. The first three runs were
+grouped by build; subsequent runs alternated order. Numbers are medians
+of per-process results, not paint times or a p95.
+
+| Observation | Before | After |
+|---|---:|---:|
+| Arrow key to selected row at frame callback | 52.8 ms | 5.0 ms |
+| Arrow key to matching file at frame callback | 66.8 ms | 68.3 ms |
+| Filtered wheel burst: history requests | 2 | 1 |
+| Median gap between wheel frame callbacks | 20.5 ms | 20 ms |
+| Maximum gap per burst (median across launches) | 39 ms | 36 ms |
+| First wheel to frame with larger history extent | 41 ms | 38 ms |
+
+The local selection probe used 3,000 commits plus 14 distinct single-file
+commits. It sent eleven trusted Down then eleven Up events, excluded the
+first two and checked both the selected OID and the new file's exact name.
+The earlier feedback did not speed up the inspector. The wheel suite above
+used 20,000 commits, both filters and the default private display. All
+launches peaked at 57 rows. The worst individual gap rose from 42 to 57 ms;
+the reduction in redundant paging does not establish smooth 60 FPS.
+
+Local evidence: `test-results/graph-cycle-b08d6871/` (probes, raw reports,
+source delta, checksums and package receipts). The separate cold-start
+diagnostic measured process-to-first-graph-frame at 656 and 673 ms for
+20k and 100k commits, respectively. Neither met the 500 ms target.
+
 ## First visit to a saved workspace
 
 The same extracted package (`dd5dc4bd…`) ran eight fresh processes in
