@@ -10559,7 +10559,10 @@ export class AppComponent implements OnInit, OnDestroy {
     }
     this.commitFilesFirstRow.set(0);
     this.changesOpen.set(false);
-    this.setPanelVisibility('commit-panel', true);
+    // Holding an arrow key shouldn't persist the same preference on every row.
+    if (arrowTime === undefined || !this.detailsVisible()) {
+      this.setPanelVisibility('commit-panel', true);
+    }
     const stash = this.stashForOid(oid);
     return stash ? this.git.inspectStash(stash) : this.git.inspectCommit(oid, null, arrowTime);
   }

@@ -684,6 +684,30 @@ test('arrow repeats keep focus visible across virtual windows and reversal', asy
   expect(await renderedRowProblems(page)).toEqual([]);
 });
 
+test('arrow navigation reopens the inspector and persists visibility only once', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await loadLongHistory(page);
+  const panel = page.locator('#repository-commit-panel');
+  await page.evaluate(() => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    app.setPanelVisibility('commit-panel', false);
+    const setItem = Storage.prototype.setItem;
+    const writes: string[] = [];
+    (window as any).__panelWrites = writes;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'git-khronos.ui.commit-panel') writes.push(value);
+      setItem.call(this, key, value);
+    };
+  });
+  await expect(panel).toHaveClass(/panel-hidden/);
+  await page.locator('.commit-row[data-commit-oid]').first().focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(panel).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowUp');
+  expect(await page.evaluate(() => (window as any).__panelWrites)).toEqual(['true']);
+});
+
 test('rapid arrows select every row but only inspect the first and final commits', async ({ page }) => {
   await prepareArrowInspection(page);
   const result = await page.evaluate(async () => {
