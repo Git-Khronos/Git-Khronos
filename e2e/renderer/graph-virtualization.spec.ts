@@ -343,7 +343,7 @@ test('wheel rendering checks only the history viewport, not the working-tree pan
   expect(await renderedRowProblems(page)).toEqual([]);
 });
 
-for (const input of ['wheel', 'scrollbar'] as const) {
+for (const input of ['wheel', 'scrollbar', 'keyboard'] as const) {
   test(`hover ancestry stays stable during ${input} input and resumes on the row under the pointer`, async ({ page }) => {
     await loadLongHistory(page, 20_000);
     const list = page.locator('.commit-list');
@@ -354,6 +354,11 @@ for (const input of ['wheel', 'scrollbar'] as const) {
       const before = app.hoveredCommitOid();
       if (input === 'wheel') {
         list.dispatchEvent(new WheelEvent('wheel', { deltaY: 4000, cancelable: true }));
+      } else if (input === 'keyboard') {
+        const lastVisible = [...list.querySelectorAll<HTMLElement>('.commit-row[data-commit-oid]')]
+          .filter(row => row.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom).at(-1)!;
+        lastVisible.focus({ preventScroll: true });
+        lastVisible.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
       } else {
         list.scrollTop = 4000;
         list.dispatchEvent(new Event('scroll'));
@@ -644,6 +649,40 @@ async function prepareArrowInspection(page: Page): Promise<void> {
     } };
   });
 }
+
+test('arrow repeats keep focus visible across virtual windows and reversal', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await loadLongHistory(page);
+  const first = page.locator('.commit-row[data-commit-oid]').first();
+  await first.click();
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await first.focus();
+  const problems = await page.evaluate(async () => {
+    const list = document.querySelector<HTMLElement>('.commit-list')!;
+    const problems: string[] = [];
+    let index = 0;
+    for (const [key, count] of [['ArrowDown', 75], ['ArrowUp', 55]] as const) {
+      for (let step = 0; step < count; step++) {
+        document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+        await Promise.resolve();
+        index += key === 'ArrowDown' ? 1 : -1;
+        const row = list.querySelector<HTMLElement>('.commit-row.selected[data-commit-oid]');
+        if (!row || row !== document.activeElement || row.dataset['commitOid'] !== index.toString(16).padStart(40, '0')) {
+          problems.push(`focus or selection at ${key} ${index}`);
+          break;
+        }
+        const viewport = list.getBoundingClientRect();
+        const bounds = row.getBoundingClientRect();
+        if (bounds.top < viewport.top - 1 || bounds.bottom > viewport.bottom + 1) {
+          problems.push(`clipped row at ${key} ${index}`);
+        }
+      }
+    }
+    return problems;
+  });
+  expect(problems).toEqual([]);
+  expect(await renderedRowProblems(page)).toEqual([]);
+});
 
 test('rapid arrows select every row but only inspect the first and final commits', async ({ page }) => {
   await prepareArrowInspection(page);

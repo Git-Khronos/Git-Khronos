@@ -10632,7 +10632,11 @@ export class AppComponent implements OnInit, OnDestroy {
       && this.selectedCommit() === nextOid && !this.changesOpen()) return;
     if (range || (!arrow && event.shiftKey)) this.extendCommitSelection(oid, nextOid);
     else this.selectCommit(nextOid, undefined, arrow && !boundary ? event.timeStamp : undefined);
+    const previousTop = this.graphScrollTop();
     this.scrollGraphCommitIntoView(nextOid, 'nearest');
+    // Programmatic scroll events arrive after the render offset has changed,
+    // so the normal scroll handler cannot detect rows moving under the pointer.
+    if (arrow && previousTop !== this.graphScrollTop()) this.deferGraphHover();
     // Make the new selection available in the first frame without waiting
     // for the inspector and the rest of the workspace to render.
     const viewport = arrow && !range ? this.graphViewport() : null;
