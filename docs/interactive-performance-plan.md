@@ -383,3 +383,58 @@ to hit 150 ms.
 the corrected inspector and 40 for graph interactions (overlapping suites).
 The native wheel, selection, burst, startup and workspace probes passed.
 The custom probes reuse native session setup, not the wrapped-diff workload.
+
+## Fifth execution — reference lists and keyboard scrolling
+
+Baseline 200485bb, archive above. Local probes, package receipts, exact
+source deltas and logs: `test-results/perf-cycle6/` (ignored). All timed
+workloads used private Xvfb/WebKitGTK and pinned extracted Debian archives.
+
+### Rejected experiments
+
+- In a 20k destination with 64 extra branches and 36 linked worktrees,
+  the repository reply took about 26 ms. The next 53 ms led to graph DOM
+  and another 76 ms to a frame callback (medians of three probes). With
+  Local and Worktrees collapsed the switch went from 155 to 122 ms. This
+  diagnostic changes visible content; do not use it as an optimization.
+- That fixture had 270 icon hosts. Four alternating pairs moving the icon
+  host style into the global stylesheet yielded mixed results: uncached
+  156.5 → 160.5 ms, cold process to graph at 20k 687 → 669 ms and 100k
+  665 → 677 ms. Keep scoped icon styles. Small CSS pilots of offscreen
+  worktree containment and alternate list layout did not establish a win.
+- An arrow-window trial reused half the existing overscan before moving
+  the rendered window. Across ten pairs, last-key lag increased from
+  215.5 to 227.5 ms and final file time from 1,573.5 to 1,586.5 ms.
+  The change was discarded. Never infer faster interaction from a lower
+  number of row creations alone.
+
+### Retained: stable hover during keyboard scrolling
+
+Arrow navigation sets the render offset before the browser delivers
+the scroll event. The existing handler therefore missed movement under
+a stationary pointer. Reuse the wheel/scrollbar hover deferral only
+when an arrow actually changes the offset. Keep the virtual window,
+scroll distance, focus and inspection timing unchanged.
+
+Clean Debian build 6c0c129f, SHA-256
+`29a1bdbaf28292f04817c9484e2de2fa8a4224588e6347ef03b22f08ce472d11`.
+In a separate trusted input trace, the first highlighted OID changed
+during downward scrolling on the baseline. The new build kept the same
+OID until scrolling settled, then highlighted the row under the pointer.
+50 Chromium/WebKit checks passed, including hover resumption and a
+75 Down / 55 Up focus and visibility test.
+
+Ten fresh alternating pairs on the 40-key fixture: last input delay
+245.5 → 232.5 ms, first input to correct file 1,603 → 1,590.5 ms.
+Both had two detail replies at the median. All runs traversed the exact
+expected rows and ended on HEAD~20 with the right file and focus.
+Only four pairs improved on last input delay. Retain the interaction
+fix, not a latency claim.
+
+Single-launch diagnostics, not paired median decisions: isolated file
+confirmation was 35 ms on both packages. On the retained build the
+filtered wheel median/peak was 19/37 ms, the focused heavy uncached
+switch took 147 ms, and process to graph callback was 695/677 ms
+(20k/100k). Do not mark the 150 ms goal met from one switch. Next
+separate the cost of growing the graph from the cost of scrolling it
+by repeating the burst over an already paged and settled window.
