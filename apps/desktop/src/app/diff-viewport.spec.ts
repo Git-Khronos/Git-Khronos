@@ -16,4 +16,27 @@ describe('DiffRowOffsets', () => {
     expect(rows.indexAt(124)).toBe(1);
     expect(rows.window(125, 20, 0)).toEqual({ start: 2, end: 3, before: 125, after: 45 });
   });
+
+  it('keeps exact boundaries across disjoint measurements and a partial last block', () => {
+    const heights = Array<number>(513).fill(22.125);
+    const rows = new DiffRowOffsets(heights);
+    for (const batch of [
+      [512, 127, 128, 0, 383, 257, 127],
+      [128, 512, 1, 255],
+    ]) {
+      const changes = batch.map((index, i) => ({ index, height: 30.25 + i }));
+      expect(rows.measure(changes)).toBe(true);
+      for (const { index, height } of changes) heights[index] = height;
+      let top = 0;
+      for (const [index, height] of heights.entries()) {
+        expect(rows.top(index)).toBe(top);
+        expect(rows.indexAt(top)).toBe(index);
+        top += height;
+        expect(rows.indexAt(top - 0.125)).toBe(index);
+      }
+      expect(rows.top(heights.length)).toBe(top);
+      expect(rows.indexAt(top)).toBe(heights.length - 1);
+      expect(rows.window(top - 100, 100).after).toBe(0);
+    }
+  });
 });
