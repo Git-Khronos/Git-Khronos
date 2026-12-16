@@ -622,8 +622,8 @@ remain in package dependency notices. No proprietary material was introduced.
 ## Repository agent tooling
 
 - [Modern Web Guidance](https://github.com/GoogleChrome/modern-web-guidance)
-  (Apache-2.0): the unmodified skill entry point at revision
-  [9eb7c288](https://github.com/GoogleChrome/modern-web-guidance/blob/9eb7c2884b645e85d6da1731fcaa96f5146f01a6/skills/modern-web-guidance/SKILL.md)
+  (Apache-2.0): the unmodified skill entry point from
+  [modern-web-guidance@1.0.5](https://www.npmjs.com/package/modern-web-guidance/v/1.0.5)
   is checked in under `.agents/skills/modern-web-guidance/` with the upstream
   license. Guides are retrieved on demand; the guide catalog and assets are
   not vendored.
