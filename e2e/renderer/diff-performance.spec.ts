@@ -25,6 +25,19 @@ test('commit preview mounts only viewport rows on first selection and next file'
     counts.push(await rows.count());
   }
   expect(Math.max(...counts), `mounted addition rows on first open and switch: ${counts}`).toBeLessThan(100);
+  // Three adjacent offsets span at most one buffered row boundary near the top.
+  const reused = await page.locator('.focus-diff-view').evaluate(async view => {
+    const workspace = (window as any).ng.getComponent(view.closest('gk-diff-workspace'));
+    const slices = [];
+    for (const top of [1, 2, 3]) {
+      const scrolled = new Promise<void>(resolve => view.addEventListener('scroll', () => resolve(), { once: true }));
+      view.scrollTop = top;
+      await scrolled;
+      slices.push(workspace.unifiedVisible());
+    }
+    return slices[0] === slices[1] || slices[1] === slices[2];
+  });
+  expect(reused).toBe(true);
   const minimap = page.locator('.diff-minimap-track');
   await expect(minimap.getByRole('button', { name: 'Jump to change 1' })).toBeVisible();
   expect(await minimap.locator('.addition').evaluate(path => (path as SVGPathElement).getTotalLength())).toBeGreaterThan(0);

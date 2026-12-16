@@ -200,6 +200,11 @@ export class DiffWorkspaceComponent {
     this.geometryRevision();
     const position = this.scrollPosition();
     return this.rowOffsets()?.window(position?.lines === this.diffLines() ? position.top : 0, this.height()) ?? null;
+  }, {
+    // Pixel scrolling within a row need not invalidate both visible slices.
+    // Measurements can still resize the spacers without changing row indices.
+    equal: (a, b) => a?.start === b?.start && a?.end === b?.end
+      && a?.before === b?.before && a?.after === b?.after,
   });
   protected readonly beforeRows = computed(() => this.rowWindow()?.before ?? 0);
   protected readonly afterRows = computed(() => this.rowWindow()?.after ?? 0);
