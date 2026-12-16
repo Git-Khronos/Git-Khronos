@@ -10635,17 +10635,23 @@ export class AppComponent implements OnInit, OnDestroy {
     this.scrollGraphCommitIntoView(nextOid, 'nearest');
     // Make the new selection available in the first frame without waiting
     // for the inspector and the rest of the workspace to render.
-    if (arrow && !range) this.graphViewport()?.render();
-    this.focusGraphRowAfterNavigation(nextOid, event.currentTarget as HTMLElement);
+    const viewport = arrow && !range ? this.graphViewport() : null;
+    viewport?.render();
+    this.focusGraphRowAfterNavigation(nextOid, event.currentTarget as HTMLElement, !!viewport);
   }
 
-  private focusGraphRowAfterNavigation(oid: string, origin: HTMLElement): void {
-    queueMicrotask(() => requestAnimationFrame(() => {
+  private focusGraphRowAfterNavigation(oid: string, origin: HTMLElement, rendered = false): void {
+    const focus = () => {
       if (this.selectedCommit() !== oid || (document.activeElement !== origin && document.activeElement !== document.body)) return;
       this.commitListElement
         ?.querySelector<HTMLElement>(`[data-commit-oid="${oid}"]`)
         ?.focus({ preventScroll: true });
-    }));
+    };
+    // A repeat may arrive before the next frame. Route it to the row we just rendered.
+    queueMicrotask(() => {
+      if (rendered) focus();
+      else requestAnimationFrame(focus);
+    });
   }
 
   protected selectCommitWithModifiers(event: MouseEvent, oid: string): void {

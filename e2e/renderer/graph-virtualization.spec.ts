@@ -651,14 +651,14 @@ test('rapid arrows select every row but only inspect the first and final commits
     const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
     const git = app.git;
     const calls = (window as any).__inspected;
-    const oid = (i: number) => i.toString(16).padStart(40, '0');
     const visited = [];
-    const path = [0, 1, 2, 3, 4, 3];
-    for (const [i, index] of path.entries()) {
-      const row = document.querySelector<HTMLElement>(`.commit-row[data-commit-oid="${oid(index)}"]`)!;
+    document.querySelector<HTMLElement>('.commit-row[data-commit-oid]')!.focus();
+    // Send repeats to the actual focus owner, without waiting for a frame.
+    for (let i = 0; i < 6; i++) {
       const event = new KeyboardEvent('keydown', { key: i < 4 ? 'ArrowDown' : 'ArrowUp', bubbles: true, cancelable: true });
       Object.defineProperty(event, 'timeStamp', { value: 100 + 33 * i });
-      row.dispatchEvent(event);
+      document.activeElement!.dispatchEvent(event);
+      await Promise.resolve();
       visited.push(app.selectedCommit());
     }
     return { visited, calls: [...calls], busy: git.detailsBusy(), current: git.commitDetails() };
