@@ -1814,7 +1814,8 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly workingTreeViewMode = signal<WorkingTreeViewMode>(this.readWorkingTreeViewMode());
   protected readonly fileFilter = signal('');
   protected readonly commitOidCopyFeedback = signal<{ oid: string; scope: string; status: 'copied' | 'failed' } | null>(null);
-  private readonly commitFilesScrollTop = signal(0);
+  // The list owns the exact pixel offset; virtualization only needs the row.
+  private readonly commitFilesFirstRow = signal(0);
   private readonly commitFilesViewportHeight = signal(0);
   private readonly workingTreeFilesScrollTop = { unstaged: signal(0), staged: signal(0) };
   private readonly referenceListScrollTop = {
@@ -4514,7 +4515,7 @@ export class AppComponent implements OnInit, OnDestroy {
     treeRows: () => CommitFileDisplayRow[],
   ): VirtualWindow<CommitFileDisplayRow> {
     const windowFor = <T>(rows: T[]) => calculateVirtualWindow(
-      rows, this.commitFilesScrollTop(), this.commitFilesViewportHeight(),
+      rows, this.commitFilesFirstRow() * COMMIT_FILE_ROW_HEIGHT, this.commitFilesViewportHeight(),
       COMMIT_FILE_ROW_HEIGHT, 0, COMMIT_FILE_OVERSCAN_ROWS,
     );
     if (this.workingTreeViewMode() === 'tree') return windowFor(treeRows());
@@ -9229,7 +9230,8 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   protected updateCommitFilesViewport(event: Event): void {
-    this.commitFilesScrollTop.set((event.currentTarget as HTMLElement).scrollTop);
+    const top = (event.currentTarget as HTMLElement).scrollTop;
+    this.commitFilesFirstRow.set(Math.floor(Math.max(0, top) / COMMIT_FILE_ROW_HEIGHT));
   }
 
   protected updateWorkingTreeFilesViewport(section: WorkingTreeFileListSection, event: Event): void {
@@ -10514,7 +10516,7 @@ export class AppComponent implements OnInit, OnDestroy {
         if (current()) this.git.error.set(String(error?.message ?? error));
       });
     }
-    this.commitFilesScrollTop.set(0);
+    this.commitFilesFirstRow.set(0);
     this.changesOpen.set(false);
     this.setPanelVisibility('commit-panel', true);
     const stash = this.stashForOid(oid);
@@ -10746,7 +10748,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if (this.diffViewerOpen()) this.closeDiffViewer(false);
     this.actionOverlays.close('file');
     this.clearPanelFileSelection();
-    this.commitFilesScrollTop.set(0);
+    this.commitFilesFirstRow.set(0);
     await this.git.inspectCommit(oid, parent);
     if (!path || !this.ownsHistoryNavigation(intent) || checkout !== this.git.activeCheckoutScope()) return;
     const file = this.git.commitDetails()?.files.find(file => file.path === path);

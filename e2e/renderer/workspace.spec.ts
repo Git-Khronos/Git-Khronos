@@ -9498,6 +9498,19 @@ test('gives a busy commit file list more room as the inspector grows and scrolls
   });
   await expect(panel.getByText('Changed Files (70)')).toBeVisible();
   const list = panel.locator('.commit-file-list');
+  const scrollWindows = await list.evaluate(async element => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const read = () => app.revisionFileWindows.commit();
+    const first = read();
+    const scroll = async (top: number) => {
+      const moved = new Promise<void>(resolve => element.addEventListener('scroll', () => resolve(), { once: true }));
+      element.scrollTop = top;
+      await moved;
+      return read();
+    };
+    return { reused: await scroll(1) === first, advanced: await scroll(180) !== first };
+  });
+  expect(scrollWindows).toEqual({ reused: true, advanced: true });
   const shortHeight = await list.evaluate(element => element.clientHeight);
   await page.setViewportSize({ width: 1366, height: 1150 });
   await expect.poll(() => list.evaluate(element => element.clientHeight)).toBeGreaterThan(shortHeight + 100);
