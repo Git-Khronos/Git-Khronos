@@ -95,6 +95,7 @@ const REPOSITORY_ALIASES_KEY = 'git-khronos.repository-aliases.v1';
 export const WORKSPACES_KEY = 'git-khronos.workspaces.v1';
 const ACTIVE_WORKSPACE_KEY = 'git-khronos.active-workspace.v1';
 const DEFAULT_WORKSPACE_ID = 'default';
+const ARROW_INSPECTION_QUIET_MS = 60;
 const REPOSITORY_CHANGE_DEBOUNCE_MS = 450;
 const REPOSITORY_CHANGE_MAX_WAIT_MS = 1_500;
 const SAFE_DISCARD_FAILURES = new Set([
@@ -462,6 +463,7 @@ export class GitKhronosService implements OnDestroy {
   });
 
   private detailsRequest = 0;
+  private lastArrowInspection?: { time: number; request: number; scope: string };
   private historyComparisonRequest: number | null = null;
   private readonly workspaceRepositoryCache = new Map<string, RepositorySnapshot[]>();
   private workspaceVisit = 0;
@@ -3125,7 +3127,7 @@ export class GitKhronosService implements OnDestroy {
     return choice?.oid === oid && choice.scope === this.activeRepositoryReadScope() ? choice.parent : null;
   }
 
-  async inspectCommit(oid: string, parent: string | null = null): Promise<void> {
+  async inspectCommit(oid: string, parent: string | null = null, arrowTime?: number): Promise<void> {
     const repository = this.repository();
     if (!repository) return;
     const request = ++this.detailsRequest;
@@ -3144,6 +3146,16 @@ export class GitKhronosService implements OnDestroy {
     this.detailsBusy.set(true);
     this.error.set(null);
     try {
+      // Input timestamps reflect key cadence even when WebKit queues events.
+      // Invalidate stale details immediately, but avoid starting a Git read
+      // for every intermediate row of a rapid arrow-key sequence.
+      const previous = this.lastArrowInspection;
+      this.lastArrowInspection = arrowTime === undefined ? undefined : { time: arrowTime, request, scope };
+      if (arrowTime !== undefined && previous?.request === request - 1 && previous.scope === scope
+        && arrowTime >= previous.time && arrowTime - previous.time < ARROW_INSPECTION_QUIET_MS) {
+        await new Promise<void>(resolve => setTimeout(resolve, ARROW_INSPECTION_QUIET_MS));
+        if (!current()) return;
+      }
       const details = this.browserPreview()
         ? (await import('./repository-preview')).createPreviewCommitDetails(repository, oid)
         : await ipc.inspect_commit({ repoId: repository.id, oid, ...(parent ? { parentOid: parent } : {}) });

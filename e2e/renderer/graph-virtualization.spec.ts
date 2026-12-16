@@ -629,3 +629,62 @@ test('arrow navigation exposes the new selected row in the first frame while ins
   await expect.poll(() => page.evaluate(() => (window as any).__firstSelection)).toBe('1'.padStart(40, '0'));
   await expect(page.locator('.commit-row.selected')).toBeFocused();
 });
+
+async function prepareArrowInspection(page: Page): Promise<void> {
+  await loadLongHistory(page);
+  await page.evaluate(() => {
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer test' }));
+    const calls: string[] = [];
+    (window as any).__inspected = calls;
+    (window as any).__TAURI_INTERNALS__ = { invoke: async (command: string, args: any) => {
+      if (command !== 'inspect_commit') return null;
+      calls.push(args.oid);
+      return { oid: args.oid, message: 'Selected commit', files: [], signature: { status: 'unsigned' } };
+    } };
+  });
+}
+
+test('rapid arrows select every row but only inspect the first and final commits', async ({ page }) => {
+  await prepareArrowInspection(page);
+  const result = await page.evaluate(async () => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const git = app.git;
+    const calls = (window as any).__inspected;
+    const oid = (i: number) => i.toString(16).padStart(40, '0');
+    const visited = [];
+    const path = [0, 1, 2, 3, 4, 3];
+    for (const [i, index] of path.entries()) {
+      const row = document.querySelector<HTMLElement>(`.commit-row[data-commit-oid="${oid(index)}"]`)!;
+      const event = new KeyboardEvent('keydown', { key: i < 4 ? 'ArrowDown' : 'ArrowUp', bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'timeStamp', { value: 100 + 33 * i });
+      row.dispatchEvent(event);
+      visited.push(app.selectedCommit());
+    }
+    return { visited, calls: [...calls], busy: git.detailsBusy(), current: git.commitDetails() };
+  });
+  const sequence = [1, 2, 3, 4, 3, 2].map(index => String(index).padStart(40, '0'));
+  expect(result).toEqual({ visited: sequence, calls: [sequence[0]], busy: true, current: null });
+  await expect.poll(() => page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).git.commitDetails()?.oid))
+    .toBe(sequence.at(-1));
+  expect(await page.evaluate(() => (window as any).__inspected)).toEqual([sequence[0], sequence.at(-1)]);
+});
+
+test('a direct inspection supersedes a pending arrow read without waiting for it', async ({ page }) => {
+  await prepareArrowInspection(page);
+  const observed = await page.evaluate(async () => {
+    const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+    const calls = (window as any).__inspected;
+    const [first, skipped, clicked] = git.repository().commits;
+    const start = git.inspectCommit(first.oid, null, 100);
+    const pending = git.inspectCommit(skipped.oid, null, 130);
+    const click = git.inspectCommit(clicked.oid);
+    const immediate = [...calls];
+    await Promise.all([start, pending, click]);
+    return { immediate, calls, expected: [first.oid, clicked.oid], selected: git.commitDetails()?.oid, busy: git.detailsBusy() };
+  });
+  expect(observed.immediate).toEqual(observed.expected);
+  expect(observed.calls).toEqual(observed.expected);
+  expect(observed.selected).toBe(observed.expected[1]);
+  expect(observed.busy).toBe(false);
+});

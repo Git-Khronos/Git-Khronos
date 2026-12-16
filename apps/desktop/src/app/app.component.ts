@@ -10538,7 +10538,7 @@ export class AppComponent implements OnInit, OnDestroy {
     await this.checkoutBranch(branch.name);
   }
 
-  protected selectCommit(oid: string, summary?: CommitSummary): Promise<void> {
+  protected selectCommit(oid: string, summary?: CommitSummary, arrowTime?: number): Promise<void> {
     const intent = this.beginHistoryNavigation();
     if (this.commitMessageEditing()) this.cancelCommitMessageEdit();
     this.clearPanelFileSelection();
@@ -10561,7 +10561,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.changesOpen.set(false);
     this.setPanelVisibility('commit-panel', true);
     const stash = this.stashForOid(oid);
-    return stash ? this.git.inspectStash(stash) : this.git.inspectCommit(oid);
+    return stash ? this.git.inspectStash(stash) : this.git.inspectCommit(oid, null, arrowTime);
   }
 
   protected handleCommitRowKeydown(event: KeyboardEvent, oid: string): void {
@@ -10631,7 +10631,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if (!event.shiftKey && nextIndex === currentIndex && this.selectedCommits().length === 1
       && this.selectedCommit() === nextOid && !this.changesOpen()) return;
     if (range || (!arrow && event.shiftKey)) this.extendCommitSelection(oid, nextOid);
-    else this.selectCommit(nextOid);
+    else this.selectCommit(nextOid, undefined, arrow && !boundary ? event.timeStamp : undefined);
     this.scrollGraphCommitIntoView(nextOid, 'nearest');
     // Make the new selection available in the first frame without waiting
     // for the inspector and the rest of the workspace to render.
