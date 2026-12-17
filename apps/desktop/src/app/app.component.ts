@@ -3276,11 +3276,15 @@ export class AppComponent implements OnInit, OnDestroy {
     return null;
   });
 
+  // Default icons follow configured order, independent of the tracked branch.
+  private readonly configuredRemoteOrder = computed(() =>
+    buildRemoteNameOrder(this.graphRemotes().map(remote => remote.name), null),
+  );
+
   protected readonly toolbarRemotes = computed(() => {
-    const repository = this.git.repository();
     const trackedRemote = this.configuredUpstreamTarget()?.remote;
-    const order = buildRemoteNameOrder(repository?.remotes.map((remote) => remote.name) ?? [], null);
-    return [...(repository?.remotes ?? [])].sort((left, right) =>
+    const order = this.configuredRemoteOrder();
+    return [...this.graphRemotes()].sort((left, right) =>
       Number(right.name === trackedRemote) - Number(left.name === trackedRemote)
       || compareRemoteNames(left.name, right.name, order),
     );
@@ -9043,9 +9047,7 @@ export class AppComponent implements OnInit, OnDestroy {
   protected remoteIcon(remote: string): RemoteLocationIcon {
     const selected = this.remoteLocationIcons()[remote];
     if (selected) return selected;
-    const configured = this.git.repository()?.remotes.map((candidate) => candidate.name) ?? [];
-    const stableOrder = buildRemoteNameOrder(configured, null);
-    const index = stableOrder.get(remote) ?? 0;
+    const index = this.configuredRemoteOrder().get(remote) ?? 0;
     return REMOTE_LOCATION_ICONS[index % REMOTE_LOCATION_ICONS.length].value;
   }
 
