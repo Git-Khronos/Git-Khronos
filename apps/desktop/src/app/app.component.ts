@@ -74,7 +74,6 @@ import type {
   CommitPolicy,
   CommitSummary,
   DiscardRecovery,
-  InteractiveRebaseStep,
   LfsPrunePreview,
   OperationRecovery,
   ReflogEntry,
@@ -134,7 +133,7 @@ import { CommitPolicyFieldsComponent } from './commit-policy-fields.component';
 import { CoauthorPickerComponent } from './coauthor-picker.component';
 import { CommitTemplateBannerComponent } from './commit-template-banner.component';
 import type { CommitEditFieldChange, CommitEditFormView } from './commit-edit-form.component';
-import { InteractiveRebaseEditorComponent, type InteractiveRebaseState, type RebaseAction, type RebaseStepView } from './interactive-rebase-editor.component';
+import { InteractiveRebaseEditorComponent, type InteractiveRebaseState, type RebaseStepView } from './interactive-rebase-editor.component';
 import { HistoryReviewDialogComponent, type PendingHistoryAction } from './history-review-dialog.component';
 import { calculateVirtualWindow, type VirtualWindow } from './virtual-list';
 import { customShortcutChord, matchesShortcut, shortcutChords, shortcutForEvent, shortcutPlatform, type ShortcutId } from './shortcut-bindings';
@@ -2174,8 +2173,6 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly pendingMergeRebaseReview = signal<Pick<MergeRebaseDialogState, 'checkoutScope' | 'returnFocus'> & {
     source: string; target: string;
   } | null>(null);
-  protected readonly selectedRebaseOid = signal<string | null>(null);
-  protected readonly draggedRebaseOid = signal<string | null>(null);
   protected readonly sidebarWidth = signal(this.readWidth('sidebar'));
   protected readonly detailsWidth = signal(this.readWidth('details'));
   private readonly manuallySizedPanels = signal({
@@ -4555,16 +4552,6 @@ export class AppComponent implements OnInit, OnDestroy {
     shortLabel,
   } as const;
 
-  protected readonly canExecuteInteractiveRebase = computed(() => {
-    const state = this.interactiveRebase();
-    const first = state?.steps.find((step) => step.action !== 'drop');
-    return !!state?.steps.length
-      && state.checkoutScope === this.git.activeRepositoryReadScope()
-      && (!state.root || !!first)
-      && first?.action !== 'squash' && first?.action !== 'fixup' && first?.action !== 'fixup-reword'
-      && state.steps.every((step) => step.action !== 'reword' || !!step.message.trim());
-  });
-
   protected readonly isRebaseRootStop = computed(() => {
     const repository = this.git.repository();
     return !!(repository && this.repositoryOperation().rebaseEditStopped)
@@ -4705,10 +4692,10 @@ export class AppComponent implements OnInit, OnDestroy {
           target: target.name,
           base: commits[0].parents[0] ?? '',
           tips: { sourceOid: source.oid, targetOid: target.oid },
+          initialSelection: steps[1]?.oid ?? steps[0].oid,
           original: steps.map((step) => ({ ...step, action: 'pick' })),
           steps,
         });
-        this.selectedRebaseOid.set(steps[1]?.oid ?? steps[0].oid);
       }
     }
     if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('merge-tool')) {
@@ -5498,12 +5485,8 @@ export class AppComponent implements OnInit, OnDestroy {
     }
     if (!command) {
       if (event.altKey) return;
-      if (!editing && this.interactiveRebase() && ['p', 's', 'r', 'e', 'f', 'd'].includes(event.key.toLocaleLowerCase())) {
-        event.preventDefault();
-        const action = ({ p: 'pick', s: 'squash', r: 'reword', e: 'edit', f: 'fixup', d: 'drop' } as const)[event.key.toLocaleLowerCase() as 'p' | 's' | 'r' | 'e' | 'f' | 'd'];
-        this.setSelectedRebaseAction(action);
-        return;
-      }
+      // Never send a rebase shortcut to the working tree while the editor loads.
+      if (!editing && this.interactiveRebase()) return;
       if (!editing && this.changesOpen() && (matches('stageFile') || matches('unstageFile'))) {
         if (this.git.busy()) {
           event.preventDefault();
@@ -9850,9 +9833,6 @@ export class AppComponent implements OnInit, OnDestroy {
     await this.openInteractiveRebase(source, source, undefined, true);
   }
 
-  protected selectRebaseStep(oid: string): void {
-    this.selectedRebaseOid.set(oid);
-  }
   protected handleRebaseLoaderKey(event: KeyboardEvent): void {
     if (event.key !== 'Tab' && event.key !== 'Escape') return;
     event.preventDefault();
@@ -9867,103 +9847,19 @@ export class AppComponent implements OnInit, OnDestroy {
   }
   protected closeInteractiveRebase(): void {
     this.interactiveRebase.set(null);
-    this.selectedRebaseOid.set(null);
-    this.draggedRebaseOid.set(null);
   }
   protected readonly rebaseAuthorColor = (name: string, email: string): string => this.authorColor(name, email);
-  protected moveRebaseStep(oid: string, direction: -1 | 1): void {
-    const state = this.interactiveRebase();
-    if (!state || state.repositoryId !== this.git.activeRepositoryId() || this.git.busy()) return;
-    const index = state.steps.findIndex(step => step.oid === oid);
-    const destination = index + direction;
-    if (index < 0 || destination < 0 || destination >= state.steps.length) return;
-    const steps = [...state.steps];
-    [steps[index], steps[destination]] = [steps[destination], steps[index]];
-    this.interactiveRebase.set({ ...state, steps });
-    this.selectedRebaseOid.set(oid);
-  }
-
-  protected updateRebasePlan(steps: RebaseStepView[]): void {
-    const state = this.interactiveRebase();
-    if (state) this.interactiveRebase.set({ ...state, steps });
-  }
-
-  protected setRebaseAction(oid: string, action: RebaseAction): void {
-    const state = this.interactiveRebase();
-    if (!state) return;
-    const index = state.steps.findIndex((step) => step.oid === oid);
-    if ((action === 'squash' || action === 'fixup') && !this.canCombineRebaseStep(index)) return;
-    this.interactiveRebase.set({
-      ...state,
-      steps: state.steps.map((step) => step.oid === oid ? { ...step, action } : step),
-    });
-    this.selectedRebaseOid.set(oid);
-  }
-
-  protected canCombineRebaseStep(index: number): boolean {
-    return this.interactiveRebase()?.steps.slice(0, index).some((step) => step.action !== 'drop') ?? false;
-  }
-
-  protected updateRebaseMessage(oid: string, message: string): void {
-    const state = this.interactiveRebase();
-    if (!state) return;
-    this.interactiveRebase.set({
-      ...state,
-      steps: state.steps.map((step) => step.oid === oid ? { ...step, message } : step),
-    });
-  }
-
-  protected setRebaseDestination(oid: string): void {
-    const state = this.interactiveRebase();
-    if (!state?.destinations || (oid && !state.destinations.some(destination => destination.oid === oid))) return;
-    this.interactiveRebase.set({ ...state, ontoOid: oid || undefined });
-  }
-
-  protected resetInteractiveRebase(): void {
-    const state = this.interactiveRebase();
-    if (!state) return;
-    const steps = state.original.map((step) => ({ ...step }));
-    this.interactiveRebase.set({ ...state, steps });
-    this.selectedRebaseOid.set(steps[0]?.oid ?? null);
-  }
-
-  protected startRebaseStepDrag(event: DragEvent, oid: string): void {
-    this.draggedRebaseOid.set(oid);
-    if (event.dataTransfer) {
-      event.dataTransfer.effectAllowed = 'move';
-      event.dataTransfer.setData('text/plain', oid);
-    }
-  }
-
-  protected dropRebaseStep(event: DragEvent, targetOid: string): void {
-    event.preventDefault();
-    const sourceOid = this.draggedRebaseOid() ?? event.dataTransfer?.getData('text/plain');
-    const state = this.interactiveRebase();
-    if (!state || !sourceOid || sourceOid === targetOid) return;
-    const reordered = state.steps.filter((step) => step.oid !== sourceOid);
-    const source = state.steps.find((step) => step.oid === sourceOid);
-    const targetIndex = reordered.findIndex((step) => step.oid === targetOid);
-    if (!source || targetIndex < 0) return;
-    reordered.splice(targetIndex, 0, source);
-    this.interactiveRebase.set({ ...state, steps: reordered });
-    this.draggedRebaseOid.set(null);
-  }
-
-  protected async executeInteractiveRebase(): Promise<void> {
+  protected async executeInteractiveRebase(editor: InteractiveRebaseEditorComponent): Promise<void> {
     const state = this.interactiveRebase();
     if (!state || !this.git.requireRecoveryRepository(state.repositoryId)) return;
     if (state.checkoutScope !== this.git.activeRepositoryReadScope()) {
       this.closeInteractiveRebase();
       return;
     }
-    if (this.git.busy() || !this.canExecuteInteractiveRebase()) return;
-    const steps: InteractiveRebaseStep[] = state.steps.map((step) => ({
-      oid: step.oid,
-      action: step.action,
-      message: step.action === 'reword' ? step.message.trim() : null,
-    }));
+    const plan = editor.reviewedPlan(state);
+    if (!plan || this.git.busy()) return;
     this.closeInteractiveRebase();
-    await this.git.executeInteractiveRebase(state.source, state.target, steps, state.tips, state.selectionOids, state.root, state.ontoOid, state.base);
+    await this.git.executeInteractiveRebase(state.source, state.target, plan.steps, state.tips, state.selectionOids, state.root, plan.ontoOid, state.base);
     if (state.checkoutScope === this.git.activeRepositoryReadScope() && this.repositoryOperation().rebaseInProgress) this.selectWip();
   }
 
@@ -10090,11 +9986,6 @@ export class AppComponent implements OnInit, OnDestroy {
     this.cycleDialogFocus(event.currentTarget instanceof HTMLElement ? event.currentTarget : undefined, event);
   }
 
-  private setSelectedRebaseAction(action: RebaseAction): void {
-    const oid = this.selectedRebaseOid();
-    if (oid) this.setRebaseAction(oid, action);
-  }
-
   private async openInteractiveRebase(source: string, target: string, selectionOids?: string[], root = false): Promise<void> {
     const repositoryId = this.git.activeRepositoryId();
     if (!repositoryId || this.git.busy()) return;
@@ -10122,7 +10013,6 @@ export class AppComponent implements OnInit, OnDestroy {
       original: steps.map((step) => ({ ...step })),
       steps,
     });
-    this.selectedRebaseOid.set(steps[0]?.oid ?? null);
   }
 
   protected highlightReference(oid: string | null): void {

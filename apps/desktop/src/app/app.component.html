@@ -2072,14 +2072,8 @@
         <gk-merge-rebase-dialog [state]="mergeReview" (closed)="mergeRebaseReview.set(null)" />
       }
       @if (interactiveRebase(); as rebase) {
-      <gk-interactive-rebase-editor [state]="rebase" [selected]="selectedRebaseOid()" [dragged]="draggedRebaseOid()"
-        [ready]="canExecuteInteractiveRebase() && !git.busy()" [colorFor]="rebaseAuthorColor"
-        (closed)="closeInteractiveRebase()" (selectedChanged)="selectRebaseStep($event)"
-        (actionChanged)="setRebaseAction($event.oid, $event.action)" (messageChanged)="updateRebaseMessage($event.oid, $event.message)"
-        (dragStarted)="startRebaseStepDrag($event.event, $event.oid)" (dropped)="dropRebaseStep($event.event, $event.oid)"
-        (dragEnded)="draggedRebaseOid.set(null)" (planChanged)="updateRebasePlan($event)" (stepMoved)="moveRebaseStep($event.oid, $event.direction)"
-        (destinationChanged)="setRebaseDestination($event)"
-        (reset)="resetInteractiveRebase()" (execute)="executeInteractiveRebase()" />
+        <gk-interactive-rebase-editor #rebaseEditor [review]="rebase" [colorFor]="rebaseAuthorColor"
+          (closed)="closeInteractiveRebase()" (execute)="executeInteractiveRebase(rebaseEditor)" />
       }
     } @loading {
       <div class="confirmation-backdrop"><section class="confirmation-dialog" role="dialog" aria-modal="true" aria-label="Loading interactive rebase" (keydown)="handleRebaseLoaderKey($event)">

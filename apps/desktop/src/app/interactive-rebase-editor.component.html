@@ -12,7 +12,7 @@
       @if (state().root) {
         <p>Entire history, including the root: all {{ state().steps.length }} reviewed commits may be rewritten. @if (!state().ontoOid) { There is no unchanged parent base. } Retain at least one commit. Root commits cannot use guided splitting.</p>
         <label>Replay destination
-          <select aria-label="Replay destination" [ngModel]="state().ontoOid ?? ''" (ngModelChange)="destinationChanged.emit($event)">
+          <select aria-label="Replay destination" [ngModel]="state().ontoOid ?? ''" (ngModelChange)="setRebaseDestination($event)">
             <option value="">Keep as independent history (no parent)</option>
             @for (destination of state().destinations; track $index) {
               <option [value]="destination.oid">{{ destination.label }} · {{ destination.oid.slice(0, 8) }}</option>
@@ -26,7 +26,7 @@
       @if (state().selectionOids; as selection) {
         <p>{{ selection.length }} selected commit(s), plus {{ state().steps.length - selection.length }} later commit(s) through HEAD. All {{ state().steps.length }} reviewed rows may be rewritten; @if (!state().ontoOid) { the base {{ state().base.slice(0, 8) }} remains unchanged. } @else { changes after boundary {{ state().base.slice(0, 8) }} will be replayed onto the chosen destination. }</p>
         <label>Replay destination
-          <select aria-label="Replay destination" [ngModel]="state().ontoOid ?? ''" (ngModelChange)="destinationChanged.emit($event)">
+          <select aria-label="Replay destination" [ngModel]="state().ontoOid ?? ''" (ngModelChange)="setRebaseDestination($event)">
             <option value="">Keep original parent base {{ state().base.slice(0, 8) }}</option>
             @for (destination of state().destinations; track $index) {
               <option [value]="destination.oid">{{ destination.label }} · {{ destination.oid.slice(0, 8) }}</option>
@@ -54,15 +54,15 @@
         <div class="rebase-step action-{{ step.action }}"
           tabindex="0" [attr.data-rebase-oid]="step.oid"
           [attr.aria-label]="step.subject + ', position ' + (index + 1) + ' of ' + state().steps.length + '. Alt+Up or Alt+Down to move.'"
-          (focus)="selectedChanged.emit(step.oid)"
+          (focus)="selected.set(step.oid)"
           [class.selected]="selected() === step.oid" [class.dragging]="dragged() === step.oid"
-          draggable="true" (click)="selectedChanged.emit(step.oid)"
-          (dragstart)="dragStarted.emit({ event: $event, oid: step.oid })"
-          (dragover)="$event.preventDefault()" (drop)="dropped.emit({ event: $event, oid: step.oid })"
-          (dragend)="dragEnded.emit()">
+          draggable="true" (click)="selected.set(step.oid)"
+          (dragstart)="startRebaseStepDrag($event, step.oid)"
+          (dragover)="$event.preventDefault()" (drop)="dropRebaseStep($event, step.oid)"
+          (dragend)="dragged.set(null)">
           <span class="rebase-grip" aria-hidden="true">⠿</span>
           <select aria-label="Action for {{ step.subject }}" [ngModel]="step.action"
-            (ngModelChange)="actionChanged.emit({ oid: step.oid, action: $event })" (click)="$event.stopPropagation()">
+            (ngModelChange)="setRebaseAction(step.oid, $event)" (click)="$event.stopPropagation()">
             <option value="pick">Pick</option><option value="reword">Reword</option>
             <option value="edit">Edit</option>
             <option value="squash" [disabled]="!canCombine(index)">Squash</option>
@@ -80,7 +80,7 @@
           </div>
           @if (step.action === 'reword') {
             <textarea rows="2" aria-label="New message for {{ step.subject }}" [ngModel]="step.message"
-              (ngModelChange)="messageChanged.emit({ oid: step.oid, message: $event })" (click)="$event.stopPropagation()"></textarea>
+              (ngModelChange)="updateRebaseMessage(step.oid, $event)" (click)="$event.stopPropagation()"></textarea>
           }
         </div>
       }

@@ -294,6 +294,12 @@ submit those tips even when the common base and replay commits are unchanged.
 Git receives the reviewed destination commit ID, not a moving branch name;
 a changed tip before execution requires a fresh plan instead of a new replay.
 
+The workspace retains the prepared plan and checkout identity while the
+deferred editor owns ordering, drag state, selection, actions, destination,
+messages and validation. A replacement preparation resets that draft. Start
+requires the mounted editor to still own the exact preparation, even when
+the checkout itself has not changed. No editor means no execution.
+
 Autosquash previews a plan; it does not start Git. `previewAutosquash` requires
 unique commit IDs and every action set to Pick. For each marker, it searches
 earlier rows by exact subject or ID, then unique abbreviated ID, then unique

@@ -430,6 +430,7 @@ test('changing repositories closes the plan and refuses stale execution against 
   await page.evaluate(() => {
     const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
     (window as any).__savedRebase = app.interactiveRebase();
+    (window as any).__savedEditor = (window as any).ng.getComponent(document.querySelector('gk-interactive-rebase-editor'));
     const other = { ...app.git.repository(), id: 'other-fixture', name: 'Other fixture' };
     app.git.repositories.update((repositories: any[]) => [...repositories, other]);
     app.git.activateRepository(other.id);
@@ -438,7 +439,7 @@ test('changing repositories closes the plan and refuses stale execution against 
   await page.evaluate(async () => {
     const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
     app.interactiveRebase.set((window as any).__savedRebase);
-    await app.executeInteractiveRebase();
+    await app.executeInteractiveRebase((window as any).__savedEditor);
   });
   await expect(page.locator('.error-toast')).toContainText('active repository changed');
   expect(await page.evaluate(() => (window as any).__rebaseCalls
@@ -501,7 +502,7 @@ test('a reviewed rebase cannot start after returning to the same checkout before
     app.git.repositories.update((items: any[]) => [...items, { ...original, id: 'transient-rebase-fixture', path: '/owned/rebase-other' }]);
     app.git.activateRepository('transient-rebase-fixture');
     app.git.activateRepository(original.id);
-    await app.executeInteractiveRebase();
+    await app.executeInteractiveRebase((window as any).ng.getComponent(document.querySelector('gk-interactive-rebase-editor')));
   });
   expect(await page.evaluate(() => (window as any).__rebaseCalls
     .some((call: any) => call.command === 'execute_interactive_rebase'))).toBe(false);
@@ -519,4 +520,21 @@ test('rapid row moves compose against the current plan before a render completes
   await expect(dialog.locator('.rebase-commit-copy strong')).toHaveText(['Last commit', 'First retained', 'Fixup change']);
   await expect(last).toBeFocused();
   expect(await page.evaluate(() => (window as any).__rebaseCalls.some((call: any) => call.command === 'execute_interactive_rebase'))).toBe(false);
+});
+
+test('a replaced plan on the same checkout cannot execute through the previous Start button', async ({ page }) => {
+  const dialog = page.getByRole('dialog', { name: 'Interactive rebase', exact: true });
+  await dialog.getByLabel('Action for Fixup change').selectOption('reword');
+  await dialog.getByLabel('New message for Fixup change').fill('Do not carry this draft forward');
+  const start = dialog.getByRole('button', { name: 'Start Rebase', exact: true });
+  await expect(start).toBeEnabled();
+  await start.evaluate((button: HTMLButtonElement) => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    const plan = app.interactiveRebase();
+    app.interactiveRebase.set({ ...plan, steps: plan.original });
+    button.click();
+  });
+  await expect(dialog.getByLabel('Action for Fixup change')).toHaveValue('pick');
+  expect(await page.evaluate(() => (window as any).__rebaseCalls.some(
+    (call: any) => call.command === 'execute_interactive_rebase'))).toBe(false);
 });

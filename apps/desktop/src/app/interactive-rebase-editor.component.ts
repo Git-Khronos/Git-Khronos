@@ -1,16 +1,21 @@
-import { afterNextRender, ChangeDetectionStrategy, Component, ElementRef, inject, Injector, input, output, signal, viewChild } from '@angular/core';
+import { afterNextRender, ChangeDetectionStrategy, Component, computed, ElementRef, inject, Injector, input, linkedSignal, output, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { InteractiveRebaseCommit, InteractiveRebaseStep, InteractiveRebaseTips } from '@git-khronos/contracts';
+import { GitKhronosService } from './git-khronos.service';
 import { IconComponent } from './icon.component';
 import { GitHelpComponent } from './git-help.component';
 import { previewAutosquash } from './rebase-autosquash';
 
 export type RebaseAction = InteractiveRebaseStep['action'];
+const shortcutActions: Readonly<Record<string, RebaseAction | undefined>> = {
+  p: 'pick', s: 'squash', r: 'reword', e: 'edit', f: 'fixup', d: 'drop',
+};
 export interface RebaseStepView extends InteractiveRebaseCommit {
   action: RebaseAction;
   message: string;
 }
 export interface InteractiveRebaseState {
+  initialSelection?: string;
   repositoryId: string;
   checkoutScope: string;
   source: string;
@@ -36,35 +41,110 @@ export interface InteractiveRebaseState {
 export class InteractiveRebaseEditorComponent {
   private readonly injector = inject(Injector);
   private readonly dialog = viewChild<ElementRef<HTMLElement>>('dialog');
-  readonly state = input.required<InteractiveRebaseState>();
-  readonly selected = input<string | null>(null);
-  readonly dragged = input<string | null>(null);
-  readonly ready = input(false);
+  private readonly git = inject(GitKhronosService);
+  readonly review = input.required<InteractiveRebaseState>();
+  // A new preparation retires every edit. Rapid moves read this local draft
+  // immediately rather than waiting for a round trip through parent inputs.
+  protected readonly state = linkedSignal(() => this.review());
+  protected readonly selected = linkedSignal(() => this.review().initialSelection ?? this.review().steps[0]?.oid ?? null);
+  protected readonly dragged = linkedSignal({ source: this.review, computation: (): string | null => null });
   readonly colorFor = input.required<(name: string, email: string) => string>();
   readonly closed = output<void>();
-  readonly selectedChanged = output<string>();
-  readonly actionChanged = output<{ oid: string; action: RebaseAction }>();
-  readonly messageChanged = output<{ oid: string; message: string }>();
-  readonly dragStarted = output<{ event: DragEvent; oid: string }>();
-  readonly dropped = output<{ event: DragEvent; oid: string }>();
-  readonly dragEnded = output<void>();
-  readonly reset = output<void>();
   readonly execute = output<void>();
-  readonly planChanged = output<RebaseStepView[]>();
-  readonly stepMoved = output<{ oid: string; direction: -1 | 1 }>();
-  readonly destinationChanged = output<string>();
-  protected readonly autosquashError = signal<string | null>(null);
-  protected readonly autosquashNotice = signal<string | null>(null);
-  protected readonly reorderNotice = signal<string | null>(null);
+  protected readonly autosquashError = linkedSignal({ source: this.review, computation: (): string | null => null });
+  protected readonly autosquashNotice = linkedSignal({ source: this.review, computation: (): string | null => null });
+  protected readonly reorderNotice = linkedSignal({ source: this.review, computation: (): string | null => null });
+
+  protected readonly ready = computed(() => {
+    const state = this.state();
+    const first = state.steps.find((step) => step.action !== 'drop');
+    return !this.git.busy() && !!state.steps.length
+      && state.checkoutScope === this.git.activeRepositoryReadScope()
+      && (!state.root || !!first)
+      && first?.action !== 'squash' && first?.action !== 'fixup' && first?.action !== 'fixup-reword'
+      && state.steps.every((step) => step.action !== 'reword' || !!step.message.trim());
+  });
+
+  reviewedPlan(owner: InteractiveRebaseState): { steps: InteractiveRebaseStep[]; ontoOid?: string } | null {
+    if (this.review() !== owner || !this.ready()) return null;
+    const draft = this.state();
+    return {
+      ontoOid: draft.ontoOid,
+      steps: draft.steps.map(step => ({
+        oid: step.oid,
+        action: step.action,
+        message: step.action === 'reword' ? step.message.trim() : null,
+      })),
+    };
+  }
+
+  protected setRebaseAction(oid: string, action: RebaseAction): void {
+    const state = this.state();
+    const index = state.steps.findIndex((step) => step.oid === oid);
+    if (index < 0 || ((action === 'squash' || action === 'fixup' || action === 'fixup-reword') && !this.canCombine(index))) return;
+    this.state.set({
+      ...state,
+      steps: state.steps.map((step) => step.oid === oid ? { ...step, action } : step),
+    });
+    this.selected.set(oid);
+  }
+
+  protected updateRebaseMessage(oid: string, message: string): void {
+    const state = this.state();
+    this.state.set({
+      ...state,
+      steps: state.steps.map((step) => step.oid === oid ? { ...step, message } : step),
+    });
+  }
+
+  protected setRebaseDestination(oid: string): void {
+    const state = this.state();
+    if (!state.destinations || (oid && !state.destinations.some(destination => destination.oid === oid))) return;
+    this.state.set({ ...state, ontoOid: oid || undefined });
+  }
+
+  protected resetInteractiveRebase(): void {
+    const state = this.state();
+    const steps = state.original.map((step) => ({ ...step }));
+    this.state.set({ ...state, steps });
+    this.selected.set(steps[0]?.oid ?? null);
+  }
+
+  protected startRebaseStepDrag(event: DragEvent, oid: string): void {
+    this.dragged.set(oid);
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', oid);
+    }
+  }
+
+  protected dropRebaseStep(event: DragEvent, targetOid: string): void {
+    event.preventDefault();
+    const sourceOid = this.dragged() ?? event.dataTransfer?.getData('text/plain');
+    const state = this.state();
+    if (!sourceOid || sourceOid === targetOid) return;
+    const reordered = state.steps.filter((step) => step.oid !== sourceOid);
+    const source = state.steps.find((step) => step.oid === sourceOid);
+    const targetIndex = reordered.findIndex((step) => step.oid === targetOid);
+    if (!source || targetIndex < 0) return;
+    reordered.splice(targetIndex, 0, source);
+    this.state.set({ ...state, steps: reordered });
+    this.dragged.set(null);
+  }
 
   protected moveStep(oid: string, direction: -1 | 1): void {
-    if (!this.state().steps.some(step => step.oid === oid)) return;
-    this.selectedChanged.emit(oid);
-    // The parent owns the current plan. Emitting an intent avoids losing rapid
-    // moves when this input still describes the preceding rendered frame.
-    this.stepMoved.emit({ oid, direction });
+    const state = this.state();
+    if (state.repositoryId !== this.git.activeRepositoryId() || this.git.busy()) return;
+    const index = state.steps.findIndex(step => step.oid === oid);
+    const destination = index + direction;
+    if (index < 0 || destination < 0 || destination >= state.steps.length) return;
+    const steps = [...state.steps];
+    [steps[index], steps[destination]] = [steps[destination], steps[index]];
+    this.state.set({ ...state, steps });
+    this.selected.set(oid);
+    const owner = this.review();
     afterNextRender(() => {
-      if (this.selected() !== oid) return;
+      if (this.review() !== owner || this.selected() !== oid) return;
       const steps = this.state().steps;
       const index = steps.findIndex(step => step.oid === oid);
       if (index < 0) return;
@@ -81,8 +161,9 @@ export class InteractiveRebaseEditorComponent {
     const result = previewAutosquash(this.state().steps);
     this.autosquashError.set(result.error);
     this.autosquashNotice.set(null);
-    if (result.steps) {
-      this.planChanged.emit(result.steps);
+    const steps = result.steps;
+    if (steps) {
+      this.state.update(state => ({ ...state, steps }));
       this.autosquashNotice.set(`Matched ${result.matched} commit(s). Review the reordered actions before Start Rebase; no Git command has run.`);
     }
   }
@@ -91,7 +172,7 @@ export class InteractiveRebaseEditorComponent {
     this.autosquashError.set(null);
     this.autosquashNotice.set(null);
     this.reorderNotice.set(null);
-    this.reset.emit();
+    this.resetInteractiveRebase();
   }
 
   constructor() {
@@ -101,6 +182,18 @@ export class InteractiveRebaseEditorComponent {
   protected handleKey(event: KeyboardEvent): void {
     const target = event.target instanceof HTMLElement ? event.target : null;
     const row = target?.closest<HTMLElement>('[data-rebase-oid]');
+    if (!event.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey
+      && !event.getModifierState('AltGraph') && !target?.isContentEditable
+      && !target?.closest('input, textarea, select, [role="textbox"]') && event.key.length === 1) {
+      const action = shortcutActions[event.key.toLocaleLowerCase()];
+      if (action) {
+        event.preventDefault();
+        event.stopPropagation();
+        const oid = this.selected();
+        if (oid) this.setRebaseAction(oid, action);
+        return;
+      }
+    }
     if (event.altKey && !event.ctrlKey && !event.metaKey
       && (event.key === 'ArrowUp' || event.key === 'ArrowDown')
       && row && !target?.closest('select, textarea, input')) {
