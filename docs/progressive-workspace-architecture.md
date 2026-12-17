@@ -25,7 +25,7 @@ persistent snapshots, resident helper, GPU experiments or driver changes.
 ## Delivery sequence
 
 ### 1. Establish startup dependency attribution and reproducible performance gates
-- [ ] P0 · [#106](https://github.com/Git-Khronos/Git-Khronos/issues/106) · Depends on the retained checkpoint.
+- [x] P0 · [#106](https://github.com/Git-Khronos/Git-Khronos/issues/106) · Depends on the retained checkpoint.
 - Inventory eager assets, automatic dynamic imports and optional chunks separately. Follow static dependencies once, distinguish actual emitted bytes from estimates, and compare with packaged resource observations.
 - Extend the existing budget reporter and CI checks to detect new eager feature edges and missing startup roots. Cover shared chunks, dynamic imports, missing metadata and production builds.
 - Record a checksum-pinned control and rank process map, navigation, workspace evaluation, construction, service initialization, IPC, graph DOM, layout and file publication. Require reproducible reports before migration.
@@ -89,3 +89,46 @@ from actual presentation. Engineering objectives: <700,000 startup bytes,
 3. Alternate AB/BA for three pairs, reject consistent regressions early, expand survivors to ten pairs per size and display. Use at least 30 launches per configuration for final qualification and p95. Report paired wins, medians, tails and outliers.
 4. Reject missing rows, stale data, delayed essential work, lost input, duplicate actions or regression in first-use latency. Keep architectural extractions only with demonstrably reduced eager dependencies and no credible performance regression. Reprofile after three failed candidates.
 5. Roll back only the failing slice. Publish verified commits to dev without force pushes, monitor CI, reference partial issues and link solving commits when closing verified issues. Keep the tracker open until both displays pass.
+
+## Stage 1 control (f20d73cd)
+
+The retained Linux package SHA-256 is
+`a519599b8a2be11c2610f9afad5b3fe17af3b8d6c0fa7b9134dcabba828fa68f`.
+The earlier timing control package
+`27993c80501a7e4fdfe36434562c95dd15bb2aa7162e299418dd8a954d9d855d`
+has the same executable SHA-256:
+`10326a85320d1d3791d43303e1232939fcbccdfd2a4596c5db1061617b57f271`.
+
+Rebuild the inventory from the matching renderer source, then check the
+packaged default saved restore (omit `--headless` on the main display):
+
+```sh
+pnpm nx run desktop:build:production
+python3 tools/native_acceptance.py --suite large-repo-performance \
+  --diagnose-startup --performance-cold-process --startup-only --headless \
+  --diagnose-startup-assets dist/apps/desktop/initial-renderer.json \
+  --package "$DEB" --expect-package-sha256 "$EXPECTED_SHA256"
+```
+
+All four retained-package checks matched 13 emitted JS/CSS files through
+the first file callback: 304,189 initial bytes, 1,397,748 including workspace,
+1,458,760 including automatic restore imports (61,012 additional bytes).
+The 1,460,000 restore ceiling is independent of the existing budgets.
+This opt-in filename check measures requests, not execution or transfer
+duration. Other preferences and workflows may request different assets.
+
+Earlier control diagnostics, ten launches per cell, median milliseconds.
+Map, graph and file are process-relative. Other columns are durations;
+callbacks are not presentation timestamps.
+
+| Display / commits | Map | Graph | File | Map → origin | Origin → import | Import | Construct | Services to open | Open IPC | Active → DOM | DOM → callback | Status IPC | Published → file |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Xvfb 20k |154|787|920|57|81|71|28|73|28|145|148|49|62|
+| Xvfb 100k |154|798|939|58|80|71|28|73|27|142|149|48|63|
+| WSLg 20k |247|1098|1233|84|99|106|28|76|35|132|289|189|57|
+| WSLg 100k |230|1010|1193|84|93|102|29|77|36|131|226|165|57|
+
+Prioritize map and DOM-to-callback, then activation-to-DOM. The callback
+gap includes layout and scheduling, not just layout. Status dispatch occurs
+309–320 ms after activation and overlaps rendering; IPC includes waiting for
+the renderer. Do not sum medians or attribute all waiting to native Git.

@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from native_startup_milestones import dispatch_windows, milestones
+from native_startup_milestones import dispatch_windows, milestones, restore_inventory
 
 
 class StartupMilestonesTests(unittest.TestCase):
@@ -16,6 +16,33 @@ class StartupMilestonesTests(unittest.TestCase):
                        "rendererGraphObservation": {"timeOrigin": 9100, "graphPresentAtInstall": False,
                                                     "firstFileRowPresentAtInstall": False,
                                                     "graphAnimationFrameMs": 300, "firstFileRowAnimationFrameMs": 470}}
+
+    def test_restore_inventory_checks_unique_emitted_asset_totals(self):
+        report = {"assets": [{"path": "main.js", "bytes": 1}],
+                  "workspaceStartup": {"additionalAssets": [{"path": "workspace.js", "bytes": 2}]},
+                  "savedRestore": {"additionalAssets": [{"path": "graph.js", "bytes": 3}], "totalBytes": 6}}
+        self.assertEqual(restore_inventory(report), {"main.js", "workspace.js", "graph.js"})
+        report["savedRestore"]["totalBytes"] = 7
+        with self.assertRaises(ValueError):
+            restore_inventory(report)
+        report["savedRestore"]["additionalAssets"].append({"path": "main.js", "bytes": 1})
+        with self.assertRaises(ValueError):
+            restore_inventory(report)
+
+    def test_asset_probe_requires_exact_restore_requests_before_first_file_for_matching_pid(self):
+        with self.assertRaisesRegex(ValueError, "incomplete asset trace"):
+            milestones(self.phases, self.log, expected_assets={"main.js"})
+        with self.log.open("a") as log:
+            log.write("GK_STARTUP_ASSET 11 1234000 old.js\n"
+                      "GK_STARTUP_ASSET 12 1234000 main.js\n"
+                      "GK_STARTUP_ASSET 12 1240000 main.js\n"
+                      "GK_STARTUP_ASSET 12 1570000 graph.js\n"
+                      "GK_STARTUP_ASSET 12 1571000 late.js\n")
+        self.assertNotIn("assetRequestStartMs", milestones(self.phases, self.log))
+        row = milestones(self.phases, self.log, expected_assets={"main.js", "graph.js"})
+        self.assertEqual(row["assetRequestStartMs"], {"main.js": 234, "graph.js": 570})
+        with self.assertRaisesRegex(ValueError, "missing=.*other.js.*unexpected=.*graph.js"):
+            milestones(self.phases, self.log, expected_assets={"main.js", "other.js"})
 
     def test_clocks_are_aligned_to_launch_for_only_the_new_pid(self):
         row = milestones(self.phases, self.log)

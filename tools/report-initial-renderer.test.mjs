@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { budgetBytes, initialRendererReport } from './report-initial-renderer.mjs';
+import { budgetBytes, enforceSavedRestore, initialRendererReport } from './report-initial-renderer.mjs';
 
 const budget = { maximumWarning: '100B', maximumError: '155B' };
 const index = `<link rel="stylesheet" href="styles.css" media="print">
@@ -321,4 +321,65 @@ test('compares workspace startup across builds without treating missing graphs a
     report.workspaceStartup.candidate.gzipBytes - report.workspaceStartup.baseline.gzipBytes);
   assert.equal(compare(legacy).workspaceStartup.baseline, null);
   assert.equal(compare(legacy).workspaceStartup.delta, null);
+});
+
+function savedRestoreFixture() {
+  const metadata = structuredClone(metagraph);
+  const outputs = metadata.outputs;
+  const dynamic = path => ({ kind: 'dynamic-import', path });
+  const shared = { kind: 'import-statement', path: 'graph-shared.js' };
+  const entry = name => 'apps/desktop/src/app/' + name + '.ts';
+  outputs['main.js'].imports.push(dynamic('workspace.js'), dynamic('links.js'));
+  outputs['workspace.js'] = {
+    entryPoint: entry('app.component'), bytes: 100,
+    imports: ['graph.js', 'auth.js', 'event.js', 'window.js', 'webview.js', 'wip.js'].map(dynamic),
+  };
+  for (const [file, name] of [
+    ['graph', 'graph-viewport.component'], ['wip', 'worktree-graph-row.component'],
+    ['auth', 'authentication.component'], ['links', 'incoming-links-controller'],
+  ]) outputs[file + '.js'] = { entryPoint: entry(name), bytes: 10, imports: [] };
+  for (const api of ['window', 'webview', 'event']) {
+    outputs[api + '.js'] = {
+      entryPoint: 'node_modules/.pnpm/sdk/node_modules/@tauri-apps/api/' + api + '.js', bytes: 2, imports: [],
+    };
+  }
+  outputs['graph.js'].imports.push(shared);
+  outputs['wip.js'].imports.push(shared);
+  outputs['graph-shared.js'] = { bytes: 9, imports: [{ kind: 'import-statement', path: 'core.js' }] };
+  return metadata;
+}
+
+test('saved restore follows shell imports and counts shared assets once, excluding optional dialogs', () => {
+  const report = initialRendererReport(index, savedRestoreFixture(), budget);
+  enforceSavedRestore(report);
+  assert.equal(report.savedRestore.entryBytes, 100);
+  assert.equal(report.savedRestore.totalBytes, 144 + 100 + 40 + 6 + 9);
+  assert.deepEqual(report.savedRestore.otherDynamicEntries, ['dialog.js']);
+  assert.equal(report.savedRestore.additionalAssets.filter(asset => asset.path === 'graph-shared.js').length, 1);
+});
+
+test('restore gate rejects missing roots, missing metadata and optional code in a shared chunk', () => {
+  const metadata = savedRestoreFixture();
+  const check = () => enforceSavedRestore(initialRendererReport(index, metadata, budget));
+  const graph = metadata.outputs['graph.js'];
+  delete metadata.outputs['graph.js'];
+  assert.throws(check, /graph.js/);
+  metadata.outputs['graph.js'] = { ...graph, entryPoint: 'other.ts' };
+  assert.throws(check, /Missing saved restore roots: .*graph-viewport/);
+  metadata.outputs['graph.js'] = graph;
+  metadata.outputs['graph-shared.js'].inputs = {
+    'apps/desktop/src/app/bisect-start-dialog.component.ts': { bytesInOutput: 1 },
+  };
+  assert.throws(check, /Optional implementations loaded at startup: .*bisect/);
+});
+
+test('restore limit is enforced independently of the unchanged workspace budget', () => {
+  const metadata = savedRestoreFixture();
+  const report = () => initialRendererReport(index, metadata, budget);
+  const initial = report();
+  metadata.outputs['graph.js'].bytes += 1_460_000 - initial.savedRestore.totalBytes;
+  enforceSavedRestore(report());
+  metadata.outputs['graph.js'].bytes++;
+  assert.equal(report().workspaceStartup.totalBytes, initial.workspaceStartup.totalBytes);
+  assert.throws(() => enforceSavedRestore(report()), /Saved restore exceeds.*by 1 bytes/);
 });

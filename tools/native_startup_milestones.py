@@ -5,17 +5,29 @@ import subprocess
 from pathlib import Path
 
 
-def install_window_probe(root, env, *, diagnose_cpu=False):
+def install_window_probe(root, env, *, diagnose_cpu=False, diagnose_assets=False):
     module = root / "startup-window-probe.so"
     flags = subprocess.check_output(["pkg-config", "--cflags", "--libs", "gtk+-3.0"], text=True)
     defines = ["-DGK_MAP_CPU"] if diagnose_cpu else []
+    if diagnose_assets:
+        defines.append("-DGK_MAP_ASSETS")
     subprocess.run(["cc", *defines, "-shared", "-fPIC", "-Wall", "-Wextra", "-Werror",
                     str(Path(__file__).with_name("native_startup_window_probe.c")), "-o", str(module),
                     *shlex.split(flags)], check=True)
     env["GTK_MODULES"] = ":".join(filter(None, [env.get("GTK_MODULES"), str(module)]))
 
 
-def milestones(phases, driver_log):
+def restore_inventory(report):
+    """Use emitted asset names, not source attribution or chunk size guesses."""
+    assets = [*report["assets"], *report["workspaceStartup"]["additionalAssets"],
+              *report["savedRestore"]["additionalAssets"]]
+    paths = {asset["path"] for asset in assets}
+    if not paths or len(paths) != len(assets) or sum(a["bytes"] for a in assets) != report["savedRestore"]["totalBytes"]:
+        raise ValueError("Invalid saved restore inventory")
+    return paths
+
+
+def milestones(phases, driver_log, *, expected_assets=None):
     pid = phases["restoredPid"]
     log = driver_log.read_text()
     matches = re.findall(rf"^GK_STARTUP_MAP {pid} (\d+) (\d+) (\w+)$", log, re.M)
@@ -46,6 +58,20 @@ def milestones(phases, driver_log):
         if observation.get(key + "PresentAtInstall") or stamp is None:
             raise ValueError(f"First {key} frame was not observed for restored PID {pid}")
         result[phase] = navigation + stamp
+    if expected_assets is not None:
+        starts = re.findall(rf"^GK_STARTUP_ASSET {pid} (\d+) ([\w.-]+)$", log, re.M)
+        if not starts or len(starts) >= 256:
+            raise ValueError(f"Missing or incomplete asset trace for restored PID {pid}")
+        requests = {}
+        for stamp, name in starts:
+            elapsed = int(stamp) / 1000 - phases["launchStartedMonotonic"] * 1000
+            if 0 <= elapsed <= result["firstFileFrameMs"]:
+                requests.setdefault(name, elapsed)
+        missing = sorted(expected_assets - requests.keys())
+        extra = sorted(requests.keys() - expected_assets)
+        if missing or extra:
+            raise ValueError(f"Saved restore asset mismatch for PID {pid}: missing={missing}, unexpected={extra}")
+        result["assetRequestStartMs"] = requests
     result["renderer"] = observation
     status_ipc = status_ipc_timings(observation, log)
     if status_ipc is not None:

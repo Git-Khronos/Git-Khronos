@@ -286,7 +286,8 @@ class RepositoryRestoreTimingTests(unittest.TestCase):
              "--expect-package-sha256", "a" * 64],
             ["--suite", "large-repo-performance", "--startup-only", "--diagnose-startup"],
         )
-        for flag in ("--diagnose-startup-graph-model", "--diagnose-startup-status-timers"):
+        for flag in ("--diagnose-startup-graph-model", "--diagnose-startup-status-timers",
+                     "--diagnose-startup-assets=report.json"):
             for arguments in invalid:
                 with self.subTest(flag=flag, arguments=arguments), \
                         patch("sys.argv", ["native_acceptance.py", flag, *arguments]), \

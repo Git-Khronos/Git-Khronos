@@ -18,6 +18,42 @@ static gint64 main_cpu_us(void) {
 }
 #endif
 
+#ifdef GK_MAP_ASSETS
+#include <string.h>
+
+// The WebKitGTK signals are already present in the mapped app. Do not
+// introduce a WebKit dependency in the normal GTK-only timing probe.
+static GtkWidget *owned_window;
+static guint asset_count;
+
+static gboolean asset_started(GSignalInvocationHint *hint, guint n, const GValue *args, gpointer data) {
+    (void)hint; (void)data;
+    if (!owned_window || n != 3 || asset_count >= 256) return TRUE;
+    GtkWidget *view = g_value_get_object(args);
+    if (!GTK_IS_WIDGET(view) || gtk_widget_get_toplevel(view) != owned_window) return TRUE;
+    GObject *request = g_value_get_object(args + 2);
+    if (!request) return TRUE;
+    gchar *uri = NULL;
+    g_object_get(request, "uri", &uri, NULL);
+    if (!uri) return TRUE;
+    // Only local, flat build filenames. Never log full URLs or query strings.
+    const gchar *prefixes[] = {"tauri://localhost/", "http://tauri.localhost/", "https://tauri.localhost/"};
+    for (guint i = 0; i < G_N_ELEMENTS(prefixes); ++i) {
+        if (!g_str_has_prefix(uri, prefixes[i])) continue;
+        const gchar *file = uri + strlen(prefixes[i]);
+        if (strlen(file) <= 180 && strspn(file, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") == strlen(file)
+            && (g_str_has_suffix(file, ".js") || g_str_has_suffix(file, ".css"))) {
+            ++asset_count;
+            g_printerr("GK_STARTUP_ASSET %ld %" G_GINT64_FORMAT " %s\n",
+                       (long)getpid(), g_get_monotonic_time(), file);
+        }
+        break;
+    }
+    g_free(uri);
+    return TRUE;
+}
+#endif
+
 static gboolean mapped(GSignalInvocationHint *hint, guint n, const GValue *args, gpointer data) {
     (void)hint; (void)n; (void)data;
     GtkWidget *widget = g_value_get_object(args);
@@ -29,6 +65,15 @@ static gboolean mapped(GSignalInvocationHint *hint, guint n, const GValue *args,
 #endif
     g_printerr("GK_STARTUP_MAP %ld %" G_GINT64_FORMAT " %" G_GINT64_FORMAT " %s\n",
                (long)getpid(), monotonic, wall, G_OBJECT_TYPE_NAME(gtk_widget_get_display(widget)));
+#ifdef GK_MAP_ASSETS
+    GType type = g_type_from_name("WebKitWebView");
+    guint event = type ? g_signal_lookup("resource-load-started", type) : 0;
+    if (event) {
+        owned_window = widget;
+        g_object_add_weak_pointer(G_OBJECT(widget), (gpointer *)&owned_window);
+        g_signal_add_emission_hook(event, 0, asset_started, NULL, NULL);
+    }
+#endif
     return FALSE;
 }
 

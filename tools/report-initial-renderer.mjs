@@ -116,6 +116,74 @@ function workspaceStartupReport(metadata, initial) {
   return { entry, additionalBytes, additionalAssets, inputAttribution: rankInputs(metadata, additional.keys()) };
 }
 
+// Separate from the existing shell/workspace budget: these are automatic
+// requests observed during a saved WSL restore with linked worktrees.
+// Inspect the initial graph too: a warmup import may originate in the shell.
+const restoreRoots = new Set([
+  ...startupFeatureEntryPoints,
+  'apps/desktop/src/app/graph-viewport.component.ts',
+  'apps/desktop/src/app/worktree-graph-row.component.ts',
+  '@tauri-apps/api/event.js',
+  '@tauri-apps/api/window.js',
+  '@tauri-apps/api/webview.js',
+]);
+const restoreLimitBytes = 1_460_000;
+
+function sourceName(path = '') {
+  return path.replaceAll('\\', '/').replace(/^.*node_modules\/(?=@tauri-apps\/api\/)/, '');
+}
+
+function savedRestoreReport(metadata, initial, workspace) {
+  const included = new Set([...initial.keys(), ...workspace.additionalAssets.map(asset => asset.path)]);
+  const pending = [...included];
+  const seen = new Set();
+  const missing = new Set(restoreRoots);
+  const optional = new Set();
+  const forbidden = new Set();
+  const additionalAssets = [];
+  while (pending.length) {
+    const path = pending.pop();
+    if (seen.has(path)) continue;
+    seen.add(path);
+    const output = buildOutput(metadata, path);
+    if (!included.has(path)) additionalAssets.push({ path, bytes: output.bytes });
+    for (const input of [output.entryPoint, ...Object.keys(output.inputs ?? {})]) {
+      const name = sourceName(input);
+      missing.delete(name);
+      if (/^apps\/desktop\/src\/app\/(?:features\/|.*-dialog\.component\.ts$|(?:terminal-panel|diff-workspace|interactive-rebase-editor)\.component\.ts$)/.test(name)) {
+        forbidden.add(name);
+      }
+    }
+    pending.push(...staticImports(output));
+    for (const dependency of output.imports) {
+      if (dependency.external || dependency.kind !== 'dynamic-import') continue;
+      const child = localOutputPath(dependency.path);
+      if (restoreRoots.has(sourceName(buildOutput(metadata, child).entryPoint))) pending.push(child);
+      else optional.add(child);
+    }
+  }
+  additionalAssets.sort((a, b) => a.path.localeCompare(b.path));
+  return {
+    entryBytes: buildOutput(metadata, workspace.entry).bytes,
+    totalBytes: [...seen].reduce((total, path) => total + buildOutput(metadata, path).bytes, 0),
+    limitBytes: restoreLimitBytes,
+    additionalAssets,
+    otherDynamicEntries: [...optional].filter(path => !seen.has(path)).sort(),
+    missingRoots: [...missing].sort(),
+    forbiddenInputs: [...forbidden].sort(),
+  };
+}
+
+export function enforceSavedRestore(report) {
+  const restore = report.savedRestore;
+  if (!restore) throw new Error('Cannot verify saved restore without a workspace entry.');
+  if (restore.missingRoots.length) throw new Error('Missing saved restore roots: ' + restore.missingRoots.join(', '));
+  if (restore.forbiddenInputs.length) throw new Error('Optional implementations loaded at startup: ' + restore.forbiddenInputs.join(', '));
+  if (restore.totalBytes > restoreLimitBytes) {
+    throw new Error(`Saved restore exceeds its ${restoreLimitBytes}-byte budget by ${restore.totalBytes - restoreLimitBytes} bytes.`);
+  }
+}
+
 // Include exactly the emitted entry files and their static import graph.
 // Assets behind a dynamic import don't contribute unless the index eagerly
 // preloads them or another initial file also statically imports them.
@@ -147,7 +215,7 @@ export function initialRendererReport(html, metadata, budget) {
   const workspace = workspaceStartupReport(metadata, seen);
   return {
     initialBytes, warningBytes, errorBytes,
-    ...(workspace ? { workspaceStartup: { ...workspace, totalBytes: initialBytes + workspace.additionalBytes } } : {}),
+    ...(workspace ? { savedRestore: savedRestoreReport(metadata, seen, workspace), workspaceStartup: { ...workspace, totalBytes: initialBytes + workspace.additionalBytes } } : {}),
     warningOverageBytes: Math.max(0, initialBytes - warningBytes),
     errorHeadroomBytes: errorBytes - initialBytes,
     assets: [...seen].sort(([a], [b]) => a.localeCompare(b)).map(([path, bytes]) => ({ path, bytes })),
@@ -161,7 +229,7 @@ function readRendererBuild(directory, budget) {
     readFileSync(join(browser, 'index.html'), 'utf8'),
     JSON.parse(readFileSync(join(directory, 'browser-stats.json'), 'utf8')), budget,
   );
-  for (const asset of [...report.assets, ...(report.workspaceStartup?.additionalAssets ?? [])]) {
+  for (const asset of [...report.assets, ...(report.workspaceStartup?.additionalAssets ?? []), ...(report.savedRestore?.additionalAssets ?? [])]) {
     const file = statSync(join(browser, asset.path));
     if (!file.isFile() || file.size !== asset.bytes) {
       throw new Error(`Build metadata and emitted asset size differ: ${asset.path}`);
@@ -204,13 +272,13 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   try {
     const args = process.argv.slice(2);
     const compare = args.length === 3 && args[0] === '--compare' && args.slice(1).every(arg => !arg.startsWith('--'));
-    const record = args[1] === '--record' && args.length <= 4
-      && args.slice(2).every(option => ['--enforce-warning', '--enforce-workspace'].includes(option))
+    const record = args[1] === '--record' && args.length <= 5
+      && args.slice(2).every(option => ['--enforce-warning', '--enforce-workspace', '--enforce-restore'].includes(option))
       && new Set(args.slice(2)).size === args.length - 2;
     const enforceWarning = record && args.includes('--enforce-warning');
     const enforceWorkspace = record && args.includes('--enforce-workspace');
     if (!compare && ((!record && args.length !== 1) || args[0].startsWith('--'))) {
-      throw new Error('Usage: node tools/report-initial-renderer.mjs BUILD-OUTPUT-DIRECTORY [--record [--enforce-warning] [--enforce-workspace]]\n'
+      throw new Error('Usage: node tools/report-initial-renderer.mjs BUILD-OUTPUT-DIRECTORY [--record [--enforce-warning] [--enforce-workspace] [--enforce-restore]]\n'
         + '   or: node tools/report-initial-renderer.mjs --compare BASELINE-DIRECTORY CANDIDATE-DIRECTORY');
     }
     const angular = JSON.parse(readFileSync(new URL('../angular.json', import.meta.url), 'utf8'));
@@ -237,6 +305,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
       if (enforceWarning && report.warningOverageBytes > 0) {
         throw new Error(`Initial renderer exceeds its warning budget by ${report.warningOverageBytes} bytes. See initial-renderer.json for the eager assets.`);
       }
+      if (record && args.includes('--enforce-restore')) enforceSavedRestore(report);
       if (enforceWorkspace) {
         if (!report.workspaceStartup) throw new Error('Cannot enforce startup asset budget: the workspace import was not found.');
         const excess = report.workspaceStartup.totalBytes - workspaceStartupLimitBytes;
@@ -263,6 +332,7 @@ function recordRendererReport(directory, report, json) {
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
+  if (report.savedRestore) console.log(`Saved restore: ${report.savedRestore.totalBytes} bytes including workspace and automatic restore imports.`);
   if (report.workspaceStartup) console.log(`Workspace startup assets: ${report.workspaceStartup.totalBytes} bytes including the initial renderer; ${report.workspaceStartup.additionalBytes} bytes loaded after bootstrap.`);
   console.log(`Initial renderer: ${report.initialBytes} bytes (${report.warningOverageBytes} over warning, ${report.errorHeadroomBytes} error headroom). Report: ${destination}`);
 }

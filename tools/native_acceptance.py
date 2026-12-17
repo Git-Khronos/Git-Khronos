@@ -1702,7 +1702,7 @@ def performance_dirty_file_count(value):
 
 def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_order=PERFORMANCE_FIXTURE_ORDER,
                 dirty_file_count=PERFORMANCE_DIRTY_FILES_DEFAULT, interactions=False, cold_process=False,
-                diagnose_dom_costs=False, diagnose_process_cpu=False, startup_only=False,
+                diagnose_dom_costs=False, diagnose_process_cpu=False, startup_only=False, expected_assets=None,
                 diagnose_graph_model=False, diagnose_status_timers=False):
     from native_worktree_scenarios import checkout_footprint
     from native_working_tree_recaps import wait_for_line_recaps
@@ -1804,7 +1804,8 @@ def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_ord
             }
         if startup_only:
             from native_startup_milestones import milestones
-            record = milestones(restore_phases, Path(report["artifactsDirectory"]) / "driver.log")
+            record = milestones(restore_phases, Path(report["artifactsDirectory"]) / "driver.log",
+                                expected_assets=expected_assets)
             if diagnose_dom_costs:
                 record["rendererDomCosts"] = restore_phases["rendererDomCosts"]
             if diagnose_process_cpu:
@@ -1964,6 +1965,8 @@ def main():
                         help="Measure the GTK window map and restored renderer milestones without scrolling")
     parser.add_argument("--diagnose-startup-dom-costs", action="store_true",
                         help="Record synchronous layout/text read costs in an owned diagnostic run")
+    parser.add_argument("--diagnose-startup-assets", type=Path, metavar="INITIAL_RENDERER_JSON",
+                        help="Check first-file asset requests against a matching production renderer report")
     parser.add_argument("--diagnose-startup-graph-model", action="store_true",
                         help="Record initial graph model and row marks in an extracted startup-only run")
     parser.add_argument("--diagnose-startup-status-timers", action="store_true",
@@ -2074,6 +2077,15 @@ def main():
     if diagnose_dom_costs and not (diagnose_startup and (args.headless or startup_only) and args.package
                                    and getattr(args, "expect_package_sha256", None)):
         parser.error("--diagnose-startup-dom-costs requires startup diagnostics, private Xvfb or an extracted startup-only run, and a pinned package")
+    expected_assets = None
+    if getattr(args, "diagnose_startup_assets", None):
+        if not startup_only:
+            parser.error("--diagnose-startup-assets requires an extracted pinned --startup-only run")
+        from native_startup_milestones import restore_inventory
+        try:
+            expected_assets = restore_inventory(json.loads(args.diagnose_startup_assets.read_text()))
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            parser.error(f"Cannot read startup asset inventory: {error}")
     diagnose_graph_model = getattr(args, "diagnose_startup_graph_model", False)
     if diagnose_graph_model and not startup_only:
         parser.error("--diagnose-startup-graph-model requires an extracted pinned --startup-only run")
@@ -2378,7 +2390,8 @@ def main():
                 application_env["GIT_KHRONOS_EXPERIMENT_EARLY_STATUS"] = "1"
             if startup_only:
                 from native_startup_milestones import install_window_probe
-                install_window_probe(fixtures.root, application_env, diagnose_cpu=diagnose_process_cpu)
+                install_window_probe(fixtures.root, application_env, diagnose_cpu=diagnose_process_cpu,
+                                     diagnose_assets=expected_assets is not None)
             if args.suite == "repository-file-filter":
                 application_env["GIT_TRACE2_EVENT"] = str(fixtures.root / "file-filter-git.jsonl")
             if args.suite == "offline-promised":
@@ -2430,6 +2443,8 @@ def main():
                         report["performanceContext"]["coldProcessRestore"] = True
                     if diagnose_dom_costs:
                         report["performanceContext"]["domCostProbe"] = True
+                    if expected_assets is not None:
+                        report["performanceContext"]["assetRequestProbe"] = True
                     if diagnose_graph_model:
                         report["performanceContext"]["graphModelProbe"] = True
                     if diagnose_status_timers:
@@ -3132,6 +3147,7 @@ def main():
                                                   interactions=interactions, cold_process=cold_process,
                                                   diagnose_dom_costs=diagnose_dom_costs,
                                                   diagnose_process_cpu=diagnose_process_cpu, startup_only=startup_only,
+                                                  expected_assets=expected_assets,
                                                   diagnose_graph_model=diagnose_graph_model,
                                                   diagnose_status_timers=diagnose_status_timers)
             elif args.suite == "historical-rename-diff":
