@@ -61,7 +61,7 @@
 .wip-nav strong { font-size: var(--font-size-body); }
 .wip-nav small { color: var(--nav-muted-text); font-size: 12px; }
 .wip-nav b { min-width: 18px; padding: 2px 5px; border-radius: 8px; background: #4a4963; font-size: 12px; text-align: center; }
-.wip-icon { display: grid; place-items: center; width: 26px; height: 19px; border-radius: 10px; background: var(--orange); color: #2c1a0d; font-size: 12px; font-weight: 900; }
+.wip-icon { display: grid; place-items: center; width: 26px; height: 19px; border-radius: 10px; background: var(--orange); color: #2c1a0d; font-size: 12px; font-weight: var(--compat-strong-weight, 900); }
 .reference-section { position: relative; flex: 0 0 auto; display: flex; min-height: 31px; flex-direction: column; overflow: hidden; border-top: 1px solid var(--nav-divider); }
 .reference-section.pane-hidden { display: none !important; }
 .reference-section.collapsed { height: 31px !important; min-height: 31px; }
@@ -76,12 +76,12 @@
 .reference-section-resizer:hover { background: var(--splitter-hover); }
 .reference-section-resizer:active { background: var(--splitter-active); }
 .reference-section-resizer:hover::after, .reference-section-resizer:active::after { background: var(--purple); }
-.sidebar-heading { height: 31px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; color: var(--muted); font-size: 12px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.sidebar-heading { height: 31px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; color: var(--muted); font-size: 12px; font-weight: var(--compat-strong-weight, 800); letter-spacing: .05em; text-transform: uppercase; }
 .sidebar-heading span { display: flex; align-items: center; gap: 7px; }
 .sidebar-heading i { width: 8px; display: grid; place-items: center; color: var(--nav-icon-muted); font-size: 13px; font-style: normal; }
 .sidebar-heading button { background: transparent; color: var(--muted); font-size: 16px; }
 .sidebar-heading b { font-size: 12px; }
-.sidebar-heading .heading-toggle { height: 100%; display: flex; flex: 1; align-items: center; justify-content: space-between; padding: 0; font-size: 12px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; }
+.sidebar-heading .heading-toggle { height: 100%; display: flex; flex: 1; align-items: center; justify-content: space-between; padding: 0; font-size: 12px; font-weight: var(--compat-strong-weight, 800); letter-spacing: .05em; text-transform: uppercase; }
 .collapsible-heading { width: 100%; background: transparent; text-align: left; }
 .branch-list { overflow: auto; }
 .branch-list-row { position: relative; min-width: 0; container-type: inline-size; }
@@ -230,7 +230,7 @@
 .commit-composer .commit-form { min-height: 0; flex: 1 1 auto; gap: 0; overflow: hidden; padding: 0 0 12px; }
 .commit-form-body { min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 7px; overflow: auto; overscroll-behavior: contain; padding: 12px 12px 7px; scrollbar-gutter: stable; }
 .commit-composer .commit-form .primary { width: auto; flex: 0 0 auto; margin: 0 12px; }
-.panel-title { position: sticky; z-index: 10; top: 0; height: 39px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; border-bottom: 1px solid var(--divider); background: color-mix(in srgb, var(--panel-raised) 96%, transparent); font-size: var(--font-size-body); font-weight: 600; box-shadow: 0 1px 0 rgb(0 0 0 / .18); backdrop-filter: blur(8px); }
+.panel-title { position: sticky; z-index: 10; top: 0; height: 39px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; border-bottom: 1px solid var(--divider); background: color-mix(in srgb, var(--panel-raised) 96%, transparent); font-size: var(--font-size-body); font-weight: var(--compat-strong-weight, 600); box-shadow: 0 1px 0 rgb(0 0 0 / .18); backdrop-filter: blur(8px); }
 .commit-panel-title { min-height: 44px; height: auto; padding-block: 4px; }
 .panel-title > strong { min-width: 0; display: inline-flex; align-items: center; gap: 7px; }
 .panel-title > strong gk-icon { flex: 0 0 auto; color: var(--accent); }

@@ -198,6 +198,9 @@
 :root.linux-compatibility-fonts {
   --font-ui: sans-serif;
   --font-mono: monospace;
+  // Share the standard bold face on the initial WebKitGTK workspace rather
+  // than matching a separate font for every semibold and heavy weight.
+  --compat-strong-weight: 700;
 }
 
 /* The graph-settings popover shell is global so the large workspace component stays within its
@@ -534,7 +537,7 @@ code, kbd { font-family: var(--font-mono); }
 .chrome-icon { width: 36px; height: 34px; font-size: 15px; }
 .chrome-icon.active { background: var(--chrome-control-hover); color: white; }
 .command-launcher { width: auto; min-width: 36px; display: flex; flex: 0 0 auto; align-items: center; gap: 7px; padding: 0 7px; border-radius: 3px; }
-.command-launcher > span { font-size: 12px; font-weight: 650; }
+.command-launcher > span { font-size: 12px; font-weight: var(--compat-strong-weight, 650); }
 .command-launcher > kbd { padding: 2px 4px; border: 1px solid var(--chrome-edge); border-radius: 3px; background: color-mix(in srgb, var(--tabbar) 70%, white 4%); color: var(--muted); font-size: 11px; line-height: 1; }
 @media (max-width: 1239px) {
   .command-launcher { width: 36px; display: grid; padding: 0; }
@@ -551,8 +554,8 @@ code, kbd { font-family: var(--font-mono); }
 .identity-control { position: relative; height: 34px; display: flex; flex: 0 1 auto; align-items: center; margin-left: 3px; }
 .identity-chip { height: 30px; max-width: 170px; display: grid; grid-template-columns: 23px minmax(0, 1fr) 10px; align-items: center; gap: 6px; padding: 3px 7px 3px 4px; border-radius: 3px; background: transparent; color: #b6b5c5; }
 .identity-chip:hover, .identity-chip[aria-expanded='true'] { background: #242437; color: white; }
-.identity-chip > span { width: 23px; height: 23px; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: var(--author-color, #5f5397); color: white; font-size: 11px; font-weight: 850; line-height: 1; letter-spacing: -.04em; text-align: center; text-shadow: 0 1px 2px #0008; white-space: nowrap; box-shadow: inset 0 0 0 1px #ffffff2e; }
-.identity-chip > strong { min-width: 0; overflow: hidden; font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.identity-chip > span { width: 23px; height: 23px; display: grid; place-items: center; overflow: hidden; border-radius: 50%; background: var(--author-color, #5f5397); color: white; font-size: 11px; font-weight: var(--compat-strong-weight, 850); line-height: 1; letter-spacing: -.04em; text-align: center; text-shadow: 0 1px 2px #0008; white-space: nowrap; box-shadow: inset 0 0 0 1px #ffffff2e; }
+.identity-chip > strong { min-width: 0; overflow: hidden; font-size: 12px; font-weight: var(--compat-strong-weight, 600); text-overflow: ellipsis; white-space: nowrap; }
 .identity-chip > gk-icon { color: #8d8c9e; }
 .identity-popover { position: absolute; z-index: 30; top: 35px; right: 0; width: 310px; overflow: hidden; border: 1px solid #4a4962; border-radius: 5px; background: #242335; box-shadow: 0 16px 46px #000a; }
 .identity-popover header { display: grid; grid-template-columns: 38px minmax(0, 1fr); align-items: center; gap: 9px; padding: 12px; border-bottom: 1px solid #3d3c52; background: #29283b; }
@@ -608,7 +611,8 @@ code, kbd { font-family: var(--font-mono); }
 .toolbar-nav-button:hover, .toolbar-nav-button[aria-expanded='true'] { background: var(--toolbar-control-hover); color: white; }
 .toolbar-nav-button > span { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .toolbar-nav-button small, .toolbar-nav-button strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.toolbar-nav-button small { color: var(--muted); font-size: var(--font-size-caption); font-weight: 500; text-transform: lowercase; }.toolbar-nav-button strong { font-size: var(--font-size-body); font-weight: 650; }
+.toolbar-nav-button small { color: var(--muted); font-size: var(--font-size-caption); font-weight: 500; text-transform: lowercase; }
+.toolbar-nav-button strong { font-size: var(--font-size-body); font-weight: var(--compat-strong-weight, 650); }
 .toolbar-nav-button .branch-state-summary { color: var(--toolbar-control-muted); font-variant-numeric: tabular-nums; }
 @media (max-width: 945px) {
   .toolbar-navigation .toolbar-nav-control, .toolbar-navigation .toolbar-nav-divider { display: none; }
@@ -781,8 +785,8 @@ code, kbd { font-family: var(--font-mono); }
 .commit-row.search-active mark { background: #f0a55a; color: #21160c; box-shadow: none; }
 .wip-commit-main { overflow: visible; }
 .wip-message-field { min-width: 72px; max-width: min(330px, 55%); display: inline-flex; align-items: center; gap: 4px; }
-.wip-message-field b, .wip-subject b { color: #f0a55a; font-weight: 900; }
-.wip-message-field input { width: 100%; min-width: 42px; height: 24px; padding: 2px 4px; border: 1px solid transparent; border-radius: 3px; outline: 0; background: transparent; color: #f4f2f8; font-size: 12px; font-weight: 800; }
+.wip-message-field b, .wip-subject b { color: #f0a55a; font-weight: var(--compat-strong-weight, 900); }
+.wip-message-field input { width: 100%; min-width: 42px; height: 24px; padding: 2px 4px; border: 1px solid transparent; border-radius: 3px; outline: 0; background: transparent; color: #f4f2f8; font-size: 12px; font-weight: var(--compat-strong-weight, 800); }
 .wip-message-field input::placeholder { color: #f4f2f8; opacity: 1; }
 .wip-message-field input:hover { border-color: #4b4960; background: #242337; }
 .wip-message-field input:focus { border-color: #8178ac; background: #15151f; box-shadow: 0 0 0 1px #8178ac33; }
@@ -882,7 +886,7 @@ code, kbd { font-family: var(--font-mono); }
 .reference-stack-popover { position: absolute; z-index: 20; top: calc(100% - 1px); left: 0; width: max-content; min-width: min(220px, calc(100vw - 40px)); max-width: min(420px, calc(100vw - 40px)); max-height: min(320px, calc(100vh - 120px)); display: none; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 4px; overflow: auto; padding: 6px 0; border: 1px solid #55536f; border-radius: 5px; background: #222134f5; box-shadow: 0 8px 24px #000a; }
 .commit-ref-stack.opens-upward > .reference-stack-popover { top: auto; bottom: calc(100% - 1px); box-shadow: 0 -8px 24px #000a; }
 .commit-ref-stack.multi-ref:not(.escape-collapsed).pointer-expanded > .reference-stack-popover { display: flex; }
-.reference-stack-popover > .ref-stack-heading { display: flex; align-items: center; gap: 5px; margin: 0 6px; padding: 1px 3px 4px; border-bottom: 1px solid #45435d; color: #8f8da3; font-size: 11px; font-weight: 750; letter-spacing: .035em; text-transform: uppercase; }
+.reference-stack-popover > .ref-stack-heading { display: flex; align-items: center; gap: 5px; margin: 0 6px; padding: 1px 3px 4px; border-bottom: 1px solid #45435d; color: #8f8da3; font-size: 11px; font-weight: var(--compat-strong-weight, 750); letter-spacing: .035em; text-transform: uppercase; }
 .reference-stack-popover > .ref-stack-heading gk-icon { color: #a69cf1; }
 .reference-stack-popover > .ref-pill { display: block; width: 100%; max-width: 100%; flex: none; padding-left: calc(6px + var(--reference-location-offset, 0px)); text-align: left; }
 .grouped-reference-row { min-width: 0; display: flex; align-items: center; gap: 6px; padding: 3px 7px; border-radius: 3px; color: #d9d7e5; font-size: 12px; }
@@ -1054,7 +1058,7 @@ button.ref-pill:focus-visible { outline: 2px solid color-mix(in srgb, var(--purp
 /* Reserve space for the panel splitter without overlapping the marker or row-action targets. */
 .history-panel > .graph-header, .history-panel > .commit-list-shell { margin-right: 12px; }
 .graph-header { --graph-settings-lane: calc(24px + var(--graph-scrollbar-gutter, 0px)); position: relative; min-width: 0; flex: none; background: var(--graph-header); }
-.graph-columns { height: 28px; align-items: center; overflow: hidden; margin-right: var(--graph-settings-lane); padding: 0 18px 0 6px; scroll-padding-inline-end: 4px; border-bottom: 1px solid var(--graph-header-border); background: var(--graph-header); color: var(--graph-header-text); font-size: 12px; font-weight: 800; }
+.graph-columns { height: 28px; align-items: center; overflow: hidden; margin-right: var(--graph-settings-lane); padding: 0 18px 0 6px; scroll-padding-inline-end: 4px; border-bottom: 1px solid var(--graph-header-border); background: var(--graph-header); color: var(--graph-header-text); font-size: 12px; font-weight: var(--compat-strong-weight, 800); }
 .commit-list-shell::before, .commit-list-shell::after { content: ''; position: absolute; z-index: 7; top: 0; bottom: 10px; width: 16px; opacity: 0; pointer-events: none; transition: opacity var(--motion-disclosure) var(--ease-out); }
 .commit-list-shell::before { left: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--graph-scroll-shadow) 90%, transparent), transparent); }
 .commit-list-shell::after { right: var(--graph-scrollbar-gutter, 0px); background: linear-gradient(270deg, color-mix(in srgb, var(--graph-scroll-shadow) 90%, transparent), transparent); }
@@ -1080,7 +1084,7 @@ button.ref-pill:focus-visible { outline: 2px solid color-mix(in srgb, var(--purp
 .graph-columns button { order: 99; background: transparent; color: var(--graph-header-text); }
 .graph-header > .graph-settings-toggle { position: absolute; z-index: 6; top: 2px; right: var(--graph-scrollbar-gutter, 0px); width: 24px; height: 24px; display: grid; place-items: center; border: 1px solid var(--graph-header-divider); border-radius: 3px; background: color-mix(in srgb, var(--graph-header-hover) 28%, var(--graph-header)); color: var(--graph-header-hover-text); box-shadow: 0 1px 2px rgb(0 0 0 / .18); }
 .graph-header > .graph-settings-toggle:hover, .graph-header > .graph-settings-toggle:focus-visible, .graph-header > .graph-settings-toggle[aria-expanded='true'] { border-color: color-mix(in srgb, var(--graph-header-hover-text) 30%, var(--graph-header-divider)); background: var(--graph-header-hover); color: var(--graph-header-hover-text); }
-.graph-settings-hidden-count { position: absolute; top: -5px; right: -6px; min-width: 14px; height: 14px; display: grid; place-items: center; padding: 0 3px; border: 2px solid var(--graph-header); border-radius: 8px; background: var(--graph-count-badge); color: white; font-size: 9px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; pointer-events: none; }
+.graph-settings-hidden-count { position: absolute; top: -5px; right: -6px; min-width: 14px; height: 14px; display: grid; place-items: center; padding: 0 3px; border: 2px solid var(--graph-header); border-radius: 8px; background: var(--graph-count-badge); color: white; font-size: 9px; font-weight: var(--compat-strong-weight, 800); line-height: 1; font-variant-numeric: tabular-nums; pointer-events: none; }
 .graph-settings-toggle:hover .graph-settings-hidden-count, .graph-settings-toggle:focus-visible .graph-settings-hidden-count, .graph-settings-toggle[aria-expanded='true'] .graph-settings-hidden-count { border-color: var(--graph-header-hover); }
 .graph-column-heading { display: flex; align-items: center; gap: 3px; }
 .graph-columns .pinned-branch-jump { order: initial; width: 17px; height: 17px; display: grid; place-items: center; padding: 0; border-radius: 3px; color: #aaa2ff; cursor: pointer; }
@@ -1146,7 +1150,7 @@ button.ref-pill:focus-visible { outline: 2px solid color-mix(in srgb, var(--purp
 .status-repository { min-width: 0; max-width: min(45vw, 650px); display: inline-flex; align-items: center; gap: 5px; color: var(--status-text); }
 .status-repository-path { min-width: 0; max-width: min(32vw, 460px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .status-repository gk-icon { flex: 0 0 auto; color: var(--muted); }
-.status-repository strong { flex: 0 0 auto; max-width: 140px; overflow: hidden; color: var(--text); font-weight: 600; text-overflow: ellipsis; }
+.status-repository strong { flex: 0 0 auto; max-width: 140px; overflow: hidden; color: var(--text); font-weight: var(--compat-strong-weight, 600); text-overflow: ellipsis; }
 .status-branch { min-height: 24px; display: inline-flex; align-items: center; gap: 3px; padding: 2px 4px; border-radius: 3px; background: transparent; color: var(--accent); font-size: 12px; }
 .status-branch code { color: color-mix(in srgb, var(--accent) 64%, var(--muted)); font-size: 11px; }
 .status-branch.unborn { color: var(--muted); }

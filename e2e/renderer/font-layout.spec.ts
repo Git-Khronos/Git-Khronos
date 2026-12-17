@@ -1,10 +1,16 @@
 import { expect, test } from '@playwright/test';
 
-for (const family of ['Arial', 'DejaVu Sans', 'Liberation Sans']) {
+for (const family of ['Arial', 'DejaVu Sans', 'Liberation Sans', 'Linux compatibility fonts']) {
   test(`keeps repository context, author initials and status controls legible with ${family}`, async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('.commit-row').first()).toBeVisible();
-    await page.addStyleTag({ content: `:root { --font-ui: "${family}", sans-serif; }` });
+    if (family === 'Linux compatibility fonts') {
+      await page.evaluate(() => document.documentElement.classList.add('linux-compatibility-fonts'));
+      await expect(page.locator('.commit-row .subject').first()).toHaveCSS('font-weight', '700');
+      await expect(page.locator('.commit-row .commit-description').first()).toHaveCSS('font-weight', '400');
+    } else {
+      await page.addStyleTag({ content: `:root { --font-ui: "${family}", sans-serif; }` });
+    }
     for (const width of [1440, 820, 700, 500, 420, 360]) {
       await page.setViewportSize({ width, height: 800 });
       const zoom = page.getByLabel('Interface zoom controls', { exact: true });
