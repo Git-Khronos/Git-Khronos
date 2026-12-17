@@ -33,6 +33,60 @@ class NativePerformanceComparisonTest(unittest.TestCase):
         path.write_text(json.dumps(data))
         return path
 
+    def budget_runs(self, folder, count=10, *, graph=111):
+        result = {"baseline": [], "candidate": []}
+        for index in range(count * 2):
+            side = ("baseline", "candidate", "candidate", "baseline")[index % 4]
+            candidate = side == "candidate"
+            parent = self.root / folder / f"{index+1:02d}-{side}" / "large-repo-performance-test"
+            parent.mkdir(parents=True)
+            commits = {"commits": 32, "distinct": 32, "placeholders": 0, "current": 1}
+            renderer = {"graphFrameViewport": [1632, 918, 1], "firstFileRowFrameViewport": [1632, 918, 1],
+                        "graphFrameRows": commits, "graphViewportFrameRows": commits}
+            rows = [{"commits": size, "windowMappedMs": 50, "firstGraphFrameMs": graph if candidate else 100,
+                     "firstFileFrameMs": 650, "backend": "GdkX11Display", "renderer": renderer}
+                    for size in (20000, 100000)]
+            result[side].append(self.report(
+                parent / "report.json", digest="b" * 64 if candidate else "a" * 64, performance=[],
+                installedExecutable=False, startupMilestones=rows, startupGitTrace="trace.jsonl",
+                sessionBus={"private": True}, performanceContext={
+                    "startupOnly": True, "coldProcessRestore": True, "fixtureOrder": [20000, 100000],
+                    "display": "private-xvfb", "backend": "x11", "earlyStatusExperimentRequested": False}))
+        return result
+
+    def test_budget_boundaries_and_tail(self):
+        measure = API["budget_metrics"]
+        self.assertFalse(measure([100]*10, [105]*10)["review"])
+        self.assertTrue(measure([100]*10, [110]*10)["review"])
+        self.assertEqual(measure([100]*10, [110]*10)["breaches"], [])
+        self.assertEqual(measure([100]*10, [111]*10)["breaches"], ["median"])
+        self.assertEqual(measure([100]*30, [100]*28 + [115]*2)["breaches"], [])
+        self.assertEqual(measure([100]*30, [100]*28 + [116]*2)["breaches"], ["p95"])
+        self.assertEqual(measure([100]*3, [99, 100, 101])["pairedWins"], 1)
+
+    def test_budget_separates_original_goal_and_blocks_repeated_breach(self):
+        first = self.budget_runs("a")
+        result = COMPARE(**first, startup_budget=True)
+        self.assertFalse(result["startupBudget"]["allMediansUnderTarget"])
+        self.assertTrue(result["startupBudget"]["review"])
+        with self.assertRaisesRegex(ValueError, "independent"):
+            API["confirm_budget"](result, **first, root=self.root / "a")
+        self.budget_runs("b")
+        API["confirm_budget"](result, **first, root=self.root / "b")
+        self.assertEqual(len(result["startupBudget"]["confirmedRegressions"]), 2)
+
+    def test_budget_rejects_reordered_runs_and_partial_graph(self):
+        pair = self.budget_runs("runs", 3, graph=100)
+        self.assertFalse(COMPARE(**pair, startup_budget=True)["startupBudget"]["review"])
+        with self.assertRaisesRegex(ValueError, "runner order"):
+            COMPARE(pair["baseline"][::-1], pair["candidate"], startup_budget=True)
+        path = pair["candidate"][0]
+        data = json.loads(path.read_text())
+        data["startupMilestones"][1]["renderer"]["graphFrameRows"]["current"] = 0
+        path.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            COMPARE(**pair, startup_budget=True)
+
     def test_restored_startup_uses_each_fixture_and_rejects_missing_frame(self):
         def receipt(name, ms, order=(20000, 100000)):
             rows = [{"commits": count, "windowMappedMs": 10, "firstGraphFrameMs": ms,

@@ -56,6 +56,9 @@ def main():
                             help="run the cold startup p95 gate on this dedicated WSLg display; opens visible windows")
     wslg_modes.add_argument("--compare-early-status-wslg", type=Path, metavar="ISOLATED_WAYLAND_SOCKET",
                             help="compare early status off/on in one package on a dedicated WSLg display (diagnostic, not qualification)")
+    wslg_modes.add_argument("--startup-budget", choices=("xvfb", "main-wslg"),
+                            help="compare complete startup frames; main-wslg opens visible windows")
+    parser.add_argument("--confirm-root", type=Path, help="independent startup-budget run for confirmation")
     parser.add_argument("--diagnose-startup", action="store_true", help="trace Git and compare first-row DOM observations")
     parser.add_argument("--performance-diff-settled-entry", action="store_true",
                         help="Use the separate settled Changed Files control in both diff cohorts")
@@ -69,7 +72,19 @@ def main():
     args = parser.parse_args()
     if args.performance_dirty_files is not None and not 2 <= args.performance_dirty_files <= 1000:
         parser.error("--performance-dirty-files requires 2–1000")
-    if not 2 <= args.samples_per_variant <= 100 or args.samples_per_variant % 2:
+    if args.confirm_root and not args.startup_budget:
+        parser.error("--confirm-root requires --startup-budget")
+    if args.startup_budget:
+        args.startup_only = True
+        if args.compare_graphics_compatibility or args.headless_display_size:
+            parser.error("startup budgets require default graphics and viewport")
+        if args.samples_per_variant not in (3, 10) and not (
+                30 <= args.samples_per_variant <= 100 and args.samples_per_variant % 2 == 0):
+            parser.error("startup budgets require 3, 10 or an even 30–100 samples per variant")
+        if args.startup_budget == "main-wslg" and (
+                "microsoft" not in platform.release().casefold() or not os.environ.get("WAYLAND_DISPLAY")):
+            parser.error("main-wslg requires the WSLg Wayland session")
+    elif not 2 <= args.samples_per_variant <= 100 or args.samples_per_variant % 2:
         parser.error("--samples-per-variant must be even and between 2 and 100")
     wslg_socket = args.qualify_early_status_wslg or args.compare_early_status_wslg
     same_package = args.baseline_sha256 == args.candidate_sha256
@@ -129,7 +144,7 @@ def main():
         wslg = wslg_environment(wslg_socket) if wslg_socket else None
         root.mkdir(parents=True, exist_ok=False)
         outer, inner = ("candidate", "baseline") if args.candidate_first else ("baseline", "candidate")
-        order = (outer, inner, inner, outer) * (args.samples_per_variant // 2)
+        order = ((outer, inner, inner, outer) * ((args.samples_per_variant + 1) // 2))[:2 * args.samples_per_variant]
         for index, side in enumerate(order, 1):
             package, digest = archives[side]
             directory = root / f"{index:02d}-{side}"
@@ -143,7 +158,10 @@ def main():
                 if side == "candidate":
                     env["WEBKIT_DISABLE_COMPOSITING_MODE"] = "1"
                 launch["env"] = env
-            if wslg:
+            if args.startup_budget == "main-wslg":
+                launch["env"] = dict(os.environ, GDK_BACKEND="wayland")
+                runner = [sys.executable, str(ROOT / "tools/native_acceptance.py"), "--suite", args.suite]
+            elif wslg:
                 env = dict(wslg)
                 if args.compare_early_status_wslg and side == "baseline":
                     env.pop("GIT_KHRONOS_EXPERIMENT_EARLY_STATUS", None)
@@ -164,16 +182,26 @@ def main():
             if len(found) != 1:
                 raise ValueError(f"expected exactly one performance receipt under {directory}")
             reports[side].append(str(found[0]))
-        result = subprocess.check_output([
+        command = [
             sys.executable, str(ROOT / "tools/compare-native-performance.py"),
             *(["--large-diff"] if diff else []),
             *(["--interaction-suite", args.suite] if args.suite not in ("large-repo-performance", "large-diff-performance") else []),
             *(["--compare-graphics-compatibility"] if args.compare_graphics_compatibility else []),
             *(["--qualify-early-status-wslg"] if args.qualify_early_status_wslg else []),
             *(["--compare-early-status-wslg"] if args.compare_early_status_wslg else []),
+            *(["--startup-budget"] if args.startup_budget else []),
+            *(["--confirm-root", str(args.confirm_root)] if args.confirm_root else []),
             "--baseline", *reports["baseline"], "--candidate", *reports["candidate"],
-        ], text=True)
+        ]
         comparison = root / "comparison.json"
+        try:
+            result = subprocess.check_output(command, text=True)
+        except subprocess.CalledProcessError as error:
+            if args.startup_budget and error.returncode in (3, 4):
+                comparison.write_text(error.output, encoding="utf-8")
+                reason = "confirmed regression" if error.returncode == 3 else "review required"
+                parser.exit(error.returncode, f"Startup budget: {reason}; see {comparison}\n")
+            raise
         comparison.write_text(result, encoding="utf-8")
         print(json.dumps({"comparison": str(comparison), "receipts": reports}, indent=2))
         if args.qualify_early_status_wslg and json.loads(result)["qualification"]["passed"] is not True:

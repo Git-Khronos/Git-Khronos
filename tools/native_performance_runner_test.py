@@ -31,6 +31,24 @@ class NativePerformanceRunnerTest(unittest.TestCase):
             runner.main()
         return calls, comparison
 
+    def test_startup_screen_retains_three_alternating_pairs(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def emit(command, **kwargs):
+                self.assertIn("--startup-only", command)
+                self.assertIn("--diagnose-startup", command)
+                path = Path(command[command.index("--output") + 1]) / "large-repo-performance-test"
+                path.mkdir()
+                (path / "report.json").write_text("{}")
+
+            calls, compare = self.exercise(root, emit, "{}", options=(
+                "--startup-budget", "xvfb", "--samples-per-variant", "3"))
+            self.assertEqual([Path(c.args[0][c.args[0].index("--package") + 1]).stem
+                              for c in calls.call_args_list],
+                             ["baseline", "candidate", "candidate", "baseline", "baseline", "candidate"])
+            self.assertIn("--startup-budget", compare.call_args.args[0])
+
     def test_interleaves_both_packages_and_keeps_distinct_reviewed_receipts(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

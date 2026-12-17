@@ -370,29 +370,84 @@ def verify_early_status_trace(path, fixture_counts, candidate):
             raise ValueError("Git Trace2 lacks successful exits for the first status read and its probes")
 
 
-def verify_interleaving(baseline, candidate):
+STARTUP_TARGETS = {"windowMappedMs": 100, "firstGraphFrameMs": 500, "firstFileFrameMs": 650}
+
+
+def budget_viewport(data):
+    from native_startup_milestones import check_graph_frames
+    context = data["performanceContext"]
+    display = context.get("display")
+    if display == "private-xvfb":
+        backend, gtk, expected = "x11", "GdkX11Display", (1632, 918, 1)
+    elif display == "existing-session" and "microsoft" in data["platform"].casefold():
+        backend, gtk, expected = "wayland", "GdkWaylandDisplay", (1920, 1187, 1.3)
+    else:
+        raise ValueError("unrecognized startup qualification display")
+    if (context.get("backend") not in (None, backend) or context.get("startupOnly") is not True
+            or data.get("installedExecutable") is not False or data.get("sessionBus", {}).get("private") is not True
+            or context.get("earlyStatusExperimentRequested") is not False
+            or any(value for key, value in context.items() if key.endswith("Probe"))):
+        raise ValueError("expected an uninstrumented pinned startup-only run")
+    for row in data["startupMilestones"]:
+        renderer = row.get("renderer", {})
+        viewport = startup_viewport(renderer.get("graphFrameViewport"))
+        if (row.get("backend") != gtk or viewport != startup_viewport(renderer.get("firstFileRowFrameViewport"))
+                or (*viewport[:2], round(viewport[2], 3)) != expected):
+            raise ValueError("unexpected startup budget viewport or backend")
+        check_graph_frames(renderer, row.get("appPid"))
+    return expected
+
+
+def budget_metrics(before, after):
+    base, new = median(before), median(after)
+    if min(before + after) <= 0:
+        raise ValueError("startup budget requires positive timings")
+    result = {"pairedWins": sum(b < a for a, b in zip(before, after)),
+              "medianPercent": round(100 * (new - base) / base, 3)}
+    breaches = []
+    if new * 100 > base * 110:
+        breaches.append("median")
+    if len(before) >= 30:
+        tail, new_tail = nearest_p95(before), nearest_p95(after)
+        result["p95Percent"] = round(100 * (new_tail - tail) / tail, 3)
+        if new_tail * 100 > tail * 115:
+            breaches.append("p95")
+    return result | {"breaches": breaches, "review": bool(breaches) or new * 100 > base * 105}
+
+
+def verify_interleaving(baseline, candidate, *, budget=False):
     count = len(baseline)
-    if count != len(candidate) or count < 30 or count > 100 or count % 2:
+    screen = budget and count in (3, 10)
+    if count != len(candidate) or not (screen or (30 <= count <= 100 and count % 2 == 0)):
         raise ValueError("qualification requires balanced, even cohorts of 30–100 receipts each")
     indexes = {}
     roots = set()
     for side, paths in (("baseline", baseline), ("candidate", candidate)):
+        last = 0
         for path in paths:
             match = re.fullmatch(rf"(\d{{2,3}})-{side}", path.parent.parent.name)
             if not match or int(match[1]) in indexes:
                 raise ValueError("qualification requires distinct interleaved runner receipts")
-            indexes[int(match[1])] = side
+            if budget and int(match[1]) <= last:
+                raise ValueError("budget receipts must be in runner order")
+            last = int(match[1])
+            indexes[last] = side
             roots.add(path.parent.parent.parent.resolve())
     if len(roots) != 1:
         raise ValueError("qualification requires all interleaved receipts from one runner output")
+    if budget:
+        root, = roots
+        if {path.resolve() for path in root.glob("*-*/large-repo-performance-*/report.json")} != {
+                path.resolve() for path in baseline + candidate}:
+            raise ValueError("budget must include every runner receipt")
     order = [indexes.get(index) for index in range(1, count * 2 + 1)]
     for outer, inner in (("baseline", "candidate"), ("candidate", "baseline")):
-        if order == [outer, inner, inner, outer] * (count // 2):
+        if order == ([outer, inner, inner, outer] * ((count + 1) // 2))[:2 * count]:
             return
     raise ValueError("qualification requires the interleaved ABBA or BAAB runner order")
 
 
-def cohort(paths, *, large_diff=False, interaction_suite=None, wslg_candidate=None, experiment_requested=True):
+def cohort(paths, *, large_diff=False, interaction_suite=None, wslg_candidate=None, experiment_requested=True, budget=False):
     identity = None
     fixtures = {}
     if len(set(path.resolve() for path in paths)) != len(paths):
@@ -413,6 +468,11 @@ def cohort(paths, *, large_diff=False, interaction_suite=None, wslg_candidate=No
         viewport = () if wslg_candidate is None else (
             verify_early_status_receipt(path, data, wslg_candidate, experiment_requested=experiment_requested),
         )
+        if budget:
+            if not isinstance(context[3], dict) or data["suite"] != "large-repo-performance":
+                raise ValueError("startup budget requires large-repo-performance")
+            restored_startup_records(data, context[3])
+            viewport = (budget_viewport(data),)
         current = (digest, (*context, "startupGitTrace" in data, *viewport))
         if identity is None:
             identity = current
@@ -490,18 +550,22 @@ def nearest_p95(values):
 
 
 def compare(baseline, candidate, *, large_diff=False, interaction_suite=None, graphics_compatibility=False,
-            qualify_early_status_wslg=False, compare_early_status_wslg=False):
+            qualify_early_status_wslg=False, compare_early_status_wslg=False, startup_budget=False):
     if qualify_early_status_wslg and compare_early_status_wslg:
         raise ValueError("WSLg startup qualification and the same-archive comparison are separate modes")
     wslg = qualify_early_status_wslg or compare_early_status_wslg
+    if startup_budget:
+        if wslg or large_diff or interaction_suite or graphics_compatibility:
+            raise ValueError("startup budget cannot be combined with another comparison mode")
+        verify_interleaving(baseline, candidate, budget=True)
     if wslg:
         if large_diff or interaction_suite or graphics_compatibility:
             raise ValueError("WSLg startup comparisons cannot be combined with another comparison mode")
         verify_interleaving(baseline, candidate)
-    before, before_rows = cohort(baseline, large_diff=large_diff, interaction_suite=interaction_suite,
+    before, before_rows = cohort(baseline, budget=startup_budget, large_diff=large_diff, interaction_suite=interaction_suite,
                                  wslg_candidate=False if wslg else None,
                                  experiment_requested=not compare_early_status_wslg)
-    after, after_rows = cohort(candidate, large_diff=large_diff, interaction_suite=interaction_suite,
+    after, after_rows = cohort(candidate, budget=startup_budget, large_diff=large_diff, interaction_suite=interaction_suite,
                                wslg_candidate=True if wslg else None)
     if qualify_early_status_wslg and before[0] == after[0]:
         raise ValueError("WSLg startup qualification requires distinct package checksums")
@@ -559,6 +623,10 @@ def compare(baseline, candidate, *, large_diff=False, interaction_suite=None, gr
             second = summarize(candidate_values)
             metrics[name] = {"baseline": first, "candidate": second,
                              "delta": round(second["median"] - first["median"], 1)}
+            if startup_budget:
+                metrics[name]["budget"] = budget_metrics(baseline_values, candidate_values)
+                metrics[name]["targetMs"] = STARTUP_TARGETS[name]
+                metrics[name]["underTarget"] = median(candidate_values) < STARTUP_TARGETS[name]
             if qualify_early_status_wslg and name in EARLY_STATUS_LIMITS:
                 ceiling = EARLY_STATUS_LIMITS[name]
                 baseline_p95, candidate_p95 = nearest_p95(baseline_values), nearest_p95(candidate_values)
@@ -573,6 +641,13 @@ def compare(baseline, candidate, *, large_diff=False, interaction_suite=None, gr
                 ("patchBytes",) if large_diff else ("commits",) if len(fixture) == 1 else ("commits", "branches", "linkedWorktrees"))
         rows.append(dict(zip(keys, fixture)) | {"metrics": metrics})
     qualification = {}
+    if startup_budget:
+        checks = [metric for row in rows for metric in row["metrics"].values()]
+        qualification["startupBudget"] = {
+            "context": before_context, "review": any(m["budget"]["review"] for m in checks),
+            "allMediansUnderTarget": all(m["underTarget"] for m in checks),
+            "p95Evaluated": len(baseline) >= 30, "confirmedRegressions": [],
+        }
     if qualify_early_status_wslg:
         qualification["qualification"] = {
             "kind": "early-status-wslg", "frameViewport": before_context[-1],
@@ -581,6 +656,32 @@ def compare(baseline, candidate, *, large_diff=False, interaction_suite=None, gr
     return qualification | comparison_axis | {
             "unit": "ms", "baselineSha256": before[0], "candidateSha256": after[0],
             "baselineSamples": len(baseline), "candidateSamples": len(candidate), "fixtures": rows}
+
+
+def confirm_budget(result, baseline, candidate, root):
+    """Recompute a second independent comparison instead of trusting a prior verdict."""
+    def receipts(side):
+        return sorted(root.glob(f"*-{side}/large-repo-performance-*/report.json"),
+                      key=lambda path: int(path.parent.parent.name.split("-")[0]))
+
+    left, right = receipts("baseline"), receipts("candidate")
+    if len(left) < 10 or len(baseline) < 10:
+        raise ValueError("confirmation requires at least ten paired launches per cohort")
+    if baseline[0].parent.parent.parent.resolve() == root.resolve():
+        raise ValueError("confirmation must use independent receipts")
+    other = compare(left, right, startup_budget=True)
+    policy = result["startupBudget"]
+    if (policy["context"] != other["startupBudget"]["context"]
+            or any(result[k] != other[k] for k in ("baselineSha256", "candidateSha256"))):
+        raise ValueError("confirmation does not match package pair or context")
+    policy["confirmation"] = other
+    for first, second in zip(result["fixtures"], other["fixtures"]):
+        for name, metric in first["metrics"].items():
+            for kind in metric["budget"]["breaches"]:
+                if kind in second["metrics"][name]["budget"]["breaches"]:
+                    policy["confirmedRegressions"].append(
+                        {"commits": first["commits"], "metric": name, "statistic": kind})
+    policy["review"] |= other["startupBudget"]["review"]
 
 
 def main():
@@ -595,17 +696,25 @@ def main():
                          help="evaluate the interleaved WSLg p95 gates and verify measured viewports and Git Trace2")
     startup.add_argument("--compare-early-status-wslg", action="store_true",
                          help="compare early status off/on on the same extracted WSLg archive without qualification")
+    startup.add_argument("--startup-budget", action="store_true", help="evaluate paired cold startup regressions")
+    parser.add_argument("--confirm-root", type=Path, help="independent runner output to confirm startup regressions")
     parser.add_argument("--baseline", type=Path, nargs="+", required=True)
     parser.add_argument("--candidate", type=Path, nargs="+", required=True)
     args = parser.parse_args()
+    if args.confirm_root and not args.startup_budget:
+        parser.error("--confirm-root requires --startup-budget")
     try:
         result = compare(args.baseline, args.candidate, large_diff=args.large_diff, interaction_suite=args.interaction_suite,
                          graphics_compatibility=args.compare_graphics_compatibility,
                          qualify_early_status_wslg=args.qualify_early_status_wslg,
-                         compare_early_status_wslg=args.compare_early_status_wslg)
-    except (OSError, ValueError) as error:
+                         compare_early_status_wslg=args.compare_early_status_wslg, startup_budget=args.startup_budget)
+        if args.confirm_root:
+            confirm_budget(result, args.baseline, args.candidate, args.confirm_root)
+    except (OSError, ValueError, KeyError, TypeError) as error:
         parser.exit(2, f"Cannot compare performance: {error}\n")
     print(json.dumps(result, indent=2))
+    if args.startup_budget and result["startupBudget"]["review"]:
+        raise SystemExit(3 if result["startupBudget"]["confirmedRegressions"] else 4)
 
 
 if __name__ == "__main__":

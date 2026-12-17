@@ -4827,3 +4827,39 @@ the setting. Escape dismissed the dialog and restored the divider hit
 target at the same point. This was packaged WebKitGTK behavior, not a
 timing run or a compositor test. Archive, producer identity, harness
 and reports: `target/local-review/menu-overlay-1OY1EQ/`.
+
+### Paired startup regression budget (#113)
+
+Use the controlled host with no other benchmarks or builds running. A
+fresh output directory is mandatory. Start with the three-pair screen:
+
+```sh
+python3 tools/run-native-performance-comparison.py \
+  --baseline-package "$BASE" --baseline-sha256 "$BASE_SHA" \
+  --candidate-package "$NEW" --candidate-sha256 "$NEW_SHA" \
+  --startup-budget xvfb --performance-dirty-files 2 \
+  --samples-per-variant 3 --output "$RUN"
+```
+
+Repeat separately with 1,000 dirty files and with `--startup-budget main-wslg`
+(visible windows on the current WSLg display; obtain approval first).
+The runner alternates AB/BA, keeps every receipt and stops on a failed
+restore. Use 10 pairs for median decisions and an even 30–100 for final
+qualification and nearest-rank p95. Each cohort uses one fixture order;
+never mix instrumented selection traces or different viewport scales.
+The two repository sizes are checked independently.
+
+- Exit 0: within relative budget. Check `startupBudget.allMediansUnderTarget`
+  separately for strict 100/500/650 ms goals. A three-pair screen or a
+  same-package comparison cannot establish release readiness.
+- Exit 4: review required. Investigate median increases above 5% or p95
+  increases above 15%. Repeat in a fresh directory with the same package
+  pair and context, adding `--confirm-root "$RUN"` to reference the first
+  cohort. Confirmation requires at least ten pairs in each run, 30 for tails.
+- Exit 3: block publication. Both cohorts exceeded 10% median or 15% p95
+  for the same metric, statistic and repository size. Review the retained
+  `comparison.json` in the new output directory. Inconsistent results still
+  require review. Other nonzero exits indicate invalid or failed runs.
+
+Timing uses unrounded medians; the existing renderer budgets and correctness
+checks remain mandatory, independent of relative performance.
