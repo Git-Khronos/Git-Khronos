@@ -16,7 +16,7 @@ for (const surface of ['graph', 'file list', 'branch menu'] as const) {
         const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
         const original = app.git.repository();
         const calls: string[] = [];
-        (window as any).__reviewFocus = { app, calls, viewport: app.graphViewportType() };
+        (window as any).__reviewFocus = { app, calls, viewport: app.loadedGraphViewport() };
         (window as any).__TAURI_INTERNALS__ = { invoke: (command: string) => {
           calls.push(command);
           if (command === 'preview_discard') return Promise.resolve({
@@ -42,7 +42,7 @@ for (const surface of ['graph', 'file list', 'branch menu'] as const) {
       await expect(cancel).toBeFocused();
       const mount = (mounted: boolean) => page.evaluate(({ surface, mounted }) => {
         const { app, viewport } = (window as any).__reviewFocus;
-        if (surface === 'graph') app.graphViewportType.set(mounted ? viewport : null);
+        if (surface === 'graph') app.loadedGraphViewport.set(mounted ? viewport : null);
         else if (surface === 'file list') app.fileFilter.set(mounted ? '' : 'not-a-matching-review-file');
         else app.localBranchesOpen.set(mounted);
       }, { surface, mounted });
