@@ -1086,15 +1086,31 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly shortcutPlatform = shortcutPlatform(
     typeof navigator === 'undefined' ? '' : navigator.platform,
   );
-  protected readonly hint = (id: ShortcutId, separator = ' ') => {
-    const chords = shortcutChords(id, this.shortcutPlatform);
-    return (id === 'redo' && this.shortcutPlatform === 'apple' ? chords[1] ?? chords[0] : chords[0]).keys.join(separator);
+  // Cache only platform defaults. Always read the remap signal first so a
+  // shortcut change or reset immediately updates OnPush views.
+  private readonly defaultLabels = new Map<ShortcutId, { text: string; title: string; aria: string }>();
+
+  private defaultShortcutLabels(id: ShortcutId) {
+    let labels = this.defaultLabels.get(id);
+    if (!labels) {
+      const chords = shortcutChords(id, this.shortcutPlatform);
+      const chord = id === 'redo' && this.shortcutPlatform === 'apple' ? chords[1] ?? chords[0] : chords[0];
+      const keys = chord.keys.slice(1).join('+');
+      labels = { text: chord.keys.join(' '), title: chord.keys.join('+'), aria: 'Control+' + keys + ' Meta+' + keys };
+      this.defaultLabels.set(id, labels);
+    }
+    return labels;
+  }
+
+  protected readonly hint = (id: ShortcutId, separator: ' ' | '+' = ' ') => {
+    const custom = customShortcutChord(id, this.shortcutPlatform);
+    if (custom) return custom.keys.join(separator);
+    const labels = this.defaultShortcutLabels(id);
+    return separator === '+' ? labels.title : labels.text;
   };
   protected readonly ariaShortcut = (id: ShortcutId) => {
     const custom = customShortcutChord(id, this.shortcutPlatform);
-    if (custom) return custom.keys.join('+').replace('Ctrl', 'Control').replace('⌘', 'Meta');
-    const keys = this.hint(id, '+').split('+').slice(1).join('+');
-    return 'Control+' + keys + ' Meta+' + keys;
+    return custom ? custom.keys.join('+').replace('Ctrl', 'Control').replace('⌘', 'Meta') : this.defaultShortcutLabels(id).aria;
   };
   protected readonly primaryShortcutKey = this.shortcutPlatform === 'apple' ? '⌘' : 'Ctrl';
   protected readonly alternateShortcutKey = this.shortcutPlatform === 'apple' ? 'Option' : 'Alt';

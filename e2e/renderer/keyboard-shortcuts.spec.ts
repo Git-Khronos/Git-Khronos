@@ -311,6 +311,9 @@ test('remaps from the keyboard, refuses a conflict, survives reload and restores
   await save.press('Enter');
   await expect(edit).toBeFocused();
   await expect(dialog.locator('dl > div').filter({ hasText: 'Command Palette' }).locator('kbd')).toHaveText(['Ctrl', 'Shift', 'F8']);
+  await expect(page.locator('.command-launcher kbd')).toHaveText('Ctrl Shift F8');
+  await expect(page.locator('.command-launcher')).toHaveAttribute('title', 'Command palette (Ctrl+Shift+F8)');
+  await expect(page.locator('.command-launcher')).toHaveAttribute('aria-keyshortcuts', 'Control+Shift+F8');
 
   await dialog.getByRole('button', { name: 'Change shortcut for Fetch all', exact: true }).press('Enter');
   const fetchCapture = dialog.getByRole('textbox', { name: 'New shortcut for Fetch all', exact: true });
@@ -342,6 +345,9 @@ test('remaps from the keyboard, refuses a conflict, survives reload and restores
   await page.keyboard.press('Control+/');
   await dialog.getByRole('button', { name: 'Restore all defaults' }).press('Enter');
   await expect(dialog.locator('dl > div').filter({ hasText: 'Command Palette' }).locator('kbd')).toHaveText(['Ctrl', 'P']);
+  await expect(page.locator('.command-launcher kbd')).toHaveText('Ctrl P');
+  await expect(page.locator('.command-launcher')).toHaveAttribute('title', 'Command palette (Ctrl+P)');
+  await expect(page.locator('.command-launcher')).toHaveAttribute('aria-keyshortcuts', 'Control+P Meta+P');
   await page.keyboard.press('Escape');
   await page.keyboard.press('Control+p');
   await expect(palette).toBeVisible();
