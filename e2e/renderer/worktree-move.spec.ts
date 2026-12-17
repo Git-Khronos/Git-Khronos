@@ -259,41 +259,48 @@ for (const mode of ['hold', 'fail', 'return-to-checkout'] as const) {
       else await route.fulfill({ response, body: source });
       resolveFeature();
     });
-    const opener = page.getByRole('button', { name: 'Worktree actions for feature/partial-staging', exact: true });
-    await opener.click();
-    await page.getByRole('menuitem', { name: 'Lock this worktree…', exact: true }).click();
-    const loading = page.getByRole('dialog', { name: 'Loading worktree lock review' });
-    await expect(loading.getByRole('button', { name: 'Cancel' })).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(loading.getByRole('button', { name: 'Cancel' })).toBeFocused();
-    if (mode !== 'fail') {
-      if (mode === 'hold') {
-        await page.keyboard.press('Escape');
+    try {
+      const opener = page.getByRole('button', { name: 'Worktree actions for feature/partial-staging', exact: true });
+      await opener.click();
+      await page.getByRole('menuitem', { name: 'Lock this worktree…', exact: true }).click();
+      const loading = page.getByRole('dialog', { name: 'Loading worktree lock review' });
+      await expect(loading.getByRole('button', { name: 'Cancel' })).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(loading.getByRole('button', { name: 'Cancel' })).toBeFocused();
+      if (mode !== 'fail') {
+        if (mode === 'hold') {
+          await page.keyboard.press('Escape');
+        } else {
+          await page.evaluate(() => {
+            const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
+            const original = git.repository();
+            const other = { ...original, id: 'other', path: '/owned/other' };
+            git.repositories.update((items: any[]) => [...items, other]);
+            git.activateRepository(other.id);
+            git.activateRepository(original.id);
+          });
+        }
+        await expect(loading).toHaveCount(0);
+        release();
+        await featureLoaded;
+        await expect(page.getByRole('dialog', { name: 'Lock linked worktree' })).toHaveCount(0);
       } else {
-        await page.evaluate(() => {
-          const git = (window as any).ng.getComponent(document.querySelector('gk-app')).git;
-          const original = git.repository();
-          const other = { ...original, id: 'other', path: '/owned/other' };
-          git.repositories.update((items: any[]) => [...items, other]);
-          git.activateRepository(other.id);
-          git.activateRepository(original.id);
-        });
+        release();
+        await featureLoaded;
+        const failed = page.getByRole('dialog', { name: 'Worktree lock review unavailable' });
+        await expect(failed.getByRole('alert')).toContainText('No lock command ran');
+        await expect(failed.getByRole('button', { name: 'Close' })).toBeFocused();
+        await page.keyboard.press('Escape');
+        await expect(failed).toHaveCount(0);
       }
-      await expect(loading).toHaveCount(0);
+      if (mode !== 'return-to-checkout') await expect(opener).toBeFocused();
+      expect(await page.evaluate(() => (window as any).__worktreeMove.calls.filter(
+        (entry: any) => entry.command === 'set_worktree_locked'))).toEqual([]);
+    } finally {
+      // Unblock the feature even on assertion failure, then drain other lazy
+      // chunk reads before Playwright disposes their response bodies.
       release();
-      await featureLoaded;
-      await expect(page.getByRole('dialog', { name: 'Lock linked worktree' })).toHaveCount(0);
-    } else {
-      release();
-      await featureLoaded;
-      const failed = page.getByRole('dialog', { name: 'Worktree lock review unavailable' });
-      await expect(failed.getByRole('alert')).toContainText('No lock command ran');
-      await expect(failed.getByRole('button', { name: 'Close' })).toBeFocused();
-      await page.keyboard.press('Escape');
-      await expect(failed).toHaveCount(0);
+      await page.unrouteAll({ behavior: 'wait' });
     }
-    if (mode !== 'return-to-checkout') await expect(opener).toBeFocused();
-    expect(await page.evaluate(() => (window as any).__worktreeMove.calls.filter(
-      (entry: any) => entry.command === 'set_worktree_locked'))).toEqual([]);
   });
 }
