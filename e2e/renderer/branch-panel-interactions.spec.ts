@@ -805,6 +805,9 @@ test('resizes panels at the rendered edge and preserves room for history at comp
   const details = page.locator('#repository-commit-panel');
   const left = page.getByRole('separator', { name: 'Resize left panel', exact: true });
   const right = page.getByRole('separator', { name: 'Resize commit panel', exact: true });
+  // Wait for the responsive panel constraints before sending End or measuring
+  // the drag. WebKit can acknowledge a viewport resize before Angular renders it.
+  await expect(left).toHaveAttribute('aria-valuemax', '350');
   for (const splitter of [left, right]) {
     await splitter.press('End');
     const panel = splitter === left ? sidebar : details;
@@ -821,6 +824,7 @@ test('resizes panels at the rendered edge and preserves room for history at comp
   await sidebar.evaluate((element) => { element.scrollTop = element.scrollHeight; });
   await expect(left).toBeInViewport();
   await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(left).toHaveAttribute('aria-valuemax', '420');
   const before = Number(await left.getAttribute('aria-valuenow'));
   const edge = (await left.boundingBox())!;
   await page.mouse.move(edge.x + edge.width / 2, edge.y + edge.height / 2);
