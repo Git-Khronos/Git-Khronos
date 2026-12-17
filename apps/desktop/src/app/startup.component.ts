@@ -1,3 +1,4 @@
+import { startSystemInfo } from './startup-system-info';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -49,6 +50,7 @@ export class StartupComponent implements OnInit {
 
   ngOnInit(): void {
     void this.loadWorkspace();
+    startSystemInfo();
   }
 
   protected retry(): void {

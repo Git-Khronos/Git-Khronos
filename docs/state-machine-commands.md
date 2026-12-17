@@ -88,12 +88,12 @@ tests, run `node tools/state-machine-index.mjs --command open_repository`.
 | `F52` | `start_bisect`, `mark_bisect`, `reset_bisect` |
 | `F14` | `move_head` |
 | `F07` | `inspect_commit`, `inspect_tag`, `inspect_commit_file`, `inspect_stash`, `inspect_stash_file`, `compare_commits`, `compare_commit_file`, `compare_commit_with_working_tree`, `compare_commit_file_with_working_tree`, `inspect_working_tree_file` |
-| `F41` | `inspect_file_media` |
+| `F41` | `inspect_file_media`, `read_raster` |
 | `F06` | `working_tree_change_summary` |
 | `F57` | `application_update_status`, `set_automatic_application_updates`, `check_application_update`, `download_application_update`, `install_application_update`, `inspect_application_update` |
 | `F09` | `inspect_file_history`, `inspect_file_history_page`, `inspect_blame_navigation`, `inspect_file_blame`, `inspect_file_blame_page` |
 | `F08` | `search_repository_history`, `locate_history_diff_match`, `inspect_history_commit`, `compare_history_revisions` |
 | `F16` | `inspect_conflict`, `inspect_conflict_reuse_settings`, `review_conflict_reuse_change`, `apply_conflict_reuse_change`, `resolve_conflict` |
-| `F37`, `N03` | `open_terminal`, `terminal_working_directory`, `write_terminal`, `resize_terminal`, `close_terminal` |
+| `F37`, `N03` | `open_terminal`, `read_terminal_output`, `terminal_working_directory`, `write_terminal`, `resize_terminal`, `close_terminal` |
 | `F37`, `N03` | `live_terminal_state`, `open_live_terminal`, `set_live_terminal_pinned`, `end_live_terminal` |
 | `F37` | `read_terminal_history`, `enable_terminal_history`, `write_terminal_history`, `clear_terminal_history` |

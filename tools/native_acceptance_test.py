@@ -224,7 +224,11 @@ class RepositoryRestoreTimingTests(unittest.TestCase):
                 with (
                     patch("native_acceptance.restore_ui", return_value=phases),
                     patch("native_worktree_scenarios.checkout_footprint", return_value={}),
-                    patch("native_startup_milestones.milestones", return_value={"firstFileFrameMs": 900}),
+                    patch("native_startup_milestones.milestones", return_value={
+                        "firstFileFrameMs": 900,
+                        "renderer": {"timeOrigin": 1000, "marks": [], "graphDomMs": 500,
+                                     "graphAnimationFrameMs": 600, "firstFileRowAnimationFrameMs": 800},
+                    }),
                     patch("native_startup_process_cpu.StartupProcessCpu") as cpu,
                     patch("native_acceptance.time.monotonic", side_effect=[1, 3, 6, 10, 15, 21, 28, 36, 45]),
                 ):
@@ -237,6 +241,7 @@ class RepositoryRestoreTimingTests(unittest.TestCase):
                 row, = report["startupMilestones"]
                 self.assertEqual(row["firstFileFrameMs"], 900)
                 if enabled:
+                    self.assertEqual(row["startupProcessCpu"]["rendererWindows"], {})
                     self.assertEqual(row["beforeRestore"], {
                         "createHistoryMs": 2000, "prepareTipMs": 3000,
                         "branchesAndWorktreesMs": 4000, "dirtyFilesAndFootprintMs": 5000,

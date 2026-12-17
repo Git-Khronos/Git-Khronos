@@ -22,13 +22,13 @@ describe('bounded PTY parse window', () => {
     for (let i = 0; i < 5; i++) output.push(block);
     expect(output.full).toBe(true);
     expect(() => output.push(block)).toThrow();
-    const room = output.wait(false);
+    const room = output.wait('foreground');
     callbacks.shift()!();
     await room;
     expect(output.full).toBe(false);
     output.push(block);
     let exited = false;
-    const finish = output.wait(true).then(() => { exited = true; });
+    const finish = output.wait('drain').then(() => { exited = true; });
     while (callbacks.length > 1) callbacks.shift()!();
     await Promise.resolve();
     expect(exited).toBe(false);
@@ -37,11 +37,28 @@ describe('bounded PTY parse window', () => {
     expect(exited).toBe(true);
   });
 
+  it('keeps only one extra batch ahead of a background parser', async () => {
+    const { output, callbacks } = slowScreen();
+    const block = new Uint8Array(MAX_TERMINAL_BATCH);
+    output.push(block);
+    expect(output.blocked('background')).toBe(false);
+    output.push(block);
+    expect(output.blocked('background')).toBe(true);
+    expect(output.blocked('foreground')).toBe(false);
+    const room = output.wait('background');
+    callbacks.shift()!();
+    await room;
+    expect(output.blocked('background')).toBe(false);
+    expect(output.blocked('drain')).toBe(true);
+    callbacks.shift()!();
+    await output.wait('drain');
+  });
+
   it('bounds tiny batches and wakes a blocked reader when the tab is disposed', async () => {
     const { output } = slowScreen();
     for (let i = 0; i < 32; i++) output.push(Uint8Array.of(i));
     expect(output.full).toBe(true);
-    const room = output.wait(false);
+    const room = output.wait('foreground');
     output.dispose();
     await expect(room).rejects.toThrow('interrupted');
   });
@@ -69,7 +86,7 @@ describe('bounded PTY parse window', () => {
     const { output, submitted, callbacks } = slowScreen();
     const block = new Uint8Array(65537);
     output.push(block);
-    const drain = output.wait(true);
+    const drain = output.wait('drain');
     expect(submitted.map(slice => slice.byteOffset)).toEqual([0, 32768, 65536]);
     expect(submitted.every(slice => slice.buffer === block.buffer)).toBe(true);
     expect(submitted.at(-1)?.length).toBe(1);
@@ -83,6 +100,6 @@ describe('bounded PTY parse window', () => {
     const output = new TerminalOutputWindow({ write() { throw new Error('disposed'); } });
     output.push(new Uint8Array(8192));
     vi.runAllTimers();
-    await expect(output.wait(true)).rejects.toThrow('interrupted');
+    await expect(output.wait('drain')).rejects.toThrow('interrupted');
   });
 });

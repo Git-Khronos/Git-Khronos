@@ -1,3 +1,4 @@
+import { takeSystemInfo } from './startup-system-info';
 import type { IssueBranchReview, PushDestinationReview, StashHunkBatchEntry } from '@git-khronos/contracts';
 import { bisectPreviewHistory, sameBisectCandidate } from './bisect-candidate';
 import { PREPARED_MERGE_LABEL, repositoryOperationState } from './repository-operation';
@@ -560,7 +561,7 @@ export class GitKhronosService implements OnDestroy {
     const incomingModule = isTauri() ? import('./incoming-links-controller') : undefined;
     void incomingModule?.catch(() => undefined);
     try {
-      const info = await ipc.system_info();
+      const info = await takeSystemInfo();
       if (initialization !== this.incomingInitializationRequest) return;
       this.systemInfo.set(info);
       if (initialization === 1) performance.mark('gk:startup:system-info-ready');

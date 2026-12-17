@@ -574,3 +574,375 @@ Compare only within each run set, not against other cycles' host loads.
 Package SHA-256 values for the rejected trials:
 - ab1384b7: `18e04636452f328453fae4948d45e0ab5648cab05a77544c03ca93f29f6ca883`
 - 6e4df92b: `c258c82d340740ce856fa47b6e2022aeb4faacfc6e79514c9d7dcc259779da2e`
+
+## Cycle 9 — bounding graph work (2026-12-17)
+
+This comparison uses extracted Debian archives on private Xvfb/WebKitGTK,
+ten pairs per workload in alternating order after one excluded warm-up per
+archive. Baseline `b08138c5` is the [qualified terminal package](performance-consolidation.md#bounded-parse-window)
+(`a1b346f31333105e3f157d402a387b21509b6914db7d2325e6651cd5847a3932`).
+Graph-only runtime change on that revision:
+`35ca6fccc990a608e1662155a7858bfa103a9721718a6f779406a598b0a38156`.
+The reduced window keeps half a viewport of spare commits above and below,
+at least 12 on each side when available. It does not change the history
+extent, page size, wheel destinations or focus model. The same 40-key
+fixture started with 32 rows instead of 40 (including the worktree row).
+
+| Per-launch metric, ms | Baseline median [range] | Smaller window median [range] | Pairs improved |
+|---|---:|---:|---:|
+| Filtered wheel, median frame gap | 20 [18–25.5] | 18.5 [18–22] | 6/10 |
+| Filtered wheel, peak frame gap | 41 [36–49] | 32.5 [30–39] | 10/10 |
+| Last-key backlog | 392.5 [142–1134] | 304.5 [141–1161] | 6/10 |
+| First key to correct file | 1751 [1500–2495] | 1666 [1500–2523] | 6/10 |
+| Heavy workspace, first visit | 170 [142–215] | 160 [133–233] | 6/10 |
+| Heavy workspace, return | 71.5 [39–95] | 67 [60–80] | 6/10 |
+| Cold process to graph, 20k | 726.8 [693–796.6] | 726.7 [669.6–1004.2] | 6/10 |
+| Cold process to graph, 100k | 766.9 [689.6–853.2] | 691 [663.2–900.9] | 7/10 |
+
+Retain for the reduction in mounted rows and peak wheel gaps. Every arrow
+trace traversed the expected OIDs and ended focused on HEAD~20 with the
+correct file. A four-pair pilot scrolling synchronously before row updates
+saved time inside scrollTo but did not improve backlog; discarded. Earlier
+style and focus pilots overlapped toolkit acceptance and are not timing
+evidence. The new measurements use the cycle 8 keyboard protocol, 20k wheel
+with both filters, and 64 extra branches and 36 linked worktrees in the
+20k workspace. The startup runs used the cold-process flags in the
+consolidation report. Graph DOM to frame callback fell from 151.5/153 to
+137.5/137.5 ms at 20k/100k. Shared-host variation is large; no p95,
+physical paint or consistent keyboard/startup speedup claim. The 16.7 ms
+frame, 150 ms heavy switch and 500 ms startup goals remain open.
+
+### Foreground work during terminal bursts
+
+The graph build above is the control for this comparison. With all tabs
+using the full burst window, each parser can schedule a queue of writes
+on the same renderer thread. The combined package limits an inactive,
+hidden or minimized terminal to two pending batches before the next read.
+Already accepted output drains normally. The visible active terminal
+keeps the existing burst window; native FIFO size and EOF ordering did
+not change. Package SHA-256:
+`f9caa9ba459faa789d0684c3b7f8e183d6267d9c37ba9da4557ae1ba35465385`.
+
+Ten alternating pairs plus excluded warm-ups. Each fresh process starts
+three background producers (10 MiB each) and schedules a fourth, active
+terminal's short command at 150 ms. Verify the four exit states and the
+distinct final markers on selecting each tab. The short response includes
+shell and Python startup. These are frame callback observations, not paint.
+
+| Median ms [range] | Full windows | Two pending background batches |
+|---|---:|---:|
+| Timer lateness | 48.5 [37–67] | 16.5 [4–44] |
+| Actual submission to foreground reply | 155.5 [126–193] | 114 [71–161] |
+| Scheduled time to foreground reply | 206 [169–242] | 126.5 [80–205] |
+| Peak frame callback gap | 66.5 [45–83] | 60 [36–67] |
+| All four terminals ended | 1198.5 [1034–1504] | 1454.5 [1158–1653] |
+
+This favors foreground latency (nine paired wins) over background
+completion (nine losses). A separate one-batch attempt increased median
+completion time by 38%, versus 21% here. Do not treat this as an aggregate
+throughput win. The pinned `terminal-batches` suite now records the same
+workload after the single-terminal checks in `terminalConcurrent`; that
+diagnostic is not a fresh-process comparison.
+
+### Resource and watcher check
+
+On the combined archive, switch through three owned 20k repositories
+150 times, confirming the destination path and sampling the application
+process tree every 15 switches. Private clean + private dirty + SwapPss
+rose from 180.7 MiB at switch 15 to 211.2 MiB at switch 150. It fell to
+187.2 MiB after 60 seconds visible and 181.7 MiB after another 60 seconds
+unmapped. CPU over those intervals was 0.17% and 0.07% of one core.
+Samples showed three processes and 111–112 open file descriptors. After
+remapping, an external file addition and removal appeared and disappeared
+in the changes list without a manual refresh. This is not a long soak,
+a peak-memory measurement or proof that the app never leaks.
+
+### Combined package checks
+
+With compilation and other suites stopped, the original one-MiB audit
+on the cycle baseline versus the combined build (ten alternating pairs,
+one excluded warm-up each) delivered 10.31 [6.49–10.75] versus 10.20
+[7.35–10.75] MiB/s. Parsed exit took 174.5 [169–253] versus 169.5
+[153–233] ms. All payloads matched; all producers were reaped and the
+observed callbacks released. This is a regression check, not an additional
+single-terminal speedup. The separate correctness run during compilation
+reported 5.26 MiB/s, not a comparable timing trial.
+
+Local checks passed: contracts and desktop static checks, 468 renderer
+unit tests, 132 Chromium and 132 WebKit graph/terminal cases, and pinned
+native suites for toolkit operations (151), terminal restart (22) and
+terminal batches (3). The lifecycle index now includes both binary reads.
+Failed terminal mounts and their retries check the native registry and
+observed PIDs, not a legacy exit event that binary sessions do not emit.
+The separate legacy test still checks exactly one exit after output.
+
+## Cold startup follow-up — 2026-12-17
+
+Use the combined graph and terminal build above, not a clean build of
+`b08138c5`. Extracted Debian SHA-256:
+`f9caa9ba459faa789d0684c3b7f8e183d6267d9c37ba9da4557ae1ba35465385`.
+Run native `large-repo-performance` with `--headless --diagnose-startup
+--performance-cold-process --startup-only`, package and expected SHA-256.
+Private Xvfb, WebKitGTK, 1632 × 918 CSS pixels at 1×. Fresh processes,
+not cold OS caches. Frame callbacks are not physical presentation.
+
+The 15 stock controls from the five three-pair pilots below used
+64 extra branches and 36 linked worktrees. Medians [range] in ms:
+
+| From launch | 20k commits | 100k commits | Goal |
+|---|---:|---:|---:|
+| Window mapped | 122.4 [117–147] | 124.1 [120–135] | 100 |
+| Graph callback | 638.5 [628–775] | 642 [632–693] | 500 |
+| First file callback | 767.5 [746–989] | 770.2 [757–830] | 650 |
+
+Repository open took 23/23 ms. Activation to graph DOM took 116/115 ms,
+then 120/119 ms to the graph callback. Status dispatch followed that
+callback by 21/21 ms. These are medians of intervals per launch. Even
+eliminating repository open would not close the gap; do not add a
+persistent repository cache on this evidence. A separate 1,000-dirty-file
+check in reverse size order recorded graph 629/635 and file 767/777 ms
+(20k/100k, one observation each).
+
+### Screening decisions
+
+Each row compares only its own alternating controls, three pairs per
+size. Pilot medians in ms, 20k / 100k. Do not rank different controls
+against one another or infer tail latency.
+
+| Trial | Graph before → after | First file before → after |
+|---|---:|---:|
+| Import workspace before Angular bootstrap | 644 / 643 → 643 / 661 | 769 / 774 → 767 / 769 |
+| Request experimental early status | 634 / 639 → 634 / 661 | 751 / 770 → 765 / 764 |
+| Fixture without linked worktrees | 690 / 647 → 635 / 637 | 824 / 771 → 758 / 768 |
+| Start normal metadata read at graph DOM | 635 / 634 → 646 / 649 | 763 / 759 → 730 / 729 |
+| Start normal metadata read at graph frame | 715.5 / 678.5 → 665.5 / 722.9 | 860.5 / 803.5 → 808.5 / 861.9 |
+
+- The import trial passed 39 Chromium startup cases, lifecycle checks
+  and production build checks. Its archive was
+  `99ab16976e7114c910824a6a60266070733d443ecac82d74f376195b71dfe8e2`.
+  Reverted: earlier import start did not translate into earlier readiness.
+- The opt-in status experiment changes the read, not the initial timer.
+  Keep it off. Removing all linked checkouts changed the workload, not
+  just the sidebar. Graph improved in only one 20k pair. Do not hide
+  content or infer a virtualization benefit from this. A scratch Python
+  module shadowed the standard signal module; exclude the aborted runs,
+  clean up their private processes, rename the module and repeat the pairs.
+- The last two diagnostics used the original metadata callback with the
+  experimental flag off. In the harness, race its first 150 ms timer
+  against graph DOM observation or the next animation frame. Honor
+  cancellation and run the callback at most once. At DOM, the file won
+  all six comparisons but the graph lost five. At the frame, results
+  reversed direction between sizes. Neither warrants a scheduling change.
+
+Stop here rather than qualifying an inconsistent candidate. Next capture
+a renderer CPU trace separating script, layout and rendering between
+repository activation and the graph callback. Recheck any resulting
+candidate against both milestones on the same display before running a
+larger series. These diagnostics do not establish a platform limit.
+
+## Cold startup — locating forced layout (2026-12-17)
+
+Same pinned combined build, private WebKitGTK display and 20k/100k
+fresh-process protocol as above. Add the DOM, process CPU, graph model
+and status timer diagnostics for attribution only. The new
+[probe fields](linux-acceptance.md) do not require a different app build.
+
+### Why the graph callback waits
+
+The old DOM diagnostic missed scroll position getters. Across two
+restores per size the first commit list `scrollTop` read in
+`updateGraphViewport` took 91–96 ms, starting within 1 ms of observing
+the rows. Graph DOM to frame was 117–127 ms. The getter is where WebKit
+pays for pending rendering work, not necessarily its cause. In separate
+trials reading computed color there took 91–104 ms and a subsequent
+bounding rectangle took another 4–5 ms. The first read may itself
+include layout. These costs overlap and must not be added together.
+
+In six unmodified restores with CPU sampling, inside the DOM-to-frame
+interval the WebKit main thread recorded 99.8–127.7 ms of runtime over
+100.6–125.9 ms sample spans, with under 0.1 ms of runqueue wait.
+These samples suggest CPU work rather than scheduler starvation. They
+are not full-interval CPU totals or a breakdown by WebKit function.
+
+### Rejected changes
+
+- Limiting branch row query containers to rows with aligned locations:
+  the graph callback won only one of three pairs at each size. Keep
+  existing layout behavior.
+- Relying on initial ResizeObserver delivery instead of also measuring
+  in a microtask: 37 Chromium checks passed. Three paired pilots cut
+  median DOM-to-callback from 123/126 to 98/95 ms. But a separate
+  geometry check found 28 instead of 32 initial commit rows and the
+  header had not accounted for the 8 px gutter. At the second callback
+  the two builds agreed. The change moved work past the measurement
+  boundary. Discarded archive:
+  `0e76391c5be38cb3d4f42720b0e475c8cfa32cc46bc0bc00c1d566cba39cd99e`.
+
+### Use the expanded graph layout's actual default at startup
+
+The startup graph column was initialized to 110 px, then loading graph
+preferences selected the expanded layout's 112 px default even without
+a stored preference. Initialize it from the same layout instead. Compact
+mode and stored widths still take precedence when loaded. No change to
+viewport measurement, status scheduling or saved preferences.
+
+The extracted candidate archive was
+`cf6201d5093ed464979761bb545a1db83fa161dfe916c06266848792fb522da8`.
+In separate geometry checks at both sizes the first two graph callbacks
+had 32 commit rows, a 1007 × 772 list and 1644 px scroll height in each
+build. Graph/message headings went from 110/456 to 112/454 px in the
+control and stayed at 112/454 px in the candidate. A separate profile
+confirmed the graph separator value stayed 112 through the file callback.
+The control's 17/16 ms post-graph header width read no longer appeared
+among reads taking at least 4 ms. The initial 89/94 ms scroll position
+read remained. This fixes a redundant update, not the initial layout.
+
+Ten alternating pairs including the three screening pairs, excluding
+warm-ups and profiling. Times in ms, median [range]. The last interval
+is calculated per launch, not by subtracting medians.
+
+| Metric | Control | Correct initial width | Pairs faster |
+|---|---:|---:|---:|
+| Launch → graph, 20k | 632.9 [627–655] | 635.7 [628–645] | 4/10 |
+| Launch → graph, 100k | 629.0 [622–663] | 639.1 [627–710] | 3/10 |
+| Launch → first file, 20k | 755.9 [751–782] | 746.5 [736–756] | 10/10 |
+| Launch → first file, 100k | 755.6 [748–793] | 749.6 [737–821] | 6/10 |
+| Graph → first file, 20k | 124 [122–127] | 111 [108–116] | 10/10 |
+| Graph → first file, 100k | 127 [123–130] | 110.5 [109–112] | 10/10 |
+
+Retain for stable initial geometry and less work after the graph. The
+expanded layout fits two lanes at 110 px versus three at 112 px. This
+is **not** an earlier graph callback: its median rose 2.8/10.1 ms.
+Time from status reply to file callback fell from 60.5/61.5 to 46/46 ms.
+The 100k absolute file result is mixed. Neither launch target is met.
+Next investigate initial graph binding and layout without reducing lane
+capacity, omitting rows or deferring measurement until after the callback.
+
+### Rejected: skip reference lists until the sidebar first opens
+
+When restoring with the left panel hidden, or starting at a narrow width,
+the candidate mounted six reference lists on first open. After that, hiding the panel
+keeps the lists mounted to preserve scroll and in-progress edits. This moves
+work to first open; it does not change the default panel preference.
+
+Compare the corrected-width archive above with
+`d4367b9e24d72afcaa56aeaadab0addb8f3d5484573015a159db3113c4a172cc`.
+Six alternating pairs per size, fresh processes, Xvfb 1632 × 918 at 1×.
+Seed `git-khronos.ui.left-panel=false` alongside the persisted repository
+before restart. After the file callback, both builds had 33 elements matching
+`.commit-row`; sidebar descendants dropped from 1,017 to 106 in every run.
+Times are launch-to-callback medians in ms, not physical presentation.
+
+| Hidden panel | Control | Deferred | Pairs faster |
+|---|---:|---:|---:|
+| Graph, 20k | 604.7 | 583.2 | 6/6 |
+| Graph, 100k | 620.0 | 591.5 | 6/6 |
+| First file, 20k | 714.3 | 686.5 | 6/6 |
+| First file, 100k | 728.5 | 696.1 | 6/6 |
+
+Repository activation to graph DOM fell from 114 to 95 ms at 20k and
+112.5 to 94.5 ms at 100k. Neither launch target is met.
+
+**Do not ship this trial.** With the default visible sidebar, the candidate
+won only 3/10 alternating pairs at each size for both callbacks. Median
+paired penalties for graph/file were 10.2/10.1 ms (20k) and 8.7/9.8 ms
+(100k). Launch variance began before sidebar binding, so these results
+do not establish causality, but they fail the default-layout guard.
+All 20 focused Chromium and WebKit checks passed, including reopening
+a scrolled list and keyboard focus at narrow widths.
+
+A separate visible-list experiment used the initial section height instead
+of the maximum to estimate the local branch window. It removed 161
+descendants but had mixed private-display results and failed to improve
+both sizes over six main-display pairs. Reverted both experiments.
+Next isolate the default-layout cost from process-launch variance by
+comparing repository-active to graph DOM and graph DOM to callback
+alongside the full launch metrics.
+
+## Cold startup — overlap desktop capability discovery (2026-12-17)
+
+Use the corrected-width archive above as control. Cold processes with
+the same branch/worktree fixture, not cold filesystem caches. In 20
+previous private-display controls per size (the visible reference-list
+and sidebar trials), the 20k/100k medians were 125.5/112 ms to bind the
+graph after activation, 123/120.5 ms from graph DOM to its frame callback,
+and 74/72 ms from workspace creation to starting the repository read.
+The read itself took 24/23 ms. Do not trade restoration correctness for
+a persistent snapshot to optimize that short read.
+
+In a separate diagnostic, hide regions at graph DOM, then restore one at
+a time and force a style read. The largest incremental costs were the
+virtual graph rows (23/20 ms), chrome (18/23 ms) and local branches
+(18/18 ms). These estimates are order-dependent, not additive. The
+graph model took 2/2 ms in separate profiled launches. A scratch
+`contain: layout style` override on virtual commit rows preserved first
+geometry but won just 1/3 and 0/3 paired graph comparisons. Discard it.
+
+The shell now starts the desktop system-info request while loading the
+workspace and warms the inert incoming-links module. No controller is
+created by preloading. The existing listener, policy and restoration
+sequence stays in the service. Importing the contracts barrel into the
+shell exceeded the workspace budget by 1,507 bytes. Use the existing
+typed dispatch entry directly instead: 304,105 initial bytes, 1,397,835
+workspace bytes, unchanged limits. Request-only pilot graph wins: 1/3
+at 20k and 2/3 at 100k. Results below include the module preload.
+
+Extracted Debian SHA-256:
+`76e0bf08a84671f0d945711f96345e41a83cafcb2c037abde11dcfe829229963`.
+Medians in ms, fresh-process launch to animation callback. Ten alternating
+private pairs per size (1632 × 918 at 1×), four alternating WSLg pairs
+per size (1920 × 1187 CSS px at 1.3×). Exclude warm-ups and profiles.
+
+| Display / milestone | Control | Overlap | Pairs faster |
+|---|---:|---:|---:|
+| Private graph 20k | 654.1 | 643.0 | 8/10 |
+| Private graph 100k | 649.2 | 633.4 | 10/10 |
+| Private first file 20k | 766.0 | 757.5 | 6/10 |
+| Private first file 100k | 762.0 | 746.9 | 9/10 |
+| WSLg graph 20k | 919.8 | 907.7 | 2/4 |
+| WSLg graph 100k | 912.0 | 883.7 | 4/4 |
+| WSLg first file 20k | 1058.8 | 1046.7 | 2/4 |
+| WSLg first file 100k | 1028.0 | 1019.1 | 3/4 |
+
+Workspace creation to activation improved in every pair (median paired
+saving 14.5 ms at each size on Xvfb). The first two callbacks in separate
+geometry checks retained 32 commits, 1007 × 772 viewport, 1644 px scroll
+height and identical column widths. End-to-end WSLg 20k results are mixed.
+Neither the 500 ms graph nor the 650 ms first-file target is met.
+
+### ResizeObserver retry with an initial viewport estimate
+
+Isolate this change against the overlap package, not the earlier control.
+The trial uses the CSS desktop chrome heights to estimate list height,
+seeds the 8 px classic WebKit scrollbar when supported outside forced
+colors and relies on initial ResizeObserver delivery instead of forcing
+layout in a microtask. Extracted Debian SHA-256:
+`0398cdaadadf199c3578e8582a7c9970ad58afaa5c5470d12d542e15052d37a3`.
+
+Before timing, compare both initial callbacks at both history sizes.
+Private geometry stayed at 32 commits and 1007 × 772; WSLg stayed at
+40 commits and 1295 × 1042. Scroll height (1644 px) and all measured
+heading widths matched the respective controls.
+
+Ten private alternating pairs per size, launch medians in ms:
+
+| Milestone | Overlap | Observer trial | Pairs faster |
+|---|---:|---:|---:|
+| Graph 20k | 645.7 | 617.3 | 10/10 |
+| Graph 100k | 659.0 | 622.4 | 7/10 |
+| First file 20k | 759.2 | 740.3 | 7/10 |
+| First file 100k | 764.0 | 748.4 | 7/10 |
+
+DOM to graph callback fell from 121.5/127.5 to 97.5/96.5 ms.
+Activation to file callback also fell from 348/356.5 to 336.5/343 ms.
+This does not show that the full synchronous layout cost vanished.
+
+**Do not retain the observer trial.** In eight alternating WSLg pairs
+per size, graph medians moved from 880.6/854.3 to 873.1/855.3 ms
+(4/8 wins each); files from 997.7/987.3 to 1007.5/982.5 ms (3/8 and
+4/8 wins). Activation to file improved by 10/15 ms, but full launch
+did not consistently improve. Some variance preceded activation.
+Avoid relying on estimated gutter geometry for short histories, overlay
+scrollbars and other layouts on this evidence. Retain the capability
+overlap only. A future retry should use measured geometry and check the
+first usable interaction, not just the callback.

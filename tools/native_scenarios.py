@@ -4438,11 +4438,19 @@ def authentication_prompt_recovery(driver, repo_id, report, *, without_input_eve
 def terminal_renderer_startup_failure(driver, fixtures, report):
     before = fixtures.terminal_pids.read_text().splitlines()
     sessions = []
-    callback = driver.script("return window.__TAURI_INTERNALS__.transformCallback(event => window.__terminalStartupFailure?.exitIds.push(event.payload.sessionId))")
-    listener = driver.invoke("plugin:event|listen", event="terminal-exit", target={"kind": "Any"}, handler=callback)
+    # Mounted panels use binary reads, not legacy exit events. A failed
+    # mount never starts its reader. Check native cleanup directly instead.
+    def require_closed(session):
+        try:
+            driver.invoke("write_terminal", sessionId=session, data=[])
+        except RuntimeError as error:
+            assert json.loads(str(error))["kind"] == "unknownTerminal"
+        else:
+            raise AssertionError("Closed terminal remained in the native registry")
+
     driver.script("""
       const originalAppend = Element.prototype.appendChild;
-      const state = window.__terminalStartupFailure = {id: null, mountFailed: false, exitIds: []};
+      const state = window.__terminalStartupFailure = {id: null, mountFailed: false};
       state.restore = () => {
         Element.prototype.appendChild = originalAppend;
       };
@@ -4471,14 +4479,7 @@ def terminal_renderer_startup_failure(driver, fixtures, report):
         state = driver.script("return {id: window.__terminalStartupFailure.id, mountFailed: window.__terminalStartupFailure.mountFailed}")
         assert state["mountFailed"] and state["id"]
         sessions.append(state["id"])
-        driver.wait("return window.__terminalStartupFailure.exitIds.includes(" + json.dumps(state["id"]) + ")", 10)
-        assert driver.script("return window.__terminalStartupFailure.exitIds.filter(id => id === arguments[0]).length", state["id"]) == 1
-        try:
-            driver.invoke("write_terminal", sessionId=state["id"], data=[])
-        except RuntimeError as error:
-            assert json.loads(str(error))["kind"] == "unknownTerminal"
-        else:
-            raise AssertionError("Failed startup remained in the native terminal registry")
+        require_closed(state["id"])
         assert driver.script("return document.querySelectorAll('gk-terminal-panel [role=tab]').length") == 0
         driver.click('.terminal-error button')
         driver.wait("return !!document.querySelector('gk-terminal-panel .xterm-screen')", 10)
@@ -4493,15 +4494,12 @@ def terminal_renderer_startup_failure(driver, fixtures, report):
         retry_pid = int(retry_pids[-1])
         driver.click('.terminal-tab-close')
         driver.wait("return !document.querySelector('gk-terminal-panel')", 10)
-        driver.wait("return window.__terminalStartupFailure.exitIds.includes(" + json.dumps(sessions[1]) + ")", 10)
+        require_closed(sessions[1])
         assert not Path(f"/proc/{retry_pid}/stat").exists(), "Retry cleanup left its observed shell running"
     finally:
         failed_id = driver.script("window.__terminalStartupFailure.restore(); return window.__terminalStartupFailure.id")
         for session in set(sessions + ([failed_id] if failed_id else [])):
             driver.invoke("close_terminal", sessionId=session)
-        driver.script("window.__TAURI_EVENT_PLUGIN_INTERNALS__.unregisterListener('terminal-exit', arguments[0])", listener)
-        driver.invoke("plugin:event|unlisten", event="terminal-exit", eventId=listener)
-        driver.script("window.__TAURI_INTERNALS__.unregisterCallback(arguments[0])", callback)
     report["scenarios"].append("native-terminal-renderer-startup-failure-reaps-shell-and-retries")
 
 

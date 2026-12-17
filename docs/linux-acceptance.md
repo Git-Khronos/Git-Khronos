@@ -7411,9 +7411,20 @@ remain in place. Evidence: `target/local-review/startup-graph-viewport.MK0WEz`
 and `target/local-review/startup-status-dispatch.Xbbaec`.
 
 For deeper localization, add `--diagnose-startup-dom-costs` with an exact
-package in private Xvfb. The separate `--diagnose-startup-process-cpu` probe
+package in private Xvfb. This includes scroll position getters: like size
+reads, they can force layout for earlier DOM changes. The separate `--diagnose-startup-process-cpu` probe
 requires a cold-process launch and samples only the owned process tree.
 Neither probe measures paint; compare like-for-like samples.
+
+On `--startup-only` runs, `startupProcessCpu.rendererWindows` reports WebKit
+main-thread runtime and runnable wait between samples collected entirely
+within each phase. Compare these with `sampleSpanMs`, not the whole phase.
+Collection and scheduler accounting are asynchronous, so CPU deltas can
+slightly exceed the sample span. Insufficient samples, ambiguous process
+identity or unavailable counters omit the affected window, not zero it.
+With `--diagnose-startup-graph-model`, compare `graphFrameGraphColumnAriaWidth`
+and `firstFileRowFrameGraphColumnAriaWidth` under `renderer`. These are the
+separator's declared values (or null if absent), not measured pixels.
 
 For late first-status dispatch, `--diagnose-startup-status-timers`
 requires an extracted, checksum-pinned `--startup-only` run. It records

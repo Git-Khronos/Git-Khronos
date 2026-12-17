@@ -256,6 +256,27 @@ test('rapid wheel scrolling keeps the entire viewport covered in both directions
   expect(await renderedRowProblems(page)).toEqual([]);
 });
 
+test('a tall history viewport keeps one spare screen of rows across resize', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1500 });
+  await loadLongHistory(page, 20_000);
+  const list = page.locator('.commit-list');
+  await list.evaluate(element => { element.scrollTop = 100_013; });
+  for (const height of [1500, 1300, 1600]) {
+    await page.setViewportSize({ width: 1600, height });
+    await expect.poll(() => list.evaluate((element, rowHeight) => {
+      const viewport = element.getBoundingClientRect();
+      const bounds = [...element.querySelectorAll('.commit-row[data-commit-oid]')]
+        .map(row => row.getBoundingClientRect());
+      const visible = Math.ceil(element.clientHeight / rowHeight);
+      // Allow rounding up at either edge without mounting a third screen.
+      return visible > 24 && bounds.length <= 2 * visible + 1
+        && Math.min(...bounds.map(row => row.top)) <= viewport.top - element.clientHeight / 3
+        && Math.max(...bounds.map(row => row.bottom)) >= viewport.bottom + element.clientHeight / 3;
+    }, ROW_HEIGHT)).toBe(true);
+    expect(await renderedRowProblems(page)).toEqual([]);
+  }
+});
+
 test('wheel bursts larger than the overscan never expose an empty viewport', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await loadLongHistory(page, 20_000);

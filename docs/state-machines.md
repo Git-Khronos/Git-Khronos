@@ -365,6 +365,13 @@ to an already-running workspace with drafts or Git operations. The
 a healthy chunk; `startup-failures.spec.ts` separately covers native startup
 and saved restoration after the workspace is created.
 
+On desktop the shell starts the read-only system capability probe and
+loads the inert incoming-links module alongside the workspace. The service
+consumes the original result or error once. Reinitialization probes again.
+Module loading does not subscribe or read the inbox: system information
+must succeed before listener registration, and the inbox and policy reads
+still precede repository restoration. Browser preview does not prefetch.
+
 ### Deferred saved-tab restoration
 
 Saved workspace tab paths are the intent; loaded repository snapshots and the
@@ -2785,6 +2792,7 @@ specs and the compile-only contract typecheck are not runtime modules.
 | `F17` | `app/messages/stash-review.messages` | — |
 | `F06`, `F12` | `app/messages/working-tree-summary.messages`, `app/messages/working-tree.messages` | — |
 | `F01` | `main`, `app/repository-preview` | — |
+| `F01` | `app/startup-system-info` | — |
 | `F01`, `F53` | `app/startup-graph-trace` | — |
 | `F01`, `F04` | `app/startup-status-timer-probe` | — |
 | `F02`, `F04`, `F11` | `app/git-khronos.service` | — |
@@ -2841,7 +2849,7 @@ coverage, not proof of all transitions.
 
 | ID / family | Owner | States and transitions | Relevant coverage |
 |---|---|---|---|
-| F01 Initialization | `startup.component.ts`, `git-khronos.service.ts`, `app.component.ts` | [Workspace bootstrap](#workspace-bootstrap) precedes service initialization. Uninitialized -> system-info pending -> native ready / native failed / browser preview -> restoration. | `startup-failures.spec.ts`, `repository-open-failures.spec.ts` |
+| F01 Initialization | `startup.component.ts`, `startup-system-info.ts`, `git-khronos.service.ts`, `app.component.ts` | [Workspace bootstrap](#workspace-bootstrap) precedes service initialization. Uninitialized -> system-info pending -> native ready / native failed / browser preview -> restoration. | `startup-failures.spec.ts`, `repository-open-failures.spec.ts` |
 | F02 Workspace/tab selection | `GitKhronosService`, `AppComponent` | Saved -> switching -> cached/restored/unavailable tabs -> selected; closed -> recently closed -> reopened. | `workspace.spec.ts`, `workspace-menu-busy.spec.ts` |
 | F03 Open/init/clone | `repository-dialog.component.ts` | Closed -> local/init/provider selection -> destination -> submitting -> opened/error/cancelled; keep drafts independent. | `clone-options.spec.ts`, `welcome-launcher.spec.ts` |
 | F04 Snapshot reconciliation | `GitKhronosService`, `scheduleRepositoryRefresh` | Scheduled -> reading -> accepted/stale/failed/deferred; per-repository mutation/status/history generations. The opt-in first-status experiment publishes a scan only for its original checkout visit and generation, with native branch and HEAD checks. Later metadata for the same checkout preserves the file list and does not walk the working tree again. | `background-status.spec.ts`, `snapshot-concurrency.spec.ts`, `snapshot-mutation-lifecycle.spec.ts`, `startup-failures.spec.ts` |
@@ -3271,7 +3279,10 @@ FIFO blocks only its producer. One outstanding read per mounted screen
 checks the session and open request. The renderer overlaps reads with
 xterm parsing while at most 1 MiB and fewer than 32 batches are pending.
 One last read can add up to 256 KiB (1.25 MiB hard limit). Only xterm parse
-callbacks return credit. Bulk writes wait at most one 24 ms timer interval
+callbacks return credit. After each response, an inactive, hidden or
+minimized screen waits until fewer than two batches remain before reading
+again. A switch never discards pending output. The visible active screen
+uses the full window. Bulk writes wait at most one 24 ms timer interval
 before submission; small arrivals (<1 KiB) flush the queue immediately in
 order. Writes use 32 KiB views so parsing can yield between slices; the
 last slice acknowledges the batch. Idle, exit and native interruption drain all pending writes. Closing

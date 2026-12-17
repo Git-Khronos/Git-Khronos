@@ -1051,6 +1051,11 @@ const probeDispatch = (name, atInstall) => {
     state[name + 'AnimationFrameMs'] = performance.now();
     if (name === 'graph' || name === 'firstFileRow') {
       state[name + 'FrameViewport'] = [innerWidth, innerHeight, devicePixelRatio];
+      if (globalThis.__ownedStartupGraphModelTrace === true) {
+        // Read the bound value, not geometry: forcing layout would change the trial.
+        state[name + 'FrameGraphColumnAriaWidth'] = document
+          .querySelector('.graph-columns [aria-label="Resize Graph column"]')?.getAttribute('aria-valuenow') ?? null;
+      }
     }
   });
 };
@@ -1803,7 +1808,9 @@ def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_ord
             if diagnose_dom_costs:
                 record["rendererDomCosts"] = restore_phases["rendererDomCosts"]
             if diagnose_process_cpu:
+                from native_startup_process_cpu import renderer_cpu_windows
                 record["startupProcessCpu"] = restore_phases["startupProcessCpu"]
+                record["startupProcessCpu"]["rendererWindows"] = renderer_cpu_windows(cpu_data, record["renderer"])
                 # Outside the timed launch. The previous application can
                 # still be running; these are not isolated Git CPU times.
                 record["beforeRestore"] = {

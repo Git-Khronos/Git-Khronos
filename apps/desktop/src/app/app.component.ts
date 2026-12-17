@@ -680,7 +680,7 @@ const GRAPH_COLUMN_ICONS: Record<GraphColumn, IconName> = {
 };
 const GRAPH_COLUMN_DEFAULT_WIDTHS: Record<GraphColumn, number> = {
   branch: 180,
-  graph: 110,
+  graph: graphColumnLayout(false).defaultWidth,
   message: 260,
   author: 105,
   date: 100,
@@ -3962,7 +3962,10 @@ export class AppComponent implements OnInit, OnDestroy {
     this.graphViewportHeight(),
     COMMIT_ROW_HEIGHT,
     0,
-    Math.max(GRAPH_OVERSCAN_ROWS, Math.ceil(this.graphViewportHeight() / COMMIT_ROW_HEIGHT)),
+    // Wheel navigation commits destination rows before moving the list.
+    // Keep half a viewport of spare rows on each side, with a 12-row
+    // floor for native scrolling, rather than mounting two spare screens.
+    Math.max(GRAPH_OVERSCAN_ROWS, Math.ceil(this.graphViewportHeight() / (2 * COMMIT_ROW_HEIGHT))),
   ), { equal: sameVirtualWindow });
 
   /**

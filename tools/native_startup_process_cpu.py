@@ -24,6 +24,50 @@ def task_counters(path):
     return counters
 
 
+def renderer_cpu_windows(cpu, renderer):
+    """Report only observed WebKit main-thread deltas inside renderer milestones."""
+    if cpu["error"]:
+        return {}
+    origin = renderer["timeOrigin"]
+    activations = [m["ms"] for m in renderer["marks"] if m["phase"] == "repository-active"]
+    dom, frame = renderer["graphDomMs"], renderer["graphAnimationFrameMs"]
+    windows = {"graphDomToFrameCallback": (dom, frame),
+               "graphToFileCallback": (frame, renderer["firstFileRowAnimationFrameMs"])}
+    if len(activations) == 1:
+        windows["activationToGraphDom"] = (activations[0], dom)
+    result = {}
+    for name, (start, end) in windows.items():
+        if start is None or end is None or end <= start:
+            continue
+        # A sample is timestamped before walking /proc. Exclude collections
+        # straddling a boundary instead of attributing CPU to the wrong phase.
+        samples = [s for s in cpu["samples"] if origin + start <= s["epochMs"]
+                   and s["epochMs"] + s["collectionMs"] <= origin + end]
+        if len(samples) < 2 or any(s["truncated"] for s in samples):
+            continue
+        threads = [[t for t in s["tasks"] if t["comm"] == "WebKitWebProces" and t["pid"] == t["tid"]]
+                   for s in samples]
+        if any(len(group) != 1 for group in threads):
+            continue
+        tasks = [group[0] for group in threads]
+        if len({(t["pid"], t["startTicks"]) for t in tasks}) != 1:
+            continue
+        counters = ("runtimeNs", "runqueueWaitNs")
+        if any(key not in t for t in tasks for key in counters):
+            continue
+        if any(b[key] < a[key] for a, b in zip(tasks, tasks[1:]) for key in counters):
+            continue
+        sampled_ms = (samples[-1]["monotonicNs"] - samples[0]["monotonicNs"]) / 1e6
+        if sampled_ms <= 0 or abs(samples[-1]["epochMs"] - samples[0]["epochMs"] - sampled_ms) > 1:
+            continue
+        result[name] = {
+            "elapsedMs": end - start, "sampleSpanMs": sampled_ms, "sampleCount": len(samples),
+            "runtimeMs": (tasks[-1]["runtimeNs"] - tasks[0]["runtimeNs"]) / 1e6,
+            "runqueueWaitMs": (tasks[-1]["runqueueWaitNs"] - tasks[0]["runqueueWaitNs"]) / 1e6,
+        }
+    return result
+
+
 class StartupProcessCpu:
     interval = .025
     max_processes = 16

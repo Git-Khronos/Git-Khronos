@@ -16,6 +16,7 @@
     "lib": ["ES2022", "dom"],
     "paths": {
       "@git-khronos/contracts": ["./libs/contracts/src/index.ts"],
+      "@git-khronos/contracts/dispatch": ["./libs/contracts/src/dispatch.ts"],
       "@git-khronos/contracts/deferred-hosting": ["./libs/contracts/src/native-deferred-hosting.ts"]
     }
   }

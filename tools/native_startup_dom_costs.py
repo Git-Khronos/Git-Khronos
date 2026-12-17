@@ -58,7 +58,7 @@ watch(window.HTMLCanvasElement?.prototype, 'getContext', 'value', 'canvas.getCon
 for (const member of ['getBoundingClientRect', 'getClientRects']) {
   watch(Element.prototype, member, 'value', member);
 }
-for (const member of ['clientWidth', 'clientHeight', 'scrollWidth', 'scrollHeight']) {
+for (const member of ['scrollTop', 'scrollLeft', 'clientWidth', 'clientHeight', 'scrollWidth', 'scrollHeight']) {
   watch(Element.prototype, member, 'get', member);
 }
 for (const member of ['offsetWidth', 'offsetHeight']) {

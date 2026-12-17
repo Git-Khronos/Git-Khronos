@@ -20,3 +20,38 @@ test('workspace bootstrap exposes failure and recovers on an explicit retry', as
   await expect(page.locator('gk-app')).toHaveCount(1);
   await expect(shell).toHaveCount(0);
 });
+
+test('an early native failure is reported once and retry reads fresh system info', async ({ page }) => {
+  await page.addInitScript(() => {
+    const state = { probes: 0, early: false, unhandled: 0, opened: false };
+    Object.assign(window, {
+      isTauri: true,
+      __startupProbe: state,
+      __TAURI_INTERNALS__: {
+        invoke: async (command: string) => {
+          if (command === 'system_info') {
+            if (++state.probes === 1) state.early = !document.querySelector('gk-app');
+            throw new Error('Capability probe failed ' + state.probes);
+          }
+          if (['open_repository', 'incoming_repository_links', 'repository_link_read_policies'].includes(command)) {
+            state.opened = true;
+          }
+          return null;
+        },
+        transformCallback: () => 1,
+        unregisterCallback: () => undefined,
+      },
+    });
+    window.addEventListener('unhandledrejection', event => {
+      if (String(event.reason).includes('Capability probe failed')) state.unhandled++;
+    });
+  });
+  await page.goto('/');
+  const toast = page.locator('.error-toast');
+  await expect(toast).toContainText('Capability probe failed 1');
+  await page.evaluate(() => (window as any).ng.getComponent(document.querySelector('gk-app')).git.initialize());
+  await expect(toast).toContainText('Capability probe failed 2');
+  expect(await page.evaluate(() => (window as any).__startupProbe)).toEqual({
+    probes: 2, early: true, unhandled: 0, opened: false,
+  });
+});

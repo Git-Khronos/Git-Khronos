@@ -65,6 +65,8 @@ def terminal_batches(driver, fixtures, report):
     report["scenarios"].append("terminal-bounded-binary-slow-consumer")
     report["terminalMounted"] = [mounted_burst(driver, mib) for mib in (1, 10)]
     report["scenarios"].append("terminal-mounted-binary-throughput")
+    report["terminalConcurrent"] = concurrent_bursts(driver)
+    report["scenarios"].append("terminal-foreground-during-background-bursts")
     return repo, repo_id
 
 
@@ -149,3 +151,62 @@ def mounted_burst(driver, mib):
             ptyProbe.chunks.length = 0;
             delete window.ptyProbe;
         """)
+
+
+def concurrent_bursts(driver):
+    """Measure prompt latency and completion together so starving writers cannot look fast."""
+    sessions = []
+    commands = []
+    driver.click('[title^="Open repository terminal"]')
+    for index in range(4):
+        if index:
+            driver.click_visible('gk-terminal-panel .new-terminal')
+        driver.wait(f"return document.querySelectorAll('gk-terminal-panel .xterm-screen').length === {index + 1}")
+        sessions.append(driver.script("return document.querySelector('.terminal-host.active').dataset.terminalId"))
+        # No literal marker in the shell echo. The fourth tab stays active.
+        body = (f'import sys;sys.stdout.buffer.write(bytes([{65 + index}])*10485760);'
+                f'print(chr(13)+chr(10)+chr(71)+chr(75)+str({990 + index}),flush=True)'
+                if index < 3 else 'print(chr(65)+chr(67)+chr(75)+str(899),flush=True)')
+        commands.append(list(f"stty -echo;exec python3 -c '{body}'\n".encode()))
+    if len(set(sessions)) != 4:
+        raise AssertionError("Expected four independent terminals")
+    driver.script("""
+        const [ids, commands] = arguments;
+        const start = performance.now();
+        const sample = window.terminalConcurrent = {ended: {}, peakFrameGapMs: 0};
+        let previous = start;
+        function observe() {
+            const now = performance.now();
+            sample.peakFrameGapMs = Math.max(sample.peakFrameGapMs, now - previous);
+            previous = now;
+            for (const tab of document.querySelectorAll('.terminal-tab.ended [data-terminal-tab-id]'))
+                sample.ended[tab.dataset.terminalTabId] ??= now - start;
+            if (sample.sentMs != null && sample.replyMs == null &&
+                document.querySelector('.terminal-host.active .xterm-rows')?.textContent.includes('ACK899'))
+                sample.replyMs = now - start - sample.sentMs;
+            if (Object.keys(sample.ended).length === ids.length && sample.replyMs != null)
+                sample.totalMs = now - start;
+            else if (!sample.error && now - start < 20000) requestAnimationFrame(observe);
+        }
+        const send = i => window.__TAURI_INTERNALS__.invoke('write_terminal',
+            {sessionId: ids[i], data: commands[i]}).catch(e => { sample.error = String(e); });
+        requestAnimationFrame(observe);
+        [0, 1, 2].forEach(send);
+        // Fixed input cadence, not a readiness wait. Record timer starvation too.
+        setTimeout(() => {
+            sample.sentMs = performance.now() - start;
+            send(3);
+        }, 150);
+    """, sessions, commands)
+    driver.wait("return terminalConcurrent.totalMs || terminalConcurrent.error", 20)
+    result = driver.script("return window.terminalConcurrent")
+    if result.get("error") or set(result["ended"]) != set(sessions):
+        raise AssertionError(result)
+    for index, session in enumerate(sessions[:3]):
+        driver.click_visible(f'[data-terminal-tab-id="{session}"]')
+        driver.wait(f"return document.querySelector('.terminal-host.active .xterm-rows')"
+                    f"?.textContent.includes('GK{990 + index}')", 5)
+    for remaining in (3, 2, 1, 0):
+        driver.click_visible('.terminal-tab.active .terminal-tab-close')
+        driver.wait(f"return document.querySelectorAll('.terminal-tab').length === {remaining}")
+    return result

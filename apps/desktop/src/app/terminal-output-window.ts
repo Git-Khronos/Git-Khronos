@@ -5,6 +5,7 @@ export const MAX_TERMINAL_BATCH = 256 * 1024;
 // add at most one more batch, for a hard limit of 1.25 MiB per PTY.
 const HIGH_WATER_BYTES = 1024 * 1024;
 const MAX_PENDING_BATCHES = 32;
+type ReadBarrier = 'foreground' | 'background' | 'drain';
 const BULK_BYTES = 1024;
 const BURST_WINDOW_MS = 24;
 const PARSE_SLICE = 32 * 1024;
@@ -65,9 +66,16 @@ export class TerminalOutputWindow {
 
   // The sole reader waits for credit at high water, or for every callback
   // at idle/EOF. Never wait for a whole window when one credit will do.
-  async wait(drain: boolean): Promise<void> {
+  blocked(barrier: ReadBarrier): boolean {
+    if (barrier === 'drain') return this.batches > 0;
+    // Keep one response ahead of the parser in background tabs. Only the
+    // foreground terminal needs the entire burst window.
+    return this.full || (barrier === 'background' && this.batches >= 2);
+  }
+
+  async wait(barrier: ReadBarrier): Promise<void> {
     this.flush();
-    while (!this.failed && (drain ? this.batches > 0 : this.full)) {
+    while (!this.failed && this.blocked(barrier)) {
       await new Promise<void>(resolve => { this.wake = resolve; });
       this.wake = undefined;
     }

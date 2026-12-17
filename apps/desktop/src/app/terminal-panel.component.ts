@@ -986,7 +986,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
           const bytes = new Uint8Array(body);
           const status = bytes[0];
           if (status === 0 && bytes.length === 1) {
-            await Promise.race([output.wait(true), deadline]);
+            await Promise.race([output.wait('drain'), deadline]);
             continue;
           }
           if (![1, 2, 3].includes(status) || (status === 1 && bytes.length === 1))
@@ -995,8 +995,13 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
             output.push(bytes.subarray(1));
             if (this.tabs().find(item => item.id === tab.id)?.pinId) this.scheduleDirectory(tab.id);
           }
-          if (output.full || status !== 1) {
-            await Promise.race([output.wait(status !== 1), deadline]);
+          // Each xterm has its own parse queue but all share one UI thread.
+          // Don't let inactive screens each enqueue a full window of work
+          // ahead of the foreground prompt. Recheck after every response.
+          const foreground = this.activeId() === tab.id && this.visible() && !this.minimized();
+          const barrier = status !== 1 ? 'drain' : foreground ? 'foreground' : 'background';
+          if (output.blocked(barrier)) {
+            await Promise.race([output.wait(barrier), deadline]);
             if (!owns()) return;
           }
           if (status === 2) { this.receiveExit(tab.id); return; }

@@ -489,6 +489,41 @@ async function startPendingTerminal(page: Page, failFirstExitListener = false, b
   await page.getByTitle('Open repository terminal (Alt+T or Ctrl+`)').click();
 }
 
+test('a background PTY waits for parsing and restores read-ahead on activation', async ({ page }) => {
+  await startPendingTerminal(page, false, true);
+  await page.waitForFunction(() => typeof (window as any).finishTerminalStartup === 'function');
+  await page.evaluate(() => (window as any).finishTerminalStartup({ id: 'bulk', label: 'bash', cwd: '/fixture' }));
+  await page.waitForFunction(() => (window as any).reads.length === 1);
+  const panel = page.locator('gk-terminal-panel');
+  await panel.getByRole('button', { name: 'Minimize terminal' }).click();
+  await page.evaluate(() => {
+    const state = window as any;
+    const term = state.ng.getComponent(document.querySelector('gk-terminal-panel')).tabs()[0].terminal;
+    const write = term.write.bind(term);
+    state.parse = [];
+    term.write = (data: Uint8Array | string, done?: () => void) => {
+      if (typeof data === 'string') return write(data, done);
+      if (done) state.parse.push(done);
+    };
+    state.reads[0].resolve(Uint8Array.of(1, 65).buffer);
+  });
+  await page.waitForFunction(() => (window as any).reads.length === 2);
+  await page.evaluate(() => (window as any).reads[1].resolve(Uint8Array.of(1, 66).buffer));
+  await page.waitForFunction(() => (window as any).parse.length === 2);
+  expect(await page.evaluate(() => (window as any).reads.length)).toBe(2);
+  await panel.getByRole('button', { name: 'Restore terminal' }).click();
+  await page.evaluate(() => (window as any).parse.shift()());
+  await page.waitForFunction(() => (window as any).reads.length === 3);
+  await page.evaluate(() => (window as any).reads[2].resolve(Uint8Array.of(1, 67).buffer));
+  await page.waitForFunction(() => (window as any).reads.length === 4);
+  await page.evaluate(() => {
+    const state = window as any;
+    state.reads[3].resolve(Uint8Array.of(2).buffer);
+    while (state.parse.length) state.parse.shift()();
+  });
+  await expect(panel.locator('.terminal-tab.ended')).toHaveCount(1);
+});
+
 test('binary output reads ahead only within parse credit and holds exit behind the last write', async ({ page }) => {
   await startPendingTerminal(page, false, true);
   await page.waitForFunction(() => typeof (window as any).finishTerminalStartup === 'function');
