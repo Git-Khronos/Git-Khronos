@@ -90,10 +90,9 @@ def lfs_lock_dialog_actions(driver, fixtures, report):
             "attributes": (repository / ".gitattributes").read_bytes(),
         }
 
-        driver.click('[aria-label="Preferences"]')
-        driver.wait("return !!document.querySelector('#preferences-tab-git')")
-        driver.click("#preferences-tab-git")
-        driver.click_text(".preferences-grid button", "Manage tracking patterns…")
+        driver.click_visible('[aria-label="Preferences"]')
+        driver.click_visible("#preferences-tab-git")
+        driver.click_scrolled_text(".preferences-grid button", "Manage tracking patterns…", wait_for_ready=True)
         # The lazy shell can paint before the initial rules query has settled.
         # Do not toggle the disclosure while it is aria-disabled or replay a click.
         disclosure = 'gk-lfs-tracking-dialog details.locks > summary:not([aria-disabled="true"])'
