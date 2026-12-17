@@ -421,3 +421,21 @@ test('keeps the Recovery History footer reachable in a short window', async ({ p
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Main menu', exact: true })).toBeFocused();
 });
+
+test('a same-turn Recovery History reopen retires the previous destructive review', async ({ page }) => {
+  await mockRecovery(page);
+  await openRecovery(page);
+  const dialog = page.getByRole('dialog', { name: 'Recovery history' });
+  await dialog.getByRole('button', { name: 'Remove capture...' }).click();
+  await dialog.getByRole('button', { name: 'Permanently remove capture' }).evaluate((button: HTMLButtonElement) => {
+    const app = (window as any).ng.getComponent(document.querySelector('gk-app'));
+    app.closeRecoveryHistory();
+    void app.openRecoveryHistory();
+    // The previous view is still attached until Angular renders the new visit.
+    button.click();
+  });
+  await expect(dialog.getByRole('button', { name: 'Remove capture...' })).toBeVisible();
+  await expect(dialog.getByRole('searchbox')).toBeFocused();
+  expect(await page.evaluate(() => (window as any).__operationTest.calls.some(
+    (call: { command: string }) => call.command === 'forget_operation_recovery'))).toBe(false);
+});

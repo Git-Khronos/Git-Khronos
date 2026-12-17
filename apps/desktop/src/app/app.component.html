@@ -2324,12 +2324,14 @@
     </div>
   </ng-template>
   @if (recoveryHistoryOpen()) {
-    @defer (on immediate) {
-      <gk-recovery-history-dialog [view]="recoveryHistoryView()" />
-    } @placeholder {
-      <ng-container [ngTemplateOutlet]="recoveryHistoryFallback" [ngTemplateOutletContext]="{ failed: false }" />
-    } @error {
-      <ng-container [ngTemplateOutlet]="recoveryHistoryFallback" [ngTemplateOutletContext]="{ failed: true }" />
+    @for (review of recoveryHistoryViews(); track review) {
+      @defer (on immediate) {
+        <gk-recovery-history-dialog [view]="review" />
+      } @placeholder {
+        <ng-container [ngTemplateOutlet]="recoveryHistoryFallback" [ngTemplateOutletContext]="{ failed: false }" />
+      } @error {
+        <ng-container [ngTemplateOutlet]="recoveryHistoryFallback" [ngTemplateOutletContext]="{ failed: true }" />
+      }
     }
   }
   <div class="zoom-control" gkViewportWidth (gkViewportWidth)="zoomControlsWidth.set($event)" role="group" aria-label="Interface zoom controls">

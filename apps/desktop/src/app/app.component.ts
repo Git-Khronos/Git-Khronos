@@ -1493,10 +1493,7 @@ export class AppComponent implements OnInit, OnDestroy {
     if (this.recoveryHistoryOpen()) this.recoveryHistoryLoaderClose()?.nativeElement.focus();
   });
   protected readonly recoveryReadError = signal<string | null>(null);
-  protected readonly recoveryQuery = signal('');
-  protected readonly recoveryBranchEntry = signal<ReflogEntry | null>(null);
-  protected readonly recoveryBranchName = signal('');
-  protected readonly recoveryBranchError = signal<string | null>(null);
+
   protected readonly terminalOpen = signal(false);
   protected readonly terminalRepositoryId = signal<string | null>(null);
   protected readonly terminalRepositoryIds = signal<string[]>([]);
@@ -1751,13 +1748,6 @@ export class AppComponent implements OnInit, OnDestroy {
   private resetPreviewRequest = 0;
   protected readonly operationRecoveries = signal<OperationRecovery[] | null>(null);
   protected readonly recoveryCaptureBusy = signal(false);
-  protected readonly recoveryCaptureAction = signal<{ record: OperationRecovery; kind: 'restore' | 'remove' } | null>(null);
-  protected readonly recoveryCaptureBranch = signal('');
-  protected readonly filteredOperationRecoveries = computed(() => {
-    const query = this.recoveryQuery().trim().toLowerCase();
-    return (this.operationRecoveries() ?? []).filter((entry) =>
-      !query || `${entry.label} ${entry.headOid} ${entry.id}`.toLowerCase().includes(query));
-  });
   protected readonly commandPaletteOpen = signal(false);
   protected readonly keyboardShortcutsOpen = signal(false);
   protected readonly diffViewerOpen = signal(false);
@@ -4318,20 +4308,6 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly remoteUpstreamBranches = computed(() => (this.git.repository()?.branches ?? [])
     .filter((branch) => branch.remote && !branch.name.endsWith('/HEAD'))
     .sort((left, right) => left.name.localeCompare(right.name)));
-
-  protected readonly filteredRecoveryEntries = computed(() => {
-    const entries = this.git.reflog()?.entries ?? [];
-    const query = this.recoveryQuery();
-    if (!query.trim()) return entries;
-    return entries.filter((entry) => matchesCommandQuery(
-      query,
-      entry.selector,
-      entry.subject,
-      entry.authorName,
-      entry.authorEmail,
-      entry.oid,
-    ));
-  });
 
   protected readonly activityAttentionCount = computed(() => {
     const repositoryId = this.git.activeRepositoryId();
@@ -13744,39 +13720,38 @@ export class AppComponent implements OnInit, OnDestroy {
     }[section];
   }
 
-  protected readonly recoveryHistoryView = computed(() => ({
-    git: this.git,
-    savedDiscards: this.savedDiscards,
-    savedDiscardConfirmation: this.savedDiscardConfirmation,
-    savedDiscardsLoading: this.savedDiscardsLoading,
-    recoveryQuery: this.recoveryQuery,
-    recoveryCaptureBusy: this.recoveryCaptureBusy,
-    recoveryReadError: this.recoveryReadError,
-    recoveryCaptureAction: this.recoveryCaptureAction,
-    recoveryCaptureBranch: this.recoveryCaptureBranch,
-    operationRecoveries: this.operationRecoveries,
-    filteredOperationRecoveries: this.filteredOperationRecoveries,
-    filteredRecoveryEntries: this.filteredRecoveryEntries,
-    recoveryBranchEntry: this.recoveryBranchEntry,
-    recoveryBranchName: this.recoveryBranchName,
-    recoveryBranchError: this.recoveryBranchError,
-    ...bindViewActions(this, {
-      closeRecoveryHistory: this.closeRecoveryHistory,
-      handleRecoveryHistoryKeydown: this.handleRecoveryHistoryKeydown,
-      refreshRecoveryHistory: this.refreshRecoveryHistory,
-      openSavedDiscardsFromHistory: this.openSavedDiscardsFromHistory,
-      shortOid: this.shortOid,
-      beginRecoveryCaptureAction: this.beginRecoveryCaptureAction,
-      confirmRecoveryCaptureAction: this.confirmRecoveryCaptureAction,
-      cancelRecoveryCaptureAction: this.cancelRecoveryCaptureAction,
-      recoveryEntryInGraph: this.recoveryEntryInGraph,
-      viewRecoveryEntry: this.viewRecoveryEntry,
-      copyRecoveryOid: this.copyRecoveryOid,
-      beginRecoveryBranch: this.beginRecoveryBranch,
-      cancelRecoveryBranch: this.cancelRecoveryBranch,
-      createRecoveryBranch: this.createRecoveryBranch,
-    }),
-  }));
+  // Key the child by opening, even when close and reopen coalesce into one render.
+  protected readonly recoveryHistoryViews = computed(() => {
+    const owner = this.recoveryHistoryOwner();
+    return owner ? [this.recoveryHistoryView(owner)] : [];
+  });
+
+  private recoveryHistoryView(owner: RepositoryReviewScope) {
+    return {
+      git: this.git,
+      savedDiscards: this.savedDiscards,
+      savedDiscardConfirmation: this.savedDiscardConfirmation,
+      savedDiscardsLoading: this.savedDiscardsLoading,
+      recoveryCaptureBusy: this.recoveryCaptureBusy,
+      recoveryReadError: this.recoveryReadError,
+      operationRecoveries: this.operationRecoveries,
+      recoveryHistoryOwner: () => this.recoveryHistoryOwner() === owner ? owner : null,
+      ...bindViewActions(this, {
+        canRestoreFocusFrom: this.canRestoreFocusFrom,
+        cycleDialogFocus: this.cycleDialogFocus,
+        reviewRecoveryRepository: this.reviewRecoveryRepository,
+        isCurrentRecoveryHistory: this.isCurrentRecoveryHistory,
+        focusRecoveryError: this.focusRecoveryError,
+        closeRecoveryHistory: this.closeRecoveryHistory,
+        refreshRecoveryHistory: this.refreshRecoveryHistory,
+        openSavedDiscardsFromHistory: this.openSavedDiscardsFromHistory,
+        shortOid: this.shortOid,
+        recoveryEntryInGraph: this.recoveryEntryInGraph,
+        viewRecoveryEntry: this.viewRecoveryEntry,
+        copyRecoveryOid: this.copyRecoveryOid,
+      }),
+    };
+  }
 
   protected async openRecoveryHistory(): Promise<void> {
     const repository = this.captureRepositoryEditorOwner();
@@ -13823,95 +13798,14 @@ export class AppComponent implements OnInit, OnDestroy {
     }
   }
 
-  protected beginRecoveryCaptureAction(record: OperationRecovery, kind: 'restore' | 'remove'): void {
-    const owner = this.recoveryHistoryOwner();
-    if (!owner || !this.isCurrentRecoveryHistory(owner)) return;
-    const action = { record, kind };
-    this.recoveryCaptureAction.set(action);
-    this.recoveryCaptureBranch.set(`recovery/${this.shortOid(record.headOid)}`);
-    afterNextRender(() => {
-      if (!this.isCurrentRecoveryHistory(owner) || this.recoveryCaptureAction() !== action) return;
-      const form = document.querySelector<HTMLElement>('.recovery-capture-form');
-      form?.querySelector<HTMLElement>(kind === 'restore' ? 'input' : '[data-capture-cancel]')?.focus();
-    }, { injector: this.injector });
-  }
-
-  protected cancelRecoveryCaptureAction(): void {
-    const owner = this.recoveryHistoryOwner();
-    const action = this.recoveryCaptureAction();
-    this.recoveryCaptureAction.set(null);
-    afterNextRender(() => {
-      if (!owner || !action || !this.isCurrentRecoveryHistory(owner) || this.recoveryCaptureAction()) return;
-      const captures = [...document.querySelectorAll<HTMLElement>('.operation-capture')];
-      const capture = captures.find((element) => element.dataset['captureId'] === action.record.id);
-      if (this.canRestoreFocusFrom(capture ?? null)) {
-        capture?.querySelector<HTMLElement>(`[data-capture-action="${action.kind}"]`)?.focus();
-      }
-    }, { injector: this.injector });
-  }
-
-  protected async confirmRecoveryCaptureAction(): Promise<void> {
-    const action = this.recoveryCaptureAction();
-    const owner = this.recoveryHistoryOwner();
-    if (!action || !owner || this.git.busy() || this.recoveryCaptureBusy()) return;
-    if (!this.reviewRecoveryRepository(owner)) {
-      this.focusRecoveryError(null, owner);
-      return;
-    }
-    const { repositoryId } = owner;
-    if (action.kind === 'restore') {
-      const branch = this.recoveryCaptureBranch().trim();
-      if (!branch) return;
-      await this.git.restoreOperationRecovery(action.record.id, branch, repositoryId);
-    } else {
-      await this.git.forgetOperationRecovery(action.record.id, repositoryId);
-    }
-    if (!this.isCurrentRecoveryHistory(owner) || this.recoveryCaptureAction() !== action) return;
-    if (this.git.error()) {
-      this.focusRecoveryError(null, owner);
-      return;
-    }
-    this.recoveryCaptureAction.set(null);
-    await this.refreshRecoveryHistory();
-    afterNextRender(() => {
-      if (this.isCurrentRecoveryHistory(owner)) {
-        document.querySelector<HTMLElement>('[aria-label="Refresh recovery history"]')?.focus();
-      }
-    }, { injector: this.injector });
-  }
-
-  protected handleRecoveryHistoryKeydown(event: KeyboardEvent): void {
-    if (event.isComposing) return;
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.repeat) return;
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('.recovery-capture-form')) {
-        if (!this.git.busy()) this.cancelRecoveryCaptureAction();
-      } else if (target?.closest('.recovery-branch-form')) {
-        if (!this.git.busy()) this.cancelRecoveryBranch();
-      } else {
-        this.closeRecoveryHistory();
-      }
-      return;
-    }
-    this.cycleDialogFocus(document.querySelector<HTMLElement>('.recovery-dialog') ?? undefined, event);
-  }
-
   protected closeRecoveryHistory(): void {
     const owner = this.recoveryHistoryOwner();
     if (!owner) return;
     this.recoveryHistoryOwner.set(null);
-    this.recoveryQuery.set('');
-    this.recoveryBranchEntry.set(null);
-    this.recoveryBranchName.set('');
-    this.recoveryCaptureAction.set(null);
     this.operationRecoveries.set(null);
     this.recoveryCaptureBusy.set(false);
     this.savedDiscardsLoading.set(false);
     this.recoveryReadError.set(null);
-    this.recoveryBranchError.set(null);
     this.git.clearReflog();
     const opener = owner.returnFocus;
     afterNextRender(() => {
@@ -13930,73 +13824,6 @@ export class AppComponent implements OnInit, OnDestroy {
     if (!owner || !this.reviewRecoveryRepository(owner)) return;
     this.closeRecoveryHistory();
     await this.jumpToCommit(entry.oid);
-  }
-
-  protected beginRecoveryBranch(entry: ReflogEntry): void {
-    const owner = this.recoveryHistoryOwner();
-    if (this.git.busy() || !owner || !this.isCurrentRecoveryHistory(owner)) return;
-    this.recoveryBranchEntry.set(entry);
-    this.recoveryBranchName.set(`recovery/${this.shortOid(entry.oid)}`);
-    this.recoveryBranchError.set(null);
-    afterNextRender(() => {
-      if (!this.isCurrentRecoveryHistory(owner) || this.recoveryBranchEntry() !== entry) return;
-      const input = document.querySelector<HTMLInputElement>('.recovery-branch-form input');
-      input?.focus();
-      input?.select();
-    }, { injector: this.injector });
-  }
-
-  protected cancelRecoveryBranch(): void {
-    const owner = this.recoveryHistoryOwner();
-    const form = document.querySelector<HTMLElement>('.recovery-branch-form');
-    const opener = form?.closest('.recovery-entry')?.querySelector<HTMLButtonElement>('.recovery-actions .primary');
-    this.recoveryBranchEntry.set(null);
-    this.recoveryBranchName.set('');
-    this.recoveryBranchError.set(null);
-    afterNextRender(() => {
-      if (owner && this.isCurrentRecoveryHistory(owner) && !this.recoveryBranchEntry()
-        && this.canRestoreFocusFrom(form) && opener?.isConnected && !opener.disabled) {
-        opener.focus();
-      }
-    }, { injector: this.injector });
-  }
-
-  protected async createRecoveryBranch(): Promise<void> {
-    const entry = this.recoveryBranchEntry();
-    const name = this.recoveryBranchName().trim();
-    const owner = this.recoveryHistoryOwner();
-    if (!entry || !name || !owner || this.git.busy()) return;
-    if (!this.reviewRecoveryRepository(owner)) {
-      this.focusRecoveryError(null, owner);
-      return;
-    }
-    const { repositoryId } = owner;
-    const form = document.querySelector<HTMLElement>('.recovery-branch-form');
-    const returnFocus = form?.closest('.recovery-entry')?.querySelector<HTMLButtonElement>('.recovery-actions .primary');
-    this.recoveryBranchError.set(null);
-    const result = await this.git.createBranchReference(name, entry.oid, repositoryId);
-    if (!result || !this.isCurrentRecoveryHistory(owner) || this.recoveryBranchEntry() !== entry) return;
-    if (result.status === 'success') {
-      this.recoveryBranchEntry.set(null);
-      this.recoveryBranchName.set('');
-      queueMicrotask(() => requestAnimationFrame(() => {
-        if (this.isCurrentRecoveryHistory(owner)
-          && !this.recoveryBranchEntry() && this.canRestoreFocusFrom(form)
-          && returnFocus?.isConnected && !returnFocus.disabled) {
-          returnFocus.focus({ preventScroll: true });
-        }
-      }));
-      const readError = await this.git.loadReflog();
-      if (readError && this.isCurrentRecoveryHistory(owner)) this.recoveryReadError.set(readError);
-    } else {
-      this.recoveryBranchError.set(result.error ?? 'Branch creation was interrupted. Try again.');
-      queueMicrotask(() => requestAnimationFrame(() => {
-        if (this.isCurrentRecoveryHistory(owner)
-          && this.recoveryBranchEntry() === entry && this.canRestoreFocusFrom(form)) {
-          form?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
-        }
-      }));
-    }
   }
 
   protected async copyRecoveryOid(entry: ReflogEntry): Promise<void> {

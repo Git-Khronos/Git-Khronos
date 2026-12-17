@@ -3577,6 +3577,9 @@ Recovery History owns its deferred layout and retains an eager, dismissible
 loading/error shell. Both phases consume workspace keyboard shortcuts and
 restore focus only if no newer surface took it. A distinct open request owns
 the repository path and ID, capture/ref query state and focus callbacks.
+The lazy dialog owns filtering, inline drafts, keyboard handling and confirmation.
+The workspace opens repository reads alongside the import. Each opening gets
+a distinct dialog even if close and reopen occur before the next render.
 Closing invalidates pending reflog and saved-operation capture reads; a stale
 success or failure cannot populate or announce errors in a reopened history. A still-open
 review from another repository reports the mismatch and refuses mutations.
