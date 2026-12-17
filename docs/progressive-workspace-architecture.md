@@ -256,3 +256,85 @@ changing cache ownership. No production sign-off.
 
 Local scripts, pinned source identity, traces and raw receipts:
 `/home/dev/cold-loop.VVkM/structure/phase5/reliability/`.
+
+### Workspace retention probes (#115)
+
+Reused the Linux package from `a6a58b3f` (SHA-256
+`b39d2465342061bd8b6b3d4bfb8f78e46cc893ce5737c10a829a6b0ed3535877`).
+Private Xvfb, separate session buses, two 20k repositories with distinct
+HEADs. Checked the destination path and HEAD and absence of the old HEAD
+on each switch. Values below are **WebKitWebProcess alone**, private clean
+plus dirty from Linux smaps, not the process tree above. Single runs,
+some concurrent; these are resource diagnostics, not latency comparisons
+or acceptance runs. No forced collection or mid-run reload in WebKit.
+
+**Trusted clicks.** A mutation observer registered removed elements and
+their descendants once each with a weak set and finalization registry.
+After 200 switches and 12 s idle, all 29,096 tracked elements had finalized,
+yet private memory was 163.4 MiB (start 83.0). After 400 switches and
+42 s idle, 54,672 of 56,896 had finalized and memory was 232.4 MiB.
+The outstanding 2,224 elements correspond to 16 switches; 31 of 800
+click events and exactly as many short-lived control objects were also
+had not been reported finalized. Pending callbacks are not evidence of live objects.
+Attached elements stayed at 1,376. This argues against retaining a new
+detached menu tree on every switch, not against all DOM leaks.
+
+**In-page controls.** Use the rendered controls' `.click()` method instead
+of native input, wait for the state checks above plus two animation
+frames, then repeat. Sample after each 200 switches and 20 s idle, then
+again 40 s later. CSS overrides are diagnostic only. The hidden-body
+control changes virtualization and cannot measure paint in isolation.
+
+| Private MiB | Start | 200 | 400 | 600 | Final |
+|---|---:|---:|---:|---:|---:|
+| Visible | 81.9 | 159.7 | 194.8 | 198.1 | 197.1 |
+| Visible, IPC tracking | 77.3 | 160.2 | 193.0 | 195.0 | 193.6 |
+| No transitions or animations | 77.3 | 141.7 | 154.2 | 213.8 | 188.8 |
+| Body display: none | 79.3 | 121.7 | 122.1 | 105.5 | 104.9 |
+| A: visible | 78.6 | 119.8 | 153.8 | 153.5 | 134.0 |
+| A: body and descendants invisible | 78.3 | 138.5 | 146.8 | 157.6 | 134.2 |
+| A: menu and descendants invisible | 84.7 | 136.1 | 131.3 | 160.1 | 137.2 |
+| B: visible | 80.6 | 136.7 | 132.6 | 163.0 | 139.7 |
+| B: menu display: none | 83.4 | 136.6 | 158.4 | 144.3 | 143.1 |
+| B: graph history space display: none | 78.8 | 146.5 | 157.7 | 168.1 | 166.9 |
+
+A and B each include their own visible control, identical IPC tracking
+and one extra style element. A uses `visibility: hidden` to preserve
+layout; B removes the named region from layout. Checkpoint PID sets for
+the application and WebKit processes stayed stable, with zero SwapPss.
+Short-lived Git children are not part of the WebKit number.
+
+**Payload lifetimes.** In the visible IPC probe, register object identities
+when Tauri delivers results, before forwarding them unchanged to the
+original callbacks. Of 566 observed repository envelopes, all 566 had
+finalized by the last sample, as had 565 commit arrays, 565 first commits
+and 564 of 565 status envelopes. WebKit still held 193.6 MiB versus 77.3
+at start. Switches can display cached state before refresh finishes, so
+IPC counts need not equal switch counts. This checks sampled originals,
+not copies, derived Angular state or native allocations.
+
+**Separate Chromium control.** The production browser preview used two
+workspace names with the same sample repository, not the native Git path.
+At 20, 120 and 320 switches, Chromium heap snapshots after diagnostic
+collection reported two documents, 2,601 nodes and 583 listeners each.
+Used JS heap rose from 10.7 to 13.0 MB; the code category accounted for
+most of the last interval's increase in snapshot self sizes. This does
+not measure WebKit's heap or establish Angular lifecycle correctness.
+
+**Decision:** keep #115 open. Making the whole body invisible left the
+final private footprint almost unchanged relative to its paired control
+(134.2 vs 134.0 MiB). Removing it from layout changed the attached
+element count from 1,376 to 981. Neither is a product optimization.
+In B, the graph control delivered 448 repository envelopes versus 347
+in the visible run. Variation in IPC work and between visible controls
+rule out interpreting small differences as wins. Do not change cache
+ownership or animation settings on this evidence.
+
+Next, measure WebKit heap retention and private mappings together at
+equal completed refresh counts, including a menu-only control. Compare
+retaining paths for derived state and detached views against anonymous
+memory growth. Require a reproducible retaining path or allocation site
+and repeat with trusted clicks before shipping a change.
+
+Local probes, logs and receipts:
+`/home/dev/cold-loop.VVkM/structure/phase5/retention/`.
