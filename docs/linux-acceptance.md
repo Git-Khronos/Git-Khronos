@@ -9523,3 +9523,15 @@ keys, paths, OIDs and page text. Correlate with startup marks and the native
 status trace. A focus change is not a request to select a commit. Keep these
 instrumented runs separate from acceptance timing; do not retry failed
 samples or auto-select Changes to make the probe pass.
+
+For a failure inside the cold restore probe, inspect `startupRestoreFailure`.
+The step separates tab seeding in the **previous** session from restart,
+probe installation, graph wait, file wait and diagnostics collection.
+`restoredPid` is set only after restart returns a verified process. On
+failure, before cleanup, the harness checks the owned private bus without
+issuing another WebDriver command. `nativeOwner: verified` records the
+current verified application PID; `absent` means the bus name had no owner
+at that instant; `unknown` means the check was inconclusive. An owner is
+not proof that the WebView responds. A deleted session alone does not
+distinguish a renderer crash from a driver failure. Retain the original
+exception and driver log; never replay a failed seed or user action.

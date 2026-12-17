@@ -6,7 +6,7 @@ Tests own all repositories/storage under TemporaryDirectory; never install the p
 """
 import argparse
 import base64
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 import hashlib
 import json
 import os
@@ -1167,9 +1167,33 @@ globalThis.__ownedStartupStatusTimerTrace = true;"""
 STATUS_TIMER_PROBE_CAPTURE = "state.statusTimerAlreadyScheduledAtInstall = statusTimerAlreadyScheduledAtInstall;"
 
 
+@contextmanager
+def startup_failure_evidence(driver, report, commits):
+    """Observe the private bus on failure only, before session teardown. Never replay a command."""
+    state = {"commits": commits, "step": "seed-tabs"}
+    try:
+        yield state
+    except Exception:
+        report["startupRestoreFailure"] = state
+        try:
+            owner = driver.single_instance_bus_call("NameHasOwner").splitlines()[-1].strip()
+            if owner == "boolean false":
+                state["nativeOwner"] = "absent"
+            elif owner == "boolean true":
+                state["ownerPid"] = driver.owned_session_application_pid()
+                state["nativeOwner"] = "verified"
+            else:
+                state["nativeOwner"] = "unknown"
+        except Exception as error:
+            state["nativeOwner"] = "unknown"
+            state["ownerProbeError"] = type(error).__name__
+        raise
+
+
 def restore_ui(driver, repository, *, measure=False, require_history=True, diagnose_startup=False,
                cold_process=False, diagnose_dom_costs=False, cpu_probe=None, startup_only=False,
-               diagnose_graph_model=False, diagnose_status_timers=False, diagnose_selection=False):
+               diagnose_graph_model=False, diagnose_status_timers=False, diagnose_selection=False,
+               restore_state=None):
     # Bootstrap via existing persisted tabs, then exercise the real renderer.
     # No Angular debug API, injected component state, or production test endpoint.
     started = time.monotonic() if measure else None
@@ -1179,10 +1203,14 @@ def restore_ui(driver, repository, *, measure=False, require_history=True, diagn
       localStorage.setItem('git-khronos.active-repository.v1', arguments[0]);
     """, str(repository))
     seeded = time.monotonic() if measure else None
+    if restore_state is not None:
+        restore_state["step"] = "restart"
     restart = driver.restart_application(measure=measure) if cold_process else None
     if not cold_process:
         driver.reload()
     reloaded = time.monotonic() if measure else None
+    if restore_state is not None:
+        restore_state.update(step="install-probes", restoredPid=restart["newPid"])
     if cpu_probe is not None:
         cpu_probe.start(restart["newPid"])
     if diagnose_startup:
@@ -1197,6 +1225,8 @@ def restore_ui(driver, repository, *, measure=False, require_history=True, diagn
             from native_startup_dom_costs import INSTALL
             graph_probe = INSTALL + "\n" + graph_probe
         driver.script(graph_probe)
+    if restore_state is not None:
+        restore_state["step"] = "wait-graph"
     if require_history:
         driver.wait("return document.querySelectorAll('.commit-row[data-commit-oid]').length > 0", 60)
     else:
@@ -1844,17 +1874,22 @@ def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_ord
             probe_context = StartupProcessCpu(max_samples=800 if startup_only else 200)
         else:
             probe_context = nullcontext()
-        with probe_context as cpu_probe:
+        evidence = startup_failure_evidence(driver, report, count) if startup_only else nullcontext()
+        with probe_context as cpu_probe, evidence as restore_state:
             start = time.monotonic()
             restore_phases = restore_ui(driver, repository, measure=True, diagnose_startup=diagnose_startup,
                                         cold_process=cold_process, diagnose_dom_costs=diagnose_dom_costs,
                                         cpu_probe=cpu_probe, startup_only=startup_only,
                                         diagnose_graph_model=diagnose_graph_model,
                                         diagnose_status_timers=diagnose_status_timers,
-                                        diagnose_selection=diagnose_selection)
+                                        diagnose_selection=diagnose_selection, restore_state=restore_state)
             loaded_ms = (time.monotonic() - start) * 1000
+            if restore_state is not None:
+                restore_state["step"] = "wait-files"
             wait_for_startup_files(driver, report, count, dirty_file_count)
             file_list_ms = (time.monotonic() - start) * 1000
+            if restore_state is not None:
+                restore_state["step"] = "collect-diagnostics"
             if not startup_only:
                 wait_for_line_recaps(driver, unstaged_totals, (1, 0), changed_files=dirty_file_count)
             status_ready_ms = (time.monotonic() - start) * 1000

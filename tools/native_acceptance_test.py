@@ -28,6 +28,7 @@ from native_acceptance import (
     Driver, Fixtures, checkpoint_fixture, checkpoint_refs, default_debian_archive, expected_debian_package, linux_distribution, main, run,
     start_abstract_xvfb, start_private_dbus, stop_owned_process_group, terminal_csp_rendering, verified_installed_executable,
     verified_installed_file, menu_tab_focus, probe_git_toolchain, probe_lfs_count_toolchain, restore_ui, seed_commit_draft,
+    startup_failure_evidence,
     wait_webdriver_ready, webdriver_ports, probe_signed_tag_toolchain, probe_signed_commit_toolchain,
     headless_display_argument, startup_size_argument, verify_startup_size, verify_file_menu_zoom, STARTUP_GRAPH_PROBE,
     STATUS_TIMER_PROBE_SETUP, STATUS_TIMER_PROBE_CAPTURE,
@@ -191,6 +192,44 @@ class StartupViewportTests(unittest.TestCase):
 
 
 class RepositoryRestoreTimingTests(unittest.TestCase):
+    def test_session_loss_before_restart_never_replays_seed_or_claims_new_pid(self):
+        driver = MagicMock()
+        driver.script.side_effect = RuntimeError("invalid session id")
+        driver.single_instance_bus_call.return_value = "boolean true"
+        driver.owned_session_application_pid.return_value = 42
+        report = {}
+        with self.assertRaisesRegex(RuntimeError, "invalid session id"):
+            with startup_failure_evidence(driver, report, 100000) as state:
+                restore_ui(driver, Path('/owned/checkout'), cold_process=True, restore_state=state)
+        driver.script.assert_called_once()
+        driver.restart_application.assert_not_called()
+        self.assertEqual(report["startupRestoreFailure"], {
+            "commits": 100000, "step": "seed-tabs", "nativeOwner": "verified", "ownerPid": 42})
+
+    def test_failed_graph_wait_keeps_original_error_and_private_bus_evidence(self):
+        for owner, expected in (("boolean false", "absent"), (TimeoutError("private data"), "unknown")):
+            driver = MagicMock()
+            driver.restart_application.return_value = {"newPid": 17}
+            driver.wait.side_effect = TimeoutError("no graph")
+            driver.single_instance_bus_call.side_effect = [owner]
+            report = {}
+            with self.assertRaisesRegex(TimeoutError, "no graph"):
+                with startup_failure_evidence(driver, report, 20000) as state:
+                    restore_ui(driver, Path('/owned/test'), cold_process=True, restore_state=state)
+            failure = report["startupRestoreFailure"]
+            self.assertEqual((failure["step"], failure["restoredPid"], failure["nativeOwner"]),
+                             ("wait-graph", 17, expected))
+            self.assertNotIn("private data", str(report))
+            driver.owned_session_application_pid.assert_not_called()
+
+    def test_successful_restore_does_not_query_bus_for_diagnostics(self):
+        driver = MagicMock()
+        report = {}
+        with startup_failure_evidence(driver, report, 20000):
+            pass
+        self.assertEqual(report, {})
+        self.assertEqual(driver.mock_calls, [])
+
     def test_dirty_performance_fixture_bounds_initial_native_list(self):
         for count in (2, 500, 1000):
             self.assertEqual(performance_dirty_file_count(str(count)), count)
