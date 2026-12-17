@@ -97,7 +97,7 @@ The retained Linux package SHA-256 is
 The earlier timing control package
 `27993c80501a7e4fdfe36434562c95dd15bb2aa7162e299418dd8a954d9d855d`
 has the same executable SHA-256:
-`10326a85320d1d3791d43303e1232939fcbccdfd2a4596c5db1061617b57f271`.
+`fb236fbe36f955a539c86695b3fc29ff02d6477f0bc31edf5166b99137978846`.
 
 Rebuild the inventory from the matching renderer source, then check the
 packaged default saved restore (omit `--headless` on the main display):
