@@ -1811,6 +1811,22 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly defaultZoom = DEFAULT_ZOOM;
   protected readonly appTheme = signal<AppTheme>(this.readAppTheme());
   protected readonly startupLauncherRequested = signal(false);
+  private readonly launcherContent = viewChild('launcherContent');
+  private readonly startupLauncher = {
+    label: this.startupMessages.showRepositoryLauncher,
+    open: () => this.startupLauncherRequested.set(true),
+  };
+  readonly startupFrame = computed(() => {
+    if (this.git.repository() || this.launcherContent()) return null;
+    if (!this.git.restoringSavedRepository() || this.startupLauncherRequested()) {
+      return { status: null, launcher: null };
+    }
+    const label = this.git.startupRepositoryLabel();
+    return {
+      status: label ? this.startupMessages.openingRepository(label) : this.startupMessages.openingSavedRepository,
+      launcher: this.startupLauncher,
+    };
+  });
   protected readonly appThemeOptions = APP_THEME_OPTIONS;
   protected readonly workingTreeViewMode = signal<WorkingTreeViewMode>(this.readWorkingTreeViewMode());
   protected readonly fileFilter = signal('');

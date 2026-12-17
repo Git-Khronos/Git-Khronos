@@ -1,7 +1,6 @@
 /** Source-language catalog for restoration and the launcher fallback.
  * Named parameters are part of the message, not concatenated fragments. */
 export const STARTUP_WORKSPACE_MESSAGES = {
-  restoringSavedRepository: 'Restoring saved repository…',
   openingRepository: (repository: string): string => `Opening ${repository}…`,
   openingSavedRepository: 'Opening a saved repository…',
   showRepositoryLauncher: 'Show repository launcher',

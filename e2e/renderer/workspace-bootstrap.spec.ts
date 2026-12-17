@@ -11,9 +11,9 @@ test('workspace bootstrap exposes failure and recovers on an explicit retry', as
     } else await route.fulfill({ response, body });
   });
   await page.goto('/');
-  const shell = page.locator('gk-root > main');
+  const shell = page.locator('.startup-frame');
   await expect(shell.getByRole('alert')).toHaveText('The workspace could not be loaded.');
-  await expect(shell).toHaveAttribute('aria-busy', 'false');
+  await expect(shell.getByRole('main')).toHaveAttribute('aria-busy', 'false');
   await expect(page.locator('gk-app')).toHaveCount(0);
   await shell.getByRole('button', { name: 'Retry' }).click();
   await expect(page.locator('.commit-row').first()).toBeVisible();

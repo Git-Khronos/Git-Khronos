@@ -1,3 +1,4 @@
+import type { AppComponent } from './app.component';
 import type { GitKhronosService } from './git-khronos.service';
 import { startSystemInfo } from './startup-system-info';
 import {
@@ -6,40 +7,57 @@ import {
   EnvironmentInjector,
   OnInit,
   ViewContainerRef,
+  computed,
   inject,
   signal,
   viewChild,
 } from '@angular/core';
 import { STARTUP_SHELL_MESSAGES } from './messages/startup-shell.messages';
 
-/**
- * Tiny first-paint shell. The full repository workspace is loaded only after
- * Angular has rendered this accessible state, so expensive startup parsing
- * cannot leave the native window looking blank.
- */
+/** Keep a single frame through import and restoration. Only the workspace
+ * knows when a real repository, launcher or recovery view can replace it. */
 @Component({
   selector: 'gk-root',
   template: `
-    @if (phase() !== 'ready') {
-      <main class="startup" [attr.aria-busy]="phase() === 'loading'" aria-live="polite">
-        <span class="startup-mark" aria-hidden="true">GK</span>
-        <strong>Git Khronos</strong>
-        @if (phase() === 'failed') {
-          <p role="alert">{{ messages.workspaceUnavailable }}</p>
-          <button type="button" (click)="retry()">{{ messages.retry }}</button>
-        } @else {
-          <p role="status">{{ messages.loadingWorkspace }}</p>
-        }
-      </main>
+    @if (frame(); as pending) {
+      <div class="startup-frame">
+        <div class="startup-toolbar">
+          @if (failed()) {
+            <button type="button" (click)="retry()">{{ messages.retry }}</button>
+          } @else if (pending.launcher; as launcher) {
+            <button type="button" (click)="launcher.open()">{{ launcher.label }}</button>
+          }
+        </div>
+        <main class="startup-panes" [attr.aria-busy]="!failed()"></main>
+        <footer>
+          @if (failed()) {
+            <span role="alert">{{ messages.workspaceUnavailable }}</span>
+          } @else {
+            <span role="status">{{ pending.status ?? messages.loadingWorkspace }}</span>
+          }
+        </footer>
+      </div>
     }
     <ng-container #appOutlet />
   `,
   styles: [`
-    :host { display: block; min-height: 100vh; background: #151521; color: #f2f2f7; }
-    .startup { min-height: 100vh; display: grid; align-content: center; justify-items: center; gap: 12px; font: 13px/1.4 system-ui, sans-serif; }
-    .startup-mark { display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid #54d6ad; border-radius: 10px; color: #54d6ad; font-weight: 700; }
-    .startup p { margin: 0; color: #a4a4b6; }
-    .startup button { min-height: 36px; padding: 0 14px; border: 1px solid #54d6ad; border-radius: 5px; background: transparent; color: inherit; cursor: pointer; }
+    :host { display: block; min-height: 100vh; background: var(--bg); }
+    .startup-frame { position: fixed; inset: 0; z-index: 1; display: grid; grid-template-rows: 92px 1fr var(--statusbar-height); background: var(--bg); }
+    .startup-toolbar { display: flex; align-items: center; padding: 0 12px; border-top: 39px solid var(--tabbar); border-bottom: 1px solid var(--chrome-edge); background: var(--panel); }
+    .startup-panes { display: grid; grid-template-columns: 250px 1fr 355px; }
+    .startup-panes::before, .startup-panes::after { content: ''; background: var(--panel); }
+    .startup-panes::before { border-right: 1px solid var(--pane-edge); }
+    .startup-panes::after { grid-column: 3; border-left: 1px solid var(--pane-edge); }
+    footer { display: flex; align-items: center; gap: 8px; padding: 0 10px; border-top: 1px solid var(--status-border); background: var(--status-surface); color: var(--status-text); font-size: 12px; }
+    footer span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    [role=status]::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: var(--accent); }
+    button { min-height: 36px; padding: 0 12px; border: 1px solid var(--accent); border-radius: 4px; background: var(--panel); color: var(--text); }
+    button:hover { background: var(--surface-hover); }
+    @media (max-width: 1100px) { .startup-panes { grid-template-columns: 205px 1fr 310px; } }
+    @media (max-width: 1050px) {
+      .startup-panes { display: block; }
+      .startup-panes::before, .startup-panes::after { display: none; }
+    }
   `],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -47,7 +65,12 @@ export class StartupComponent implements OnInit {
   protected readonly messages = STARTUP_SHELL_MESSAGES;
   private readonly outlet = viewChild.required('appOutlet', { read: ViewContainerRef });
   private readonly environmentInjector = inject(EnvironmentInjector);
-  protected readonly phase = signal<'loading' | 'ready' | 'failed'>('loading');
+  protected readonly failed = signal(false);
+  private readonly workspaceFrame = signal<AppComponent['startupFrame'] | null>(null);
+  protected readonly frame = computed(() => {
+    const workspace = this.workspaceFrame();
+    return workspace ? workspace() : { status: null, launcher: null };
+  });
 
   ngOnInit(): void {
     void this.loadWorkspace();
@@ -56,7 +79,7 @@ export class StartupComponent implements OnInit {
 
   protected retry(): void {
     // A module evaluation failure is cached for the lifetime of the document.
-    if (this.phase() === 'failed') window.location.reload();
+    if (this.failed()) window.location.reload();
   }
 
   private async loadWorkspace(): Promise<void> {
@@ -74,13 +97,13 @@ export class StartupComponent implements OnInit {
         if (shortcuts) (await import('./shortcut-customization')).loadShortcutOverrides(shortcuts);
       } catch { /* Optional local preferences cannot prevent startup. */ }
       performance.mark('gk:startup:workspace-import-ready');
-      this.outlet().createComponent(AppComponent, { environmentInjector: this.environmentInjector });
-      this.phase.set('ready');
+      const workspaceRef = this.outlet().createComponent(AppComponent, { environmentInjector: this.environmentInjector });
+      this.workspaceFrame.set(workspaceRef.instance.startupFrame);
       performance.mark('gk:startup:workspace-created');
     } catch (error) {
       session?.stopIncomingRepositoryLinks();
       console.error('Git Khronos workspace startup failed', error);
-      this.phase.set('failed');
+      this.failed.set(true);
     }
   }
 }

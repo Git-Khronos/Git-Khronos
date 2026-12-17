@@ -227,8 +227,25 @@ async function holdSavedRepositoryStartup(
 }
 
 test('restores a saved repository without mounting the welcome launcher', { tag: '@daily-driver-smoke' }, async ({ page }) => {
+  await page.addInitScript(() => {
+    const observer = new MutationObserver(() => {
+      const status = document.querySelector('.startup-frame [role=status]');
+      if (!status || document.querySelector('gk-app')) return;
+      Object.assign(window, { initialStatus: status, initialMessage: status.textContent });
+      observer.disconnect();
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  });
   await holdSavedRepositoryStartup(page);
-  const startup = page.getByRole('heading', { name: 'Restoring saved repository…' });
+  const startup = page.locator('.startup-frame');
+  await expect(startup.getByRole('status')).toHaveText('Opening startup-project…');
+  await expect(startup.getByRole('main')).toHaveAttribute('aria-busy', 'true');
+  await expect(startup.locator('h1, img, .startup-mark')).toHaveCount(0);
+  expect(await startup.getByRole('status').evaluate(element => ({
+    message: (window as any).initialMessage,
+    persisted: element === (window as any).initialStatus,
+    insideBusyRegion: !!element.closest('[aria-busy=true]'),
+  }))).toEqual({ message: 'Loading your workspace…', persisted: true, insideBusyRegion: false });
   await expect(startup).toBeVisible();
   await expect(page.locator('gk-welcome-launcher')).toHaveCount(0);
   await page.evaluate(() => (window as any).__savedStartup.start());
@@ -253,7 +270,7 @@ test('restores a saved repository without mounting the welcome launcher', { tag:
 test('names the saved checkout and announces a fallback without moving focus', async ({ page }) => {
   const fallbackPath = '/owned/fallback-checkout';
   await holdSavedRepositoryStartup(page, false, false, undefined, fallbackPath);
-  const status = page.locator('.saved-startup').getByRole('status');
+  const status = page.locator('.startup-frame').getByRole('status');
   const launcher = page.getByRole('button', { name: 'Show repository launcher' });
   await expect(status).toHaveText('Opening startup-project…');
   await launcher.focus();

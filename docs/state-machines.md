@@ -371,6 +371,13 @@ to an already-running workspace with drafts or Git operations. The
 a healthy chunk; `startup-failures.spec.ts` separately covers native startup
 and saved restoration after the workspace is created.
 
+One workspace frame spans import and saved-checkout restoration. Its live
+status sits outside the busy pane so the checkout name can change without
+replacing the announcement or moving launcher-button focus. The frame
+does not publish repository data or stand in for a graph. It leaves when
+the repository is active or the deferred launcher or its recovery view
+mounts. No timer or extra readiness gate delays the workspace.
+
 On desktop the shell starts the read-only system capability probe and
 loads the inert incoming-links module alongside the workspace. The service
 consumes the original result or error once. Reinitialization probes again.
