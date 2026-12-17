@@ -4598,6 +4598,7 @@ export class AppComponent implements OnInit, OnDestroy {
     document.addEventListener('pointerdown', this.dismissWorkspace, true);
     document.addEventListener('pointerdown', this.dismissOutsideActionMenus, true);
     document.addEventListener('click', this.dismissOutsideActionMenus, true);
+    document.addEventListener('click', this.onDocumentClick);
     const initialization = this.git.mountSession();
     if (this.git.restoringStartupRepository()) this.loadGraphViewport(true);
     await initialization;
@@ -4884,6 +4885,7 @@ export class AppComponent implements OnInit, OnDestroy {
     document.removeEventListener('pointerdown', this.dismissWorkspace, true);
     document.removeEventListener('pointerdown', this.dismissOutsideActionMenus, true);
     document.removeEventListener('click', this.dismissOutsideActionMenus, true);
+    document.removeEventListener('click', this.onDocumentClick);
     this.resizePointer.finish();
     this.commitListResizeObserver?.disconnect();
     this.detachGraphInput();
@@ -5740,8 +5742,15 @@ export class AppComponent implements OnInit, OnDestroy {
     else regions[next].element.focus({ preventScroll: true });
   }
 
-  @HostListener('document:click')
-  protected closeContextMenu(): void {
+  // Keep this in the bubble phase: menus can consume their own clicks. Only
+  // changed signals should refresh the workspace, not every document click.
+  private readonly onDocumentClick = (): void => {
+    this.closeContextMenu();
+    this.suppressColumnResizeClick = false;
+    this.columnResizeClickSuppressionUntil = 0;
+  };
+
+  private closeContextMenu(): void {
     this.actionOverlays.closeAll();
     this.contextMenuReturnFocus = null;
     this.appMenuOpen.set(false);
@@ -5925,12 +5934,6 @@ export class AppComponent implements OnInit, OnDestroy {
     event.stopPropagation();
     if (this.consumeColumnResizeClickSuppression()) return;
     this.selectWorktreeGraphRow(worktree, event);
-  }
-
-  @HostListener('document:click')
-  protected clearColumnResizeClickSuppression(): void {
-    this.suppressColumnResizeClick = false;
-    this.columnResizeClickSuppressionUntil = 0;
   }
 
   private consumeColumnResizeClickSuppression(): boolean {

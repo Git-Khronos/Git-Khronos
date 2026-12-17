@@ -1,5 +1,19 @@
 import { expect, test } from '@playwright/test';
 
+test('workspace menu dismisses on a bubbling outside click without a pointer press', async ({ page }) => {
+  await page.goto('/');
+  const toggle = page.getByRole('button', { name: 'Workspace: Default', exact: true });
+  const menu = page.getByRole('menu', { name: 'Workspaces', exact: true });
+  await toggle.click();
+  await expect(menu).toBeVisible();
+  // Isolate click handling from the separate pointerdown dismissal path.
+  await menu.locator('header').dispatchEvent('click');
+  await expect(menu).toBeVisible();
+  await page.locator('body').dispatchEvent('click');
+  await expect(menu).toHaveCount(0);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+});
+
 test('main menu Tab resumes normal focus order on the repository screen', async ({ page }) => {
   await page.goto('/');
   const toggle = page.getByRole('button', { name: 'Main menu', exact: true });
