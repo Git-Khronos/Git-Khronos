@@ -277,6 +277,13 @@ class RepositoryRestoreTimingTests(unittest.TestCase):
                     self.assertNotIn("beforeRestore", row)
                     cpu.assert_not_called()
 
+    def test_selection_trace_installed_only_when_requested(self):
+        driver = MagicMock()
+        restore_ui(driver, Path('/owned/checkout'), diagnose_startup=True, startup_only=True,
+                   cold_process=True, diagnose_selection=True)
+        from native_acceptance import STARTUP_SELECTION_PROBE
+        self.assertEqual(driver.script.call_args, call(STARTUP_GRAPH_PROBE + STARTUP_SELECTION_PROBE))
+
     def test_graph_model_diagnostic_opt_in_is_installed_with_the_cold_graph_observer(self):
         driver = MagicMock()
         driver.restart_application.return_value = {"newPid": 2, "launchStartedMonotonic": 1.25}

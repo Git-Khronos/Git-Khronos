@@ -292,6 +292,35 @@ test('measures startup status dispatch separately from its reply', async ({ page
   ]);
 });
 
+for (const select of [false, true]) {
+  test(`delayed restored status respects graph ${select ? 'selection' : 'focus without selection'}`, async ({ page }) => {
+    await holdSavedRepositoryStartup(page, true);
+    await page.evaluate(() => (window as any).__savedStartup.start());
+    await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.success)).toBe('function');
+    await page.evaluate(() => (window as any).__savedStartup.success());
+    await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.statusReady)).toBe('function');
+    const row = page.locator('.commit-row[data-commit-oid]').first();
+    await row.focus();
+    await expect(row).toBeFocused();
+    if (select) {
+      await row.press('Enter');
+      await expect(row).toHaveClass(/selected/);
+    } else {
+      await row.blur();
+    }
+    await page.evaluate(() => (window as any).__savedStartup.statusReady());
+    await expect(page.locator('.wip-nav small')).not.toHaveText('Loading changes…');
+    const files = page.locator('#unstaged-files-list .file-row, #staged-files-list .file-row');
+    if (select) {
+      await expect(row).toHaveClass(/selected/);
+      await expect(files).toHaveCount(0);
+      await page.locator('.wip-nav').click();
+    }
+    await expect(page.locator('.wip-nav')).toHaveClass(/selected/);
+    await expect(files.first()).toBeVisible();
+  });
+}
+
 for (const outcome of ['available', 'missing', 'failed'] as const) {
   test(`saved startup distinguishes unchecked Git LFS from ${outcome === 'failed' ? 'a failed check' : outcome}`, async ({ page }) => {
     await page.setViewportSize({ width: 1800, height: 900 });

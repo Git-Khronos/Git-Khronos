@@ -1117,6 +1117,50 @@ if (!capture(true)) observer.observe(document.documentElement, {
 });"""
 
 
+# Diagnostic only. Do not retain repository text, OIDs, key values or event targets.
+STARTUP_SELECTION_PROBE = """
+(() => {
+  const events = state.selectionTrace = [];
+  const listeners = new AbortController();
+  const region = node => {
+    if (!(node instanceof Element)) return 'other';
+    for (const selector of ['.wip-nav', '.wip-row', '.commit-row', '.repo-tab-main', '#repository-commit-panel']) {
+      if (node.closest(selector)) return selector;
+    }
+    return 'other';
+  };
+  let previous;
+  const captureSelection = event => {
+    const nav = document.querySelector('.wip-nav');
+    const panel = document.querySelector('#repository-commit-panel');
+    const snapshot = {
+      focused: document.hasFocus(), visible: !document.hidden, focusRegion: region(document.activeElement),
+      changes: nav ? nav.classList.contains('selected') : null,
+      commit: !!document.querySelector('.commit-row.selected[data-commit-oid]'),
+      inspector: !panel ? 'absent' : panel.classList.contains('panel-hidden') ? 'hidden'
+        : panel.classList.contains('working-tree-inspector') ? 'changes' : 'other',
+      files: !!document.querySelector('#unstaged-files-list .file-row, #staged-files-list .file-row'),
+    };
+    const signature = JSON.stringify(snapshot);
+    if (!event && previous === signature) return;
+    previous = signature;
+    events.push({ms: performance.now(), cause: event?.type ?? 'render',
+      target: region(event?.target), trusted: event?.isTrusted ?? false, ...snapshot});
+    if (events.length >= 64 || snapshot.files) {
+      observer.disconnect();
+      listeners.abort();
+    }
+  };
+  const observer = new MutationObserver(() => captureSelection());
+  observer.observe(document.documentElement, {subtree: true, childList: true, attributeFilter: ['class']});
+  for (const name of ['focus', 'blur', 'visibilitychange', 'keydown', 'pointerdown', 'click']) {
+    window.addEventListener(name, captureSelection, {capture: true, passive: true, signal: listeners.signal});
+  }
+  captureSelection();
+})();
+"""
+
+
 STATUS_TIMER_PROBE_SETUP = """const statusTimerAlreadyScheduledAtInstall =
   performance.getEntriesByName('gk:startup:status-timer-scheduled', 'mark').length !== 0;
 globalThis.__ownedStartupStatusTimerTrace = true;"""
@@ -1125,7 +1169,7 @@ STATUS_TIMER_PROBE_CAPTURE = "state.statusTimerAlreadyScheduledAtInstall = statu
 
 def restore_ui(driver, repository, *, measure=False, require_history=True, diagnose_startup=False,
                cold_process=False, diagnose_dom_costs=False, cpu_probe=None, startup_only=False,
-               diagnose_graph_model=False, diagnose_status_timers=False):
+               diagnose_graph_model=False, diagnose_status_timers=False, diagnose_selection=False):
     # Bootstrap via existing persisted tabs, then exercise the real renderer.
     # No Angular debug API, injected component state, or production test endpoint.
     started = time.monotonic() if measure else None
@@ -1143,6 +1187,8 @@ def restore_ui(driver, repository, *, measure=False, require_history=True, diagn
         cpu_probe.start(restart["newPid"])
     if diagnose_startup:
         graph_probe = STARTUP_GRAPH_PROBE
+        if diagnose_selection:
+            graph_probe += STARTUP_SELECTION_PROBE
         if diagnose_graph_model:
             graph_probe = "globalThis.__ownedStartupGraphModelTrace = true;\n" + graph_probe
         if diagnose_status_timers:
@@ -1740,6 +1786,7 @@ def wait_for_startup_files(driver, report, commits, dirty_file_count):
                 rows: document.querySelectorAll('#unstaged-files-list .file-row, #staged-files-list .file-row').length,
                 alerts: document.querySelectorAll('[role=alert]').length,
                 fileObserved: probe?.firstFileRowDomMs != null,
+                selectionTrace: probe?.selectionTrace ?? null,
                 frameObserved: probe?.firstFileRowAnimationFrameMs != null
               };
             """, f"{dirty_file_count} changed files", timeout=1)
@@ -1751,7 +1798,7 @@ def wait_for_startup_files(driver, report, commits, dirty_file_count):
 def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_order=PERFORMANCE_FIXTURE_ORDER,
                 dirty_file_count=PERFORMANCE_DIRTY_FILES_DEFAULT, interactions=False, cold_process=False,
                 diagnose_dom_costs=False, diagnose_process_cpu=False, startup_only=False, expected_assets=None,
-                diagnose_graph_model=False, diagnose_status_timers=False):
+                diagnose_graph_model=False, diagnose_status_timers=False, diagnose_selection=False):
     from native_worktree_scenarios import checkout_footprint
     from native_working_tree_recaps import wait_for_line_recaps
 
@@ -1803,7 +1850,8 @@ def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_ord
                                         cold_process=cold_process, diagnose_dom_costs=diagnose_dom_costs,
                                         cpu_probe=cpu_probe, startup_only=startup_only,
                                         diagnose_graph_model=diagnose_graph_model,
-                                        diagnose_status_timers=diagnose_status_timers)
+                                        diagnose_status_timers=diagnose_status_timers,
+                                        diagnose_selection=diagnose_selection)
             loaded_ms = (time.monotonic() - start) * 1000
             wait_for_startup_files(driver, report, count, dirty_file_count)
             file_list_ms = (time.monotonic() - start) * 1000
@@ -2012,6 +2060,8 @@ def main():
                         help="Record synchronous layout/text read costs in an owned diagnostic run")
     parser.add_argument("--diagnose-startup-assets", type=Path, metavar="INITIAL_RENDERER_JSON",
                         help="Check first-file asset requests against a matching production renderer report")
+    parser.add_argument("--diagnose-startup-selection", action="store_true",
+                        help="Trace bounded focus and inspector transitions before changed files appear")
     parser.add_argument("--diagnose-startup-graph-model", action="store_true",
                         help="Record initial graph model and row marks in an extracted startup-only run")
     parser.add_argument("--diagnose-startup-status-timers", action="store_true",
@@ -2131,6 +2181,9 @@ def main():
             expected_assets = restore_inventory(json.loads(args.diagnose_startup_assets.read_text()))
         except (OSError, KeyError, TypeError, ValueError) as error:
             parser.error(f"Cannot read startup asset inventory: {error}")
+    diagnose_selection = getattr(args, "diagnose_startup_selection", False)
+    if diagnose_selection and not startup_only:
+        parser.error("--diagnose-startup-selection requires an extracted pinned --startup-only run")
     diagnose_graph_model = getattr(args, "diagnose_startup_graph_model", False)
     if diagnose_graph_model and not startup_only:
         parser.error("--diagnose-startup-graph-model requires an extracted pinned --startup-only run")
@@ -2490,6 +2543,8 @@ def main():
                         report["performanceContext"]["domCostProbe"] = True
                     if expected_assets is not None:
                         report["performanceContext"]["assetRequestProbe"] = True
+                    if diagnose_selection:
+                        report["performanceContext"]["selectionProbe"] = True
                     if diagnose_graph_model:
                         report["performanceContext"]["graphModelProbe"] = True
                     if diagnose_status_timers:
@@ -3194,7 +3249,8 @@ def main():
                                                   diagnose_process_cpu=diagnose_process_cpu, startup_only=startup_only,
                                                   expected_assets=expected_assets,
                                                   diagnose_graph_model=diagnose_graph_model,
-                                                  diagnose_status_timers=diagnose_status_timers)
+                                                  diagnose_status_timers=diagnose_status_timers,
+                                                  diagnose_selection=diagnose_selection)
             elif args.suite == "historical-rename-diff":
                 from native_historical_rename_diff_scenarios import historical_rename_diff
                 repository, repo_id = historical_rename_diff(driver, fixtures, report)

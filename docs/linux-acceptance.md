@@ -9511,3 +9511,15 @@ An explicit new review without the cover exported both patches. Every file
 matched its own reviewed preview byte for byte. The base-commit trailer
 appeared only in the first message: the cover when present, otherwise the
 first patch. The checkout stayed unchanged. Nothing was sent.
+
+### Diagnosing a missing Changes inspector
+
+Add `--diagnose-startup-selection` to a pinned cold `--startup-only` diagnostic.
+Read `startupMilestones[].renderer.selectionTrace`, or
+`startupFileTimeout.renderer.selectionTrace` on a file timeout. The trace
+records relative times, fixed UI regions, input types, focus, selection and
+inspector state until files appear or 64 transitions are recorded. It omits
+keys, paths, OIDs and page text. Correlate with startup marks and the native
+status trace. A focus change is not a request to select a commit. Keep these
+instrumented runs separate from acceptance timing; do not retry failed
+samples or auto-select Changes to make the probe pass.

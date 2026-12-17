@@ -132,3 +132,9 @@ Prioritize map and DOM-to-callback, then activation-to-DOM. The callback
 gap includes layout and scheduling, not just layout. Status dispatch occurs
 309–320 ms after activation and overlaps rendering; IPC includes waiting for
 the renderer. Do not sum medians or attribute all waiting to native Git.
+
+## Stabilization before further architecture work
+
+1. [#114](https://github.com/Git-Khronos/Git-Khronos/issues/114): distinguish lost Changes selection from legitimate navigation. An unfocused WSLg window had a correct count but no file DOM. Focus loss alone does not establish cause. Preserve user intent, stale-read protection and the original timeout. Require a reproducible case before changing selection logic and 30 consecutive successful restores per cell before sign-off.
+2. [#113](https://github.com/Git-Khronos/Git-Khronos/issues/113): enforce relative startup regression checks independently from absolute goals. Requalify the pinned package, interaction paths and reliability; a green comparison alone is not release acceptance.
+3. Defer independent initial rendering, validated persistent snapshots and a native renderer to separately profiled prototypes. Require end-to-end benefit with one authoritative session and no loss of first-frame functionality. Do not reopen GPU tuning or scheduling experiments in this phase.
