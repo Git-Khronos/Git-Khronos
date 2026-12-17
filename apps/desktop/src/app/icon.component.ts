@@ -1,65 +1,49 @@
-import { ChangeDetectionStrategy, Component, ElementRef, input, OnChanges, OnInit, SimpleChanges, ViewChild } from '@angular/core';
+import { Directive, ElementRef, inject, input, OnChanges, SimpleChanges } from '@angular/core';
 import { iconPrimitives, type IconName } from './icon-shapes';
 export type { IconName } from './icon-shapes';
 
-// Only the fixed catalogue geometry is shared. Never cache a mounted SVG:
-// its size, stroke and inherited color belong to an individual control.
-const templates = new Map<IconName, DocumentFragment>();
+const templates = new Map<IconName, SVGSVGElement>();
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
-@Component({
-  selector: 'gk-icon',
-  template: `
-    <svg #glyph
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      [attr.width]="size()"
-      [attr.height]="size()"
-      [attr.stroke-width]="strokeWidth()"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    ></svg>
-  `,
-  styles: `:host { display: inline-flex; align-items: center; justify-content: center; line-height: 0; }`,
-  changeDetection: ChangeDetectionStrategy.OnPush,
-})
-export class IconComponent implements OnInit, OnChanges {
-  @ViewChild('glyph', { static: true }) private glyph!: ElementRef<SVGSVGElement>;
+// Clone only fixed catalogue data. Size, stroke and inherited color belong
+// to the mounted copy; no user-controlled text is parsed as markup.
+function glyph(doc: Document, name: IconName): SVGSVGElement {
+  let template = templates.get(name);
+  if (!template) {
+    template = doc.createElementNS(SVG_NS, 'svg');
+    template.setAttribute('viewBox', '0 0 24 24');
+    template.setAttribute('fill', 'none');
+    template.setAttribute('stroke', 'currentColor');
+    template.setAttribute('stroke-linecap', 'round');
+    template.setAttribute('stroke-linejoin', 'round');
+    template.setAttribute('aria-hidden', 'true');
+    for (const { kind, ...attributes } of iconPrimitives(name)) {
+      const node = doc.createElementNS(SVG_NS, kind);
+      for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+      template.appendChild(node);
+    }
+    templates.set(name, template);
+  }
+  return template.cloneNode(true) as SVGSVGElement;
+}
+
+// The icon has no child bindings or projected content. A directive avoids
+// constructing a component view and running a static query for each glyph.
+@Directive({ selector: 'gk-icon' })
+export class IconComponent implements OnChanges {
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private svg?: SVGSVGElement;
   readonly name = input.required<IconName>();
   readonly size = input(16);
   readonly strokeWidth = input(1.8);
 
-  ngOnInit(): void {
-    this.draw();
-  }
-
   ngOnChanges(changes: SimpleChanges): void {
-    // The first input assignment precedes the static view query.
-    const name = changes['name'];
-    if (name && !name.firstChange) this.draw();
-  }
-
-  private draw(): void {
-    const svg = this.glyph.nativeElement;
-    const name = this.name();
-    let template = templates.get(name);
-    if (!template) {
-      const shapes = iconPrimitives(name);
-      if (!shapes.length) {
-        svg.replaceChildren();
-        return;
-      }
-      const doc = svg.ownerDocument;
-      template = doc.createDocumentFragment();
-      // Tags and attributes come only from the project's typed shape table.
-      for (const { kind, ...attributes } of shapes) {
-        const node = doc.createElementNS('http://www.w3.org/2000/svg', kind);
-        for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
-        template.appendChild(node);
-      }
-      templates.set(name, template);
+    if (!this.svg || changes['name']) {
+      this.svg = glyph(this.host.ownerDocument, this.name());
+      this.host.replaceChildren(this.svg);
     }
-    svg.replaceChildren(template.cloneNode(true));
+    this.svg.setAttribute('width', String(this.size()));
+    this.svg.setAttribute('height', String(this.size()));
+    this.svg.setAttribute('stroke-width', String(this.strokeWidth()));
   }
 }

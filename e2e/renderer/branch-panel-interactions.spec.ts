@@ -890,6 +890,9 @@ for (const scrollbar of ['overlay', 'reserved'] as const) {
     else await expect.poll(gutter).toBeGreaterThan(0);
     await expect.poll(() => page.locator('.commit-list-shell').evaluate((element) =>
       Number.parseFloat(getComputedStyle(element).getPropertyValue('--graph-scrollbar-gutter')))).toBe(await gutter());
+    // A changed rail offset must not propagate into the virtualized rows.
+    await expect(list.locator('.commit-row[data-commit-oid]').first())
+      .toHaveCSS('--graph-scrollbar-gutter', '0px');
 
     await page.getByLabel('Search loaded commits by message, SHA, or author').fill('lane rendering');
     const marker = page.getByRole('button', { name: 'Search · Refine graph lane rendering' });

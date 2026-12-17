@@ -4631,6 +4631,9 @@ export class AppComponent implements OnInit, OnDestroy {
     if (this.git.restoringStartupRepository()) this.loadGraphViewport(true);
     await initialization;
     this.restoreCommitDraft();
+    // Apply saved filters and columns before the first graph render. Waiting
+    // for the change listener can paint defaults and then rebuild the rows.
+    this.loadGraphPreferences();
     if (!this.git.browserPreview()) {
       try {
         this.repositoryChangeUnlisten = await events.repositoryChanged.listen(({ payload }) => {
@@ -4640,7 +4643,6 @@ export class AppComponent implements OnInit, OnDestroy {
         // Periodic status refresh and focus refresh remain available as fallbacks.
       }
     }
-    this.loadGraphPreferences();
     if (!GIT_KHRONOS_BROWSER_PREVIEW_FIXTURES) {
       return;
     }

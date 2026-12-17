@@ -456,6 +456,41 @@ test('loads incoming-link code during system detection without subscribing early
   await expect(page.locator('.commit-row').first()).toBeVisible();
 });
 
+test('applies saved columns on the first graph frame without waiting for the repository listener', async ({ page }) => {
+  await holdSavedRepositoryStartup(page);
+  await page.evaluate(() => {
+    const { __savedStartup: fixture, __TAURI_INTERNALS__: native } = window as any;
+    localStorage.setItem(`git-khronos.graph.${encodeURIComponent('/owned/startup-project')}.column.sha.visible`, 'true');
+    const invoke = native.invoke;
+    native.invoke = (command: string, args: any) => {
+      if (command === 'plugin:event|listen' && args.event === 'repository-changed') {
+        return new Promise(resolve => { fixture.releaseListener = () => resolve(1); });
+      }
+      return invoke(command, args);
+    };
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector('.commit-row[data-commit-oid]')) return;
+      observer.disconnect();
+      requestAnimationFrame(() => {
+        fixture.firstFrameHasSha = !!document.querySelector('.graph-columns [aria-label="Resize SHA column"]');
+      });
+    });
+    observer.observe(document, { childList: true, subtree: true });
+    fixture.start();
+  });
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.success)).toBe('function');
+  await page.evaluate(() => (window as any).__savedStartup.success());
+  await expect.poll(() => page.evaluate(() => {
+    const fixture = (window as any).__savedStartup;
+    return typeof fixture.releaseListener === 'function' && fixture.firstFrameHasSha !== undefined;
+  })).toBe(true);
+  expect(await page.evaluate(() => {
+    const fixture = (window as any).__savedStartup;
+    fixture.releaseListener();
+    return fixture.firstFrameHasSha;
+  })).toBe(true);
+});
+
 test('requests the graph module during a saved restore without mounting it early', async ({ page }) => {
   let graphChunk: string | null = null;
   let graphRequested = false;

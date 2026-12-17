@@ -5,13 +5,17 @@ async function verifyVisibleIcons(page: Page) {
   const icons = await page.locator('gk-icon').evaluateAll(hosts => hosts
     .filter(host => host.getClientRects().length)
     .map(host => {
-      const component = (window as any).ng.getComponent(host);
+      const icon = (window as any).ng.getDirectives(host)
+        .find((item: { strokeWidth?: unknown }) => typeof item.strokeWidth === 'function');
+      if (!icon) throw new Error('Missing icon directive');
       const svg = host.querySelector('svg')!;
       const bounds = svg.getBBox();
+      const style = getComputedStyle(host);
       return {
-        name: component.name(), size: component.size(), strokeWidth: component.strokeWidth(),
+        name: icon.name(), size: icon.size(), strokeWidth: icon.strokeWidth(),
         width: svg.getAttribute('width'), height: svg.getAttribute('height'),
         stroke: svg.getAttribute('stroke-width'), hidden: svg.getAttribute('aria-hidden'),
+        alignment: [style.alignItems, style.justifyContent, style.lineHeight],
         paintBounds: bounds.width + bounds.height,
         geometry: [...svg.children].map(element => ({ kind: element.localName,
           ...Object.fromEntries([...element.attributes].filter(attribute => !attribute.name.startsWith('_ngcontent'))
@@ -25,6 +29,7 @@ async function verifyVisibleIcons(page: Page) {
     expect(icon.height).toBe(String(icon.size));
     expect(icon.stroke).toBe(String(icon.strokeWidth));
     expect(icon.hidden).toBe('true');
+    expect(icon.alignment).toEqual(['center', 'center', '0px']);
     expect(icon.paintBounds, icon.name).toBeGreaterThan(0);
   }
 }

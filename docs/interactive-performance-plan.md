@@ -946,3 +946,281 @@ Avoid relying on estimated gutter geometry for short histories, overlay
 scrollbars and other layouts on this evidence. Retain the capability
 overlap only. A future retry should use measured geometry and check the
 first usable interaction, not just the callback.
+
+## Structural renderer trial — eliminate per-icon Angular views
+
+Use the verified capability-overlap build (checkpoint `bc5190c2`).
+Control Debian SHA-256:
+`079c027cda5cd001f2cf9cf2977d8333e7b535edcec49fffbec9916cd5fce79b`.
+Candidate:
+`fc91e0cf71979326836170a1f1a4b8dc4bee8bbf97dcb2eabffd70d9defff7e6`.
+
+A separate element census at initial graph DOM found 253 icon hosts:
+150 in the sidebar (74 worktree, 58 local branch), 62 in history and
+36 in the chrome. This is before final viewport measurement. Keep the
+same hosts, inputs and SVG shapes, but use a directive to mount a clone
+of a complete SVG instead of a component view, static query and fragment
+per instance. Do not share mounted nodes. The global host rule replaces
+the component host style.
+
+After the first file callback, both private-display fixtures matched
+all 260 icons in document order, including SVG attributes, child geometry
+and computed size, alignment, color and stroke. This is not pixel equality.
+Both initial graph callbacks retained 32 commits with a 1007 × 772 viewport,
+1644 px scroll height and the original column widths.
+
+Fresh-process alternating pairs with the same 64 extra branches and
+36 linked worktrees as above. Exclude warm-up and instrumented launches.
+Times are medians in ms, not physical presentation.
+
+| Display / milestone | Control | Directive | Pairs faster |
+|---|---:|---:|---:|
+| Private graph 20k | 626.0 | 612.8 | 9/10 |
+| Private graph 100k | 627.0 | 614.6 | 7/10 |
+| Private first file 20k | 737.9 | 721.8 | 9/10 |
+| Private first file 100k | 737.0 | 727.0 | 6/10 |
+| WSLg graph 20k | 885.9 | 863.1 | 3/4 |
+| WSLg graph 100k | 860.4 | 859.9 | 2/4 |
+| WSLg first file 20k | 1027.9 | 989.6 | 3/4 |
+| WSLg first file 100k | 998.8 | 987.4 | 3/4 |
+
+Private activation to graph DOM fell from 110/113 to 103.5/105 ms.
+The main-display 100k graph result was flat and some launch variation
+preceded activation. Do not attribute the entire elapsed difference to
+icons or compare medians from different controls. Both startup goals
+remain open.
+
+### Worktree virtualization screening
+
+With the directive build unchanged, compare the saved Worktrees disclosure
+open vs closed in four alternating private pairs per size. After the file
+callback, this removed 37 entries and 74 icons without changing the 32
+graph or 12 local branch rows. Medians in ms (20k/100k): activation to
+graph DOM 106/107 → 98.5/105, DOM to callback 120/118.5 → 108.5/107.5,
+launch to graph 620.1/619.6 → 612.8/623.3 and launch to first file
+737.1/735.1 → 720.8/736.8. Closing the section is a different layout,
+not an implementation of virtualization. The mixed launch results do
+not justify changing variable-height scrolling, tab order or focus return.
+Keep the full list and saved disclosure preference.
+
+## Cold startup — isolate the history scrollbar offset
+
+Control: the icon directive archive above. Same paired cold-process
+protocol and fixtures. Two initialization pilots preserved the first
+two frames but did not consistently improve launch. Starting service
+initialization just after workspace creation rather than during the
+first Angular check brought system-info readiness forward by about
+30 ms, but advanced repository open by only 5 ms (paired medians).
+The graph won 1/3 and 2/3 comparisons at 20k/100k. Reusing the module
+import promise as well gave 1/3 and 3/3 wins, with 20k first-file
+median rising from 723.2 to 737.1 ms. Neither change is retained.
+
+The commit-list shell receives a measured scrollbar width, used for
+the right shadow and sibling marker rail. An instrumented launch
+showed the inherited value changing from 0 to 8 px after rows were
+bound. Override it on the list only, preserving the actual measured
+values on the shell and header. A scratch style check observed shell,
+list and header values of 8/0/8 instead of 8/8/8 px. No measurement
+was removed. Separate geometry checks of the packaged change matched
+both callbacks on both displays (32 private and 40 WSLg commits,
+unchanged viewport, scroll extent and column widths).
+
+Candidate Debian SHA-256:
+`85f5f4d5c8e1f446f4e0aeade10db8b70d9d4283756bfd3bb6498d89d879d6a5`.
+Medians in ms. Exclude warm-ups and instrumented launches.
+
+| Display / milestone | Control | Isolated | Pairs faster |
+|---|---:|---:|---:|
+| Private graph DOM → callback 20k | 116.5 | 107.5 | 9/10 |
+| Private graph DOM → callback 100k | 117.0 | 109.5 | 8/10 |
+| Private launch → graph 20k | 618.9 | 606.9 | 9/10 |
+| Private launch → graph 100k | 621.3 | 616.8 | 5/10 |
+| Private launch → first file 20k | 730.0 | 715.0 | 8/10 |
+| Private launch → first file 100k | 733.0 | 728.3 | 5/10 |
+| WSLg launch → graph 20k | 942.3 | 886.9 | 3/4 |
+| WSLg launch → graph 100k | 954.1 | 891.0 | 4/4 |
+| WSLg launch → first file 20k | 1083.6 | 1070.8 | 2/4 |
+| WSLg launch → first file 100k | 1088.7 | 1044.0 | 4/4 |
+
+Retain for the shorter graph DOM-to-callback interval (also faster in
+all eight WSLg pairs). Private graph DOM to first file also improved in
+8/10 pairs at each size. The private 100k end-to-end result is mixed.
+WSLg was noisy: the last 100k control took 437 ms just to map its window,
+versus 209–220 ms in the other controls, and 2,426 ms to the graph.
+Include it, but do not attribute all launch differences to the style rule.
+The first scroll-position read still took 91/92 ms in the separate private
+profile. The 500/650 ms launch targets remain open.
+
+Interaction checks: 208 Chromium/WebKit cases passed, with two
+Chromium-only scrollbar cases skipped on WebKit. The pinned 20k native
+filtered-wheel scenario passed in both modes. Two additional paired
+restores with 1,000 dirty files per size passed functional checks, but
+the candidate was slower at 100k in both pairs. Window map alone varied
+from 140 to 270 ms across the dirty runs, so repeat under controlled load
+before drawing conclusions for that workload.
+
+## Cold startup — restore the requested graph on the first frame
+
+Base: the scrollbar-offset build above (85f5f4d5…). Candidate at
+`bc5190c2` plus the working changes, Debian SHA-256
+`27993c80501a7e4fdfe36434562c95dd15bb2aa7162e299418dd8a954d9d855d`.
+All timings below are process launches to frame callbacks, not paint,
+unless another interval is specified.
+
+The old startup path awaited the repository-change subscription before
+reading local graph preferences. On both private fixtures a storage probe
+observed the column-order read **19 ms after** the graph callback. Move
+the read alongside draft restoration, after workspace initialization and
+before waiting for the listener. In the new probe the read preceded graph
+DOM by 121/122 ms. The listener still has its focus and periodic fallbacks.
+A test holds the subscription open and checks the SHA column at the first
+frame with commit rows. It failed before the change and passed afterwards
+in Chromium and WebKit.
+
+### Saved-column diagnostic
+
+Seed `column.sha.visible=true` under the fixture's encoded repository path
+along with the saved tab before restarting the process. At the first
+observation of both a commit row and the SHA resize handle, request a frame
+callback. Also check the handle independently at the ordinary graph and
+first-file callbacks. Do not force layout. Four alternating pairs per size
+on the main WSLg display (1920 × 1187, 1.3×); medians in ms:
+
+| Commits | First callback with saved graph | Paired wins | First file | Paired wins |
+|---|---:|---:|---:|---:|
+| 20k | 1347.6 → 1194.3 | 3/4 | 1451.6 → 1442.3 | 1/4 |
+| 100k | 1318.4 → 1204.6 | 4/4 | 1415.9 → 1435.1 | 2/4 |
+
+The first graph callback included the requested column in 0/8 controls
+and 8/8 candidates. The median wait from that callback to the requested
+layout fell from 93.5/103.5 ms to zero. Both builds showed it by the file
+callback. Retain for first-frame correctness. This small sample does not
+establish an improvement for files or for all customizations.
+
+### Default layout and further screening
+
+Ten alternating private pairs per size, no saved column settings. Both
+initial geometry checks retained 32 commits, 1007 × 772 viewport, 1644 px
+scroll height and unchanged column widths. Launch medians in ms:
+
+| Commits | Graph | Paired wins | First file | Paired wins |
+|---|---:|---:|---:|---:|
+| 20k | 780.2 → 799.0 | 4/10 | 919.2 → 929.0 | 5/10 |
+| 100k | 750.7 → 764.6 | 6/10 | 892.7 → 893.9 | 6/10 |
+
+No default speedup. Graph-to-file medians improved from 140.5/139.5
+to 130/134.5 ms, but activation-to-graph increased from 294/267 to
+316/274 ms. Do not compare absolute times against older cohorts: even
+the unchanged control varied from 707 to 1392 ms at 20k. The 500/650 ms
+targets remain open. On the main display in the saved-column diagnostic,
+median repository activation alone took 779/790 ms in the candidate.
+
+- Rechecked the previous gutter change with 1,000 dirty files, largest
+  fixture first, six alternating pairs. First-file medians 836 → 816 ms
+  at 20k and 829 → 826 ms at 100k (4/6 and 3/6 wins). The earlier 100k
+  slowdown did not consistently reproduce.
+- Rejected immediate normal status dispatch in a scratch timing probe:
+  dispatch moved from 257 to 2 ms after activation at both sizes, but the
+  graph lost five of six pairs. Leave the guarded timer intact.
+- Rejected moving the graph import to the workspace constructor. Across
+  six paired launches the median time from workspace import readiness
+  to graph module readiness fell from 82 to 29.5 ms, but activation
+  stayed at 119.5 vs 119 ms and graph callbacks took 380 vs 387 ms.
+  Trial SHA-256: `deb787a0a76f80a082b77bc82c594f0ee70f2d7ed1bffa9f2dbfa6a61a4e5a79`.
+
+The production renderer budget and state-machine checks passed, as did
+130 Chromium/WebKit startup, incoming-link and font cases. Both package
+checksums were reverified after timing. Local evidence:
+`/home/dev/cold-loop.VVkM/structure/phase4/` (columns, columns-pairs,
+live/saved, control, probe and startups.log).
+
+For the next comparison, distinguish launch → window map → renderer time
+origin → workspace import ready from the work after import. On the main
+display the candidate medians for the first three milestones were
+284/289, 381/392 and 607/612 ms respectively; control import readiness
+was 603/599 ms. In that cohort even eliminating all work **after** the
+import would miss the graph target. Rebaseline these phases before more
+row-level changes. Do not mix the saved-layout diagnostic with default
+startup measurements.
+
+## Cold startup — WSL software initialization
+
+Control is the saved-column build (27993c80…). Three preliminary
+private-display runs per size gave pooled medians of 139 ms to map,
+190 ms to navigation, 326 ms to workspace import readiness, 441 ms to
+activation, 677 ms to graph and 802 ms to file. Absolute times changed
+substantially across sessions. Use alternating pairs within each cohort.
+
+Rejected two renderer experiments after three pairs per size:
+
+- Replacing critical CSS inlining with one blocking stylesheet won all
+  three 20k pairs and lost all three 100k pairs on both milestones.
+  Pooled import readiness was 320 vs 324 ms. Archive
+  `1480d2db754f8d3015e2d94861759ae6e16b7dc134e59cc222839cbee680a985`.
+- A static loading shell with Angular environment creation alongside
+  workspace import and direct root bootstrap lost four of six graph
+  comparisons. Keep the existing loading and explicit retry component.
+  Archive `fa0e5ff62ff9f570cddbfd27edcf38bc8ac905aaefc899706c7c4f3fc937e65d`.
+
+### Isolated launch settings
+
+Set GDK_GL=disable and WEBKIT_DISABLE_DMABUF_RENDERER=1 together only
+in the owned application launch environment, not the Git fixture builder.
+Same archive in both arms. No GPU acceleration or driver changes.
+Median process launch to callback in ms (20k / 100k). Private: ten pairs
+per size. Main display: four diagnostic pairs per size.
+
+| Display | Window map | First graph | First file |
+|---|---:|---:|---:|
+| Private | 143/140 → 128/126 | 743/751 → 737/723 | 875/879 → 870/853 |
+| WSLg | 263/263 → 230/221 | 1250/1267 → 1225/1224 | 1411/1441 → 1378/1386 |
+
+Private graph wins 7/10 and 10/10; file wins 6/10 and 10/10. Main
+display wins 3/4 in each cell for both callbacks. The private candidate
+had a 1005 ms graph outlier at 20k; retain it. Neither setting alone
+won consistently in three separate private pairs per size. These
+screens do not establish that both variables are individually necessary.
+
+### Rejected packaged default
+
+Candidate SHA-256:
+`63c40facb5d208c3576774cbf09fbbb8776fc4fc13ee9b93b03b85eaea1c982a`.
+The desktop adds the pair only when it already chooses software
+compositing under WSL and neither key is present. In particular,
+`GIT_KHRONOS_WEBKIT_COMPOSITING=1` or an explicit compositor setting
+bypasses this path. Keep application-added defaults out of Git, PTYs
+and host commands, including across X11 accessibility re-exec. Do not
+modify the user's session, shell configuration or Windows drivers.
+
+In a separate GTK map check, both restored PIDs reported
+`GDK_GL=disable`, `WEBKIT_DISABLE_DMABUF_RENDERER=1` and
+`WEBKIT_DISABLE_COMPOSITING_MODE=1`. With an explicit DMA-BUF value of
+0, both reported unset, 0 and 1 respectively. This verifies environment
+selection, not internal driver behavior. Private graph wheel (both
+modes), keyboard diff and terminal batches passed. Both first graph
+callbacks matched the control's 32 private and 40 main-display rows,
+scroll extents, viewport sizes and column widths.
+
+| Display / commits | Window map | First graph | First file | Pair wins (map, graph, file) |
+|---|---:|---:|---:|---:|
+| Private 20k | 153.6 → 136.2 | 786.9 → 790.8 | 919.6 → 937.8 | 8, 6, 5 of 10 |
+| Private 100k | 154.1 → 134.1 | 798.3 → 766.3 | 939.3 → 945.9 | 8, 5, 4 of 10 |
+| WSLg 20k | 246.7 → 207.5 | 1097.7 → 1001.5 | 1233.4 → 1191.0 | 10, 6, 5 of 10 |
+| WSLg 100k | 229.8 → 209.0 | 1009.7 → 1051.1 | 1192.9 → 1296.2 | 8, 2, 3 of 10 |
+
+**Reject the change**, including its child environment plumbing. The
+window mapped sooner in 34/40 pairs but the 100k main-display results
+failed the end-to-end guard. In that case the median paired difference
+(candidate minus control) was −29 ms at map, +82 ms at activation,
++75 ms at graph and +168 ms at file. The slowdown was already visible
+before graph rendering. These observations do not establish which
+operation caused it. No launch settings were changed for users.
+
+The retained control's 20k/100k WSLg workspace import completed at
+532/511 ms, and activation at 677/664 ms. Private import completed at
+363/370 ms. Navigation itself began at 331/312 ms on WSLg and 211/219 ms
+privately. Keep the two environments separate. Neither meets the targets.
+
+Local evidence for both rejected renderer trials, settings screens, source
+patches, hashes, matched pairs, raw reports and interaction checks:
+`/home/dev/cold-loop.VVkM/structure/phase5/`.
