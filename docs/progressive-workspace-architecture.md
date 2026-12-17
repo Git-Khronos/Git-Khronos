@@ -338,3 +338,60 @@ and repeat with trusted clicks before shipping a change.
 
 Local probes, logs and receipts:
 `/home/dev/cold-loop.VVkM/structure/phase5/retention/`.
+
+### WebKit memory mappings and JavaScriptCore collections (#115)
+
+Same pinned package and two-repository fixture as above, WebKitGTK
+2.52.6. Six private Xvfb sessions, some overlapping; one run per case.
+No production settings changed. Measure after each 100 operations and
+12 s idle, then again after 30 s more idle. The table compares start
+with the final checkpoint (400 operations, 42 s idle).
+
+- Sum `Private_Clean` and `Private_Dirty` across the web process's
+  `/proc/PID/smaps`. Anonymous RW means unnamed `rw-p` mappings only;
+  exclude the named Linux heap, files and executable mappings. Check
+  that the WebKit PID stays constant and SwapPss stays zero.
+- Enable `JSC_logGC=true` only for these probes. At each checkpoint
+  save the driver log byte offset. For the reporting VM, pair each
+  `FullCollection` start with its completed cycle and take the latest
+  reported post-collection size before the offset (KiB divided by 1,024).
+  This is **not** a synchronous heap snapshot. A value may predate the
+  checkpoint; no collection was forced. The JSC and mapping columns
+  overlap and must not be added or subtracted to estimate native bytes.
+- Count repository responses delivered through Tauri callbacks (objects
+  with an ID and commit array), excluding the starting count. Direct
+  refresh alternates repository IDs and checks the returned ID and HEAD
+  without publishing the result to Angular. In-page switching waits for
+  the response counter to advance as well as checking path, new HEAD and
+  absence of the old HEAD. Trusted switching checks the same UI state
+  without gating each click on the response counter. Status delivery
+  and input cadence are not matched across cases.
+
+| 400 operations | Responses | Private MiB | Anonymous RW MiB | Latest full GC MiB | Full cycles during run |
+|---|---:|---:|---:|---:|---:|
+| Trusted workspace switches | 401 | 76.8 → 212.1 | 58.7 → 186.8 | 8.3 → 21.6 | 5 |
+| In-page workspace switches | 400 | 81.8 → 172.6 | 63.6 → 147.4 | 14.8 → 20.0 | 3 |
+| Trusted tab switches | 1 | 83.9 → 140.0 | 65.6 → 117.2 | 14.7 → 18.4 | 3 |
+| Reselect current workspace | 0 | 77.1 → 129.5 | 59.0 → 106.9 | 8.5 → 16.8 | 3 |
+| Status and graph header click pairs | 0 | 82.1 → 127.8 | 63.9 → 107.1 | 14.8 → 15.7 | 2 |
+| Direct Git refreshes | 400 | 78.3 → 73.1 | 60.2 → 54.9 | 8.5 → 13.3 | 1 |
+
+**Interpretation.** After trusted workspace switching, 128.1 of the
+135.3 MiB private increase was in anonymous writable mappings. The
+latest post-full-GC reading rose only 13.3 MiB. Between the 12 s and
+42 s final idle samples a further full collection completed; private
+memory fell from 236.2 to 212.1 MiB, not back to 76.8 MiB. Direct refresh
+did not reproduce the increase. Switching in-page reproduced growth
+without trusted pointer events. Clicks without a repository switch
+also cost memory, so the entire increase cannot be attributed to
+repository publication.
+
+These are aggregate readings, not object retaining paths or allocation
+stacks. They cannot distinguish unused allocator capacity from live
+WebKit resources or application-owned native storage. Keep #115 open.
+Next compare allocation stacks for growing anonymous regions during
+workspace switches and non-switching clicks. Do not tune cache eviction
+or force collection on this evidence.
+
+Local scripts, per-checkpoint maps, GC logs and package receipts:
+`/home/dev/cold-loop.VVkM/structure/phase5/mappings/`.
