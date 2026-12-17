@@ -27,6 +27,21 @@ def restore_inventory(report):
     return paths
 
 
+def check_graph_frames(observation, pid):
+    # Saved-restore fixture at the two qualification sizes. Other display
+    # sizes still require distinct commits and the current working tree.
+    width, height, scale = observation["graphFrameViewport"]
+    viewport = (width, height, round(scale, 3))  # WebKit reports 1.3 as 1.29999995…
+    minimum = {(1632, 918, 1): 32, (1920, 1187, 1.3): 40}.get(viewport, 1)
+    for key in ("graphViewportFrameRows", "graphFrameRows"):
+        rows = observation.get(key)
+        if (not rows or rows["commits"] < minimum or rows["distinct"] != rows["commits"]
+                or rows["placeholders"] or rows["current"] != 1):
+            raise ValueError(f"Incomplete {key} for restored PID {pid} at {viewport}: "
+                             f"expected at least {minimum} distinct commits, no placeholders "
+                             f"and one current worktree button; observed {rows}")
+
+
 def milestones(phases, driver_log, *, expected_assets=None):
     pid = phases["restoredPid"]
     log = driver_log.read_text()
@@ -58,6 +73,7 @@ def milestones(phases, driver_log, *, expected_assets=None):
         if observation.get(key + "PresentAtInstall") or stamp is None:
             raise ValueError(f"First {key} frame was not observed for restored PID {pid}")
         result[phase] = navigation + stamp
+    check_graph_frames(observation, pid)
     if expected_assets is not None:
         starts = re.findall(rf"^GK_STARTUP_ASSET {pid} (\d+) ([\w.-]+)$", log, re.M)
         if not starts or len(starts) >= 256:

@@ -367,6 +367,17 @@ animation-frame callbacks after their first rows appear, not compositor
 presentation. A missed window/frame isn't counted as zero. Neither mode
 measures Windows starting the WSL VM.
 
+For `--startup-only`, the first callbacks after viewport insertion and
+commit insertion must **both** contain distinct commits, no fallback rows
+and one current working-tree button. The saved-restore minimums are 32
+commits at 1632 × 918 (1×) and 40 at 1920 × 1187 (1.3×). Other viewports
+check for at least one commit, not full coverage. Inspect
+`renderer.graphViewportFrameRows` and `renderer.graphFrameRows` in the
+milestone report. These DOM checks do not read row geometry or wait for
+a better frame. They do not prove paint or keyboard behavior. Older
+archives with a placeholder at either callback fail this check; historical
+timings without these counts do not establish first-frame completeness.
+
 December 9, same 0.2.0 archive (`77bf66e1…`), five launches per fixture per
 display. These are exploratory medians; the two display cohorts were sequential,
 not a graphics-backend-only causal experiment.

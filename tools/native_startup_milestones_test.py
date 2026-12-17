@@ -12,10 +12,31 @@ class StartupMilestonesTests(unittest.TestCase):
         self.log = Path(directory.name) / "driver.log"
         self.log.write_text("GK_STARTUP_MAP 11 800000 8900000 GdkWaylandDisplay\n"
                             "GK_STARTUP_MAP 12 1200000 9200000 GdkWaylandDisplay\n")
+        rows = {"commits": 32, "distinct": 32, "current": 1, "placeholders": 0}
         self.phases = {"restoredPid": 12, "launchStartedMonotonic": 1.0,
                        "rendererGraphObservation": {"timeOrigin": 9100, "graphPresentAtInstall": False,
+                                                    "graphFrameViewport": [1632, 918, 1],
+                                                    "graphViewportFrameRows": rows, "graphFrameRows": rows,
                                                     "firstFileRowPresentAtInstall": False,
                                                     "graphAnimationFrameMs": 300, "firstFileRowAnimationFrameMs": 470}}
+
+    def test_incomplete_graph_at_either_callback_invalidates_restore(self):
+        observation = self.phases["rendererGraphObservation"]
+        rows = observation["graphFrameRows"]
+        for key in ("graphViewportFrameRows", "graphFrameRows"):
+            for bad in (None, rows | {"commits": 31, "distinct": 31}, rows | {"distinct": 31},
+                        rows | {"current": 0}, rows | {"placeholders": 1}):
+                with self.subTest(key=key, bad=bad), self.assertRaisesRegex(ValueError, key):
+                    milestones(self.phases | {"rendererGraphObservation": observation | {key: bad}}, self.log)
+
+    def test_scaled_display_needs_full_taller_window(self):
+        observation = self.phases["rendererGraphObservation"]
+        observation["graphFrameViewport"] = [1920, 1187, 1.2999999523162842]
+        with self.assertRaisesRegex(ValueError, "at least 40"):
+            milestones(self.phases, self.log)
+        for key in ("graphViewportFrameRows", "graphFrameRows"):
+            observation[key] = observation[key] | {"commits": 40, "distinct": 40}
+        milestones(self.phases, self.log)
 
     def test_restore_inventory_checks_unique_emitted_asset_totals(self):
         report = {"assets": [{"path": "main.js", "bytes": 1}],

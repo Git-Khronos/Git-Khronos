@@ -1045,6 +1045,18 @@ STARTUP_GRAPH_PROBE = """const state = window.__ownedStartupGraphProbe = {
   firstFileRowTimerMs: null, lineRecapsAnimationFrameMs: null, lineRecapsTimerMs: null,
   visibilityAtInstall: document.visibilityState, focusedAtInstall: document.hasFocus(),
 };
+// Inspect bindings only. Layout reads here would perturb the frame under test.
+const graphRows = () => {
+  const list = document.querySelector('.commit-list');
+  if (!list) return null;
+  const commits = list.querySelectorAll('.commit-row[data-commit-oid]');
+  return {
+    commits: commits.length,
+    distinct: new Set(Array.from(commits, row => row.dataset.commitOid).filter(Boolean)).size,
+    placeholders: list.querySelectorAll('.graph-row-fallback').length,
+    current: list.querySelectorAll('.wip-row:not(.linked-worktree)[role="button"]').length,
+  };
+};
 const probeDispatch = (name, atInstall) => {
   if (atInstall) return;
   setTimeout(() => { state[name + 'TimerMs'] = performance.now(); }, 0);
@@ -1052,6 +1064,7 @@ const probeDispatch = (name, atInstall) => {
     state[name + 'AnimationFrameMs'] = performance.now();
     if (name === 'graph' || name === 'firstFileRow') {
       state[name + 'FrameViewport'] = [innerWidth, innerHeight, devicePixelRatio];
+      if (name === 'graph') state.graphFrameRows = graphRows();
       if (globalThis.__ownedStartupGraphModelTrace === true) {
         // Read the bound value, not geometry: forcing layout would change the trial.
         state[name + 'FrameGraphColumnAriaWidth'] = document
@@ -1069,6 +1082,7 @@ const capture = (atInstall = false) => {
   if (state.graphViewportDomMs === null && document.querySelector('gk-graph-viewport')) {
     state.graphViewportPresentAtInstall = atInstall;
     state.graphViewportDomMs = now;
+    if (!atInstall) requestAnimationFrame(() => { state.graphViewportFrameRows = graphRows(); });
   }
   if (state.graphDomMs === null && document.querySelector('.commit-row[data-commit-oid]')) {
     state.graphPresentAtInstall = atInstall;
