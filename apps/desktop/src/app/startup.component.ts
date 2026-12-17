@@ -1,4 +1,3 @@
-import type { AppComponent } from './app.component';
 import type { GitKhronosService } from './git-khronos.service';
 import { startSystemInfo } from './startup-system-info';
 import {
@@ -6,6 +5,7 @@ import {
   Component,
   EnvironmentInjector,
   OnInit,
+  type Signal,
   ViewContainerRef,
   computed,
   inject,
@@ -19,13 +19,11 @@ import { STARTUP_SHELL_MESSAGES } from './messages/startup-shell.messages';
 @Component({
   selector: 'gk-root',
   template: `
-    @if (frame(); as pending) {
+    @if (frameStatus(); as status) {
       <div class="startup-frame">
         <div class="startup-toolbar">
           @if (failed()) {
             <button type="button" (click)="retry()">{{ messages.retry }}</button>
-          } @else if (pending.launcher; as launcher) {
-            <button type="button" (click)="launcher.open()">{{ launcher.label }}</button>
           }
         </div>
         <main class="startup-panes" [attr.aria-busy]="!failed()"></main>
@@ -33,7 +31,7 @@ import { STARTUP_SHELL_MESSAGES } from './messages/startup-shell.messages';
           @if (failed()) {
             <span role="alert">{{ messages.workspaceUnavailable }}</span>
           } @else {
-            <span role="status">{{ pending.status ?? messages.loadingWorkspace }}</span>
+            <span role="status">{{ status }}</span>
           }
         </footer>
       </div>
@@ -66,10 +64,10 @@ export class StartupComponent implements OnInit {
   private readonly outlet = viewChild.required('appOutlet', { read: ViewContainerRef });
   private readonly environmentInjector = inject(EnvironmentInjector);
   protected readonly failed = signal(false);
-  private readonly workspaceFrame = signal<AppComponent['startupFrame'] | null>(null);
-  protected readonly frame = computed(() => {
-    const workspace = this.workspaceFrame();
-    return workspace ? workspace() : { status: null, launcher: null };
+  private readonly workspaceStatus = signal<Signal<string | null> | null>(null);
+  protected readonly frameStatus = computed(() => {
+    const status = this.workspaceStatus();
+    return status ? status() : this.messages.loadingWorkspace;
   });
 
   ngOnInit(): void {
@@ -98,7 +96,7 @@ export class StartupComponent implements OnInit {
       } catch { /* Optional local preferences cannot prevent startup. */ }
       performance.mark('gk:startup:workspace-import-ready');
       const workspaceRef = this.outlet().createComponent(AppComponent, { environmentInjector: this.environmentInjector });
-      this.workspaceFrame.set(workspaceRef.instance.startupFrame);
+      this.workspaceStatus.set(workspaceRef.instance.startupStatus);
       performance.mark('gk:startup:workspace-created');
     } catch (error) {
       session?.stopIncomingRepositoryLinks();

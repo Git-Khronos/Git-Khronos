@@ -373,7 +373,11 @@ and saved restoration after the workspace is created.
 
 One workspace frame spans import and saved-checkout restoration. Its live
 status sits outside the busy pane so the checkout name can change without
-replacing the announcement or moving launcher-button focus. The frame
+replacing the announcement or moving focus. During restoration the frame
+shows no launcher button. The new-repository shortcut (Ctrl+T or ⌘T by
+default) opens the launcher without cancelling the pending checkout.
+With no saved checkout, or if all attempts fail, the launcher opens
+automatically. The frame
 does not publish repository data or stand in for a graph. It leaves when
 the repository is active or the deferred launcher or its recovery view
 mounts. No timer or extra readiness gate delays the workspace.

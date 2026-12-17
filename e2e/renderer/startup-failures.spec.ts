@@ -231,8 +231,19 @@ test('restores a saved repository without mounting the welcome launcher', { tag:
     const observer = new MutationObserver(() => {
       const status = document.querySelector('.startup-frame [role=status]');
       if (!status || document.querySelector('gk-app')) return;
-      Object.assign(window, { initialStatus: status, initialMessage: status.textContent });
+      const frame = status.closest('.startup-frame')!;
+      const changes: string[] = [];
+      Object.assign(window, { initialStatus: status, initialMessage: status.textContent, frameChanges: changes });
       observer.disconnect();
+      // Text updates are expected. Catch even briefly mounted controls and
+      // replaced pane elements that a final visibility assertion would miss.
+      new MutationObserver(records => {
+        for (const record of records) {
+          for (const node of [...record.addedNodes, ...record.removedNodes]) {
+            if (node instanceof Element) changes.push(node.tagName);
+          }
+        }
+      }).observe(frame, { childList: true, subtree: true });
     });
     observer.observe(document, { childList: true, subtree: true });
   });
@@ -240,7 +251,7 @@ test('restores a saved repository without mounting the welcome launcher', { tag:
   const startup = page.locator('.startup-frame');
   await expect(startup.getByRole('status')).toHaveText('Opening startup-project…');
   await expect(startup.getByRole('main')).toHaveAttribute('aria-busy', 'true');
-  await expect(startup.locator('h1, img, .startup-mark')).toHaveCount(0);
+  await expect(startup.locator('h1, img, button, .startup-mark')).toHaveCount(0);
   expect(await startup.getByRole('status').evaluate(element => ({
     message: (window as any).initialMessage,
     persisted: element === (window as any).initialStatus,
@@ -251,6 +262,7 @@ test('restores a saved repository without mounting the welcome launcher', { tag:
   await page.evaluate(() => (window as any).__savedStartup.start());
   await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.success)).toBe('function');
   await expect(startup).toBeVisible();
+  expect(await page.evaluate(() => (window as any).frameChanges)).toEqual([]);
   await expect(page.locator('.repository-restore-banner')).toHaveCount(0);
   const phases = () => page.evaluate(() => performance.getEntriesByType('mark')
     .filter(entry => entry.name.startsWith('gk:startup:') && !entry.name.startsWith('gk:startup:graph-module-'))
@@ -271,9 +283,9 @@ test('names the saved checkout and announces a fallback without moving focus', a
   const fallbackPath = '/owned/fallback-checkout';
   await holdSavedRepositoryStartup(page, false, false, undefined, fallbackPath);
   const status = page.locator('.startup-frame').getByRole('status');
-  const launcher = page.getByRole('button', { name: 'Show repository launcher' });
   await expect(status).toHaveText('Opening startup-project…');
-  await launcher.focus();
+  await expect(page.locator('.startup-frame button')).toHaveCount(0);
+  const focus = await page.evaluateHandle(() => document.activeElement);
   await page.evaluate(() => (window as any).__savedStartup.start());
   const attempts = () => page.evaluate(() => (window as any).__savedStartup.calls
     .filter((call: { command: string }) => call.command === 'open_repository')
@@ -282,7 +294,8 @@ test('names the saved checkout and announces a fallback without moving focus', a
   await page.evaluate(() => (window as any).__savedStartup.failure());
   await expect.poll(attempts).toEqual(['/owned/startup-project', fallbackPath]);
   await expect(status).toHaveText('Opening fallback-checkout…');
-  await expect(launcher).toBeFocused();
+  expect(await page.evaluate(before => document.activeElement === before, focus)).toBe(true);
+  await expect(page.locator('.startup-frame button, gk-welcome-launcher')).toHaveCount(0);
   await page.evaluate(() => (window as any).__savedStartup.success());
   await expect(page.locator('.commit-row').first()).toBeVisible();
   await expect(status).toHaveCount(0);
@@ -665,9 +678,8 @@ test('shows the welcome launcher after startup cannot restore a saved repository
 
 test('a keyboard user can request the launcher before saved restoration completes', async ({ page }) => {
   await holdSavedRepositoryStartup(page);
-  const show = page.getByRole('button', { name: 'Show repository launcher' });
-  await show.focus();
-  await show.press('Enter');
+  await expect(page.locator('.startup-frame [role=status]')).toHaveText('Opening startup-project…');
+  await page.keyboard.press('Control+t');
   await expect(page.locator('gk-welcome-launcher').getByRole('button', { name: /Open repository/ })).toBeFocused();
   await page.evaluate(() => (window as any).__savedStartup.start());
   await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.success)).toBe('function');
@@ -687,7 +699,8 @@ test('keeps a local-open entry point if the welcome code cannot load', async ({ 
     else await route.fulfill({ response, body });
   });
   await holdSavedRepositoryStartup(page);
-  await page.getByRole('button', { name: 'Show repository launcher' }).click();
+  await expect(page.locator('.startup-frame [role=status]')).toHaveText('Opening startup-project…');
+  await page.keyboard.press('Meta+t');
   const fallback = page.getByRole('main', { name: 'Repository launcher unavailable' });
   await expect(fallback.getByRole('alert')).toContainText('The launcher could not load.');
   await expect(fallback.getByRole('button', { name: 'Open repository…' })).toBeEnabled();

@@ -1,5 +1,6 @@
 import { FeatureActivation, featureModule } from './feature-activation';
 import type { PendingBisectStart } from './bisect-start-dialog.component';
+import { STARTUP_SHELL_MESSAGES } from './messages/startup-shell.messages';
 import { STARTUP_WORKSPACE_MESSAGES } from './messages/startup-workspace.messages';
 import { DIALOG_FALLBACKS, DialogFallbackFocusDirective, type DialogFallbackCopy, type DialogFallbackKind } from './dialog-fallback';
 import { RepositorySetupDialogComponent, type RepositoryEditorOwner, type RepositorySetupRequest, type RepositorySetupView, type RemoteDialogMode, type RemoteLocationIcon } from './repository-setup-dialog.component';
@@ -1812,20 +1813,14 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly appTheme = signal<AppTheme>(this.readAppTheme());
   protected readonly startupLauncherRequested = signal(false);
   private readonly launcherContent = viewChild('launcherContent');
-  private readonly startupLauncher = {
-    label: this.startupMessages.showRepositoryLauncher,
-    open: () => this.startupLauncherRequested.set(true),
-  };
-  readonly startupFrame = computed(() => {
+  // Equal status strings must not invalidate the shell on unrelated restore updates.
+  readonly startupStatus = computed(() => {
     if (this.git.repository() || this.launcherContent()) return null;
     if (!this.git.restoringSavedRepository() || this.startupLauncherRequested()) {
-      return { status: null, launcher: null };
+      return STARTUP_SHELL_MESSAGES.loadingWorkspace;
     }
     const label = this.git.startupRepositoryLabel();
-    return {
-      status: label ? this.startupMessages.openingRepository(label) : this.startupMessages.openingSavedRepository,
-      launcher: this.startupLauncher,
-    };
+    return label ? this.startupMessages.openingRepository(label) : this.startupMessages.openingSavedRepository;
   });
   protected readonly appThemeOptions = APP_THEME_OPTIONS;
   protected readonly workingTreeViewMode = signal<WorkingTreeViewMode>(this.readWorkingTreeViewMode());
@@ -5654,6 +5649,12 @@ export class AppComponent implements OnInit, OnDestroy {
     }
     if (matches('newRepo')) {
       event.preventDefault();
+      // During restoration there is no tab strip yet. Offer the launcher
+      // without cancelling the pending open or starting a second one.
+      if (this.git.restoringSavedRepository() && this.startupStatus() !== null) {
+        this.startupLauncherRequested.set(true);
+        return;
+      }
       this.openRepositoryManager();
       return;
     }

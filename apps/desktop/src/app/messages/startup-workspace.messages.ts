@@ -3,7 +3,6 @@
 export const STARTUP_WORKSPACE_MESSAGES = {
   openingRepository: (repository: string): string => `Opening ${repository}…`,
   openingSavedRepository: 'Opening a saved repository…',
-  showRepositoryLauncher: 'Show repository launcher',
   launcherUnavailable: 'Repository launcher unavailable',
   launcherLoadFailed: 'The launcher could not load. You can still open a local repository or restart Git Khronos.',
   openRepository: 'Open repository…',
