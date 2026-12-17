@@ -9535,3 +9535,12 @@ at that instant; `unknown` means the check was inconclusive. An owner is
 not proof that the WebView responds. A deleted session alone does not
 distinguish a renderer crash from a driver failure. Retain the original
 exception and driver log; never replay a failed seed or user action.
+
+Ordinary native acceptance also checks the completed driver log for the
+application's own renderer recovery messages. A reload after a crash or
+memory-limit stop, or a quit after repeated stops, invalidates the run
+even if subsequent UI assertions succeeded. `rendererStops` counts these
+events by category without copying arbitrary log contents. If WebDriver
+already failed, the original error is retained. The generic crash category
+does not establish the underlying cause. Intentional crash-recovery checks
+remain in the separate installed-launch probe.

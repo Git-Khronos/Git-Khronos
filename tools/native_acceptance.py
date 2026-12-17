@@ -56,6 +56,27 @@ def captures_native_screenshots(suite, headless, *, startup_only=False):
     return headless or (suite != "windowed-diff-keyboard" and not startup_only)
 
 
+def check_renderer_stops(log, report):
+    """A recovered page must not turn a renderer failure into a passing run."""
+    # Match only the app's fixed renderer_recovery.rs messages. Do not copy
+    # arbitrary process output (including fixture credentials) into the report.
+    markers = {
+        b"Git Khronos: the page renderer stopped (Crashed); reloading.": "crashReloads",
+        b"Git Khronos: the page renderer stopped (OutOfMemory); reloading.": "memoryLimitReloads",
+        b"Git Khronos: the page renderer keeps stopping; closing so the next launch starts fresh.": "quit",
+    }
+    counts = {}
+    with log.open("rb") as stream:
+        for line in stream:
+            event = markers.get(line.rstrip(b"\r\n"))
+            if event:
+                counts[event] = counts.get(event, 0) + 1
+    if counts:
+        report["rendererStops"] = counts
+        report["passed"] = False
+        report.setdefault("failure", "Unexpected native renderer termination; see rendererStops and driver.log")
+
+
 def performance_render_overrides(environment):
     """Keep cold, warm-cache and driver diagnostics in distinct cohorts."""
     settings = (
@@ -3489,6 +3510,15 @@ def main():
             except Exception:
                 report["passed"] = False
                 report["failure"] = traceback.format_exc()
+        # Inspect the complete log after owned writers have stopped. The
+        # deliberate crash-recovery qualification uses a separate launcher.
+        if driver is not None:
+            try:
+                check_renderer_stops(output / "driver.log", report)
+            except OSError as error:
+                report["passed"] = False
+                report["rendererLogError"] = type(error).__name__
+                report.setdefault("failure", "Cannot verify native renderer lifecycle")
         if temporary_directory is not None and shutdown_failed:
             # TemporaryDirectory has no public cancel-cleanup operation. Detach
             # its finalizer so a failed shutdown cannot race implicit deletion.

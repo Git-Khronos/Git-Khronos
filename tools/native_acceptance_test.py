@@ -28,7 +28,7 @@ from native_acceptance import (
     Driver, Fixtures, checkpoint_fixture, checkpoint_refs, default_debian_archive, expected_debian_package, linux_distribution, main, run,
     start_abstract_xvfb, start_private_dbus, stop_owned_process_group, terminal_csp_rendering, verified_installed_executable,
     verified_installed_file, menu_tab_focus, probe_git_toolchain, probe_lfs_count_toolchain, restore_ui, seed_commit_draft,
-    startup_failure_evidence,
+    startup_failure_evidence, check_renderer_stops,
     wait_webdriver_ready, webdriver_ports, probe_signed_tag_toolchain, probe_signed_commit_toolchain,
     headless_display_argument, startup_size_argument, verify_startup_size, verify_file_menu_zoom, STARTUP_GRAPH_PROBE,
     STATUS_TIMER_PROBE_SETUP, STATUS_TIMER_PROBE_CAPTURE,
@@ -71,6 +71,35 @@ class FixtureProcessTests(unittest.TestCase):
             os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
             self.assertTrue(Path('/proc', str(child.pid)).exists())
             self.assertIsNone(process_identity(child.pid))
+
+
+class RendererStopTests(unittest.TestCase):
+    def check_log(self, lines, **report):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "driver.log"
+            log.write_bytes(b"\n".join(lines))
+            check_renderer_stops(log, report)
+        return report
+
+    def test_recovered_crash_invalidates_an_otherwise_green_run(self):
+        marker = b"Git Khronos: the page renderer stopped (Crashed); reloading."
+        report = self.check_log([b"unrelated private text", marker, marker], passed=True)
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["rendererStops"], {"crashReloads": 2})
+        self.assertNotIn("private text", str(report))
+
+    def test_keeps_the_original_driver_failure_and_distinguishes_memory_limit(self):
+        report = self.check_log([
+            b"Git Khronos: the page renderer stopped (OutOfMemory); reloading.",
+            b"Git Khronos: the page renderer keeps stopping; closing so the next launch starts fresh.",
+        ], passed=False, failure="session deleted")
+        self.assertEqual(report["failure"], "session deleted")
+        self.assertEqual(report["rendererStops"], {"memoryLimitReloads": 1, "quit": 1})
+
+    def test_ignores_partial_messages_and_unrelated_binary_output(self):
+        self.assertEqual(self.check_log([b"\xff", b"renderer crashed",
+                                        b"Git Khronos: the page renderer stopped"], passed=True),
+                         {"passed": True})
 
 
 class ScreenshotPolicyTests(unittest.TestCase):
