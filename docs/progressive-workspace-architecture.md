@@ -460,3 +460,53 @@ live allocations still requires allocation/free tracing with symbols.
 
 Local sampling code, maps, call chains and verification receipts:
 `/home/dev/cold-loop.VVkM/structure/phase5/faults/`.
+
+### Serial FTL comparison — reject the override
+
+Same pinned Linux package (`a6a58b3f`, SHA-256
+`b39d2465342061bd8b6b3d4bfb8f78e46cc893ce5737c10a829a6b0ed3535877`).
+Private Xvfb only. Run one fresh session at a time, alternating default
+and `JSC_useFTLJIT=false` in AB/BA/AB/BA order for each workload. Four
+pairs are a regression screen, not release qualification. Maxima equal
+nearest-rank empirical p95 at this sample size, not reliable tail estimates.
+
+| Median | Default | FTL off |
+|---|---:|---:|
+| 20k cold map / complete graph / first file (ms) | 152 / 733 / 854 | 165 / 760 / 883 |
+| 100k cold map / complete graph / first file (ms) | 158 / 775 / 905 | 164 / 779 / 882 |
+| 20k wheel frame gap / first wheel to grown frame (ms) | 21 / 36.5 | 20.3 / 35.5 |
+| 100k wheel frame gap / first wheel to grown frame (ms) | 20.5 / 37.5 | 24 / 43 |
+| Mounted terminal, 1 MiB / 10 MiB (MiB/s) | 6.4 / 12.8 | 8.4 / 9.7 |
+| Concurrent terminal foreground reply / total (ms) | 101.5 / 1,290.5 | 92 / 1,964.5 |
+
+Cold runs used two dirty paths and reversed size order for the last
+two pairs. Both graph observations in all 16 launches showed 32 distinct
+commits, one current row and no placeholders. Wheel runs exercised both
+filters, paging and selection. Terminal byte integrity checks passed.
+The foreground reply measures from actual send, while total completion
+includes three 10 MiB writers and the foreground session.
+
+**Keep the default.** FTL off improved 1 MiB delivery and foreground
+reply in all four pairs, but lost every 10 MiB and concurrent completion
+comparison. Median sustained delivery fell about 24% and completion took
+52% longer. Neither graph startup nor scrolling improved consistently
+across sizes. Stop before expanding to qualification or using WSLg.
+
+**Memory control.** Stop at one serial pair (default first) because of
+the terminal regression. Verify the override in the WebKit process.
+Both runs completed 400 trusted workspace switches, delivered 401
+repository envelopes and kept 1,376 attached elements at checkpoints.
+Private WebKit memory (MiB) at start, after each 100 switches with 12 s
+idle, and after another 30 s:
+
+| Setting | Start | 100 | 200 | 300 | 400 | Final | Web CPU (s) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Default | 79.1 | 127.8 | 153.0 | 198.9 | 205.7 | 205.1 | 52.2 |
+| FTL off | 76.6 | 138.9 | 163.2 | 187.8 | 211.7 | 190.4 | 49.6 |
+
+The final growth was 126.0 vs 113.9 MiB (from unrounded samples).
+The ordering reversed between the two final idle checkpoints.
+This does not establish a durable memory saving. Keep #115 open.
+
+[Individual FTL samples](https://github.com/Git-Khronos/Git-Khronos/issues/115#issuecomment-7817399039). Local scripts and receipts:
+`/home/dev/cold-loop.VVkM/structure/phase5/ftltest/`.
