@@ -1,0 +1,91 @@
+# Progressive workspace architecture
+
+Tracking: [#105](https://github.com/Git-Khronos/Git-Khronos/issues/105) · [Previous experiments and control](interactive-performance-plan.md) · [Lifecycle contracts](state-machines.md)
+
+## Delivery contract
+
+Keep one mounted Angular workspace and one authoritative repository session.
+A frame with placeholders, stale data, fewer rows or incorrect saved columns
+does not qualify. A cold launch starts a new process; it does not imply cold
+filesystem caches. Preserve offline operation, Git safety, keyboard focus,
+visual completeness and the existing explicit retry shell.
+
+| Tier | Responsibilities | Activation |
+|---|---|---|
+| Core | Restoration, authentication and essential native listeners, active-operation detection, preferences, chrome, tabs, navigation, references, history, selection and working tree | Immediate |
+| Frequent | Diff, commit inspection and composition, terminal, search, common branch operations | User intent first; idle preload only with evidence |
+| Specialized | Bisect, rebase, recovery, merge, conflicts, advanced stash, hosting, LFS, settings and updates UI | Explicit request |
+
+Core knows typed commands and dynamic entry points, not feature implementations.
+Use Angular signals, standalone components and scoped injectors. Loading code
+must not subscribe, start Git or instantiate a controller. Native code owns
+Git, files, authorization and cancellation. No duplicate repository store,
+persistent snapshots, resident helper, GPU experiments or driver changes.
+
+## Delivery sequence
+
+### 1. Establish startup dependency attribution and reproducible performance gates
+- [ ] P0 · [#106](https://github.com/Git-Khronos/Git-Khronos/issues/106) · Depends on the retained checkpoint.
+- Inventory eager assets, automatic dynamic imports and optional chunks separately. Follow static dependencies once, distinguish actual emitted bytes from estimates, and compare with packaged resource observations.
+- Extend the existing budget reporter and CI checks to detect new eager feature edges and missing startup roots. Cover shared chunks, dynamic imports, missing metadata and production builds.
+- Record a checksum-pinned control and rank process map, navigation, workspace evaluation, construction, service initialization, IPC, graph DOM, layout and file publication. Require reproducible reports before migration.
+
+### 2. Implement lazy feature activation and lifecycle management
+- [ ] P0 · [#107](https://github.com/Git-Khronos/Git-Khronos/issues/107) · Depends on stage 1.
+- Implement a typed registry with idle/loading/ready/failed/disposed states. Deduplicate module loads separately from scoped instances. Invalidate by workspace visit, repository and checkout; dispose injectors, effects and listeners on exit.
+- Pilot bisect with eager operation detection. Preserve the command and return focus, prioritize user requests, and never retry a destructive action automatically.
+- Test concurrent requests, stale replies after A → B → A, cancellation, failure, explicit retry, cleanup and first keyboard use.
+
+### 3. Extract specialized Git workflow controllers from the eager workspace
+- [ ] P1 · [#108](https://github.com/Git-Khronos/Git-Khronos/issues/108) · Depends on stage 2.
+- Move controller logic, effects, validation and UI together, retaining only lightweight command descriptors, essential warnings and availability checks in core.
+- Migrate bisect/recovery, rebase/cherry-pick, merge/conflicts, advanced stash, LFS/tools, hosting/workspace management, then settings/update interfaces. Measure and commit each independent slice.
+- Verify no eager implementation path, correct first invocation, active-operation recovery, native guards and existing workflow tests for each slice.
+
+### 4. Separate repository session state from feature-specific state
+- [ ] P0 · [#109](https://github.com/Git-Khronos/Git-Khronos/issues/109) · Depends on stage 2; reconcile with stage 3 before shell extraction.
+- Separate session, history, working-tree status and operation coordination behind a transitional facade. Preserve signal identity, generations, history barriers, deferred refresh ownership, pending links and native authority.
+- Test restoration fallback, workspace switches, checkout changes during reads, unknown vs clean status, background refresh, cancellation and mutation safety. Reject duplicate reads and stale publication.
+
+### 5. Decompose the root Angular component into a lightweight workspace shell
+- [ ] P0 · [#110](https://github.com/Git-Khronos/Git-Khronos/issues/110) · Depends on stages 3 and 4.
+- Keep permanent chrome/tabs, reference sidebar, history, inspector and overlay routing behind narrow presenter contracts. Move local keyboard handlers, document listeners, timers and reactive effects to their owners.
+- Preserve the loading/retry shell and restore preferences before first render. Verify focus, shortcuts, saved layout, accessibility, error recovery and a material decrease in startup bytes.
+
+### 6. Isolate graph, references and working-tree rendering pipelines
+- [ ] P0 · [#111](https://github.com/Git-Khronos/Git-Khronos/issues/111) · Depends on stage 5.
+- Separate selection from topology, cache presentation by stable identity and layout, batch reads and writes, and avoid unrelated invalidations. Only move transferable CPU work to workers after measuring transfer and scheduling costs.
+- Compare first two frames, row count, scroll extent, gutter and columns. Exercise scrolling, reversal, paging, hit testing, keyboard selection and status updates. Require measurable rendering gains without reducing overscan.
+
+### 7. Overlap independent native preparation and renderer initialization
+- [ ] P1 · [#112](https://github.com/Git-Khronos/Git-Khronos/issues/112) · Depends on stage 1; rebase measurements after stage 6.
+- Map mandatory ordering vs independent capability, configuration and repository reads. Profile executable startup, compiler options, IPC payloads and serialization before selecting candidates.
+- Preserve system-info success before listener registration, listener before inbox and policy reads, both reads before restore, and checkout validation before publication. Test failures and late replies. Require paired end-to-end gains.
+- Do not retry rejected graphics, timing or caching changes without new evidence.
+
+### 8. Qualify startup, interaction latency and enforce regression budgets
+- [ ] P0 · [#113](https://github.com/Git-Khronos/Git-Khronos/issues/113) · Depends on stages 1–7.
+- Enforce startup dependency and asset limits, update lifecycle documentation and compare exact release packages with the original control.
+- Cover first feature activation and failed imports, warm switching, graph scrolling, terminal throughput, keyboard and pointer latency, memory growth and native acceptance. Publish all samples and p95 alongside medians.
+- Do not close this issue or the tracker until all mandatory cells pass and production acceptance confirms functional parity.
+
+## Measurement and rollback
+
+| Mandatory cold-process median | Private Xvfb | Main WSLg |
+|---|---:|---:|
+| Window map, each size | <100 ms | <100 ms |
+| Complete interactive graph, each size | <500 ms | <500 ms |
+| First authoritative changed file, each size | <650 ms | <650 ms |
+
+Measure 20k and 100k commits independently, with linked worktrees and
+saved layouts; include a separate 1,000-dirty-file workload. No pooling
+across displays, sizes or workloads. Report frame callbacks separately
+from actual presentation. Engineering objectives: <700,000 startup bytes,
+<400,000 main workspace JS bytes, <70 ms activation to graph DOM and
+<80 ms graph DOM to callback. Never relax existing gates to hide growth.
+
+1. Pin source revision, delta, package checksum, executable and reports. Run timing serially on owned fixtures. Compare against both prior stage and original control.
+2. Run focused types, lint, formatting, lifecycle checks, production budgets, Chromium/WebKit behavior and native geometry before extended timing.
+3. Alternate AB/BA for three pairs, reject consistent regressions early, expand survivors to ten pairs per size and display. Use at least 30 launches per configuration for final qualification and p95. Report paired wins, medians, tails and outliers.
+4. Reject missing rows, stale data, delayed essential work, lost input, duplicate actions or regression in first-use latency. Keep architectural extractions only with demonstrably reduced eager dependencies and no credible performance regression. Reprofile after three failed candidates.
+5. Roll back only the failing slice. Publish verified commits to dev without force pushes, monitor CI, reference partial issues and link solving commits when closing verified issues. Keep the tracker open until both displays pass.
