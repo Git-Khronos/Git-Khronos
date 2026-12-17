@@ -15,6 +15,22 @@ test.beforeEach(async ({ page }) => {
   await openPreviewRepository(page, page.locator('.commit-row[data-commit-oid]').first());
 });
 
+test('Home reveals the focused first commit action under a sticky heading', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 });
+  const { menu } = await openCommitMenu(page);
+  const first = menu.getByRole('menuitem', { name: 'Checkout this commit', exact: true });
+  await expect(first).toBeFocused();
+  // Scrolling does not change focus. Home must reveal even an already-focused item.
+  await menu.evaluate(element => { element.scrollTop = element.scrollHeight; });
+  await expect.poll(() => menu.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press('Home');
+  await expect(first).toBeFocused();
+  expect(await first.evaluate(element => {
+    const box = element.getBoundingClientRect();
+    return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  })).toBe(true);
+});
+
 test('groups commit actions and restores the row action trigger after keyboard dismissal', async ({ page }) => {
   const { menu, trigger } = await openCommitMenu(page);
   await expect(menu.locator('.context-section-label')).toHaveText([

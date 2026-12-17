@@ -13931,8 +13931,9 @@ export class AppComponent implements OnInit, OnDestroy {
   private navigateContextMenu(event: KeyboardEvent): void {
     if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const menu = event.currentTarget as HTMLElement;
     const menuItems = Array.from(
-      (event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(
+      menu.querySelectorAll<HTMLElement>(
         '[role="menuitem"]:not([disabled]), [role="menuitemcheckbox"]:not([disabled])',
       ),
     );
@@ -13944,6 +13945,9 @@ export class AppComponent implements OnInit, OnDestroy {
     if (event.key === 'End') nextIndex = menuItems.length - 1;
     else if (event.key === 'ArrowUp') nextIndex = activeIndex <= 0 ? menuItems.length - 1 : activeIndex - 1;
     else if (event.key === 'ArrowDown') nextIndex = activeIndex < 0 || activeIndex === menuItems.length - 1 ? 0 : activeIndex + 1;
+    // Focus alone may leave the first action under the sticky heading,
+    // especially if the user scrolled without changing focus.
+    if (nextIndex === 0 && menu.classList.contains('graph-action-menu')) menu.scrollTop = 0;
     menuItems[nextIndex].focus();
   }
 
