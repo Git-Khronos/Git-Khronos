@@ -208,3 +208,51 @@ the WebDriver session loss separately. Require a fresh uninterrupted WSLg
 qualification with permission to use that display, longer resource testing
 and full release acceptance before sign-off. The strict startup targets
 remain unmet. Do not start a renderer rewrite based on these checks.
+
+### Follow-up: private reliability soak
+
+Retained a6a58b3f archive above, private Xvfb only. Stress diagnostics
+are not cold-start timing samples. [Focus evidence on #114](https://github.com/Git-Khronos/Git-Khronos/issues/114#issuecomment-7813125064).
+The additional harness diagnostics in 4e09577d record failed restore steps
+and private bus ownership before cleanup; 356 harness tests passed.
+
+- All 24 cold restores with seeded X11 focus changes passed (six per
+  history-size/dirty-count combination). All observed blur before file
+  insertion; 18 were still unfocused when files appeared. No forced
+  selection, session loss or missing inspector. This does not resolve #114.
+- 300 tab switches across three 20k repositories passed. Process-tree
+  private memory fell from 206 MiB at the final switch to 177 MiB after
+  visible and unmapped idle intervals (60 seconds each, 0.05% and 0.12%
+  of one CPU core respectively).
+- Two 20k workspaces with distinct HEADs: 200 continuous switches, then
+  400 in a fresh session with 30 seconds idle after each 100. Destination
+  path and HEAD verified; no previous HEAD remained. Median / p95 from
+  trusted click handler to observed destination DOM: 16.5 / 22 ms and
+  18 / 27 ms respectively. These are not compositor timings.
+- Twenty additional 10 MiB mounted terminal bursts: median delivery
+  18.1 MiB/s (12.8–21.3), all hashes and producer exits verified. Concurrent
+  terminal bursts also passed. Thirty packaged scenarios covered status
+  races, cancellation, stale reviews and recovery. No recorded shutdown
+  failures across 23 reports. No extracted application executable or
+  recorded restore/terminal producer PID was found running afterward.
+
+**Open resource finding:** process-tree private memory (MiB, rounded)
+after the four workspace blocks:
+
+| Cumulative switches | Active | After 30 s idle | Main process after idle |
+|---:|---:|---:|---:|
+| 100 | 230 | 225 | 64.3 |
+| 200 | 252 | 249 | 64.5 |
+| 300 | 283 | 257 | 64.7 |
+| 400 | 299 | 279 | 64.8 |
+
+The idle-to-idle increase of 54 MiB was almost entirely outside the
+native main process. Counts remained at 1,376 attached elements, six
+Tauri callbacks and 24 performance marks. This does not distinguish
+allocator retention, WebKit caching or a leak. Next, sample each child
+separately across longer idle intervals, compare with tab-only and
+idle-only controls, and check whether retained memory plateaus before
+changing cache ownership. No production sign-off.
+
+Local scripts, pinned source identity, traces and raw receipts:
+`/home/dev/cold-loop.VVkM/structure/phase5/reliability/`.
