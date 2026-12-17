@@ -1700,6 +1700,39 @@ def performance_dirty_file_count(value):
 
 
 
+def wait_for_startup_files(driver, report, commits, dirty_file_count):
+    try:
+        driver.wait(f"""
+          return document.querySelector('.wip-nav small')?.textContent.trim() === '{dirty_file_count} changed files'
+            && !!document.querySelector('#unstaged-files-list .file-row, #staged-files-list .file-row');
+        """)
+    except TimeoutError:
+        # Startup-only runs omit screenshots. Keep the successful path free of
+        # extra IPC and never include repository text, paths or URLs in evidence.
+        failure = {"commits": commits, "expectedFiles": dirty_file_count}
+        report["startupFileTimeout"] = failure
+        try:
+            failure["renderer"] = driver.script("""
+              const nav = document.querySelector('.wip-nav');
+              const probe = window.__ownedStartupGraphProbe;
+              return {
+                visible: !document.hidden, focused: document.hasFocus(),
+                viewport: [innerWidth, innerHeight],
+                graphRows: document.querySelectorAll('.commit-row[data-commit-oid]').length,
+                navPresent: !!nav, changesSelected: !!nav?.classList.contains('selected'),
+                countMatches: nav?.querySelector('small')?.textContent.trim() === arguments[0],
+                lists: document.querySelectorAll('#unstaged-files-list, #staged-files-list').length,
+                rows: document.querySelectorAll('#unstaged-files-list .file-row, #staged-files-list .file-row').length,
+                alerts: document.querySelectorAll('[role=alert]').length,
+                fileObserved: probe?.firstFileRowDomMs != null,
+                frameObserved: probe?.firstFileRowAnimationFrameMs != null
+              };
+            """, f"{dirty_file_count} changed files", timeout=1)
+        except Exception as error:
+            failure["snapshotError"] = type(error).__name__
+        raise
+
+
 def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_order=PERFORMANCE_FIXTURE_ORDER,
                 dirty_file_count=PERFORMANCE_DIRTY_FILES_DEFAULT, interactions=False, cold_process=False,
                 diagnose_dom_costs=False, diagnose_process_cpu=False, startup_only=False, expected_assets=None,
@@ -1757,10 +1790,7 @@ def performance(driver, fixtures, report, *, diagnose_startup=False, fixture_ord
                                         diagnose_graph_model=diagnose_graph_model,
                                         diagnose_status_timers=diagnose_status_timers)
             loaded_ms = (time.monotonic() - start) * 1000
-            driver.wait(f"""
-              return document.querySelector('.wip-nav small')?.textContent.trim() === '{dirty_file_count} changed files'
-                && !!document.querySelector('#unstaged-files-list .file-row, #staged-files-list .file-row');
-            """)
+            wait_for_startup_files(driver, report, count, dirty_file_count)
             file_list_ms = (time.monotonic() - start) * 1000
             if not startup_only:
                 wait_for_line_recaps(driver, unstaged_totals, (1, 0), changed_files=dirty_file_count)

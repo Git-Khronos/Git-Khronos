@@ -31,7 +31,7 @@ from native_acceptance import (
     wait_webdriver_ready, webdriver_ports, probe_signed_tag_toolchain, probe_signed_commit_toolchain,
     headless_display_argument, startup_size_argument, verify_startup_size, verify_file_menu_zoom, STARTUP_GRAPH_PROBE,
     STATUS_TIMER_PROBE_SETUP, STATUS_TIMER_PROBE_CAPTURE,
-    captures_native_screenshots, performance, performance_dirty_file_count, performance_render_overrides,
+    captures_native_screenshots, wait_for_startup_files, performance, performance_dirty_file_count, performance_render_overrides,
 )
 
 
@@ -82,6 +82,32 @@ class ScreenshotPolicyTests(unittest.TestCase):
         self.assertFalse(captures_native_screenshots("large-repo-performance", False, startup_only=True))
         self.assertTrue(captures_native_screenshots("large-repo-performance", True, startup_only=True))
         self.assertTrue(captures_native_screenshots("large-repo-performance", False))
+
+
+class StartupFileWaitTests(unittest.TestCase):
+    def test_success_adds_no_diagnostic_roundtrip(self):
+        driver = MagicMock()
+        report = {}
+        wait_for_startup_files(driver, report, 20000, 2)
+        self.assertEqual(driver.mock_calls, [call.wait(ANY)])
+        self.assertEqual(report, {})
+
+    def test_timeout_keeps_original_failure_even_if_snapshot_fails(self):
+        for result in ({"visible": False, "rows": 0}, TimeoutError("snapshot stalled")):
+            with self.subTest(result=result):
+                driver = MagicMock()
+                driver.wait.side_effect = TimeoutError("files missing")
+                driver.script.side_effect = [result]
+                report = {}
+                with self.assertRaisesRegex(TimeoutError, "files missing"):
+                    wait_for_startup_files(driver, report, 100000, 1000)
+                driver.script.assert_called_once_with(ANY, "1000 changed files", timeout=1)
+                expected = {"commits": 100000, "expectedFiles": 1000}
+                if isinstance(result, dict):
+                    expected["renderer"] = result
+                else:
+                    expected["snapshotError"] = "TimeoutError"
+                self.assertEqual(report, {"startupFileTimeout": expected})
 
 
 class PerformanceRenderContextTests(unittest.TestCase):
