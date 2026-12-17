@@ -1,3 +1,4 @@
+import type { GitKhronosService } from './git-khronos.service';
 import { startSystemInfo } from './startup-system-info';
 import {
   ChangeDetectionStrategy,
@@ -60,8 +61,14 @@ export class StartupComponent implements OnInit {
 
   private async loadWorkspace(): Promise<void> {
     performance.mark('gk:startup:workspace-import-start');
+    let session: GitKhronosService | undefined;
     try {
-      const { AppComponent } = await import('./app.component');
+      const workspace = import('./app.component');
+      void workspace.catch(() => undefined);
+      const { GitKhronosService } = await import('./git-khronos.service');
+      session = this.environmentInjector.get(GitKhronosService);
+      session.prepareSession();
+      const { AppComponent } = await workspace;
       try {
         const shortcuts = localStorage.getItem('gk.shortcut-overrides.v1');
         if (shortcuts) (await import('./shortcut-customization')).loadShortcutOverrides(shortcuts);
@@ -71,6 +78,7 @@ export class StartupComponent implements OnInit {
       this.phase.set('ready');
       performance.mark('gk:startup:workspace-created');
     } catch (error) {
+      session?.stopIncomingRepositoryLinks();
       console.error('Git Khronos workspace startup failed', error);
       this.phase.set('failed');
     }

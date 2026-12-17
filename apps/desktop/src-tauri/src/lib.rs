@@ -348,7 +348,15 @@ struct RebaseContinueResult {
 
 #[tauri::command]
 #[specta::specta]
-fn system_info() -> SystemInfo {
+async fn system_info() -> Result<SystemInfo, AppError> {
+    // Git discovery waits for a child process and WSL interop probes the
+    // filesystem. Neither belongs on the window thread or an async executor.
+    tauri::async_runtime::spawn_blocking(collect_system_info)
+        .await
+        .map_err(background_task_error)
+}
+
+fn collect_system_info() -> SystemInfo {
     let git = detect_git();
     SystemInfo {
         app_version: env!("CARGO_PKG_VERSION"),

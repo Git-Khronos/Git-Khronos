@@ -8,6 +8,7 @@ from native_worktree_scenarios import checkout_footprint
 
 def repository_open_scope(driver, fixtures, report):
     from native_acceptance import seed_commit_draft
+    from native_comparison_responsiveness_scenarios import held_git_command
 
     original = fixtures.repository('browse-original', commits=2)
     candidate = fixtures.repository('browse-target', commits=3)
@@ -94,4 +95,10 @@ def repository_open_scope(driver, fixtures, report):
     report['repositoryOpenScope'] = {'heldReadPid': pending_pid, 'afterRetirement': settled,
                                      'freshOpen': final_workspace, 'checkoutsUnchanged': True}
     report['scenarios'].append('native-current-repository-selection-still-opens-the-chosen-checkout')
+
+    # Probe after restoration so only this explicit IPC can enter the gate.
+    records = report['systemInfoResponsiveness'] = []
+    info = held_git_command(driver, gate, 'system_info', '--version', {}, records)
+    assert info['gitSupported'] and info['gitVersion']
+    report['scenarios'].append('held-system-info-keeps-native-status-responsive')
     return candidate, driver.invoke('open_repository', path=str(candidate))['id']

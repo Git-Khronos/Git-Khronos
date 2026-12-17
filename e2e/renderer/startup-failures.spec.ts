@@ -97,7 +97,7 @@ type StartupLfsOutcome = 'available' | 'missing' | 'failed';
 
 async function holdSavedRepositoryStartup(
   page: Page, holdStatus = false, earlyStatus = false, lfsOutcome?: StartupLfsOutcome, fallbackPath?: string,
-  visitRace = false,
+  visitRace = false, holdZoom = false,
 ) {
   await page.goto('/');
   await expect(page.locator('.commit-row').first()).toBeVisible();
@@ -107,7 +107,7 @@ async function holdSavedRepositoryStartup(
     path: '/owned/startup-project',
     name: 'startup-project',
   }));
-  await page.addInitScript(({ repository, holdStatus, earlyStatus, lfsOutcome, fallbackPath, visitRace }) => {
+  await page.addInitScript(({ repository, holdStatus, earlyStatus, lfsOutcome, fallbackPath, visitRace, holdZoom }) => {
     const scope = window as any;
     const fixture: any = { mounts: 0, calls: [] };
     scope.__savedStartup = fixture;
@@ -145,11 +145,16 @@ async function holdSavedRepositoryStartup(
       ).length;
     }).observe(document, { subtree: true, childList: true });
     scope.isTauri = true;
+    if (holdZoom) localStorage.setItem('git-khronos.ui.zoom-multiplier', '125');
     scope.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
       transformCallback: () => 1,
       unregisterCallback: () => undefined,
       invoke(command: string, args: any) {
         fixture.calls.push({ command, args });
+        if (holdZoom && command === 'plugin:webview|set_webview_zoom') {
+          return new Promise(resolve => { fixture.releaseZoom = () => resolve(null); });
+        }
         if (command === 'system_info') return new Promise(resolve => {
           fixture.start = () => resolve({ appVersion: 'owned native startup', gitVersion: '2.53.0', gitSupported: true,
             minimumGitVersion: '2.39.0', experimentalEarlyStatus: earlyStatus });
@@ -215,8 +220,9 @@ async function holdSavedRepositoryStartup(
         return Promise.resolve(null);
       },
     };
-  }, { repository: snapshot, holdStatus, earlyStatus, lfsOutcome, fallbackPath, visitRace });
-  await page.reload();
+  }, { repository: snapshot, holdStatus, earlyStatus, lfsOutcome, fallbackPath, visitRace, holdZoom });
+  // WebKit can wait for the intentionally held workspace chunk before load.
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.start)).toBe('function');
 }
 
@@ -434,6 +440,65 @@ for (const visit of ['workspace', 'reopen'] as const) {
     }
   }
 }
+
+test('opens the checkout while zoom is pending but measures the first graph only after zoom', async ({ page }) => {
+  await holdSavedRepositoryStartup(page, false, false, undefined, undefined, false, true);
+  await page.evaluate(() => (window as any).__savedStartup.start());
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.success)).toBe('function');
+  await page.evaluate(() => (window as any).__savedStartup.success());
+  await expect.poll(() => page.evaluate(() => {
+    const fixture = (window as any).__savedStartup;
+    return !!fixture.releaseZoom && ['graph-module-ready', 'repository-active'].every(
+      name => performance.getEntriesByName('gk:startup:' + name).length > 0);
+  })).toBe(true);
+  await expect(page.locator('gk-graph-viewport')).toHaveCount(0);
+  await page.evaluate(() => {
+    const fixture = (window as any).__savedStartup;
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector('.commit-row[data-commit-oid]')) return;
+      observer.disconnect();
+      requestAnimationFrame(() => {
+        fixture.complete = !!document.querySelector('.wip-row[role="button"]')
+          && !document.querySelector('.graph-row-fallback');
+      });
+    });
+    observer.observe(document, { subtree: true, childList: true });
+    fixture.releaseZoom();
+  });
+  await expect(page.locator('.commit-row[data-commit-oid]').first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as any).__savedStartup.complete)).toBe(true);
+});
+
+test('prepares the session during workspace loading but waits for its owner to open Git', async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let visits = 0;
+  await page.route('**/chunk-*.js', async route => {
+    const response = await route.fetch();
+    const body = await response.text();
+    // The first visit is the preview used to seed a saved checkout.
+    if (body.includes('AppComponent') && body.includes('restoreCommitDraft') && ++visits === 2) await gate;
+    await route.fulfill({ response, body });
+  });
+  const commands = () => page.evaluate(() => (window as any).__savedStartup.calls.map((call: { command: string }) => call.command));
+  try {
+    await holdSavedRepositoryStartup(page);
+    await page.evaluate(() => (window as any).__savedStartup.start());
+    await expect.poll(commands).toContain('incoming_repository_links');
+    await expect.poll(commands).toContain('repository_link_read_policies');
+    await expect(page.locator('gk-app')).toHaveCount(0);
+    expect(await commands()).not.toContain('open_repository');
+  } finally {
+    release();
+  }
+  await expect.poll(() => page.evaluate(() => typeof (window as any).__savedStartup.success)).toBe('function');
+  await page.evaluate(() => (window as any).__savedStartup.success());
+  await expect(page.locator('.commit-row').first()).toBeVisible();
+  const calls = await commands();
+  for (const command of ['system_info', 'incoming_repository_links', 'repository_link_read_policies', 'open_repository']) {
+    expect(calls.filter((name: string) => name === command)).toHaveLength(1);
+  }
+});
 
 test('loads incoming-link code during system detection without subscribing early', async ({ page }) => {
   let moduleRequested = false;

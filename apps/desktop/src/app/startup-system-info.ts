@@ -8,6 +8,9 @@ let pending: Promise<CommandResult<'system_info'>> | undefined;
 export function startSystemInfo(): void {
   if (!isTauri() || pending) return;
   pending = invokeCommand('system_info', {});
+  // The graph needs its final WebView scale before mounting. Fetch the
+  // API while the session loads; the workspace still owns zoom changes.
+  void import('@tauri-apps/api/webview').catch(() => undefined);
   // Warm the inert module only. The service must still own the listener.
   void import('./incoming-links-controller').catch(() => undefined);
   // A fast rejection may precede workspace creation. Keep the original

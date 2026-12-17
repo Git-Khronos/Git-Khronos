@@ -102,7 +102,7 @@ import { GraphSettingsContentComponent, type GraphSettingsContentView } from './
 import { ViewportSizeDirective } from './viewport-size.directive';
 import { WorkingTreeViewportComponent, type WorkingTreeFileListSection } from './working-tree-viewport.component';
 import { WorkingTreeSummariesDirective, WorkingTreeSummaryComponent } from './working-tree-summary.component';
-import { WorktreeGraphRowComponent } from './worktree-graph-row.component';
+import type { WorktreeGraphRowComponent } from './worktree-graph-row.component';
 import { ReferenceActionDialogComponent, type ReferenceActionRequest, type ReferenceRenamed } from './reference-action-dialog.component';
 import { StashOptionsDialogComponent, type StashDialogRequest } from './stash-options-dialog.component';
 import { HistorySearchComponent, type HistorySearchOpenOptions } from './history-search.component';
@@ -776,7 +776,7 @@ function stableAuthorColor(identity: string): string {
 @Component({
   selector: 'gk-app',
   imports: [SidebarRunsComponent, ToolbarOptionsComponent, GraphSettingsContentComponent, DialogFallbackFocusDirective, WorkspaceEditDialogsComponent, RepositorySetupDialogComponent, BranchDropMenuComponent, ConflictEditorComponent, ApplicationUpdatesDialogComponent, MainMenuContentComponent, CompactRepositoryActionsComponent, FileToolsDialogComponent, SavedDiscardListComponent, FileConfirmationDetailsComponent, EditorDraftRecoveryComponent, WindowsLauncherComponent, RepositoryLinkDialogComponent, FileContentDialogComponent, DiffWorkspaceComponent, RevisionInspectorComponent, BackgroundOperationWarningsComponent, BranchWorkflowDialogComponent, WorkspaceCenterComponent, MergePreviewDialogComponent, RecoveryHistoryDialogComponent, IntegrateBranchDialogComponent, StashDeleteDialogComponent, StashClearDialogComponent,
-    GraphActionMenuComponent, SidebarItemActionsComponent, StashActionMenuComponent, RepositoryTabMenuContentComponent, FileActionMenuComponent, TagCreationDialogComponent, BranchUpstreamDialogComponent, CheckoutWorktreeDialogComponent, DatePipe, TextValueDirective, NgTemplateOutlet, NgComponentOutlet, IconComponent, TerminalPanelComponent, ViewportSizeDirective, WorkingTreeViewportComponent, WorkingTreeSummaryComponent, WorkingTreeSummariesDirective, WorktreeGraphRowComponent, AuthenticationComponent, HistorySearchComponent, ReferenceActionDialogComponent, StashOptionsDialogComponent, FetchOptionsDialogComponent, WorktreeMoveDialogComponent, WorktreeLockDialogComponent, LfsTrackingDialogComponent, KeyboardShortcutsDialogComponent, RepositoryDialogComponent, WorktreeRegistrationDialogComponent, GitDocumentationDialogComponent, CommitPolicyFieldsComponent, CoauthorPickerComponent, CommitTemplateBannerComponent, InteractiveRebaseEditorComponent, HistoryReviewDialogComponent, MergeRebaseDialogComponent, PreferencesDialogComponent, CommandPaletteComponent, ActivityLogDrawerComponent, WelcomeLauncherComponent, LfsPruneDialogComponent, RepositoryConfirmationsComponent, ErrorToastComponent],
+    GraphActionMenuComponent, SidebarItemActionsComponent, StashActionMenuComponent, RepositoryTabMenuContentComponent, FileActionMenuComponent, TagCreationDialogComponent, BranchUpstreamDialogComponent, CheckoutWorktreeDialogComponent, DatePipe, TextValueDirective, NgTemplateOutlet, NgComponentOutlet, IconComponent, TerminalPanelComponent, ViewportSizeDirective, WorkingTreeViewportComponent, WorkingTreeSummaryComponent, WorkingTreeSummariesDirective, AuthenticationComponent, HistorySearchComponent, ReferenceActionDialogComponent, StashOptionsDialogComponent, FetchOptionsDialogComponent, WorktreeMoveDialogComponent, WorktreeLockDialogComponent, LfsTrackingDialogComponent, KeyboardShortcutsDialogComponent, RepositoryDialogComponent, WorktreeRegistrationDialogComponent, GitDocumentationDialogComponent, CommitPolicyFieldsComponent, CoauthorPickerComponent, CommitTemplateBannerComponent, InteractiveRebaseEditorComponent, HistoryReviewDialogComponent, MergeRebaseDialogComponent, PreferencesDialogComponent, CommandPaletteComponent, ActivityLogDrawerComponent, WelcomeLauncherComponent, LfsPruneDialogComponent, RepositoryConfirmationsComponent, ErrorToastComponent],
   templateUrl: './app.component.html',
   styleUrl: './app.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -999,13 +999,20 @@ export class AppComponent implements OnInit, OnDestroy {
   private graphViewport(): GraphViewportComponent | null {
     return this.graphViewportOutlet()?.componentInstance ?? null;
   }
-  protected readonly graphViewportType = signal<typeof GraphViewportComponent | null>(null);
+  private readonly loadedGraphViewport = signal<typeof GraphViewportComponent | null>(null);
+  // Never measure virtual rows at a transient WebView scale. Subsequent
+  // zoom changes must not destroy the live viewport or its scroll position.
+  private readonly initialZoomApplied = signal(false);
+  protected readonly graphViewportType = computed(() => this.initialZoomApplied() ? this.loadedGraphViewport() : null);
   protected readonly graphViewportLoadFailed = signal(false);
   protected readonly graphViewportInputs = computed(() => ({
     slotsSource: this.graphRowSlots,
     presenter: this.graphRowView(),
   }));
   private graphViewportLoadStarted = false;
+  protected readonly worktreeRowType = signal<typeof WorktreeGraphRowComponent | null>(null);
+  protected readonly worktreeRowLoadFailed = signal(false);
+  private worktreeRowLoad?: Promise<void>;
   private readonly injector = inject(Injector);
   // Keep history-dependent computations insulated from status-only repository
   // updates. Angular otherwise invalidates every graph computation whenever the
@@ -2677,6 +2684,7 @@ export class AppComponent implements OnInit, OnDestroy {
       if (this.git.repository()) {
         this.startupLauncherRequested.set(false);
         this.loadGraphViewport(false);
+        if (this.graphWorktrees().length) void this.loadWorktreeRows();
       }
     });
     afterRenderEffect(() => {
@@ -2754,11 +2762,12 @@ export class AppComponent implements OnInit, OnDestroy {
     });
     effect(() => {
       const zoom = this.effectiveZoom();
-      const scaleWindowChrome = this.git.systemInfo()?.windowsSubsystemForLinux === true && !this.git.browserPreview();
-      untracked(() => {
-        void this.applyZoom(zoom);
-        if (scaleWindowChrome) void this.git.scaleWindowChrome(zoom);
-      });
+      untracked(() => { void this.applyZoom(zoom); });
+    });
+    effect(() => {
+      if (!this.git.systemInfo()?.windowsSubsystemForLinux || this.git.browserPreview()) return;
+      const zoom = this.effectiveZoom();
+      untracked(() => { void this.git.scaleWindowChrome(zoom); });
     });
     effect(() => {
       const theme = this.appTheme();
@@ -4558,14 +4567,25 @@ export class AppComponent implements OnInit, OnDestroy {
       && repository.commits.find(commit => commit.oid === repository.headOid)?.parents.length === 0;
   });
 
+  private loadWorktreeRows(): Promise<void> {
+    return this.worktreeRowLoad ??= import('./worktree-graph-row.component').then(
+      module => this.worktreeRowType.set(module.WorktreeGraphRowComponent),
+      () => this.worktreeRowLoadFailed.set(true),
+    );
+  }
+
   private loadGraphViewport(traceStartup: boolean): void {
     if (this.graphViewportLoadStarted) return;
     this.graphViewportLoadStarted = true;
+    // On restore the current worktree belongs to the first interactive
+    // frame. Resolve its module alongside history, not after the first row.
+    const worktreeRows = traceStartup ? this.loadWorktreeRows() : undefined;
     if (traceStartup) performance.mark('gk:startup:graph-module-start');
     void import('./graph-viewport.component').then(module => module.GraphViewportComponent).then(
-      component => {
+      async component => {
         if (traceStartup) performance.mark('gk:startup:graph-module-ready');
-        this.graphViewportType.set(component);
+        if (worktreeRows) await worktreeRows;
+        this.loadedGraphViewport.set(component);
       },
       () => {
         if (traceStartup) performance.mark('gk:startup:graph-module-failed');
@@ -4578,7 +4598,7 @@ export class AppComponent implements OnInit, OnDestroy {
     document.addEventListener('pointerdown', this.dismissWorkspace, true);
     document.addEventListener('pointerdown', this.dismissOutsideActionMenus, true);
     document.addEventListener('click', this.dismissOutsideActionMenus, true);
-    const initialization = this.git.initialize();
+    const initialization = this.git.mountSession();
     if (this.git.restoringStartupRepository()) this.loadGraphViewport(true);
     await initialization;
     this.restoreCommitDraft();
@@ -17343,6 +17363,8 @@ export class AppComponent implements OnInit, OnDestroy {
       await getCurrentWebview().setZoom(value / 100);
     } catch {
       // Browser-only previews do not expose a Tauri webview.
+    } finally {
+      if (request === this.zoomApplication) this.initialZoomApplied.set(true);
     }
   }
 }

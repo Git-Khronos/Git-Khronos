@@ -257,11 +257,17 @@ test('startup includes native startup listeners and excludes optional workspace 
     bytes: 8,
     imports: [{ kind: 'import-statement', path: 'shared.js' }],
   };
+  metadata.outputs['main.js'].imports.push({ kind: 'dynamic-import', path: 'session.js' });
+  metadata.outputs['session.js'] = {
+    entryPoint: 'apps/desktop/src/app/git-khronos.service.ts', bytes: 11,
+    imports: [{ kind: 'import-statement', path: 'shared.js' }],
+  };
   const startup = initialRendererReport(index, metadata, budget).workspaceStartup;
-  assert.equal(startup.totalBytes, 222);
+  assert.equal(startup.totalBytes, 233);
   assert.deepEqual(startup.additionalAssets, [
     { path: 'authentication.js', bytes: 20 },
     { path: 'incoming-links.js', bytes: 8 },
+    { path: 'session.js', bytes: 11 },
     { path: 'workspace.js', bytes: 50 },
   ]);
 });

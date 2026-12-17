@@ -1147,22 +1147,24 @@
           <ng-template #worktreeRowFallback let-failed="failed">
             @for (wip of worktreeWipRows(); track wip.worktree.path; let first = $first) {
               <div class="commit-row wip-row graph-row-fallback" [class.linked-worktree]="!wip.worktree.current" [style.width.px]="commitRowWidth()">
-                @if (first) { <span [attr.role]="failed ? 'alert' : 'status'">{{ failed ? 'Worktree rows could not load. Restart the application to retry.' : 'Loading worktree changes…' }}</span> }
+                @if (first) {
+                  @if (failed) {
+                    <span role="alert">Worktree rows could not load. Restart the application to retry.</span>
+                  } @else {
+                    <span role="status">Loading worktree changes…</span>
+                  }
+                }
               </div>
             }
           </ng-template>
-          <!-- Deferred views can briefly leave neither placeholder nor loaded rows mounted. -->
           <div [style.min-height.px]="graphWorktreeHeight()">
-            @defer (when worktreeWipRows().length > 0) {
+            @if (worktreeRowType(); as rowComponent) {
               @for (wip of worktreeWipRows(); track wip.worktree.path) {
-                <gk-worktree-graph-row [presenter]="graphRowView()" [worktreeRow]="wip" />
+                <ng-container [ngComponentOutlet]="rowComponent"
+                  [ngComponentOutletInputs]="{ presenter: graphRowView(), worktreeRow: wip }" />
               }
-            } @placeholder {
-              <ng-container [ngTemplateOutlet]="worktreeRowFallback" />
-            } @loading {
-              <ng-container [ngTemplateOutlet]="worktreeRowFallback" />
-            } @error {
-              <ng-container [ngTemplateOutlet]="worktreeRowFallback" [ngTemplateOutletContext]="{ failed: true }" />
+            } @else {
+              <ng-container [ngTemplateOutlet]="worktreeRowFallback" [ngTemplateOutletContext]="{ failed: worktreeRowLoadFailed() }" />
             }
           </div>
           <ng-template #commitGraphFallback let-failed="failed">

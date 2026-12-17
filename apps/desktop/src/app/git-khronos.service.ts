@@ -538,12 +538,34 @@ export class GitKhronosService implements OnDestroy {
     }
   }
 
-  async initialize(): Promise<void> {
+  private preparedSession?: { mounted: () => void; done: Promise<void> };
+
+  // The desktop can establish capability and incoming-link state while
+  // Angular loads the workspace. Do not open a repository before its owner
+  // mounts, even if all the native prerequisites have already settled.
+  prepareSession(): void {
+    if (!isTauri() || this.preparedSession || this.incomingInitializationRequest) return;
+    let mounted!: () => void;
+    const ready = new Promise<void>(resolve => { mounted = resolve; });
+    const done = this.initialize(ready);
+    void done.catch(() => undefined); // Observed by mountSession after construction.
+    this.preparedSession = { mounted, done };
+  }
+
+  mountSession(): Promise<void> {
+    const prepared = this.preparedSession;
+    if (!prepared) return this.initialize();
+    this.preparedSession = undefined;
+    prepared.mounted();
+    return prepared.done;
+  }
+
+  async initialize(mounted?: Promise<void>): Promise<void> {
     const initialization = ++this.incomingInitializationRequest;
     this.repositoryRestoration.set(null);
     this.startupRestoreWorkspace.set(this.savedStartupWorkspace());
     try {
-      await this.initializeWorkspace(initialization);
+      await this.initializeWorkspace(initialization, mounted);
     } finally {
       if (initialization === this.incomingInitializationRequest) this.startupRestoreWorkspace.set(null);
     }
@@ -554,7 +576,7 @@ export class GitKhronosService implements OnDestroy {
     return isTauri() && !this.repository() && workspace?.repositoryPaths.length ? workspace.id : null;
   }
 
-  private async initializeWorkspace(initialization: number): Promise<void> {
+  private async initializeWorkspace(initialization: number, mounted?: Promise<void>): Promise<void> {
     this.incomingRepositoryLinksReady.set(false);
     // Fetch and evaluate the inert controller module alongside native startup.
     // It must not construct a controller or subscribe until startup succeeds.
@@ -735,6 +757,8 @@ export class GitKhronosService implements OnDestroy {
     ]);
     if (initialization !== this.incomingInitializationRequest) return;
     if (initialization === 1) performance.mark('gk:startup:incoming-links-ready');
+    if (mounted) await mounted;
+    if (initialization !== this.incomingInitializationRequest) return;
     try {
       await this.restoreRepositories(initialization === 1);
     } catch (error: unknown) {
@@ -779,6 +803,8 @@ export class GitKhronosService implements OnDestroy {
 
   stopIncomingRepositoryLinks(): void {
     ++this.incomingInitializationRequest; ++this.incomingControllerRequest;
+    this.preparedSession?.mounted();
+    this.preparedSession = undefined;
     this.incomingController?.stop(); this.incomingController = null;
     this.incomingControllerLoad = null; this.incomingLinksRead.invalidate();
   }

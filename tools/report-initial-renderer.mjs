@@ -97,6 +97,15 @@ function workspaceStartupReport(metadata, initial) {
   if (roots.size > 1) throw new Error('Found multiple workspace startup entry chunks.');
   const [entry] = roots;
   const pending = [entry];
+  // The shell loads the session in parallel with the component. Include its
+  // dynamic entry even if the bundler puts the service in a shared chunk.
+  for (const output of initial.keys()) {
+    for (const dependency of buildOutput(metadata, output).imports) {
+      if (dependency.external || dependency.kind !== 'dynamic-import') continue;
+      const path = localOutputPath(dependency.path);
+      if (metadata.outputs[path]?.entryPoint === 'apps/desktop/src/app/git-khronos.service.ts') pending.push(path);
+    }
+  }
   const additional = new Map();
   while (pending.length) {
     const path = pending.pop();
