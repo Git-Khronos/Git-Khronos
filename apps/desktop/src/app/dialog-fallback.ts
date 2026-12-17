@@ -13,7 +13,7 @@ export interface DialogFallbackCopy {
 export const DIALOG_FALLBACKS = {
   bisectStart: {
     loading: ['Loading bisect review', 'Loading the selected bisect range. No Git operation has started.'],
-    unavailable: ['Bisect review unavailable', 'The bisect review could not load. No Git operation has started. Close and restart to try again.'],
+    unavailable: ['Bisect review unavailable', 'The review could not load or the checkout changed. No Git operation has started. Close and choose the range again. If loading still fails, restart.'],
   },
   repositoryLink: {
     loading: ['Opening repository link controls', 'Opening link controls…'],

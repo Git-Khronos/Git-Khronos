@@ -1,4 +1,5 @@
-import { BisectStartDialogComponent } from './bisect-start-dialog.component';
+import { FeatureActivation, featureModule } from './feature-activation';
+import type { PendingBisectStart } from './bisect-start-dialog.component';
 import { STARTUP_WORKSPACE_MESSAGES } from './messages/startup-workspace.messages';
 import { DIALOG_FALLBACKS, DialogFallbackFocusDirective, type DialogFallbackCopy, type DialogFallbackKind } from './dialog-fallback';
 import { RepositorySetupDialogComponent, type RepositoryEditorOwner, type RepositorySetupRequest, type RepositorySetupView, type RemoteDialogMode, type RemoteLocationIcon } from './repository-setup-dialog.component';
@@ -501,17 +502,9 @@ interface BisectVoteTarget {
   candidate: BisectCandidate;
 }
 
-interface PendingBisectStart {
-  checkoutScope: string;
-  repositoryId: string;
-  repositoryPath: string;
-  branch: string | null;
-  goodOid: string;
-  goodLabel: string;
-  badOid: string;
-  badLabel: string;
-  returnFocus: HTMLElement | null;
-}
+const workspaceFeatures = {
+  bisectStart: featureModule(() => import('./bisect-start-dialog.component').then(module => module.BisectStartDialogComponent)),
+};
 
 type BranchAction = { kind: 'rebase'; branch: string; integration: ContextBranchIntegration } | {
   kind: 'delete';
@@ -783,7 +776,7 @@ function stableAuthorColor(identity: string): string {
 
 @Component({
   selector: 'gk-app',
-  imports: [SidebarRunsComponent, BisectStartDialogComponent, ToolbarOptionsComponent, GraphSettingsContentComponent, DialogFallbackFocusDirective, WorkspaceEditDialogsComponent, RepositorySetupDialogComponent, BranchDropMenuComponent, ConflictEditorComponent, ApplicationUpdatesDialogComponent, MainMenuContentComponent, CompactRepositoryActionsComponent, FileToolsDialogComponent, SavedDiscardListComponent, FileConfirmationDetailsComponent, EditorDraftRecoveryComponent, WindowsLauncherComponent, RepositoryLinkDialogComponent, FileContentDialogComponent, DiffWorkspaceComponent, RevisionInspectorComponent, BackgroundOperationWarningsComponent, BranchWorkflowDialogComponent, WorkspaceCenterComponent, MergePreviewDialogComponent, RecoveryHistoryDialogComponent, IntegrateBranchDialogComponent, StashDeleteDialogComponent, StashClearDialogComponent,
+  imports: [SidebarRunsComponent, ToolbarOptionsComponent, GraphSettingsContentComponent, DialogFallbackFocusDirective, WorkspaceEditDialogsComponent, RepositorySetupDialogComponent, BranchDropMenuComponent, ConflictEditorComponent, ApplicationUpdatesDialogComponent, MainMenuContentComponent, CompactRepositoryActionsComponent, FileToolsDialogComponent, SavedDiscardListComponent, FileConfirmationDetailsComponent, EditorDraftRecoveryComponent, WindowsLauncherComponent, RepositoryLinkDialogComponent, FileContentDialogComponent, DiffWorkspaceComponent, RevisionInspectorComponent, BackgroundOperationWarningsComponent, BranchWorkflowDialogComponent, WorkspaceCenterComponent, MergePreviewDialogComponent, RecoveryHistoryDialogComponent, IntegrateBranchDialogComponent, StashDeleteDialogComponent, StashClearDialogComponent,
     GraphActionMenuComponent, SidebarItemActionsComponent, StashActionMenuComponent, RepositoryTabMenuContentComponent, FileActionMenuComponent, TagCreationDialogComponent, BranchUpstreamDialogComponent, CheckoutWorktreeDialogComponent, DatePipe, TextValueDirective, NgTemplateOutlet, NgComponentOutlet, IconComponent, TerminalPanelComponent, ViewportSizeDirective, WorkingTreeViewportComponent, WorkingTreeSummaryComponent, WorkingTreeSummariesDirective, WorktreeGraphRowComponent, AuthenticationComponent, HistorySearchComponent, ReferenceActionDialogComponent, StashOptionsDialogComponent, FetchOptionsDialogComponent, WorktreeMoveDialogComponent, WorktreeLockDialogComponent, LfsTrackingDialogComponent, KeyboardShortcutsDialogComponent, RepositoryDialogComponent, WorktreeRegistrationDialogComponent, GitDocumentationDialogComponent, CommitPolicyFieldsComponent, CoauthorPickerComponent, CommitTemplateBannerComponent, InteractiveRebaseEditorComponent, HistoryReviewDialogComponent, MergeRebaseDialogComponent, PreferencesDialogComponent, CommandPaletteComponent, ActivityLogDrawerComponent, WelcomeLauncherComponent, LfsPruneDialogComponent, RepositoryConfirmationsComponent, ErrorToastComponent],
   templateUrl: './app.component.html',
   styleUrl: './app.component.scss',
@@ -1561,12 +1554,7 @@ export class AppComponent implements OnInit, OnDestroy {
       && repo.status.branch === review.checkout.branch;
   });
   protected readonly pendingBisectStart = signal<PendingBisectStart | null>(null);
-  protected readonly bisectKeepCheckout = signal(false);
-  protected readonly bisectFirstParent = signal(false);
-  protected readonly bisectCheckoutNeedsCleanFiles = computed(() => {
-    const status = this.git.repository()?.status;
-    return !!(status?.entryCount || status?.filesUnscanned || status?.entriesTruncated);
-  });
+  protected readonly bisectStart = new FeatureActivation(workspaceFeatures.bisectStart);
   protected readonly bisectVoteTarget = computed<BisectVoteTarget | null>(() => {
     const candidate = this.git.bisectCandidate();
     return candidate ? { checkoutScope: this.git.activeRepositoryReadScope(), candidate } : null;
@@ -4907,6 +4895,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.bisectStart.dispose();
     this.dismissFileConfirmation(false);
     this.stopDiffViewportTracking?.();
     document.removeEventListener('pointerdown', this.dismissWorkspace, true);
@@ -16089,9 +16078,10 @@ export class AppComponent implements OnInit, OnDestroy {
     const repository = this.git.repository();
     if (!repository?.headOid) return;
     const head = repository.commits.find((commit) => commit.oid === repository.headOid);
-    this.bisectKeepCheckout.set(false);
-    this.bisectFirstParent.set(false);
-    this.pendingBisectStart.set({
+    const review: PendingBisectStart = {
+      current: () => this.pendingBisectStart() === review && this.bisectStartReviewCurrent(review),
+      close: (focus = true) => this.dismissBisectStart(review, focus),
+      keyPressed: event => this.handleModalFocusKey(event),
       checkoutScope: this.git.activeRepositoryReadScope(),
       repositoryId: repository.id,
       repositoryPath: repository.path,
@@ -16101,10 +16091,12 @@ export class AppComponent implements OnInit, OnDestroy {
       badOid: repository.headOid,
       badLabel: head?.subject || this.currentBranch()?.name || shortLabel(repository.headOid),
       returnFocus,
-    });
+    };
+    this.pendingBisectStart.set(review);
+    void this.bisectStart.open(review.current);
   }
 
-  protected bisectStartReviewCurrent(review: PendingBisectStart): boolean {
+  private bisectStartReviewCurrent(review: PendingBisectStart): boolean {
     const repository = this.git.repository();
     return !!repository && this.git.activeRepositoryReadScope() === review.checkoutScope
       && repository.id === review.repositoryId && repository.path === review.repositoryPath
@@ -16113,6 +16105,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   protected dismissBisectStart(review: PendingBisectStart, restoreFocus = true): void {
     if (this.pendingBisectStart() !== review) return;
+    this.bisectStart.close();
     this.pendingBisectStart.set(null);
     if (!restoreFocus) return;
     setTimeout(() => {
@@ -16126,17 +16119,6 @@ export class AppComponent implements OnInit, OnDestroy {
       this.commitList()?.nativeElement.querySelector<HTMLElement>(
         `[data-graph-row][data-commit-oid="${CSS.escape(review.goodOid)}"]`,
       )?.focus({ preventScroll: true });
-    });
-  }
-
-  protected async confirmBisectStart(review: PendingBisectStart): Promise<void> {
-    const noCheckout = this.bisectKeepCheckout();
-    const firstParent = this.bisectFirstParent();
-    if (this.pendingBisectStart() !== review || this.git.busy() || !this.bisectStartReviewCurrent(review)
-      || (!noCheckout && this.bisectCheckoutNeedsCleanFiles())) return;
-    this.dismissBisectStart(review, false);
-    await this.git.startBisect({
-      badOid: review.badOid, goodOid: review.goodOid, branch: review.branch, noCheckout, firstParent,
     });
   }
 

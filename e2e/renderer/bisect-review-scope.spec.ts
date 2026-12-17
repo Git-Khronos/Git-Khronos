@@ -418,3 +418,24 @@ test('an inconclusive bisect lets the user inspect each possibility instead of v
   await expect(page.getByRole('option', { name: /Bisect: Reset/ })).toBeVisible();
   expect(await page.evaluate(() => (window as any).__bisectVote.calls)).toEqual([]);
 });
+
+test('reopening a bisect review creates fresh options and retires the old command', async ({ page }) => {
+  const { dialog } = await openReview(page);
+  await dialog.getByRole('checkbox', { name: 'Keep current checkout' }).check();
+  await dialog.getByRole('checkbox', { name: 'First-parent history only' }).check();
+  await page.evaluate(() => {
+    const owned = (window as any).__bisectReview;
+    owned.previous = owned.app.pendingBisectStart();
+  });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.evaluate(() => {
+    const { app, previous } = (window as any).__bisectReview;
+    app.openBisectConfirmation(previous.goodOid, previous.goodLabel);
+    previous.close();
+  });
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expect(dialog.locator('input:checked')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).__bisectReview.previous.current())).toBe(false);
+  expect(await page.evaluate(() => (window as any).__bisectReview.calls)).toEqual([]);
+});

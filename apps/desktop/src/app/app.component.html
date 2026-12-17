@@ -2209,16 +2209,11 @@
     </div>
   }
   @if (pendingBisectStart(); as bisect) {
-    @defer (on immediate) {
-      <gk-bisect-start-dialog [review]="bisect" [current]="bisectStartReviewCurrent(bisect)"
-        [busy]="git.busy()" [needsCleanFiles]="bisectCheckoutNeedsCleanFiles()"
-        [keepCurrentCheckout]="bisectKeepCheckout()" [firstParentOnly]="bisectFirstParent()"
-        (keepCurrentCheckoutChange)="bisectKeepCheckout.set($event)" (firstParentOnlyChange)="bisectFirstParent.set($event)"
-        (keyPressed)="handleModalFocusKey($event)" (closed)="dismissBisectStart(bisect)" (confirmed)="confirmBisectStart(bisect)" />
-    } @placeholder {
-      <ng-container [ngTemplateOutlet]="dialogFallback" [ngTemplateOutletContext]="{ kind: 'bisectStart', owner: bisect, failed: false }" />
-    } @error {
-      <ng-container [ngTemplateOutlet]="dialogFallback" [ngTemplateOutletContext]="{ kind: 'bisectStart', owner: bisect, failed: true }" />
+    @let activation = bisectStart.status();
+    @if (activation.phase === 'ready') {
+      <ng-container [ngComponentOutlet]="activation.component" [ngComponentOutletInputs]="{ review: bisect }" />
+    } @else {
+      <ng-container [ngTemplateOutlet]="dialogFallback" [ngTemplateOutletContext]="{ kind: 'bisectStart', owner: bisect, failed: activation.phase === 'failed' }" />
     }
   }
   @if (pendingTagTarget()) {

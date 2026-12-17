@@ -1527,6 +1527,15 @@ Bisect Reset checks the recorded start against the live local branch or
 detached commit and leaves the session active on an ignored-file collision.
 A Git-managed `--no-checkout` session requires no restore and keeps its
 native reset behavior. Starting or advancing a bisect is separate.
+The bisect start command takes modal keyboard ownership synchronously.
+The feature slot moves from idle to loading on user intent. Only the same
+request and checkout visit can reach ready. An import failure or stale load
+shows a close action; closing returns to idle. Opening a new review explicitly
+requests the code again, never the mutation. Angular owns the outlet's
+component, element injector, bindings and option signals. Closing destroys
+that view; disposing the workspace permanently retires the slot. Only the
+module promise is shared. See `feature-activation.spec.ts`.
+
 Starting a bisect binds both displayed commit IDs and the original checkout
 visit, path and branch to the confirmation. A stale review cannot substitute
 the latest HEAD for the displayed bad commit. Native start validates the
@@ -2822,7 +2831,7 @@ specs and the compile-only contract typecheck are not runtime modules.
 | `F43` | `app/configured-tools.service` | — |
 | `F44` | `app/app-theme`, `app/ui-zoom` | — |
 | `F45` | `app/incoming-links-controller` | — |
-| `F46` | `app/overlay-controller`, `app/dialog-fallback`, `app/shortcut-bindings`, `app/shortcut-labels`, `app/tab-key` | — |
+| `F46` | `app/overlay-controller`, `app/dialog-fallback`, `app/feature-activation`, `app/shortcut-bindings`, `app/shortcut-labels`, `app/tab-key` | — |
 | `F46`, `F46a` | `app/command-query`, `app/command-palette-actions`, `app/branch-picker`, `app/branch-order` | — |
 | `F47` | `app/resize-pointer` | — |
 | `F47a` | `app/viewport-size.directive`, `app/virtual-list` | — |

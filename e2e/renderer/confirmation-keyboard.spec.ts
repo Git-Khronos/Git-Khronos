@@ -15,7 +15,7 @@ async function openReview(page: Page, review: Review, gap = false) {
     for (const name of ['commit', 'stageAllAndCommit', 'openCommandPalette', 'closeRepository',
       'confirmForcePush', 'confirmWorktreeRemoval', 'confirmSparseCheckoutAction', 'confirmPublishBranch',
       'confirmWorkspaceDelete', 'confirmLfsPrune', 'confirmLfsRetentionPrune', 'confirmFileAction',
-      'confirmBranchAction', 'confirmStoredReferenceDelete', 'confirmBisectStart', 'confirmHistoryAction']) app[name] = record(name);
+      'confirmBranchAction', 'confirmStoredReferenceDelete', 'confirmHistoryAction']) app[name] = record(name);
     for (const name of ['stageAll', 'unstageAll', 'stagePath', 'unstagePath', 'undo', 'redo']) app.git[name] = record(name);
     app.git.undoLabel = () => 'Owned undo';
     app.git.redoLabel = () => 'Owned redo';
@@ -51,6 +51,10 @@ async function openReview(page: Page, review: Review, gap = false) {
     // The file review must capture the real checkout identity and wait for
     // its deferred details. A manually seeded signal is intentionally stale.
     if (review === 'file') app.openFileConfirmation(request);
+    else if (review === 'bisect') {
+      app.git.startBisect = record('startBisect');
+      app.openBisectConfirmation(request.goodOid, request.goodLabel);
+    }
     else if (review === 'publish') app.openPublishBranchReview(request, 'origin', null);
     else app[signal].set(request);
     if (gap) {
