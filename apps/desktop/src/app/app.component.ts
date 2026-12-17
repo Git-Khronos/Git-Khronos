@@ -2453,7 +2453,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private resizeTarget: 'sidebar' | 'details' | null = null;
   private resizePanelChanged = false;
-  private readonly resizePointer = new ResizePointer();
+  private readonly resizePointer = new ResizePointer(event => this.resizePanel(event), () => this.finishResize());
   private resizeStartX = 0;
   private resizeStartWidth = 0;
   private columnResizeTarget: GraphColumn | null = null;
@@ -2868,7 +2868,7 @@ export class AppComponent implements OnInit, OnDestroy {
     effect(() => {
       this.git.activeRepositoryId();
       untracked(() => {
-        this.finishResize();
+        this.resizePointer.finish();
         this.restoreBranchCreatorSectionHeight();
         this.branchCreatorOpen.set(false);
         this.branchName.set('');
@@ -4884,7 +4884,7 @@ export class AppComponent implements OnInit, OnDestroy {
     document.removeEventListener('pointerdown', this.dismissWorkspace, true);
     document.removeEventListener('pointerdown', this.dismissOutsideActionMenus, true);
     document.removeEventListener('click', this.dismissOutsideActionMenus, true);
-    this.finishResize();
+    this.resizePointer.finish();
     this.commitListResizeObserver?.disconnect();
     this.detachGraphInput();
     if (this.graphScrollFrame !== null) cancelAnimationFrame(this.graphScrollFrame);
@@ -5771,15 +5771,13 @@ export class AppComponent implements OnInit, OnDestroy {
 
   @HostListener('window:blur')
   protected closeContextMenuOnBlur(): void {
-    this.finishResize();
+    this.resizePointer.finish();
     this.closeContextMenu();
     this.commandPaletteOpen.set(false);
     this.commandPaletteOpener = null;
   }
 
-  @HostListener('document:pointermove', ['$event'])
-  protected resizePanel(event: PointerEvent): void {
-    if (!this.resizePointer.matches(event)) return;
+  private resizePanel(event: PointerEvent): void {
     if (this.workingTreeFileListResizeTarget) {
       const section = this.workingTreeFileListResizeTarget;
       const delta = event.clientY - this.workingTreeFileListResizeStartY;
@@ -5820,11 +5818,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.resizePanelChanged = true;
   }
 
-  @HostListener('document:pointerup', ['$event'])
-  @HostListener('document:pointercancel', ['$event'])
-  @HostListener('document:lostpointercapture', ['$event'])
-  protected finishResize(event?: PointerEvent): void {
-    if (!this.resizePointer.finish(event)) return;
+  private finishResize(): void {
     if (this.workingTreeFileListResizeTarget) {
       const section = this.workingTreeFileListResizeTarget;
       if (this.workingTreeFileListSized[section]()) {
@@ -7987,7 +7981,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   @HostListener('window:resize')
   protected handleResponsiveLayout(): void {
-    this.finishResize();
+    this.resizePointer.finish();
     this.refreshAutoZoom();
     this.viewportWidth.set(window.innerWidth);
     this.syncDefaultGraphMetadataColumns();

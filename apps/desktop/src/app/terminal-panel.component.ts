@@ -390,9 +390,8 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
   private readonly pendingExits = new Set<string>();
   private pendingRequestId: string | null = null;
   private resizeStartY = 0;
-  private readonly resizePointer = new ResizePointer();
+  private readonly resizePointer = new ResizePointer(event => this.resize(event), () => this.finishResize());
   private resizeStartHeight = 0;
-  private resizing = false;
   private nextTabNumber = 1;
   private destroyed = false;
   private readonly closingTabs = new Set<string>();
@@ -1064,7 +1063,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     this.directoryChecks.clear();
     this.finishPendingRender?.();
     this.finishPendingRender = undefined;
-    this.finishResize();
+    this.resizePointer.finish();
     this.unlistenOutput?.();
     this.unlistenOutput = undefined;
     this.unlistenExit?.();
@@ -1529,7 +1528,6 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
 
   protected beginResize(event: PointerEvent): void {
     if (!this.resizePointer.begin(event, 'row-resize')) return;
-    this.resizing = true;
     this.resizeStartY = event.clientY;
     this.resizeStartHeight = this.height();
   }
@@ -1542,19 +1540,11 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
     this.beginResize(event);
   }
 
-  @HostListener('document:pointermove', ['$event'])
-  protected resize(event: PointerEvent): void {
-    if (!this.resizing || !this.resizePointer.matches(event)) return;
+  private resize(event: PointerEvent): void {
     this.height.set(this.clampHeight(this.resizeStartHeight + this.resizeStartY - event.clientY));
   }
 
-  @HostListener('document:pointerup', ['$event'])
-  @HostListener('document:pointercancel', ['$event'])
-  @HostListener('document:lostpointercapture', ['$event'])
-  @HostListener('window:blur')
-  protected finishResize(event?: PointerEvent): void {
-    if (!this.resizePointer.finish(event)) return;
-    this.resizing = false;
+  private finishResize(): void {
     this.storeHeight();
     this.fitActive();
     this.updateTabOverflow();
@@ -1562,7 +1552,7 @@ export class TerminalPanelComponent implements OnInit, AfterViewInit, OnDestroy 
 
   @HostListener('window:resize')
   protected handleWindowResize(): void {
-    this.finishResize();
+    this.resizePointer.finish();
     const height = this.clampHeight(this.height());
     if (height !== this.height()) {
       this.height.set(height);

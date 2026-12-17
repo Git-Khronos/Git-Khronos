@@ -5396,6 +5396,27 @@ test('resizes the repository terminal by dragging its edge or empty header space
   await expect(panel).toHaveCSS('height', '32px');
 });
 
+test('ends a terminal resize only for its own pointer and releases it on capture loss or blur', async ({ page }) => {
+  await page.getByTitle('Open repository terminal (Alt+T or Ctrl+`)').click();
+  const splitter = page.getByRole('separator', { name: 'Resize terminal' });
+  const body = page.locator('body');
+  await expect(splitter).toHaveAttribute('aria-valuenow', '280');
+  for (const [index, end] of ['lostpointercapture', 'blur', 'pointercancel'].entries()) {
+    const pointerId = index + 10;
+    await splitter.dispatchEvent('pointerdown', { pointerId, isPrimary: true, button: 0, clientY: 400 });
+    await body.dispatchEvent('pointerup', { pointerId: pointerId + 1 });
+    await body.dispatchEvent('pointermove', { pointerId, clientY: 380 });
+    const expected = String(280 + 20 * (index + 1));
+    await expect(splitter).toHaveAttribute('aria-valuenow', expected);
+    if (end === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    else await splitter.evaluate((node, init) => node.dispatchEvent(new PointerEvent(init.end, { pointerId: init.pointerId, bubbles: true })), { end, pointerId });
+    await body.dispatchEvent('pointermove', { pointerId, clientY: 320 });
+    await expect(splitter).toHaveAttribute('aria-valuenow', expected);
+    await expect.poll(() => page.evaluate(() => document.documentElement.style.userSelect)).toBe('');
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('git-khronos.terminal.panel-height'))).toBe(expected);
+  }
+});
+
 test('resizes and restores the repository terminal with an accessible splitter', async ({ page }) => {
   const openTerminal = page.getByTitle('Open repository terminal (Alt+T or Ctrl+`)');
   await expect(openTerminal).toHaveAttribute('aria-pressed', 'false');
