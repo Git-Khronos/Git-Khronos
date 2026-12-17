@@ -395,3 +395,68 @@ or force collection on this evidence.
 
 Local scripts, per-checkpoint maps, GC logs and package receipts:
 `/home/dev/cold-loop.VVkM/structure/phase5/mappings/`.
+
+### WebKit page faults and JIT controls (#115)
+
+Same pinned app, fixtures, private Xvfb and final 42 s idle interval.
+These are resource diagnostics, not acceptance or timing benchmarks.
+The runs overlapped and used different starting footprints. Do not rank
+small differences or extrapolate to cold start or the main display.
+
+**Where pages were touched.** On Linux, sample every 16th user-space
+minor page fault with `perf_event_open` on the owned WebKit web process's
+threads. Attach after startup, check for new threads every two operations
+and discard runs with reported sample loss. Collect the fault address,
+thread ID and user call chain. At the final checkpoint keep distinct
+sampled virtual pages still present according to pagemap and in unnamed
+private writable mappings according to smaps. Use the last sampled
+fault per address. Resolve frames to mapped modules, not guessed function
+names. Short-lived threads may be missed; pages can be reused. These
+are fault sites, **not** allocation stacks, retained byte shares or
+evidence that the faulting thread still owns the memory.
+
+- 400 trusted workspace switches: 2,285 of 3,904 such pages had a
+  `JITWorker` fault with a JavaScriptCore frame. Private memory rose
+  from 77.4 to 210.4 MiB.
+- 400 pairs of status and graph header clicks without switching: 802 of
+  1,701 pages met the same criterion. Private memory rose from 82.2 to
+  129.6 MiB. No repository envelopes were delivered during the control.
+- With `JSC_useDFGJIT=false`, 22 of 1,838 sampled pages matched, but
+  private memory still rose from 71.5 to 166.2 MiB. With
+  `JSC_useJIT=false`, none of 2,746 matched and private memory rose
+  from 61.5 to 148.8 MiB. Both controls delivered 401 repository
+  responses, the same count as the sampled default switch run.
+
+**Repeat without sampling.** Each row is a separate 400-switch run.
+Apply only the named JavaScriptCore environment override to that
+fixture. Record private MiB from smaps and cumulative web process user
+plus system CPU seconds (stat tick delta divided by CLK_TCK), including
+idle intervals but excluding startup. CPU seconds are not elapsed time.
+Use the same path and HEAD checks as above. In-page controls require a
+new repository response on each switch but no native mouse events.
+
+| Input | Override | Responses | Start | 12 s idle | 42 s idle | CPU seconds |
+|---|---|---:|---:|---:|---:|---:|
+| Trusted | None | 401 | 90.8 | 235.1 | 235.1 | 86.8 |
+| Trusted | `JSC_useFTLJIT=false` | 401 | 83.5 | 217.8 | 217.8 | 81.3 |
+| Trusted | `JSC_useDFGJIT=false` | 401 | 79.6 | 225.8 | 225.9 | 87.8 |
+| Trusted | `JSC_useJIT=false` | 401 | 60.6 | 150.0 | 150.4 | 115.0 |
+| In-page | None | 401 | 88.4 | 198.8 | 198.8 | 59.5 |
+| In-page | `JSC_useJIT=false` | 401 | 59.0 | 115.8 | 115.8 | 88.3 |
+
+**Decision: keep production JIT settings.** Disabling JIT reduced
+private growth by about 54 MiB in both input modes, but web CPU time
+rose about 32% with trusted input and 49% in-page. Growth persisted
+even without compilation. Removing DFG nearly eliminated the sampled
+worker signature but did not reduce growth in the unprofiled repeat
+(146.3 vs 144.3 MiB). This is why fault counts alone cannot justify
+changing an engine setting.
+
+Only the FTL control merits a serial alternating retest: its growth
+was 10 MiB lower with 5.5 fewer CPU seconds in this single comparison.
+Require repeatability and check cold start, graph scrolling and terminal
+throughput before considering any trade-off. Keep #115 open; identifying
+live allocations still requires allocation/free tracing with symbols.
+
+Local sampling code, maps, call chains and verification receipts:
+`/home/dev/cold-loop.VVkM/structure/phase5/faults/`.
