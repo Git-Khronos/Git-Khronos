@@ -138,3 +138,73 @@ the renderer. Do not sum medians or attribute all waiting to native Git.
 1. [#114](https://github.com/Git-Khronos/Git-Khronos/issues/114): distinguish lost Changes selection from legitimate navigation. An unfocused WSLg window had a correct count but no file DOM. Focus loss alone does not establish cause. Preserve user intent, stale-read protection and the original timeout. Require a reproducible case before changing selection logic and 30 consecutive successful restores per cell before sign-off.
 2. [#113](https://github.com/Git-Khronos/Git-Khronos/issues/113): enforce relative startup regression checks independently from absolute goals. Requalify the pinned package, interaction paths and reliability; a green comparison alone is not release acceptance.
 3. Defer independent initial rendering, validated persistent snapshots and a native renderer to separately profiled prototypes. Require end-to-end benefit with one authoritative session and no loss of first-frame functionality. Do not reopen GPU tuning or scheduling experiments in this phase.
+
+## Cold restore readiness — 2026-12-17
+
+**Blocked for production sign-off.** No new renderer or native behavior was
+shipped during stabilization. The baseline is the extracted Linux package
+from a6a58b3f (Debian SHA-256
+`b39d2465342061bd8b6b3d4bfb8f78e46cc893ce5737c10a829a6b0ed3535877`,
+executable SHA-256
+`bae1ff5ab4ef9c45fee0329df897f12c439bbe99b9b7d686785e34683d6f75bc`).
+The tests measure new processes, not cold filesystem caches or presentation.
+[Raw startup samples](https://github.com/Git-Khronos/Git-Khronos/issues/113#issuecomment-7810138173).
+
+Private Xvfb, 30 consecutive launches per cell. Median / p95 milliseconds,
+alternating which history size ran first. All rows passed both graph checks.
+
+| Commits | Dirty paths | Map | Complete graph | Changed file |
+|---|---:|---:|---:|---:|
+| 20k | 2 | 129.5 / 150.2 | 670.0 / 832.5 | 778.7 / 941.3 |
+| 100k | 2 | 130.9 / 154.4 | 682.2 / 801.7 | 789.9 / 925.8 |
+| 20k | 1,000 | 142.2 / 198.2 | 782.0 / 1,128.4 | 951.5 / 1,504.4 |
+| 100k | 1,000 | 160.5 / 206.3 | 782.0 / 1,039.4 | 965.0 / 1,247.4 |
+
+Main WSLg, two dirty paths: 26 full pairs, descriptive medians only.
+20k: 266 / 1,057 / 1,255 ms; 100k: 246 / 1,021 / 1,250 ms.
+Pair 27 completed 20k, then WebDriver reported session deletion due to
+page crash or hang while seeding 100k, before its timed launch. This is
+not the earlier missing-inspector timeout. No cause established. Preserve
+both failures. Main-display runs are paused; the 1,000-path WSLg workload
+and full consecutive qualification remain outstanding.
+
+### Functional and interaction checks
+
+- 154 Chromium/WebKit cases passed across delayed status, focus, explicit
+  selection, incoming links, failed initialization and visit races.
+  A separate WSLg trace lost focus before the inspector mounted but still
+  displayed the files. Do not force Changes open on a late reply.
+- Packaged Xvfb: smoke, first-status visits, workspace restore/layout/reopen,
+  draft restart, repository ownership, graph worktrees, search cancellation,
+  hard-reset recovery, terminal batches and terminal restart passed.
+- Single-run diagnostics, not statistically qualified budgets: 20k / 100k
+  uncached workspace switch to destination 219 / 170 ms, cached 61 / 61 ms,
+  graph arrow feedback 24 / 24 ms. Longest sampled graph wheel callback
+  intervals 42 / 35 ms. Large diff first Page Down frame 32 ms after keydown.
+  Mounted terminal delivery 10.4 / 11.4 MiB/s for 1 / 10 MiB bursts;
+  bounded slow-consumer checks passed.
+- Separate private resource diagnostic: three 20k tabs, 60 switches.
+  Process-tree private memory (clean + dirty) increased from 249 MiB at
+  switch 15 to 272 MiB at switch 60. It fell to 238 MiB after 30 seconds
+  visible idle and 231 MiB after a separate 30 seconds unmapped. Visible /
+  unmapped idle CPU was 0.27% / 0.10% of one core. This is not a leak test.
+- 353 native harness tests, 471 renderer units, six Rust startup-window
+  tests, lifecycle and graph type checks passed. Production build passed:
+  304,423 initial bytes, 1,389,445 through workspace and 1,450,490 through
+  saved restore. No budget increases.
+
+### Decision and follow-up
+
+The same-package Xvfb screen triggered review at three pairs (20k graph
++5.023%, 100k −12.477%). An independent ten-pair repeat was within budget
+on all six medians (−1.08% to +3.03%). This checks the comparison pipeline
+and variability, not an improvement between builds. Both CI workflows on
+0196cee6 passed. Local receipts, diagnostic scripts, traces and failures:
+`/home/dev/cold-loop.VVkM/structure/phase5/stabilize/`; the pinned package
+and receipt are in its sibling `complete/` directory.
+
+Keep #114 open until the missing Changes path can be attributed. Investigate
+the WebDriver session loss separately. Require a fresh uninterrupted WSLg
+qualification with permission to use that display, longer resource testing
+and full release acceptance before sign-off. The strict startup targets
+remain unmet. Do not start a renderer rewrite based on these checks.
