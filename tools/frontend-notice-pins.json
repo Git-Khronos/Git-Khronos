@@ -1,22 +1,22 @@
 {
-  "sourcesSha256": "0f26e9a3603d60cdbbaeddfb377b1af8fe78e14682354a179a571b4a7794df0d",
+  "sourcesSha256": "17660c08632aa8a6456f864bc524f11e0dbff741ce8ae41086913926f3da13c1",
   "packages": {
-    "@angular/common@22.3.0": {
+    "@angular/common@22.3.4": {
       "license": "MIT",
       "file": "package/LICENSE",
       "sha256": "46e0e16f1f97c3f818d0bc263e03f4d121a78a0713254dbe229043ceffc20355"
     },
-    "@angular/core@22.3.0": {
+    "@angular/core@22.3.4": {
       "license": "MIT",
       "file": "package/LICENSE",
       "sha256": "46e0e16f1f97c3f818d0bc263e03f4d121a78a0713254dbe229043ceffc20355"
     },
-    "@angular/forms@22.3.0": {
+    "@angular/forms@22.3.4": {
       "license": "MIT",
       "file": "package/LICENSE",
       "sha256": "46e0e16f1f97c3f818d0bc263e03f4d121a78a0713254dbe229043ceffc20355"
     },
-    "@angular/platform-browser@22.3.0": {
+    "@angular/platform-browser@22.3.4": {
       "license": "MIT",
       "file": "package/LICENSE",
       "sha256": "46e0e16f1f97c3f818d0bc263e03f4d121a78a0713254dbe229043ceffc20355"

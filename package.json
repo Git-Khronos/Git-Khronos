@@ -22,12 +22,12 @@
     "tauri:build": "nx run desktop:tauri-build"
   },
   "dependencies": {
-    "@angular/common": "22.3.0",
-    "@angular/compiler": "22.3.0",
-    "@angular/core": "22.3.0",
-    "@angular/forms": "22.3.0",
-    "@angular/platform-browser": "22.3.0",
-    "@angular/router": "22.3.0",
+    "@angular/common": "22.3.4",
+    "@angular/compiler": "22.3.4",
+    "@angular/core": "22.3.4",
+    "@angular/forms": "22.3.4",
+    "@angular/platform-browser": "22.3.4",
+    "@angular/router": "22.3.4",
     "@codemirror/lang-json": "6.0.2",
     "@codemirror/language": "6.13.1",
     "@codemirror/search": "6.7.3",
@@ -43,9 +43,9 @@
     "tslib": "^2.9.1"
   },
   "devDependencies": {
-    "@angular/build": "22.3.0",
-    "@angular/cli": "22.3.0",
-    "@angular/compiler-cli": "22.3.0",
+    "@angular/build": "22.3.2",
+    "@angular/cli": "22.3.2",
+    "@angular/compiler-cli": "22.3.4",
     "@nx/angular": "24.1.0",
     "@nx/js": "24.1.0",
     "@playwright/test": "1.65.1",
