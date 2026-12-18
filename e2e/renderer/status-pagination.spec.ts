@@ -183,3 +183,44 @@ test('status pagination stays independent across checkouts', async ({ page }) =>
     return { loading: git.changesLoading(), id: git.repository()?.id, error: git.error() };
   })).toEqual({ loading: false, id: 'other-owned', error: null });
 });
+
+for (const leavePager of [false, true]) {
+  test(`a later status refresh removes the pager after a partial page: ${leavePager ? 'respect blur' : 'restore keyboard focus'}`, async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('#unstaged-files-list')).toBeVisible();
+    await page.evaluate(() => {
+      const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
+      const repo = git.repository();
+      const status = { ...repo.status, entryCount: repo.status.entries.length + 2, entriesTruncated: true };
+      git.repositories.set([{ ...repo, status }]);
+      git.systemInfo.update((info: any) => ({ ...info, appVersion: 'renderer test' }));
+      (window as any).__TAURI_INTERNALS__ = {
+        invoke: async (command: string) => {
+          if (command === 'working_tree_change_summary') return { staged: null, unstaged: null };
+          if (command !== 'load_more_changes') throw new Error(`Unexpected command ${command}`);
+          return { ...status, entries: [...status.entries,
+            { path: 'next-page.txt', indexStatus: ' ', worktreeStatus: 'M', conflicted: false },
+          ] };
+        },
+      };
+    });
+    const more = page.locator('.change-loader button');
+    const before = await more.innerText();
+    await more.press('Enter');
+    await expect(more).not.toHaveText(before);
+    await expect(more).toBeEnabled();
+    await expect(more).toBeFocused();
+    if (leavePager) await more.blur();
+    await page.evaluate(() => {
+      const { git } = (window as any).ng.getComponent(document.querySelector('gk-app'));
+      const repo = git.repository();
+      git.repositories.set([{ ...repo, status: {
+        ...repo.status, entryCount: repo.status.entries.length, entriesTruncated: false,
+      } }]);
+    });
+    await expect(more).toHaveCount(0);
+    const filter = page.getByRole('searchbox', { name: 'Filter changed files' });
+    if (leavePager) await expect(filter).not.toBeFocused();
+    else await expect(filter).toBeFocused({ timeout: 2000 });
+  });
+}

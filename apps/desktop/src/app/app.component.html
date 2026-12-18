@@ -1335,7 +1335,8 @@
                   <small>{{ changeCopy.stagedOutside }}</small>
                 }
               }
-              <button #moreChangedFiles type="button" [attr.aria-disabled]="git.changesLoading() ? 'true' : null" (click)="loadMoreWorkingTreeFiles(moreChangedFiles)">
+              <button #moreChangedFiles type="button" [attr.aria-disabled]="git.changesLoading() ? 'true' : null"
+                (blur)="releaseChangedPageFocus(moreChangedFiles)" (click)="loadMoreWorkingTreeFiles(moreChangedFiles)">
                 @if (git.changesLoading()) { {{ changeCopy.loadingMore }} }
                 @else { {{ changeCopy.showMore(repo.status.entries.length, repo.status.entryCount) }} }
               </button>

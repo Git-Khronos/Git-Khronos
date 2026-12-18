@@ -12145,13 +12145,13 @@ export class AppComponent implements OnInit, OnDestroy {
     scope: string; button: HTMLButtonElement; lookingForConflicts: boolean;
   } | null>(null);
 
-  // The page can render before the load promise resumes its caller. Observe
-  // the render that removes the pager, without waiting for another frame.
+  // A refresh can remove the pager after a partial page has finished loading.
+  // Follow the rendered button, not the lifetime of the IPC request.
   private readonly restoreChangedPageFocus = afterRenderEffect(() => {
     const request = this.changedPageFocus();
     if (!request) return;
     const current = this.git.activeRepositoryReadScope() === request.scope;
-    if (current && this.git.changesLoading()) return;
+    if (current && this.moreChangedFiles()?.nativeElement === request.button) return;
     this.changedPageFocus.set(null);
     if (!current || request.button.isConnected || this.git.repository()?.status.entriesTruncated
       || document.activeElement !== document.body) return;
@@ -12159,6 +12159,14 @@ export class AppComponent implements OnInit, OnDestroy {
     if (conflicts) conflicts.focus();
     else this.workingTreeFilterInput()?.nativeElement.focus({ preventScroll: true });
   });
+
+  protected releaseChangedPageFocus(button: HTMLButtonElement): void {
+    // Chromium can dispatch blur during removal. Only cancel a voluntary
+    // transfer while the pager still belongs to the truncated list.
+    if (this.changedPageFocus()?.button === button && this.git.repository()?.status.entriesTruncated) {
+      this.changedPageFocus.set(null);
+    }
+  }
 
   protected loadMoreWorkingTreeFiles(button: HTMLButtonElement): void {
     if (this.git.changesLoading()) return;
