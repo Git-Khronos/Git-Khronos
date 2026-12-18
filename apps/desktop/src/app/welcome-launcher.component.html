@@ -1,6 +1,6 @@
 <main class="welcome">
   <header class="welcome-nav">
-    <div class="brand"><img class="brand-mark" src="assets/icon.svg" width="38" height="38" alt="" /><span>Git Khronos</span></div>
+    <div class="brand"><gk-brand-mark class="brand-mark" /><span>Git Khronos</span></div>
     <div class="welcome-controls">
       <ng-container *ngTemplateOutlet="workspaceControl()"></ng-container>
       <button class="welcome-action welcome-theme-toggle" type="button" [title]="messages.switchToTheme(appTheme() === 'khronos' ? 'Midnight Contrast' : 'Khronos Dark')" [attr.aria-label]="messages.switchTheme" (click)="themeToggled.emit()"><gk-icon name="eye" [size]="14" /><span>{{ appTheme() === 'khronos' ? 'Khronos Dark' : 'Midnight Contrast' }}</span></button>

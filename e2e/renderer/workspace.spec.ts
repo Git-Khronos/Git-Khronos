@@ -44,19 +44,36 @@ test('uses the Git Khronos identity throughout the application chrome', async ({
   await expect(page).toHaveTitle(/ — Git Khronos$/);
   const expectLogo = async (selector: string) => {
     const logo = page.locator(selector);
-    await expect(logo).toHaveAttribute('src', 'assets/icon.svg');
-    await expect(logo).toHaveAttribute('alt', '');
-    await expect.poll(() => logo.evaluate((element) =>
-      element instanceof HTMLImageElement && element.complete && element.naturalWidth > 0)).toBe(true);
+    await expect(logo).toHaveAttribute('aria-hidden', 'true');
+    await expect(logo.locator('svg')).toBeVisible();
+    await expect(logo.locator('svg title')).toHaveText('Git Khronos');
+    await expect(logo.locator('svg')).toHaveCSS('width', '29px');
   };
-  await expectLogo('.app-menu img.brand-mark');
+  await expectLogo('.app-menu .brand-mark');
   await page.getByRole('button', { name: 'Main menu' }).click();
   const menu = page.getByRole('menu', { name: 'Git Khronos menu' });
   await expect(menu).toContainText('Git Khronos');
-  await expectLogo('.app-menu-popover header img.brand-mark');
+  await expectLogo('.app-menu-popover header .brand-mark');
   await menu.getByRole('menuitem', { name: /Manage Repositories/ }).click();
   await expect(page.getByRole('dialog', { name: 'Repository management' })).toBeVisible();
-  await expectLogo('.repository-dialog-header img.brand-mark');
+  await expectLogo('.repository-dialog-header .brand-mark');
+});
+
+test('workspace search controls clear both text and whitespace without a native cancel icon', async ({ page }) => {
+  for (const [label, clear] of [
+    ['Search loaded commits by message, SHA, or author', 'Clear commit search'],
+    ['Filter references', 'Clear reference filter'],
+    ['Filter changed files', 'Clear file filter'],
+  ]) {
+    const field = page.getByRole('searchbox', { name: label, exact: true });
+    const button = page.getByRole('button', { name: clear, exact: true });
+    for (const value of ['main', '   ']) {
+      await field.fill(value);
+      await button.click();
+      await expect(field).toHaveValue('');
+      await expect(button).toHaveCount(0);
+    }
+  }
 });
 
 test('summarizes branch sync and working-tree state in the primary branch selector', async ({ page }) => {

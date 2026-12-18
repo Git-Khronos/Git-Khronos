@@ -180,7 +180,7 @@
     <header class="chrome">
       <div class="tabbar">
         <button #appMenuToggle class="app-menu" type="button" title="Main menu" aria-label="Main menu" aria-haspopup="menu" [attr.aria-expanded]="appMenuOpen()" (click)="toggleAppMenu($event)">
-          <img class="brand-mark mini" src="assets/icon.svg" width="29" height="29" alt="" />
+          <gk-brand-mark class="brand-mark mini" />
           <gk-icon class="app-menu-chevron" name="chevron-down" [size]="8" />
         </button>
         @if (appMenuOpen()) {
@@ -497,7 +497,7 @@
         </div>
         <div class="toolbar-utilities">
           <button #commitPanelToggle class="toolbar-panel-button" type="button" title="{{ detailsVisible() ? 'Hide' : 'Show' }} Commit Panel ({{ hint('toggleCommit', '+') }})" aria-label="{{ detailsVisible() ? 'Hide' : 'Show' }} Commit Panel" [attr.aria-keyshortcuts]="ariaShortcut('toggleCommit')" [class.active]="detailsVisible()" [attr.aria-pressed]="detailsVisible()" (click)="setPanelVisibility('commit-panel', !detailsVisible())"><gk-icon name="panel-right" [size]="14" /></button>
-          <div class="graph-search" [class.expanded]="commitSearchExpanded()" [class.searching]="commitFilter().trim()" (focusout)="handleCommitSearchFocusOut($event)">
+          <div class="graph-search" [class.expanded]="commitSearchExpanded()" [class.searching]="commitFilter()" (focusout)="handleCommitSearchFocusOut($event)">
           <button #commitSearchToggle class="graph-search-toggle" type="button" title="Search loaded commits ({{ hint('filterCommits', '+') }})" aria-label="Focus commit search" aria-controls="commit-search-input" [attr.aria-expanded]="commitSearchExpanded()" (click)="focusCommitSearch()"><gk-icon name="search" [size]="13" /></button>
           <input
             #commitSearch
@@ -515,6 +515,8 @@
             <span class="search-result-count" [class.no-results]="!commitSearchMatches().length" aria-live="polite">{{ commitSearchMatches().length ? commitSearchPosition() + ' / ' + commitSearchMatches().length : 'No results' }}</span>
             <button type="button" title="Previous match (Shift+Enter)" aria-label="Previous commit search match" [disabled]="!commitSearchMatches().length" (click)="$event.stopPropagation(); navigateCommitSearch(-1)"><gk-icon name="chevron-up" [size]="11" /></button>
             <button type="button" title="Next match (Enter)" aria-label="Next commit search match" [disabled]="!commitSearchMatches().length" (click)="$event.stopPropagation(); navigateCommitSearch(1)"><gk-icon name="chevron-down" [size]="11" /></button>
+          }
+          @if (commitFilter()) {
             <button type="button" title="Clear commit search (Esc)" aria-label="Clear commit search" (click)="clearCommitSearch($event)"><gk-icon name="x" [size]="10" /></button>
           } @else {
             <kbd>{{ hint('filterCommits') }}</kbd>
@@ -1234,7 +1236,7 @@
             [repositoryId]="repo.id" [repositoryPath]="repo.path" [status]="repo.status" [visible]="detailsVisible()">
           <div class="working-tree-view-toolbar">
             <button class="file-sort-direction" type="button" [title]="changeCopy.sort(workingTreeSortAscending())" [attr.aria-label]="changeCopy.sort(workingTreeSortAscending())" (click)="toggleWorkingTreeSort()"><span>A</span><b>{{ workingTreeSortAscending() ? '↓' : '↑' }}</b><span>Z</span></button>
-            <label class="file-filter"><gk-icon name="search" [size]="10" /><input #workingTreeFilterInput type="search" [attr.aria-label]="changeCopy.filterLabel" [placeholder]="changeCopy.filterPlaceholder" [gkTextValue]="fileFilter()" (gkTextValueChange)="fileFilter.set($event)" (keydown.escape)="$event.stopPropagation(); fileFilter.set('')" />@if (fileFilterQuery()) { <small class="file-filter-count" aria-live="polite">{{ visibleWorkingTreeFileCount() }}</small><button type="button" [title]="changeCopy.clearFilterTitle" [attr.aria-label]="changeCopy.clearFilter" (click)="fileFilter.set('')"><gk-icon name="x" [size]="9" /></button> }</label>
+            <label class="file-filter"><gk-icon name="search" [size]="10" /><input #workingTreeFilterInput type="search" [attr.aria-label]="changeCopy.filterLabel" [placeholder]="changeCopy.filterPlaceholder" [gkTextValue]="fileFilter()" (gkTextValueChange)="fileFilter.set($event)" (keydown.escape)="$event.stopPropagation(); fileFilter.set('')" />@if (fileFilterQuery()) { <small class="file-filter-count" aria-live="polite">{{ visibleWorkingTreeFileCount() }}</small> } @if (fileFilter()) { <button type="button" [title]="changeCopy.clearFilterTitle" [attr.aria-label]="changeCopy.clearFilter" (click)="fileFilter.set('')"><gk-icon name="x" [size]="9" /></button> }</label>
             <div class="file-view-switch" role="group" [attr.aria-label]="changeCopy.layoutLabel" (keydown)="handleFileViewModeKeydown($event)">
               <button type="button" data-file-view-mode="path" [class.active]="workingTreeViewMode() === 'path'" [attr.aria-pressed]="workingTreeViewMode() === 'path'" [attr.tabindex]="workingTreeViewMode() === 'path' ? 0 : -1" (click)="setWorkingTreeViewMode('path')"><gk-icon name="file" [size]="11" />{{ changeCopy.path }}</button>
               <button type="button" data-file-view-mode="tree" [class.active]="workingTreeViewMode() === 'tree'" [attr.aria-pressed]="workingTreeViewMode() === 'tree'" [attr.tabindex]="workingTreeViewMode() === 'tree' ? 0 : -1" (click)="setWorkingTreeViewMode('tree')"><gk-icon name="folder-git" [size]="11" />{{ changeCopy.tree }}</button>

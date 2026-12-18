@@ -15,13 +15,14 @@ import {
 import { NgTemplateOutlet } from '@angular/common';
 import type { AppTheme } from './app-theme';
 import { GitKhronosService } from './git-khronos.service';
+import { BrandMarkComponent } from './brand-mark.component';
 import { IconComponent } from './icon.component';
 import { WELCOME_LAUNCHER_MESSAGES } from './messages/welcome-launcher.messages';
 import type { RepositoryDialogMode } from './repository-dialog.component';
 
 @Component({
   selector: 'gk-welcome-launcher',
-  imports: [NgTemplateOutlet, IconComponent],
+  imports: [BrandMarkComponent, NgTemplateOutlet, IconComponent],
   templateUrl: './welcome-launcher.component.html',
   styleUrl: './welcome-launcher.component.scss',
   // The workspace menu is stamped from a template owned by the app shell.

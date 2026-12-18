@@ -1,12 +1,13 @@
 import { ChangeDetectionStrategy, Component, afterNextRender, inject, input, output } from '@angular/core';
 import type { MainMenuView } from './app.component';
+import { BrandMarkComponent } from './brand-mark.component';
 import { IconComponent } from './icon.component';
 import { WindowsLauncherService } from './windows-launcher.service';
 
 /** Optional presentation; root retains actions, dismissal and keyboard ownership. */
 @Component({
   selector: 'gk-main-menu-content',
-  imports: [IconComponent],
+  imports: [BrandMarkComponent, IconComponent],
   templateUrl: './main-menu-content.component.html',
   styleUrl: './main-menu-content.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

@@ -4,6 +4,7 @@ import { GitLabProjectsComponent } from './gitlab-projects.component';
 import { ChangeDetectionStrategy, Component, DestroyRef, type ElementRef, Injectable, ViewEncapsulation, computed, effect, inject, input, model, output, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { GitKhronosService } from './git-khronos.service';
+import { BrandMarkComponent } from './brand-mark.component';
 import { IconComponent } from './icon.component';
 import { isTabKey } from './tab-key';
 
@@ -35,7 +36,7 @@ export class RepositoryFormDrafts {
 /** Loaded on demand so repository management stays out of the startup bundle. */
 @Component({
   selector: 'gk-repository-dialog',
-  imports: [RepositoryFormStylesComponent, FormsModule, IconComponent, HostedRepositoryBrowserComponent, GitLabProjectsComponent],
+  imports: [BrandMarkComponent, RepositoryFormStylesComponent, FormsModule, IconComponent, HostedRepositoryBrowserComponent, GitLabProjectsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,
   styleUrl: './repository-dialog.component.scss',
@@ -44,7 +45,7 @@ export class RepositoryFormDrafts {
   <div class="repository-backdrop" (click)="close()">
     <section #dialog class="repository-dialog" role="dialog" aria-modal="true" aria-label="Repository management" (click)="$event.stopPropagation()" (keydown)="trapFocus($event)">
       <header class="repository-dialog-header">
-        <img class="brand-mark mini" src="assets/icon.svg" width="29" height="29" alt="" /><div><strong>Repository Management</strong><small>Open, clone, or initialize a repository</small></div>
+        <gk-brand-mark class="brand-mark mini" /><div><strong>Repository Management</strong><small>Open, clone, or initialize a repository</small></div>
         <button type="button" aria-label="Close repository management" (click)="close()"><gk-icon name="x" [size]="14" /></button>
       </header>
       @if (creationNotice(); as notice) { <p class="form-readiness" role="status">{{ notice }}</p> }
