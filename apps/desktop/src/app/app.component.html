@@ -627,22 +627,11 @@
             <button type="button" title="Create worktree" aria-label="Create worktree" (click)="openWorktreeDialog()"><gk-icon name="plus" [size]="13" /></button>
           </div>
           @if (referencePaneVisible('worktrees') && worktreesOpen()) {
-            <div class="reference-content worktree-list">
-              @for (worktree of visibleListWorktrees(); track worktree.path) {
-                <div class="worktree-list-item" [class.current]="worktree.current" [class.has-changes]="worktree.changes" [class.prunable]="worktree.prunable" [title]="(worktree.branch || 'Detached HEAD') + ' · ' + worktree.path" (contextmenu)="openWorktreeMenu($event, worktree.path)">
-                  <button class="worktree-list-main" type="button" [attr.aria-label]="'Worktree ' + (worktree.branch || 'Detached HEAD') + ', ' + worktree.path + (worktree.current ? ', current' : '') + (worktree.locked ? ', locked' + (worktree.lockReason ? ': ' + worktree.lockReason : '') : '')" (click)="selectWorktreeWip(worktree)" [disabled]="worktree.prunable">
-                    <span><gk-icon name="folder-git" [size]="13" /></span><span><strong>{{ worktree.branch || 'Detached HEAD' }}</strong><small>{{ git.pathLabel(worktree.path) }}</small></span>
-                    @if (worktree.statusLoaded && worktree.changes) { <b>{{ worktree.changes }} WIP</b> }
-                    @else if (!worktree.statusLoaded) { <b title="Open this worktree to inspect its status">Status on open</b> }
-                    @if (worktree.locked) { <i [title]="'Locked' + (worktree.lockReason ? ': ' + worktree.lockReason : '')"><gk-icon name="pin" [size]="10" /></i> }
-                  </button>
-                  <button class="worktree-list-actions" type="button" [attr.data-worktree-path]="worktree.path" title="Worktree actions" aria-label="Worktree actions for {{ worktree.branch ?? git.pathLabel(worktree.path) }}" aria-haspopup="menu" [attr.aria-expanded]="worktreeMenuPath() === worktree.path" (click)="toggleWorktreeMenu($event, worktree.path)"><gk-icon name="more" [size]="13" /></button>
-                  @if (worktreeMenuPath() === worktree.path) {
-                    <ng-container [ngTemplateOutlet]="sidebarItemMenu" />
-                  }
-                </div>
-              } @empty { <div class="empty-ref">No matching worktrees</div> }
-            </div>
+            <div gkWorktreeList class="reference-content worktree-list"
+              [worktrees]="visibleListWorktrees()" [menuPath]="worktreeMenuPath()" [menu]="sidebarItemMenu"
+              (selected)="selectWorktreeWip($event)"
+              (menuOpened)="openWorktreeMenu($event.event, $event.path)"
+              (menuToggled)="toggleWorktreeMenu($event.event, $event.path)"></div>
             <div class="reference-section-resizer" role="separator" tabindex="0" aria-label="Resize Worktrees section" aria-controls="reference-section-worktrees" aria-orientation="horizontal" [attr.aria-valuemin]="70" [attr.aria-valuemax]="420" [attr.aria-valuenow]="referenceSectionAriaHeight('worktrees')" [attr.aria-valuetext]="referenceSectionAriaHeight('worktrees') + ' pixels'" title="Drag or use Up/Down to resize · Shift for larger steps · Double-click to restore automatic sizing" (focus)="prepareReferenceSectionResize('worktrees', $event)" (keydown)="handleReferenceSectionResizeKeydown('worktrees', $event)" (dblclick)="resetReferenceSectionHeight('worktrees', $event)" (pointerdown)="beginReferenceSectionResize('worktrees', $event)"></div>
           }
         </div>

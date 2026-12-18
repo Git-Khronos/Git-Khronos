@@ -1,0 +1,15 @@
+@for (worktree of worktrees(); track worktree.path) {
+  @let label = git.pathLabel(worktree.path);
+  <div class="worktree-list-item" [class.current]="worktree.current" [class.has-changes]="worktree.changes" [class.prunable]="worktree.prunable" [title]="(worktree.branch || 'Detached HEAD') + ' · ' + worktree.path" (contextmenu)="menuOpened.emit({ event: $event, path: worktree.path })">
+    <button class="worktree-list-main" type="button" [attr.aria-label]="'Worktree ' + (worktree.branch || 'Detached HEAD') + ', ' + worktree.path + (worktree.current ? ', current' : '') + (worktree.locked ? ', locked' + (worktree.lockReason ? ': ' + worktree.lockReason : '') : '')" (click)="selected.emit(worktree)" [disabled]="worktree.prunable">
+      <span><gk-icon name="folder-git" [size]="13" /></span><span><strong>{{ worktree.branch || 'Detached HEAD' }}</strong><small>{{ label }}</small></span>
+      @if (worktree.statusLoaded && worktree.changes) { <b>{{ worktree.changes }} WIP</b> }
+      @else if (!worktree.statusLoaded) { <b title="Open this worktree to inspect its status">Status on open</b> }
+      @if (worktree.locked) { <i [title]="'Locked' + (worktree.lockReason ? ': ' + worktree.lockReason : '')"><gk-icon name="pin" [size]="10" /></i> }
+    </button>
+    <button class="worktree-list-actions" type="button" [attr.data-worktree-path]="worktree.path" title="Worktree actions" aria-label="Worktree actions for {{ worktree.branch ?? label }}" aria-haspopup="menu" [attr.aria-expanded]="menuPath() === worktree.path" (click)="menuToggled.emit({ event: $event, path: worktree.path })"><gk-icon name="more" [size]="13" /></button>
+    @if (menuPath() === worktree.path) {
+      <ng-container [ngTemplateOutlet]="menu()" />
+    }
+  </div>
+} @empty { <div class="empty-ref">No matching worktrees</div> }

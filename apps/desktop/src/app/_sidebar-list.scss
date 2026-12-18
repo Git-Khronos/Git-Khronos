@@ -1,0 +1,19 @@
+@mixin rows($item, $main, $actions) {
+  .#{$item} { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 24px; align-items: center; min-height: 37px; }
+  .#{$item}:hover { background: var(--nav-item-hover); }
+  .#{$main} { min-width: 0; display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; gap: 5px; padding: 5px 2px 5px 12px; background: transparent; color: var(--nav-text); text-align: left; }
+  .#{$main} > span:nth-child(2) { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .#{$main} strong, .#{$main} small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .#{$main} strong { color: var(--nav-text-strong); font-size: var(--font-size-body); }
+  .#{$main} small { color: var(--muted); font-size: var(--font-size-caption); }
+  .#{$actions} { display: grid; width: 24px; height: 24px; place-items: center; border-radius: 3px; background: transparent; color: var(--nav-icon-muted); opacity: 0; }
+  .#{$item}:hover .#{$actions}, .#{$item}:focus-within .#{$actions}, .#{$actions}[aria-expanded='true'] { opacity: 1; }
+  .#{$actions}:hover, .#{$actions}:focus-visible { background: var(--nav-control-hover); color: white; }
+  @media (hover: none) {
+    .#{$actions} { opacity: 1; pointer-events: auto; }
+  }
+}
+
+@mixin empty {
+  .empty-ref { padding: 5px 23px 9px; color: #8d8ca0; font-size: 12px; }
+}

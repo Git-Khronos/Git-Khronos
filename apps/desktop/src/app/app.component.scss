@@ -1,3 +1,4 @@
+@use './sidebar-list';
 @use "inspector-shared" as inspector;
 
 :host { display: block; height: 100vh; background: var(--bg); }
@@ -26,25 +27,7 @@
 .branch-search-control input::placeholder { color: var(--muted); }
 .branch-search-control button { width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border-radius: 3px; background: none; color: var(--nav-icon-muted); }
 .branch-search-control button:hover { background: var(--nav-control-hover); color: #fff; }
-.worktree-list-item, .submodule-item { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 24px; align-items: center; min-height: 37px; }
-.worktree-list-item:hover, .submodule-item:hover { background: var(--nav-item-hover); }
-.worktree-list-item.current { background: var(--nav-item-selected); box-shadow: inset 2px 0 var(--accent); }
-.worktree-list-item.has-changes { box-shadow: inset 2px 0 var(--orange); }
-.worktree-list-item.current.has-changes { box-shadow: inset 2px 0 var(--accent), inset 4px 0 var(--orange); }
-.worktree-list-item.prunable .worktree-list-main { opacity: .55; }
-.worktree-list-main, .submodule-main { min-width: 0; display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; gap: 5px; padding: 5px 2px 5px 12px; background: transparent; color: var(--nav-text); text-align: left; }
-.worktree-list-main { grid-template-columns: 18px minmax(0, 1fr) auto auto; }
-.worktree-list-main > span:first-child { color: var(--accent); }
-.worktree-list-main > span:nth-child(2), .submodule-main > span:nth-child(2) { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.worktree-list-main strong, .worktree-list-main small, .submodule-main strong, .submodule-main small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.worktree-list-main strong, .submodule-main strong { color: var(--nav-text-strong); font-size: var(--font-size-body); }
-.worktree-list-main small, .submodule-main small { color: var(--muted); font-size: var(--font-size-caption); }
-.worktree-list-main b { padding: 2px 4px; border-radius: 6px; background: #5f402c; color: #ffc68e; font-size: 12px; }
-.worktree-list-main i { color: #a89ee0; }
-.worktree-list-actions, .submodule-actions { display: grid; width: 24px; height: 24px; place-items: center; border-radius: 3px; background: transparent; color: var(--nav-icon-muted); opacity: 0; }
-.worktree-list-item:hover .worktree-list-actions, .worktree-list-item:focus-within .worktree-list-actions, .worktree-list-actions[aria-expanded='true'],
-.submodule-item:hover .submodule-actions, .submodule-item:focus-within .submodule-actions, .submodule-actions[aria-expanded='true'] { opacity: 1; }
-.worktree-list-actions:hover, .worktree-list-actions:focus-visible, .submodule-actions:hover, .submodule-actions:focus-visible { background: var(--nav-control-hover); color: white; }
+@include sidebar-list.rows(submodule-item, submodule-main, submodule-actions);
 .worktree-card-menu.list-menu { position: fixed; z-index: 22; right: auto; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow: auto; }
 .submodule-item.not-initialized { box-shadow: inset 2px 0 #6f6e82; }
 .submodule-item.out-of-sync { box-shadow: inset 2px 0 var(--orange); }
@@ -149,7 +132,7 @@
 .reference-overflow-action { position: absolute; z-index: 1; top: 50%; right: 8px; display: grid; width: 24px; height: 24px; place-items: center; border-radius: 3px; background: transparent; color: #77768a; opacity: 0; transform: translateY(-50%); }
 .reference-list-row:hover .reference-overflow-action, .reference-list-row:focus-within .reference-overflow-action, .reference-overflow-action.menu-open { opacity: 1; }
 .reference-overflow-action:hover, .reference-overflow-action:focus-visible, .reference-overflow-action.menu-open { background: #44435a; color: white; }
-.empty-ref { padding: 5px 23px 9px; color: #8d8ca0; font-size: 12px; }
+@include sidebar-list.empty;
 .submodule-manager { display: grid; grid-template-columns: 18px minmax(0, 1fr) 12px; align-items: center; gap: 7px; width: 100%; padding: 7px 12px 8px 22px; background: transparent; color: var(--nav-text); text-align: left; }
 .submodule-manager:hover, .submodule-manager:focus-visible { background: var(--nav-item-hover); color: white; }
 .submodule-manager > gk-icon:first-child { color: var(--accent); }
@@ -601,7 +584,7 @@
 @keyframes inspector-in { from { transform: translateX(16px); } }
 
 @media (hover: none) {
-  .worktree-list-actions, .submodule-actions, .remote-visibility, .branch-overflow-action, .remote-branch-overflow-action, .reference-overflow-action, .visibility-toggle { opacity: 1; pointer-events: auto; }
+  .remote-visibility, .branch-overflow-action, .remote-branch-overflow-action, .reference-overflow-action, .visibility-toggle { opacity: 1; pointer-events: auto; }
 }
 
 @media (max-height: 720px) {

@@ -1,0 +1,13 @@
+@use './sidebar-list';
+
+@include sidebar-list.rows(worktree-list-item, worktree-list-main, worktree-list-actions);
+@include sidebar-list.empty;
+
+.worktree-list-item.current { background: var(--nav-item-selected); box-shadow: inset 2px 0 var(--accent); }
+.worktree-list-item.has-changes { box-shadow: inset 2px 0 var(--orange); }
+.worktree-list-item.current.has-changes { box-shadow: inset 2px 0 var(--accent), inset 4px 0 var(--orange); }
+.worktree-list-item.prunable .worktree-list-main { opacity: .55; }
+.worktree-list-main { grid-template-columns: 18px minmax(0, 1fr) auto auto; }
+.worktree-list-main > span:first-child { color: var(--accent); }
+.worktree-list-main b { padding: 2px 4px; border-radius: 6px; background: #5f402c; color: #ffc68e; font-size: 12px; }
+.worktree-list-main i { color: #a89ee0; }
