@@ -873,7 +873,8 @@ export class AppComponent implements OnInit, OnDestroy {
     const fallback = this.diffWorkspaceLoaderClose()?.nativeElement;
     const workspace = this.diffWorkspace()?.nativeElement;
     const active = document.activeElement;
-    if (fallback && (active === this.diffViewerOpener || active === document.body)) {
+    if (fallback && !active?.matches('.working-tree-file-list .file-name-button')
+      && (active === this.diffViewerOpener || active === document.body)) {
       fallback.focus({ preventScroll: true });
       this.diffWorkspaceLoaderFocused = true;
     } else if (workspace && this.diffWorkspaceLoaderFocused) {
@@ -9364,6 +9365,40 @@ export class AppComponent implements OnInit, OnDestroy {
       case 'remote': return this.remoteSidebarRows().length;
       case 'tags': return this.visibleTags().length;
       case 'stashes': return this.visibleStashes().length;
+    }
+  }
+
+  protected navigateWorkingTreeFile(event: KeyboardEvent, staged: boolean, index: number): void {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    const section = staged ? 'staged' : 'unstaged';
+    const list = (staged ? this.stagedFilesList() : this.unstagedFilesList())?.nativeElement;
+    if (!list) return;
+    const tree = this.workingTreeViewMode() === 'tree';
+    const rows = tree
+      ? (staged ? this.stagedTreeRows() : this.unstagedTreeRows())
+      : (staged ? this.sortedStagedEntries() : this.sortedUnstagedEntries());
+    const step = event.key === 'ArrowDown' ? 1 : -1;
+    for (let next = index + step; next >= 0 && next < rows.length; next += step) {
+      const row = rows[next];
+      const entry = 'entry' in row ? row.entry : row;
+      if (!entry || this.isUntrackedDirectory(entry)) continue;
+
+      const window = this.workingTreeFileWindows[section]();
+      if (next < window.start || next >= window.start + window.items.length) {
+        list.scrollTop = next * WORKING_TREE_FILE_ROW_HEIGHT;
+        this.workingTreeFilesScrollTop[section].set(list.scrollTop);
+        (staged ? this.stagedFilesViewport() : this.unstagedFilesViewport())?.render();
+      }
+      const button = list.querySelector<HTMLButtonElement>(`[data-file-index="${next}"]`);
+      if (!button) return;
+      button.focus({ preventScroll: true });
+      button.scrollIntoView({ block: 'nearest' });
+      void this.inspectWorkingTreeFile(entry.path, staged);
+      return;
     }
   }
 

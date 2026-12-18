@@ -52,7 +52,7 @@ export const WORKING_TREE_MESSAGES = {
   },
   discardSelected: 'Discard selected…',
   cancelSelection: 'Cancel selection',
-  fileNavigationHelp: 'Focus a file list and use Home or End to reach the first or last files. Use Tab to move through visible file actions.',
+  fileNavigationHelp: 'On a file name, use Up or Down to preview the previous or next file. Focus a file list and use Home or End to reach the first or last files. Use Tab to move through visible file actions.',
   filterLoaded: 'The filter only searches loaded files. Show more files to search further.',
   conflictsOutside: 'Conflicted files are outside the loaded list. Show more files to find them.',
   moreConflictsOutside: 'More conflicted files are outside the loaded list. Show more files to find them.',

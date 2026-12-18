@@ -9158,6 +9158,25 @@ test('selects individual changed lines for partial staging and discard', async (
   await expect(discard).toBeFocused();
 });
 
+test('keeps arrow navigation on unstaged files while showing their diffs', { tag: '@diff-workspace' }, async ({ page }) => {
+  const files = page.locator('#unstaged-files-list .file-name-button');
+  const selected = page.locator('#unstaged-files-list .file-row.selected .file-name-button');
+  const identity = page.getByLabel('Diff viewer').locator('.diff-file-identity strong');
+  await files.first().click();
+  await expect(identity).toHaveText('app.component.html');
+  await expect(selected).toBeFocused();
+
+  await page.keyboard.press('ArrowDown');
+  await expect(identity).toHaveText('app.component.scss');
+  await expect(selected).toBeFocused();
+  await expect(files.nth(1)).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(identity).toHaveText('app.component.html');
+  await page.keyboard.press('ArrowUp');
+  await expect(files.first()).toBeFocused();
+  await expect(identity).toHaveText('app.component.html');
+});
+
 test('navigates unstaged and staged files from the central diff', { tag: '@diff-workspace' }, async ({ page }) => {
   const openedFile = page.getByTitle('View changes in apps/desktop/src/app/app.component.html');
   await openedFile.click();

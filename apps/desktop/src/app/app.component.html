@@ -1290,6 +1290,7 @@
                           [attr.data-stage-path]="entry.path" [attr.data-review-focus-key]="section + ':stage:' + entry.path" [attr.aria-label]="changeCopy.stagePath(staged, entry.path)" (click)="toggleWorkingTreeEntryStaged(entry, staged, repo.path, stageControl)"><gk-icon [name]="staged ? 'minus' : 'plus'" [size]="12" /></button>
                   <ng-container [ngTemplateOutlet]="fileStatus" [ngTemplateOutletContext]="{ $implicit: entry, staged, id: badgeId }" />
                   <button class="file-name-button" [class.path-display]="!tree" type="button" [title]="inspectLabel" [attr.aria-label]="inspectLabel" [attr.data-review-focus-key]="section + ':file:' + entry.path" [attr.aria-describedby]="badgeId"
+                          [attr.data-file-index]="window.start + $index" (keydown)="navigateWorkingTreeFile($event, staged, window.start + $index)"
                           [disabled]="directory && git.changesLoading()" (click)="directory ? expandUntrackedDirectory(entry.path) : inspectWorkingTreeFile(entry.path, staged)">
                     @if (status === 'R' && entry.previousPath) { <span class="file-path-prefix">{{ entry.previousPath }} → </span> }
                     @if (tree) { {{ directory ? fileName(entry.path) : row.label }} }

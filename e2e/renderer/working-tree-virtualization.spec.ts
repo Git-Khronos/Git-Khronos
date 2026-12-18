@@ -295,6 +295,21 @@ test('keeps keyboard navigation working beyond the initially rendered rows', asy
   await expect(first).toBeFocused();
 });
 
+test('moves the focused diff preview past the rendered file window', async ({ page }) => {
+  await loadLargeWorkingTree(page);
+  const list = page.locator('#unstaged-files-list');
+  const files = list.locator('.file-name-button');
+  await files.first().click();
+  await expect(page.getByLabel('Diff viewer')).toBeVisible();
+  const next = filePath('unstaged', await files.count());
+  await files.last().evaluate(button => button.focus({ preventScroll: true }));
+  await page.keyboard.press('ArrowDown');
+  const selected = list.locator('.file-row.selected .file-name-button');
+  await expect(selected).toBeFocused();
+  await expect(selected).toBeInViewport();
+  await expect(page.locator('.diff-file-identity')).toHaveAttribute('title', next);
+});
+
 test('exposes keyboard-scrollable regions for all loaded files', async ({ page }) => {
   test.setTimeout(60_000);
   await loadLargeWorkingTree(page);
