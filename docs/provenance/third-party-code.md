@@ -73,16 +73,16 @@ not an exact linked-artifact SBOM.
 
 ## Frontend dialog-plugin notice supplement
 
-The published `@tauri-apps/plugin-dialog 2.8.4` npm package declares
+The published `@tauri-apps/plugin-dialog 2.9.0` npm package declares
 `MIT OR Apache-2.0` but ships only `LICENSE.spdx`. Official versioned registry
 metadata identifies upstream revision
-`128190689dbe59b59d344e01bf07b00862aa3791` in
+`f1718bfee399f8ec865f2dad418346c6a0804b05` in
 <https://github.com/tauri-apps/plugins-workspace>. Its archive integrity matches
 the exact `pnpm-lock.yaml` entry; the upstream dialog manifest also matches the
 installed manifest's SHA-256 and Git blob.
 
 The exact `LICENSE_MIT` and `LICENSE_APACHE-2.0` at that revision are retained
-under `packaging/licenses/plugin-dialog-2.8.4-LICENSE_*`. Both original files
+under `packaging/licenses/plugin-dialog-2.9.0-LICENSE_*`. Both original files
 lack a final newline; their bytes, copyright notices and terms remain unchanged.
 Reviewed source URLs, registry integrity, manifest/SPDX identities and both
 notice hashes are in `packaging/licenses/reviewed-frontend-notices.json`.
@@ -585,18 +585,18 @@ was copied and no additional package was introduced by this direct relation.
 
 ## Bounded Markdown interpretation
 
-Dependency: `marked` 18.3.0, pinned through pnpm.
+Dependency: `marked` 18.4.2, pinned through pnpm.
 Source: https://github.com/markedjs/marked
 Public API: https://marked.js.org/using_pro#lexer
 License metadata: MIT. The package's complete `LICENSE` also contains the
 Markdown BSD-style notice; preserve the complete file in binary attribution.
 The full installed notice was reviewed against https://marked.js.org/license
-and was unchanged by the upgrade from 18.1.2 to 18.3.0.
+and was unchanged by the upgrade from 18.1.2 to 18.4.2.
 Only the public lexer is consumed; no parser source or renderer was copied.
 An original bounded tree and Angular text interpolation render inert content.
 No external asset is embedded or fetched. The lexer runs in a terminable worker.
 The upstream advisory GHSA-6v9c-7cg6-27q7 identifies 18.0.0/18.0.1 as affected
-and 18.0.2 as patched; the selected 18.3.0 is newer. This is not a claim that
+and 18.0.2 as patched; the selected 18.4.2 is newer. This is not a claim that
 all inputs or future advisories are covered. Distribution notice inclusion
 remains an exact-package acceptance requirement.
 

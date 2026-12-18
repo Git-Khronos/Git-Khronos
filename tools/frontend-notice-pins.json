@@ -1,5 +1,5 @@
 {
-  "sourcesSha256": "17660c08632aa8a6456f864bc524f11e0dbff741ce8ae41086913926f3da13c1",
+  "sourcesSha256": "a33f2312eaca78f18af6bc2a048a6d0dc4827b53d6df5a7508f1151f2df3ac29",
   "packages": {
     "@angular/common@22.3.4": {
       "license": "MIT",
@@ -41,7 +41,7 @@
       "file": "package/LICENSE",
       "sha256": "b176a97483acf9db9e7bc2eeb9b788974e946146d294a3e9907a9dee4b19b1ef"
     },
-    "@codemirror/view@6.44.2": {
+    "@codemirror/view@6.44.3": {
       "license": "MIT",
       "file": "package/LICENSE",
       "sha256": "b176a97483acf9db9e7bc2eeb9b788974e946146d294a3e9907a9dee4b19b1ef"
@@ -71,12 +71,12 @@
       "file": "package/LICENSE",
       "sha256": "081220319c27e9247dfc67a9ee5b3dcdd879724422b86da7bc7b40ad0bd5a615"
     },
-    "@tauri-apps/api@2.12.5": {
+    "@tauri-apps/api@2.13.0": {
       "license": "Apache-2.0 OR MIT",
       "file": "package/LICENSE-APACHE-2.0",
       "sha256": "4bf96504d6e83ce5c6fc7167f1795d9ceaa68e70ab86bc5d08ab93184262bbbe"
     },
-    "@tauri-apps/plugin-dialog@2.8.4": {
+    "@tauri-apps/plugin-dialog@2.9.0": {
       "license": "MIT OR Apache-2.0",
       "file": "package/LICENSE.spdx",
       "sha256": "eb8a6c84630461b352badcab1dbe5d0168c56d377358b2b8c86b51003272d5ef"
@@ -96,7 +96,7 @@
       "file": "package/LICENSE",
       "sha256": "1f7269cdcd8d4d3006402f765e3ff6abc082a7a27dc52e61045f2f5792ed8c59"
     },
-    "marked@18.3.0": {
+    "marked@18.4.2": {
       "license": "MIT",
       "file": "package/LICENSE",
       "sha256": "dd923de9769808b2820f68a2ea9d90b62d9348709e13ee95c234e4acc6d3ee09"
@@ -123,7 +123,7 @@
     }
   },
   "vendored": {
-    "@tauri-apps/api@2.12.5/external/tslib/tslib.es6.js": "88571c39817ebe327cfb45cf2d5ff9e68c544523d526f09ac2cc99acfc8fcf1b"
+    "@tauri-apps/api@2.13.0/external/tslib/tslib.es6.js": "88571c39817ebe327cfb45cf2d5ff9e68c544523d526f09ac2cc99acfc8fcf1b"
   },
-  "supplementSha256": "f442e31e5bc88b073fde69270426551cf1159d07bb535f9d7d0e3707d54754ed"
+  "supplementSha256": "13da52f1ed562f41cad90ca146331097138d3a12a314ef2a859ff52cf1ff22e5"
 }

@@ -303,9 +303,9 @@ original project code. No external source or vendor implementation was copied.
 
 Sources: the actual production `dist/apps/desktop/3rdpartylicenses.txt`, installed
 package metadata, `pnpm-lock.yaml`, the official
-[plugin-dialog 2.8.4 registry metadata](https://registry.npmjs.org/@tauri-apps/plugin-dialog/2.8.4),
+[plugin-dialog 2.9.0 registry metadata](https://registry.npmjs.org/@tauri-apps/plugin-dialog/2.9.0),
 and the exact plugins-workspace revision
-`128190689dbe59b59d344e01bf07b00862aa3791`.
+`f1718bfee399f8ec865f2dad418346c6a0804b05`.
 
 Used to identify the omitted generated notice payload and the dialog package's
 SPDX-only published notice. The pinned upstream manifest and MIT/Apache license
