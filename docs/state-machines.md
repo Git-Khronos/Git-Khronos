@@ -133,7 +133,7 @@ The dash marks presentation-only files with no lifecycle to trace on their own.
 | `workspace-center` | F27, F27a |
 | `workspace-edit-dialogs` | F27 |
 | `workspace-clone` | F56 |
-| `icon`, `repository-form-styles`, `terminal-base-styles`, `worktree-list` | — |
+| `brand-mark`, `icon`, `repository-form-styles`, `terminal-base-styles`, `worktree-list` | — |
 
 ## Decision and boundaries
 
