@@ -214,33 +214,6 @@ function worktreesWithCurrentStatus(
     : worktree);
 }
 
-function createPreviewConflictStatus(
-  status: RepositoryStatus,
-  operation: Partial<Pick<RepositoryStatus, 'mergeInProgress' | 'historyOperation'>>,
-): RepositoryStatus {
-  let conflictInserted = false;
-  const entries = status.entries.map((entry) => {
-    if (entry.conflicted) {
-      conflictInserted = true;
-      return entry;
-    }
-    if (conflictInserted) return entry;
-    conflictInserted = true;
-    return { ...entry, indexStatus: 'U', worktreeStatus: 'U', conflicted: true };
-  });
-  const ordinaryEntries = entries.filter((entry) => !entry.conflicted);
-  const untracked = ordinaryEntries.filter((entry) => entry.indexStatus === '?').length;
-  return {
-    ...status,
-    ...operation,
-    staged: ordinaryEntries.filter((entry) => entry.indexStatus !== ' ' && entry.indexStatus !== '!' && entry.indexStatus !== '?').length,
-    unstaged: ordinaryEntries.filter((entry) => entry.indexStatus !== '?' && entry.worktreeStatus !== ' ' && entry.worktreeStatus !== '!').length,
-    untracked,
-    conflicted: entries.filter((entry) => entry.conflicted).length,
-    entries,
-  };
-}
-
 export interface ActivityLogEntry {
   id: number;
   timestamp: string;
@@ -614,131 +587,20 @@ export class GitKhronosService implements OnDestroy {
       if (typeof window !== 'undefined'
         && shouldShowPreview
         && !new URLSearchParams(window.location.search).has('welcome-preview')) {
-        let preview: RepositorySnapshot;
+        let repositories: RepositorySnapshot[];
         try {
-          const { createRepositoryPreview } = await import('./repository-preview');
+          const { createPreviewRepositories } = await import('./repository-preview');
           if (initialization !== this.incomingInitializationRequest
             || this.activeWorkspaceId() !== activeWorkspace?.id || this.repositories().length) return;
-          preview = createRepositoryPreview();
+          repositories = createPreviewRepositories(new URLSearchParams(window.location.search));
         } catch {
           if (initialization === this.incomingInitializationRequest) {
             this.error.set('Browser sample could not load. Reload to retry. Native repository data was not changed.');
           }
           return;
         }
-        const previewOptions = new URLSearchParams(window.location.search);
-        if (previewOptions.has('lfs-preview')) {
-          preview.lfs = {
-            enabled: true,
-            available: true,
-            version: 'git-lfs/3.7.1',
-            trackedFiles: 12,
-            pointerFiles: 2,
-          };
-        }
-        if (previewOptions.has('sparse-preview')) {
-          preview.sparseCheckout = {
-            enabled: true,
-            coneMode: true,
-            sparseIndex: true,
-            paths: ['apps/desktop', 'crates/git-core'],
-          };
-        }
-        if (previewOptions.has('signing-preview')) {
-          preview.signing = {
-            enabled: true,
-            format: 'ssh',
-            key: '~/.ssh/id_ed25519.pub',
-          };
-        }
-        const hostingPreview = previewOptions.get('hosting-preview');
-        if (hostingPreview === 'gitlab') {
-          preview.remotes = [{
-            name: 'origin',
-            fetchUrl: 'git@gitlab.com:example/platform/git-khronos.git',
-            pushUrl: 'git@gitlab.com:example/platform/git-khronos.git',
-          }];
-        } else if (hostingPreview === 'bitbucket') {
-          preview.remotes = [{
-            name: 'origin',
-            fetchUrl: 'git@bitbucket.org:example/git-khronos.git',
-            pushUrl: 'git@bitbucket.org:example/git-khronos.git',
-          }];
-        }
-        if (previewOptions.has('clean-preview')) {
-          preview.status = {
-            ...preview.status,
-            staged: 0,
-            unstaged: 0,
-            untracked: 0,
-            entryCount: 0,
-            entries: [],
-          };
-          preview.worktrees = preview.worktrees.map((worktree) => worktree.current
-            ? { ...worktree, changes: 0 }
-            : worktree);
-        }
-        if (previewOptions.has('untracked-directory-preview')) {
-          preview.status = {
-            ...preview.status,
-            untracked: preview.status.untracked + 1,
-            entryCount: preview.status.entryCount + 1,
-            entries: [...preview.status.entries, {
-              path: 'generated/',
-              indexStatus: '?',
-              worktreeStatus: '?',
-              conflicted: false,
-            }],
-          };
-        }
-        if (previewOptions.has('unmerged-branch-preview')) {
-          const unmergedOid = 'd478a94f7c0e2c7708f26c931a17b7a031895b36';
-          const baseOid = 'ca5fa80bf46c95b6c8d4296d47f3fd9e1e77d5c2';
-          preview.commits.splice(1, 0, {
-            oid: unmergedOid,
-            parents: [baseOid],
-            authorName: 'Nora Singh',
-            authorEmail: 'nora@example.test',
-            authoredAt: '2026-10-03T09:55:00Z',
-            subject: 'Prototype command history',
-            description: 'Explore a separate interaction without merging it.',
-            decorations: ['experiment/command-history'],
-          });
-          preview.branches.push({
-            fullName: 'refs/heads/experiment/command-history',
-            name: 'experiment/command-history',
-            oid: unmergedOid,
-            current: false,
-            remote: false,
-            upstream: null,
-            upstreamTarget: null,
-            tracking: null,
-          });
-        }
-        if (previewOptions.has('merge-preview')) {
-          preview.status = createPreviewConflictStatus(preview.status, { mergeInProgress: true });
-        }
-        const historyPreview = previewOptions.get('history-preview');
-        if (historyPreview === 'cherry-pick' || historyPreview === 'revert') {
-          preview.status = createPreviewConflictStatus(preview.status, { historyOperation: historyPreview });
-        }
-        const showWorktreeTabs = previewOptions.has('worktree-tabs');
-        const linkedWorktree = preview.worktrees.find((worktree) => !worktree.current);
-        const repositories = showWorktreeTabs && linkedWorktree
-          ? [preview, {
-              ...preview,
-              id: `${preview.id}-worktree`,
-              name: linkedWorktree.path.split(/[\\/]/).at(-1) ?? preview.name,
-              path: linkedWorktree.path,
-              status: { ...preview.status, branch: linkedWorktree.branch },
-              worktrees: preview.worktrees.map((worktree) => ({
-                ...worktree,
-                current: worktree.path === linkedWorktree.path,
-              })),
-            }]
-          : [preview];
         this.repositories.set(repositories);
-        this.setActiveRepository(preview.id);
+        this.setActiveRepository(repositories[0].id);
         this.activity.set('Repository preview');
       }
       this.incomingRepositoryLinksReady.set(true);
