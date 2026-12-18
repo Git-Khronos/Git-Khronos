@@ -938,13 +938,23 @@ class Driver:
 
 
 class Fixtures:
-    def __init__(self, directory):
+    def __init__(self, directory, *, headless=False):
         self.root = Path(directory)
         self.env = {key: value for key, value in os.environ.items()
                     if not key.startswith(("GIT_", "DBUS_")) and key not in ("SSH_AUTH_SOCK", "SSH_AGENT_PID", "ENV", "BASH_ENV")}
         home = self.root / "home"
         home.mkdir(mode=0o700)
         self.env.update(HOME=str(home), SHELL="/bin/sh")
+        # A separate D-Bus address does not isolate filesystem sockets. Keep
+        # Xvfb runs off the desktop's runtime tree even before starting the bus.
+        # Live Wayland launches still need their original display endpoint.
+        if headless:
+            runtime = self.root / "runtime"
+            runtime.mkdir(mode=0o700)
+            self.env["XDG_RUNTIME_DIR"] = str(runtime.resolve())
+            for key in ("AT_SPI_BUS_ADDRESS", "WAYLAND_DISPLAY", "WAYLAND_SOCKET",
+                        "DISPLAY", "XAUTHORITY", "SESSION_MANAGER"):
+                self.env.pop(key, None)
         config = self.root / "gitconfig"
         config.write_text('[user]\nname = Native Fixture\nemail = native@example.test\n'
                           '[init]\ndefaultBranch = main\n[commit]\ngpgsign = false\n'
@@ -2425,7 +2435,7 @@ def main():
             report["expectedPackageSha256"] = expected_package_sha256
             if report["packageSha256"] != expected_package_sha256:
                 raise RuntimeError("Debian archive SHA-256 does not match the reviewed checksum; no app was launched.")
-        fixtures = Fixtures(temporary_directory.name)
+        fixtures = Fixtures(temporary_directory.name, headless=args.headless)
         outside = None
         if inherited_git_environment:
             outside = fixtures.repository("inherited-environment-outside", 1)

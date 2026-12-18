@@ -1213,6 +1213,28 @@ class FixtureTests(unittest.TestCase):
             self.assertEqual((repository / "fixture.txt").read_bytes(), content)
             self.assertFalse(fixtures.git(repository, "status", "--porcelain"))
 
+    def test_headless_fixtures_own_runtime_sockets_without_changing_live_display(self):
+        inherited = dict(AT_SPI_BUS_ADDRESS="unix:path=/unowned/accessibility",
+                         WAYLAND_DISPLAY="wayland-7", WAYLAND_SOCKET="42", DISPLAY=":77",
+                         XAUTHORITY="/unowned/authority", SESSION_MANAGER="unowned")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ("live", "first", "second"):
+                (root / name).mkdir()
+            with patch.dict(os.environ, inherited, XDG_RUNTIME_DIR=str(root)):
+                for name in ("first", "second"):
+                    fixture = Fixtures(root / name, headless=True)
+                    runtime = Path(fixture.env["XDG_RUNTIME_DIR"])
+                    self.assertEqual(runtime.parent, fixture.root.resolve())
+                    self.assertEqual(runtime.stat().st_mode & 0o777, 0o700)
+                    self.assertTrue(inherited.keys().isdisjoint(fixture.env))
+                    (runtime / "at-spi").mkdir()
+                live = Fixtures(root / "live")
+                self.assertEqual(live.env["XDG_RUNTIME_DIR"], str(root))
+                for key, value in inherited.items():
+                    self.assertEqual(live.env[key], value)
+                self.assertFalse((root / "at-spi").exists())
+
     def test_private_session_buses_are_distinct_and_cannot_activate_host_services(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
