@@ -3,6 +3,9 @@ use tauri::{AppHandle, Manager};
 use tauri::{PhysicalPosition, PhysicalSize, WebviewWindow};
 
 #[cfg(target_os = "linux")]
+pub(crate) mod software;
+
+#[cfg(target_os = "linux")]
 const WORK_AREA_FRACTION: f64 = 0.85;
 
 #[cfg(target_os = "linux")]
@@ -52,7 +55,7 @@ fn prepare_placement(
     area: PhysicalSize<u32>,
     requested: PhysicalSize<u32>,
 ) {
-    use gtk::{glib::ControlFlow, prelude::*};
+    use gtk::prelude::*;
 
     let Ok(native) = window.gtk_window() else {
         return;
@@ -64,6 +67,17 @@ fn prepare_placement(
     }
 
     let _ = window.set_position(center_in_work_area(origin, area, requested));
+    adjust_frame_position(native.upcast_ref(), origin, area);
+}
+
+#[cfg(target_os = "linux")]
+fn adjust_frame_position(
+    native: &gtk::Window,
+    origin: PhysicalPosition<i32>,
+    area: PhysicalSize<u32>,
+) {
+    use gtk::{glib::ControlFlow, prelude::*};
+
     // The X11 window manager can only supply the frame extent after mapping.
     // Correct once on the first frame; never recenter on reposition or focus.
     native.add_tick_callback(move |native, _| {
@@ -127,6 +141,25 @@ fn watch_wsl_display(window: &WebviewWindow, native: &gtk::ApplicationWindow) {
 }
 
 #[cfg(target_os = "linux")]
+struct Placement {
+    origin: PhysicalPosition<i32>,
+    area: PhysicalSize<u32>,
+    size: PhysicalSize<u32>,
+}
+
+#[cfg(target_os = "linux")]
+fn geometry(monitor: &tauri::Monitor) -> Option<Placement> {
+    let work_area = monitor.work_area();
+    let size = preferred_size(*monitor.size(), work_area.size)?;
+    let (origin, area) = if work_area.size.width == 0 || work_area.size.height == 0 {
+        (*monitor.position(), *monitor.size())
+    } else {
+        (work_area.position, work_area.size)
+    };
+    Some(Placement { origin, area, size })
+}
+
+#[cfg(target_os = "linux")]
 fn prepare_linux_startup(window: &WebviewWindow) {
     let display = window
         .current_monitor()
@@ -134,25 +167,16 @@ fn prepare_linux_startup(window: &WebviewWindow) {
         .flatten()
         .or_else(|| window.primary_monitor().ok().flatten())
         .or_else(|| window.available_monitors().ok()?.into_iter().next());
-    if let Some(monitor) = display {
-        let work_area = monitor.work_area();
-        if let Some(size) = preferred_size(*monitor.size(), work_area.size)
-            && window.set_size(size).is_ok()
-        {
-            let (origin, area) = if work_area.size.width == 0 || work_area.size.height == 0 {
-                (*monitor.position(), *monitor.size())
-            } else {
-                (work_area.position, work_area.size)
-            };
-            prepare_placement(window, origin, area, size);
-        }
+    if let Some(placement) = display.as_ref().and_then(geometry)
+        && window.set_size(placement.size).is_ok()
+    {
+        prepare_placement(window, placement.origin, placement.area, placement.size);
     }
 
     // Tao can defer the configured maximization until GTK has drawn a
     // normal frame. Apply the same state natively before mapping instead.
     if let Ok(native) = window.gtk_window() {
         use gtk::prelude::*;
-        watch_wsl_display(window, &native);
         native.maximize();
     }
 }
@@ -162,7 +186,16 @@ pub(crate) fn show_main_window(app: &AppHandle) -> tauri::Result<()> {
         return Ok(());
     };
     #[cfg(target_os = "linux")]
-    prepare_linux_startup(&window);
+    {
+        use gtk::prelude::*;
+        if let Ok(native) = window.gtk_window() {
+            watch_wsl_display(&window, &native);
+            if native.is_visible() {
+                return Ok(());
+            }
+        }
+        prepare_linux_startup(&window);
+    }
     // On Windows and macOS, the native builder has already configured the
     // maximized state. Resizing or moving now can undo that state.
     window.show()

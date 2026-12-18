@@ -21,8 +21,7 @@ static gint64 main_cpu_us(void) {
 #ifdef GK_MAP_ASSETS
 #include <string.h>
 
-// The WebKitGTK signals are already present in the mapped app. Do not
-// introduce a WebKit dependency in the normal GTK-only timing probe.
+// Discover the WebKit signal dynamically; keep the timing probe GTK-only.
 static GtkWidget *owned_window;
 static guint asset_count;
 
@@ -52,11 +51,25 @@ static gboolean asset_started(GSignalInvocationHint *hint, guint n, const GValue
     g_free(uri);
     return TRUE;
 }
+
+// An early top-level map can precede WebKit type registration. Keep the
+// map hook until a child maps with the signal available, never resampling
+// the window timestamp or accepting assets from a different top-level.
+static gboolean waiting_for_webview(void) {
+    GType type = g_type_from_name("WebKitWebView");
+    guint event = type ? g_signal_lookup("resource-load-started", type) : 0;
+    if (!event) return TRUE;
+    g_signal_add_emission_hook(event, 0, asset_started, NULL, NULL);
+    return FALSE;
+}
 #endif
 
 static gboolean mapped(GSignalInvocationHint *hint, guint n, const GValue *args, gpointer data) {
     (void)hint; (void)n; (void)data;
     GtkWidget *widget = g_value_get_object(args);
+#ifdef GK_MAP_ASSETS
+    if (owned_window) return waiting_for_webview();
+#endif
     if (!GTK_IS_APPLICATION_WINDOW(widget)) return TRUE;
     gint64 monotonic = g_get_monotonic_time(), wall = g_get_real_time();
 #ifdef GK_MAP_CPU
@@ -66,15 +79,12 @@ static gboolean mapped(GSignalInvocationHint *hint, guint n, const GValue *args,
     g_printerr("GK_STARTUP_MAP %ld %" G_GINT64_FORMAT " %" G_GINT64_FORMAT " %s\n",
                (long)getpid(), monotonic, wall, G_OBJECT_TYPE_NAME(gtk_widget_get_display(widget)));
 #ifdef GK_MAP_ASSETS
-    GType type = g_type_from_name("WebKitWebView");
-    guint event = type ? g_signal_lookup("resource-load-started", type) : 0;
-    if (event) {
-        owned_window = widget;
-        g_object_add_weak_pointer(G_OBJECT(widget), (gpointer *)&owned_window);
-        g_signal_add_emission_hook(event, 0, asset_started, NULL, NULL);
-    }
-#endif
+    owned_window = widget;
+    g_object_add_weak_pointer(G_OBJECT(widget), (gpointer *)&owned_window);
+    return waiting_for_webview();
+#else
     return FALSE;
+#endif
 }
 
 G_MODULE_EXPORT void gtk_module_init(gint *argc, gchar ***argv) {

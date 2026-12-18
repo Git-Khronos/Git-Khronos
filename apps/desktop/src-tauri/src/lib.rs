@@ -6077,10 +6077,10 @@ pub fn run_with_context(
     // The generic font stack is a measured startup optimization, but
     // regresses Changed Files → Diff with default WebKit compositing.
     #[cfg(target_os = "linux")]
-    let compatibility_fonts =
+    let software_composition =
         std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_some_and(|value| value == "1");
     #[cfg(target_os = "linux")]
-    let builder = if compatibility_fonts {
+    let builder = if software_composition {
         builder.plugin(
             tauri::plugin::Builder::<tauri::Wry, ()>::new("compatibility-fonts")
                 // Choose the final font stack before WebKit resolves the initial
@@ -6109,6 +6109,17 @@ pub fn run_with_context(
     } else {
         builder
     };
+    let context = context();
+    #[cfg(target_os = "linux")]
+    let (context, software_main) = {
+        let mut context = context;
+        let main = if running_under_wsl() && software_composition {
+            startup_window::software::take_main(&mut context.config_mut().app.windows)
+        } else {
+            None
+        };
+        (context, main)
+    };
     let app = builder
         .manage(application_updates::ApplicationUpdates::new(
             publisher_key,
@@ -6128,13 +6139,28 @@ pub fn run_with_context(
         .setup(move |app| {
             #[cfg(target_os = "linux")]
             {
-                let _ = running_under_wsl();
+                let chrome = app
+                    .path()
+                    .app_config_dir()
+                    .ok()
+                    .filter(|_| running_under_wsl())
+                    .map(|dir| display_environment::ChromeSnapshot::load(&dir));
+                let configured_background = software_main.is_some();
+                if let Some(mut spec) = software_main {
+                    if let Some(snapshot) = &chrome {
+                        let (r, g, b, a) = snapshot.colors.page_rgba();
+                        spec.background_color = Some(tauri::window::Color(r, g, b, a));
+                    }
+                    startup_window::software::build(app.handle(), spec)?;
+                }
                 renderer_recovery::install(app.handle());
                 display_environment::show_wsl_window_buttons();
-                if let Ok(directory) = app.path().app_config_dir()
-                    && let Some(colors) = display_environment::apply_saved_window_chrome(&directory)
-                {
-                    paint_window_background(app.handle(), &colors);
+                if let Some(snapshot) = &chrome {
+                    display_environment::apply_saved_window_chrome(snapshot);
+                    // The software builder already set both surface colors.
+                    if !configured_background {
+                        paint_window_background(app.handle(), &snapshot.colors);
+                    }
                 }
             }
             bindings.mount_events(app);
@@ -6145,7 +6171,7 @@ pub fn run_with_context(
             startup_window::show_main_window(app.handle())?;
             Ok(())
         })
-        .build(context())
+        .build(context)
         .expect("Git Khronos could not start");
     #[cfg(target_os = "linux")]
     window_recovery::run(app);

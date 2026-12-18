@@ -473,19 +473,14 @@ impl ChromeSnapshot {
     }
 }
 
-/// Styles the title bar from the remembered settings. Call on the GTK main
-/// thread during start-up, before the window is first shown.
+/// Apply the same snapshot used for the initial window background. Scale
+/// hooks need the native window, so install them after construction.
 #[cfg(target_os = "linux")]
-pub fn apply_saved_window_chrome(directory: &std::path::Path) -> Option<ChromeColors> {
-    if !running_under_wsl() {
-        return None;
-    }
-    let snapshot = ChromeSnapshot::load(directory);
+pub fn apply_saved_window_chrome(snapshot: &ChromeSnapshot) {
     install_window_chrome_colors(snapshot.colors.clone());
     if let Some(percent) = snapshot.percent {
         install_window_chrome_scale(percent);
     }
-    Some(snapshot.colors)
 }
 
 /// Remembers a change of scale or colors for the next launch.
