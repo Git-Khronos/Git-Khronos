@@ -64,7 +64,7 @@ export function rustToolchainNotices(repositoryRoot, { rustc = process.env.RUSTC
 // registry crate. Revisit the compatibility surface on any caller change.
 function gitHexAdapter(metadata, repositoryRoot) {
   const name = 'faster-hex';
-  const version = '0.10.1+git-khronos.1';
+  const version = '2.1.0+git-khronos.1';
   const path = join(repositoryRoot, 'crates/git-hex');
   const id = 'path+' + pathToFileURL(path).href + '#' + name + '@' + version;
   const matches = metadata.packages.filter(pkg => pkg.name === name);
@@ -78,8 +78,8 @@ function gitHexAdapter(metadata, repositoryRoot) {
       || pkg.manifest_path !== join(path, 'Cargo.toml') || pkg.targets.length !== 1
       || pkg.targets[0].src_path !== join(path, 'lib.rs') || !node || node.deps.length
       || node.features.length !== 1 || node.features[0] !== 'std'
-      || callers.length !== 2 || callers[0] !== registry + 'gix-hash@0.28.1'
-      || callers[1] !== registry + 'gix-packetline@0.24.1') {
+      || callers.length !== 2 || callers[0] !== registry + 'gix-hash@0.29.0'
+      || callers[1] !== registry + 'gix-packetline@0.24.2') {
     throw new Error('Review the private Git hex adapter identity, features and callers');
   }
   return {

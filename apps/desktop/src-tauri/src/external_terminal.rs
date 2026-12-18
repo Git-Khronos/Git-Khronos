@@ -436,7 +436,6 @@ pub(crate) fn launch_external_terminal(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn open_external_terminal(repo_id: String, app: AppHandle) -> Result<(), AppError> {
     // Launch helpers can take a moment; keep that off the UI thread.
     tauri::async_runtime::spawn_blocking(move || {

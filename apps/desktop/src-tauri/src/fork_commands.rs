@@ -170,7 +170,6 @@ async fn background<T: Send + 'static>(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn load_hosted_forks(
     query: core::HostedForkQuery,
     operation_id: String,
@@ -182,7 +181,6 @@ pub async fn load_hosted_forks(
     .await
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn inspect_hosted_fork(
     selection: core::HostedForkSelection,
     operation_id: String,
@@ -194,7 +192,6 @@ pub async fn inspect_hosted_fork(
     .await
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn prepare_hosted_fork(
     context_id: String,
     request: core::HostedForkRequest,
@@ -216,7 +213,6 @@ pub async fn prepare_hosted_fork(
     Ok(PreparedHostedFork { token, plan })
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn execute_hosted_fork(
     context_id: String,
     token: String,
@@ -238,7 +234,6 @@ pub async fn execute_hosted_fork(
     .map_err(background_task_error)?
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn list_hosted_fork_requests(
     operation_id: String,
     app: AppHandle,
@@ -250,7 +245,6 @@ pub async fn list_hosted_fork_requests(
     .await
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn load_hosted_fork_request(
     id: String,
     operation_id: String,
@@ -263,7 +257,6 @@ pub async fn load_hosted_fork_request(
     .await
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn reconcile_hosted_fork(
     id: String,
     operation_id: String,
@@ -277,7 +270,6 @@ pub async fn reconcile_hosted_fork(
     .await
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn prepare_hosted_fork_acknowledgement(
     context_id: String,
     id: String,
@@ -307,7 +299,6 @@ pub async fn prepare_hosted_fork_acknowledgement(
     })
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn execute_hosted_fork_acknowledgement(
     context_id: String,
     token: String,
@@ -333,7 +324,6 @@ pub async fn execute_hosted_fork_acknowledgement(
     .map_err(background_task_error)?
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub fn discard_hosted_fork_review(
     context_id: String,
     token: String,

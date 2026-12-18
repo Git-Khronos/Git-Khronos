@@ -381,7 +381,7 @@ pub fn apply_conflict_reuse_change(
             &file,
             gix::lock::acquire::Fail::Immediately,
             None,
-            0,
+            Default::default(),
         )
         .map_err(|_| refused("Git configuration is locked or cannot be written."))?;
         let before = plan(path, &file, reviewed.change)?;

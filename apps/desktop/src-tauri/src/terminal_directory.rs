@@ -57,7 +57,6 @@ impl Tracker {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn terminal_working_directory(
     repo_id: String,
     session_id: String,

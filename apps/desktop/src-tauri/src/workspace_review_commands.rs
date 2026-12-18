@@ -27,7 +27,6 @@ impl Drop for ReviewPermit {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn workspace_github_review_account(
     operation_id: String,
     window: tauri::WebviewWindow,
@@ -45,7 +44,6 @@ pub async fn workspace_github_review_account(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn workspace_github_reviews(
     repo_id: String,
     remote: WorkspaceReviewRemote,

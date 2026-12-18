@@ -349,7 +349,6 @@ struct RebaseContinueResult {
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn system_info() -> Result<SystemInfo, AppError> {
     // Git discovery waits for a child process and WSL interop probes the
     // filesystem. Neither belongs on the window thread or an async executor.
@@ -380,7 +379,6 @@ fn collect_system_info() -> SystemInfo {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn set_window_chrome_scale(percent: u32, app: AppHandle) {
     #[cfg(target_os = "linux")]
     {
@@ -397,7 +395,6 @@ fn set_window_chrome_scale(percent: u32, app: AppHandle) {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn set_window_chrome_colors(
     background: String,
     foreground: String,
@@ -433,7 +430,6 @@ fn paint_window_background(app: &AppHandle, colors: &display_environment::Chrome
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn cancel_git_operation(
     operation_id: String,
     state: tauri::State<'_, AppState>,
@@ -452,7 +448,6 @@ fn cancel_git_operation(
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn open_repository(
     path: String,
     defer_lfs_availability: Option<bool>,
@@ -508,7 +503,6 @@ fn trace_startup_native_open_phase(phase: &str) {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn resolve_workspace_layout_path(
     path: String,
     operation_id: String,
@@ -532,7 +526,6 @@ async fn resolve_workspace_layout_path(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn inspect_saved_checkout_status(
     path: String,
     operation_id: String,
@@ -549,7 +542,6 @@ async fn inspect_saved_checkout_status(
 
 #[allow(clippy::too_many_arguments)]
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn clone_repository(
     remote: String,
     parent_path: String,
@@ -586,7 +578,6 @@ async fn clone_repository(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn initialize_repository(
     parent_path: String,
     folder: String,
@@ -765,7 +756,6 @@ fn trace_initial_status_phase(phase: &str) {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn refresh_repository(
     repo_id: String,
     include_initial_file_status: Option<bool>,
@@ -795,7 +785,6 @@ async fn refresh_repository(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn refresh_repository_status(
     repo_id: String,
     startup_checkout: Option<git_khronos_git_core::StartupCheckout>,
@@ -835,13 +824,11 @@ async fn refresh_repository_status(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn diagnose_signing(repo_id: String, app: AppHandle) -> Result<SigningDiagnostic, AppError> {
     with_repository_background_read(repo_id, app, git_signing_diagnostic).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn set_checkpoint_visibility(
     repo_id: String,
     show: bool,
@@ -898,7 +885,6 @@ fn set_session_checkpoint_visibility(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn load_more_commits(repo_id: String, app: AppHandle) -> Result<CommitHistoryPage, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
@@ -924,7 +910,6 @@ async fn load_more_commits(repo_id: String, app: AppHandle) -> Result<CommitHist
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn review_commit_note(
     repo_id: String,
     oid: String,
@@ -937,7 +922,6 @@ async fn review_commit_note(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn save_commit_note(
     repo_id: String,
     review: git_khronos_git_core::commit_notes::CommitNoteReview,
@@ -951,7 +935,6 @@ async fn save_commit_note(
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn list_scalar_registrations() -> Result<Vec<String>, AppError> {
     tauri::async_runtime::spawn_blocking(
         git_khronos_git_core::porcelain_reports::scalar_registrations,
@@ -961,7 +944,6 @@ async fn list_scalar_registrations() -> Result<Vec<String>, AppError> {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn preview_history_drop(
     repo_id: String,
     tip: String,
@@ -975,7 +957,6 @@ async fn preview_history_drop(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn describe_commit(
     repo_id: String,
     oid: String,
@@ -988,7 +969,6 @@ async fn describe_commit(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn summarize_contributors(
     repo_id: String,
     tip: String,
@@ -1002,7 +982,6 @@ async fn summarize_contributors(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn search_repository_content(
     repo_id: String,
     query: String,
@@ -1023,7 +1002,6 @@ async fn search_repository_content(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn search_tracked_files(
     repo_id: String,
     query: String,
@@ -1050,7 +1028,6 @@ async fn search_tracked_files(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn inspect_previous_local_branch(
     repo_id: String,
     app: AppHandle,
@@ -1059,7 +1036,6 @@ async fn inspect_previous_local_branch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn load_reflog(repo_id: String, app: AppHandle) -> Result<ReflogPage, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
@@ -1071,7 +1047,6 @@ async fn load_reflog(repo_id: String, app: AppHandle) -> Result<ReflogPage, AppE
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn load_more_changes(repo_id: String, app: AppHandle) -> Result<RepositoryStatus, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
@@ -1088,7 +1063,6 @@ async fn load_more_changes(repo_id: String, app: AppHandle) -> Result<Repository
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn open_repository_in_file_manager(
     repo_id: String,
     state: tauri::State<'_, AppState>,
@@ -1098,7 +1072,6 @@ async fn open_repository_in_file_manager(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn reveal_working_file(
     repo_id: String,
     path: String,
@@ -1233,7 +1206,6 @@ fn select_in_windows_explorer(path: &Path) -> Result<(), AppError> {
 }
 
 #[tauri::command]
-#[specta::specta]
 async fn open_external_url(url: String) -> Result<(), AppError> {
     validate_external_url(&url)?;
 
@@ -1398,7 +1370,6 @@ fn validate_external_url(url: &str) -> Result<(), AppError> {
 }
 
 #[tauri::command]
-#[specta::specta]
 fn toggle_fullscreen(window: tauri::Window) -> Result<bool, AppError> {
     let fullscreen = window.is_fullscreen().map_err(|_| AppError {
         kind: "windowStateUnavailable".into(),
@@ -1414,19 +1385,16 @@ fn toggle_fullscreen(window: tauri::Window) -> Result<bool, AppError> {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn stage_all(repo_id: String, app: AppHandle) -> Result<RepositoryStatus, AppError> {
     mutate_working_tree_background(repo_id, app, git_stage_all).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn unstage_all(repo_id: String, app: AppHandle) -> Result<RepositoryStatus, AppError> {
     mutate_working_tree_background(repo_id, app, git_unstage_all).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn stage_path(
     repo_id: String,
     path: String,
@@ -1439,7 +1407,6 @@ async fn stage_path(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn unstage_path(
     repo_id: String,
     path: String,
@@ -1452,7 +1419,6 @@ async fn unstage_path(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn stage_worktree_rename(
     repo_id: String,
     source: String,
@@ -1466,7 +1432,6 @@ async fn stage_worktree_rename(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn unstage_index_rename(
     repo_id: String,
     source: String,
@@ -1480,7 +1445,6 @@ async fn unstage_index_rename(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn discard_path(
     repo_id: String,
     path: String,
@@ -1519,7 +1483,6 @@ struct PreparedDiscard {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn preview_discard(
     repo_id: String,
     paths: Option<Vec<String>>,
@@ -1569,7 +1532,6 @@ fn take_discard_plan(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn release_discard_preview(
     repo_id: String,
     token: String,
@@ -1588,7 +1550,6 @@ async fn release_discard_preview(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn discard_changes(
     repo_id: String,
     token: String,
@@ -1641,7 +1602,6 @@ impl From<AppError> for DiscardRecoveryActionError {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn load_discard_recoveries(
     repo_id: String,
     app: AppHandle,
@@ -1657,7 +1617,6 @@ async fn load_discard_recoveries(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn apply_saved_discard(
     repo_id: String,
     id: String,
@@ -1692,7 +1651,6 @@ async fn apply_saved_discard(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn forget_saved_discard(
     repo_id: String,
     id: String,
@@ -1716,7 +1674,6 @@ async fn forget_saved_discard(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn ignore_path(
     repo_id: String,
     path: String,
@@ -1762,7 +1719,6 @@ fn execute_ignore_with_refresh<T>(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 #[allow(clippy::too_many_arguments)]
 async fn commit_changes(
     repo_id: String,
@@ -1827,7 +1783,6 @@ async fn commit_changes(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn update_head_message(
     repo_id: String,
     checkout: git_khronos_git_core::CommitRewriteCheckout,
@@ -1848,7 +1803,6 @@ async fn update_head_message(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn edit_commit(
     repo_id: String,
     checkout: git_khronos_git_core::CommitRewriteCheckout,
@@ -1873,7 +1827,6 @@ async fn edit_commit(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn checkout_branch(
     repo_id: String,
     name: String,
@@ -1888,7 +1841,6 @@ async fn checkout_branch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn checkout_remote_branch(
     repo_id: String,
     name: String,
@@ -1901,7 +1853,6 @@ async fn checkout_remote_branch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn sync_checkout_remote_branch(
     repo_id: String,
     name: String,
@@ -1942,7 +1893,6 @@ async fn sync_checkout_remote_branch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn delete_checkpoint_reference(
     repo_id: String,
     reference: String,
@@ -1963,7 +1913,6 @@ fn delete_checkpoint_reference(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn delete_original_reference(
     repo_id: String,
     reference: String,
@@ -1986,7 +1935,6 @@ fn delete_original_reference(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn create_branch(
     repo_id: String,
     name: String,
@@ -1996,7 +1944,6 @@ fn create_branch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn create_branch_at(
     repo_id: String,
     name: String,
@@ -2009,7 +1956,6 @@ fn create_branch_at(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn create_branch_reference(
     repo_id: String,
     name: String,
@@ -2026,7 +1972,6 @@ fn create_branch_reference(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn fast_forward_local_branch(
     repo_id: String,
     branch: String,
@@ -2048,7 +1993,6 @@ async fn fast_forward_local_branch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn create_worktree(
     repo_id: String,
     parent_path: String,
@@ -2063,7 +2007,6 @@ fn create_worktree(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn create_worktree_for_branch(
     repo_id: String,
     parent_path: String,
@@ -2077,7 +2020,6 @@ fn create_worktree_for_branch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn set_worktree_locked(
     repo_id: String,
     path: String,
@@ -2091,7 +2033,6 @@ fn set_worktree_locked(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn remove_worktree(
     repo_id: String,
     path: String,
@@ -2119,7 +2060,6 @@ fn remove_worktree(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn move_worktree(
     repo_id: String,
     request: git_khronos_git_core::WorktreeMove,
@@ -2154,7 +2094,6 @@ async fn move_worktree(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn repair_worktree(
     repo_id: String,
     request: git_khronos_git_core::WorktreeRepair,
@@ -2190,7 +2129,6 @@ async fn repair_worktree(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn worktree_registration_review(
     repo_id: String,
     app: AppHandle,
@@ -2204,7 +2142,6 @@ async fn worktree_registration_review(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn submodule_state_review(
     repo_id: String,
     app: AppHandle,
@@ -2213,7 +2150,6 @@ async fn submodule_state_review(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn sync_submodule_url(
     repo_id: String,
     request: git_khronos_git_core::SubmoduleUrlSync,
@@ -2226,7 +2162,6 @@ async fn sync_submodule_url(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn set_submodule_tracking_branch(
     repo_id: String,
     request: git_khronos_git_core::SubmoduleTrackingBranchChange,
@@ -2239,7 +2174,6 @@ async fn set_submodule_tracking_branch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn checkout_recorded_submodule_commit(
     repo_id: String,
     request: git_khronos_git_core::SubmoduleRecordedCheckout,
@@ -2252,7 +2186,6 @@ async fn checkout_recorded_submodule_commit(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn deinit_submodule(
     repo_id: String,
     request: git_khronos_git_core::SubmoduleDeinit,
@@ -2265,7 +2198,6 @@ async fn deinit_submodule(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn remove_submodule(
     repo_id: String,
     request: git_khronos_git_core::SubmoduleRemoval,
@@ -2278,7 +2210,6 @@ async fn remove_submodule(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn prune_worktree_registration(
     repo_id: String,
     request: git_khronos_git_core::WorktreeRegistrationPrune,
@@ -2291,7 +2222,6 @@ async fn prune_worktree_registration(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn inspect_repository_integrity(
     repo_id: String,
     operation_id: String,
@@ -2305,7 +2235,6 @@ async fn inspect_repository_integrity(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn add_submodule(
     repo_id: String,
     url: String,
@@ -2320,7 +2249,6 @@ async fn add_submodule(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn initialize_submodule(
     repo_id: String,
     path: String,
@@ -2334,7 +2262,6 @@ async fn initialize_submodule(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn initialize_all_submodules(
     repo_id: String,
     operation_id: String,
@@ -2352,7 +2279,6 @@ async fn initialize_all_submodules(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn update_submodule(
     repo_id: String,
     path: String,
@@ -2371,7 +2297,6 @@ async fn update_submodule(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn update_all_submodules(
     repo_id: String,
     operation_id: String,
@@ -2389,7 +2314,6 @@ async fn update_all_submodules(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn checkout_commit(
     repo_id: String,
     oid: String,
@@ -2409,7 +2333,6 @@ async fn checkout_commit(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn rename_branch(
     repo_id: String,
     old_name: String,
@@ -2422,7 +2345,6 @@ fn rename_branch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn set_branch_upstream(
     repo_id: String,
     branch: String,
@@ -2435,7 +2357,6 @@ fn set_branch_upstream(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn delete_branch(
     repo_id: String,
     name: String,
@@ -2449,7 +2370,6 @@ fn delete_branch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn integrate_branch(
     repo_id: String,
     name: String,
@@ -2464,19 +2384,16 @@ async fn integrate_branch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn continue_merge(repo_id: String, app: AppHandle) -> Result<RepositorySnapshot, AppError> {
     mutate_and_refresh_background(repo_id, app, git_continue_merge).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn abort_merge(repo_id: String, app: AppHandle) -> Result<RepositorySnapshot, AppError> {
     mutate_and_refresh_background(repo_id, app, git_abort_merge).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn prepare_interactive_rebase(
     repo_id: String,
     source: String,
@@ -2498,7 +2415,6 @@ async fn prepare_interactive_rebase(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 #[allow(clippy::too_many_arguments)]
 async fn execute_interactive_rebase(
     repo_id: String,
@@ -2527,7 +2443,6 @@ async fn execute_interactive_rebase(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn begin_rebase_split(
     repo_id: String,
     expected_head: String,
@@ -2540,7 +2455,6 @@ async fn begin_rebase_split(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn load_hosted_review(
     repo_id: String,
     remote: String,
@@ -2565,7 +2479,6 @@ async fn load_hosted_review(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn load_hosted_inline_comments(
     repo_id: String,
     remote: String,
@@ -2582,7 +2495,6 @@ async fn load_hosted_inline_comments(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn load_hosted_reviewer_page(
     repo_id: String,
     remote: String,
@@ -2598,7 +2510,6 @@ async fn load_hosted_reviewer_page(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn load_hosted_issue(
     repo_id: String,
     remote: String,
@@ -2615,7 +2526,6 @@ async fn load_hosted_issue(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn load_hosted_pull_commits(
     repo_id: String,
     remote: String,
@@ -2632,7 +2542,6 @@ async fn load_hosted_pull_commits(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn load_hosted_threads(
     repo_id: String,
     remote: String,
@@ -2649,7 +2558,6 @@ async fn load_hosted_threads(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn list_ci_providers(
     repo_id: String,
     remote: String,
@@ -2662,7 +2570,6 @@ async fn list_ci_providers(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn load_ci_runs(
     repo_id: String,
     remote: String,
@@ -2685,7 +2592,6 @@ async fn load_ci_runs(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn load_ci_run_details(
     repo_id: String,
     remote: String,
@@ -2710,7 +2616,6 @@ async fn load_ci_run_details(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 // Keep named IPC fields stable; Tauri injects the additional AppHandle.
 #[allow(clippy::too_many_arguments)]
 async fn load_ci_job_log(
@@ -2743,7 +2648,6 @@ async fn load_ci_job_log(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn load_hosting_page(
     repo_id: String,
     remote: String,
@@ -2766,7 +2670,6 @@ async fn load_hosting_page(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn preview_merge(
     repo_id: String,
     request: git_khronos_git_core::MergePreviewRequest,
@@ -2781,7 +2684,6 @@ async fn preview_merge(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn compare_branches(
     repo_id: String,
     target: String,
@@ -2795,7 +2697,6 @@ async fn compare_branches(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn prepare_merge_rebase(
     repo_id: String,
     source: String,
@@ -2809,7 +2710,6 @@ async fn prepare_merge_rebase(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn execute_merge_rebase(
     repo_id: String,
     request: git_khronos_git_core::MergeRebaseRequest,
@@ -2822,7 +2722,6 @@ async fn execute_merge_rebase(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn export_diff_patch(
     repo_id: String,
     staged: bool,
@@ -2837,7 +2736,6 @@ async fn export_diff_patch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn review_diff_patch(
     repo_id: String,
     file: String,
@@ -2851,7 +2749,6 @@ async fn review_diff_patch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn import_diff_patch(
     repo_id: String,
     request: git_khronos_git_core::PatchRequest,
@@ -2864,7 +2761,6 @@ async fn import_diff_patch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn export_revision_patch(
     repo_id: String,
     base_oid: String,
@@ -2888,7 +2784,6 @@ async fn export_revision_patch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn export_commit_source_zip(
     repo_id: String,
     oid: String,
@@ -2910,7 +2805,6 @@ async fn export_commit_source_zip(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn review_subtree_split(
     repo_id: String,
     head_oid: String,
@@ -2926,7 +2820,6 @@ async fn review_subtree_split(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn split_subtree(
     repo_id: String,
     review: git_khronos_git_core::SubtreeSplitReview,
@@ -2942,7 +2835,6 @@ async fn split_subtree(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn review_git_bundle_export_range(
     repo_id: String,
     branch: String,
@@ -2957,7 +2849,6 @@ async fn review_git_bundle_export_range(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn export_git_bundle(
     repo_id: String,
     branch: String,
@@ -2979,7 +2870,6 @@ async fn export_git_bundle(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn review_git_bundle(
     repo_id: String,
     file: String,
@@ -2991,7 +2881,6 @@ fn review_git_bundle(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn import_git_bundle(
     repo_id: String,
     request: git_khronos_git_core::BundleRequest,
@@ -3004,7 +2893,6 @@ fn import_git_bundle(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 #[allow(clippy::too_many_arguments)]
 async fn review_mail_patch_export(
     repo_id: String,
@@ -3033,7 +2921,6 @@ async fn review_mail_patch_export(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn review_mail_delivery_envelope(
     repo_id: String,
     request: git_khronos_git_core::MailPatchRequest,
@@ -3047,7 +2934,6 @@ async fn review_mail_delivery_envelope(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn dry_run_mail_delivery(
     repo_id: String,
     request: git_khronos_git_core::MailPatchRequest,
@@ -3097,7 +2983,6 @@ struct SystemMailDeliveryReview {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn prepare_system_mail_delivery(
     repo_id: String,
     request: git_khronos_git_core::MailPatchRequest,
@@ -3163,7 +3048,6 @@ fn mail_delivery_refused() -> AppError {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn discard_mail_delivery_review(
     repo_id: String,
     token: String,
@@ -3193,7 +3077,6 @@ fn discard_mail_delivery_review(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn confirm_system_mail_delivery(
     repo_id: String,
     token: String,
@@ -3253,7 +3136,6 @@ async fn confirm_system_mail_delivery(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn preview_mail_patch_message(
     repo_id: String,
     request: git_khronos_git_core::MailPatchRequest,
@@ -3267,7 +3149,6 @@ async fn preview_mail_patch_message(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn export_mail_patch(
     repo_id: String,
     request: git_khronos_git_core::MailPatchRequest,
@@ -3281,7 +3162,6 @@ async fn export_mail_patch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn suggest_kernel_mail_recipients(
     repo_id: String,
     request: git_khronos_git_core::MailPatchRequest,
@@ -3295,7 +3175,6 @@ async fn suggest_kernel_mail_recipients(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn check_kernel_mail_patches(
     repo_id: String,
     request: git_khronos_git_core::MailPatchRequest,
@@ -3309,7 +3188,6 @@ async fn check_kernel_mail_patches(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn compare_mail_patch_revisions(
     repo_id: String,
     request: git_khronos_git_core::MailPatchRequest,
@@ -3329,7 +3207,6 @@ async fn compare_mail_patch_revisions(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn compare_rebase_revisions(
     repo_id: String,
     comparison: git_khronos_git_core::RebaseComparison,
@@ -3342,7 +3219,6 @@ async fn compare_rebase_revisions(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn check_mail_patch_whitespace(
     repo_id: String,
     request: git_khronos_git_core::MailPatchRequest,
@@ -3355,7 +3231,6 @@ async fn check_mail_patch_whitespace(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn export_mail_patch_files(
     repo_id: String,
     request: git_khronos_git_core::MailPatchRequest,
@@ -3373,7 +3248,6 @@ async fn export_mail_patch_files(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn review_mail_patch_import(
     repo_id: String,
     file: String,
@@ -3385,7 +3259,6 @@ fn review_mail_patch_import(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn import_mail_patch(
     repo_id: String,
     request: git_khronos_git_core::MailPatchImportRequest,
@@ -3397,7 +3270,6 @@ fn import_mail_patch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn control_mail_patch(
     repo_id: String,
     action: git_khronos_git_core::MailPatchAction,
@@ -3409,7 +3281,6 @@ fn control_mail_patch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn continue_rebase(
     repo_id: String,
     app: AppHandle,
@@ -3436,19 +3307,16 @@ async fn continue_rebase(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn skip_rebase(repo_id: String, app: AppHandle) -> Result<RepositorySnapshot, AppError> {
     mutate_and_refresh_background(repo_id, app, git_skip_rebase).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn abort_rebase(repo_id: String, app: AppHandle) -> Result<RepositorySnapshot, AppError> {
     mutate_and_refresh_background(repo_id, app, git_abort_rebase).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn fetch_repository(
     repo_id: String,
     remote: Option<String>,
@@ -3468,7 +3336,6 @@ async fn fetch_repository(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn fetch_branches(
     repo_id: String,
     options: FetchOptions,
@@ -3485,7 +3352,6 @@ async fn fetch_branches(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn shallow_history_state(
     repo_id: String,
     app: AppHandle,
@@ -3494,7 +3360,6 @@ async fn shallow_history_state(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn review_backfill(
     repo_id: String,
     app: AppHandle,
@@ -3503,7 +3368,6 @@ async fn review_backfill(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn download_promised_objects(
     repo_id: String,
     review: git_khronos_git_core::backfill::BackfillReview,
@@ -3530,7 +3394,6 @@ async fn download_promised_objects(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn collect_repository_objects(
     repo_id: String,
     reviewed_path: String,
@@ -3543,13 +3406,11 @@ async fn collect_repository_objects(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn perform_repository_maintenance(repo_id: String, app: AppHandle) -> Result<(), AppError> {
     with_repository_background(repo_id, app, git_perform_repository_maintenance).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn sync_repository(
     repo_id: String,
     app: AppHandle,
@@ -3581,7 +3442,6 @@ async fn sync_repository(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn lfs_pull(
     repo_id: String,
     operation_id: String,
@@ -3594,7 +3454,6 @@ async fn lfs_pull(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn lfs_prune(
     repo_id: String,
     operation_id: String,
@@ -3607,7 +3466,6 @@ async fn lfs_prune(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn lfs_prune_preview(
     repo_id: String,
     app: AppHandle,
@@ -3622,7 +3480,6 @@ async fn lfs_prune_preview(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn lfs_prune_objects(
     repo_id: String,
     preview: git_khronos_git_core::LfsPrunePreview,
@@ -3641,13 +3498,11 @@ async fn lfs_prune_objects(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn lfs_initialize(repo_id: String, app: AppHandle) -> Result<RepositorySnapshot, AppError> {
     mutate_and_refresh_background(repo_id, app, git_initialize_lfs).await
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn lfs_track_pattern(
     repo_id: String,
     pattern: String,
@@ -3661,7 +3516,6 @@ async fn lfs_track_pattern(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn lfs_tracking_rules(
     repo_id: String,
     app: AppHandle,
@@ -3670,7 +3524,6 @@ async fn lfs_tracking_rules(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn lfs_file_attributes(
     repo_id: String,
     file: String,
@@ -3683,7 +3536,6 @@ async fn lfs_file_attributes(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn lfs_objects(
     repo_id: String,
     app: AppHandle,
@@ -3692,7 +3544,6 @@ async fn lfs_objects(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn lfs_fetch_preview(
     repo_id: String,
     file: String,
@@ -3708,7 +3559,6 @@ async fn lfs_fetch_preview(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn lfs_fetch_object(
     repo_id: String,
     preview: git_khronos_git_core::LfsFetchPreview,
@@ -3727,7 +3577,6 @@ async fn lfs_fetch_object(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn lfs_checkout_preview(
     repo_id: String,
     file: String,
@@ -3742,7 +3591,6 @@ async fn lfs_checkout_preview(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn lfs_checkout_object(
     repo_id: String,
     preview: git_khronos_git_core::LfsCheckoutPreview,
@@ -3761,7 +3609,6 @@ async fn lfs_checkout_object(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn lfs_locks(
     repo_id: String,
     app: AppHandle,
@@ -3770,7 +3617,6 @@ async fn lfs_locks(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn lfs_lock_file(
     repo_id: String,
     file: String,
@@ -3783,7 +3629,6 @@ async fn lfs_lock_file(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn lfs_unlock_file(
     repo_id: String,
     lock: git_khronos_git_core::LfsLock,
@@ -3797,7 +3642,6 @@ async fn lfs_unlock_file(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn lfs_untrack_pattern(
     repo_id: String,
     pattern: String,
@@ -3811,7 +3655,6 @@ async fn lfs_untrack_pattern(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn sparse_checkout_set(
     repo_id: String,
     paths: Vec<String>,
@@ -3825,7 +3668,6 @@ async fn sparse_checkout_set(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn sparse_checkout_reapply(
     repo_id: String,
     app: AppHandle,
@@ -3834,7 +3676,6 @@ async fn sparse_checkout_reapply(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn sparse_checkout_disable(
     repo_id: String,
     app: AppHandle,
@@ -3843,7 +3684,6 @@ async fn sparse_checkout_disable(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn pull_repository(
     repo_id: String,
     strategy: String,
@@ -3872,7 +3712,6 @@ async fn pull_repository(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn push_repository(
     repo_id: String,
     remote: Option<String>,
@@ -3908,7 +3747,6 @@ async fn push_repository(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn review_push_destination(
     repo_id: String,
     remote: String,
@@ -3921,7 +3759,6 @@ async fn review_push_destination(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 #[allow(clippy::too_many_arguments)]
 async fn force_push_repository(
     repo_id: String,
@@ -3953,7 +3790,6 @@ async fn force_push_repository(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn publish_branch(
     repo_id: String,
     remote: String,
@@ -3982,7 +3818,6 @@ async fn publish_branch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn add_remote(
     repo_id: String,
     name: String,
@@ -3993,7 +3828,6 @@ fn add_remote(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn set_remote_url(
     repo_id: String,
     name: String,
@@ -4006,7 +3840,6 @@ fn set_remote_url(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn preview_identity_scope(
     repo_id: String,
     scope: git_khronos_git_core::IdentityWriteScope,
@@ -4030,7 +3863,6 @@ async fn preview_identity_scope(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn apply_identity_scope(
     repo_id: String,
     review: git_khronos_git_core::IdentityScopeReview,
@@ -4049,7 +3881,6 @@ async fn apply_identity_scope(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn set_repository_identity(
     repo_id: String,
     name: String,
@@ -4062,7 +3893,6 @@ fn set_repository_identity(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn remove_remote(
     repo_id: String,
     name: String,
@@ -4072,7 +3902,6 @@ fn remove_remote(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn stash_changes(
     repo_id: String,
     message: Option<String>,
@@ -4085,7 +3914,6 @@ async fn stash_changes(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn pop_stash(
     repo_id: String,
     expected_oid: String,
@@ -4098,7 +3926,6 @@ async fn pop_stash(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn apply_stash(
     repo_id: String,
     reference: String,
@@ -4112,7 +3939,6 @@ async fn apply_stash(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn pop_stash_entry(
     repo_id: String,
     reference: String,
@@ -4126,7 +3952,6 @@ async fn pop_stash_entry(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn drop_stash(
     repo_id: String,
     reference: String,
@@ -4140,7 +3965,6 @@ async fn drop_stash(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn clear_stashes(
     repo_id: String,
     expected_oids: Vec<String>,
@@ -4153,7 +3977,6 @@ async fn clear_stashes(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn rename_stash(
     repo_id: String,
     reference: String,
@@ -4168,7 +3991,6 @@ async fn rename_stash(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn create_tag(
     repo_id: String,
     name: String,
@@ -4182,7 +4004,6 @@ fn create_tag(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn cherry_pick_commits(
     repo_id: String,
     oids: Vec<String>,
@@ -4197,7 +4018,6 @@ async fn cherry_pick_commits(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn revert_commit(
     repo_id: String,
     oid: String,
@@ -4224,7 +4044,6 @@ async fn revert_commit(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn reset_to_commit(
     repo_id: String,
     oid: String,
@@ -4238,7 +4057,6 @@ async fn reset_to_commit(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn control_history_operation(
     repo_id: String,
     operation: String,
@@ -4252,7 +4070,6 @@ async fn control_history_operation(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn start_bisect(
     repo_id: String,
     review: git_khronos_git_core::BisectStartReview,
@@ -4262,7 +4079,6 @@ fn start_bisect(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn mark_bisect(
     repo_id: String,
     verdict: String,
@@ -4275,7 +4091,6 @@ fn mark_bisect(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn reset_bisect(
     repo_id: String,
     state: tauri::State<'_, AppState>,
@@ -4284,7 +4099,6 @@ fn reset_bisect(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn move_head(
     repo_id: String,
     expected_oid: String,
@@ -4297,7 +4111,6 @@ fn move_head(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn inspect_commit(
     repo_id: String,
     oid: String,
@@ -4311,7 +4124,6 @@ async fn inspect_commit(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn inspect_tag(
     repo_id: String,
     name: String,
@@ -4321,7 +4133,6 @@ async fn inspect_tag(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn inspect_gitlink_range(
     repo_id: String,
     request: git_khronos_git_core::FileComparisonRequest,
@@ -4373,7 +4184,6 @@ fn transfer_error() -> AppError {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn read_raster(
     repo_id: String,
     request: git_khronos_git_core::FileComparisonRequest,
@@ -4397,7 +4207,6 @@ fn read_raster(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn inspect_file_media(
     repo_id: String,
     request: git_khronos_git_core::FileComparisonRequest,
@@ -4451,7 +4260,6 @@ async fn inspect_file_media(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn inspect_commit_file(
     repo_id: String,
     oid: String,
@@ -4473,7 +4281,6 @@ async fn inspect_commit_file(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn inspect_stash(
     repo_id: String,
     oid: String,
@@ -4483,7 +4290,6 @@ async fn inspect_stash(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn inspect_stash_file(
     repo_id: String,
     oid: String,
@@ -4498,7 +4304,6 @@ async fn inspect_stash_file(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn compare_commits(
     repo_id: String,
     base_oid: String,
@@ -4512,7 +4317,6 @@ async fn compare_commits(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn compare_commit_file(
     repo_id: String,
     base_oid: String,
@@ -4534,7 +4338,6 @@ async fn compare_commit_file(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn compare_commit_with_working_tree(
     repo_id: String,
     base_oid: String,
@@ -4547,7 +4350,6 @@ async fn compare_commit_with_working_tree(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn compare_commit_file_with_working_tree(
     repo_id: String,
     base_oid: String,
@@ -4567,7 +4369,6 @@ async fn compare_commit_file_with_working_tree(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn working_tree_change_summary(
     repo_id: String,
     app: AppHandle,
@@ -4577,7 +4378,6 @@ async fn working_tree_change_summary(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn inspect_working_tree_file(
     repo_id: String,
     path: String,
@@ -4595,7 +4395,6 @@ async fn inspect_working_tree_file(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn inspect_file_history(
     repo_id: String,
     revision: String,
@@ -4609,7 +4408,6 @@ async fn inspect_file_history(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn search_repository_history(
     repo_id: String,
     query: git_khronos_git_core::history_search::HistoryQuery,
@@ -4626,7 +4424,6 @@ async fn search_repository_history(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn locate_history_diff_match(
     repo_id: String,
     oid: String,
@@ -4650,7 +4447,6 @@ async fn locate_history_diff_match(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn inspect_file_history_page(
     repo_id: String,
     revision: String,
@@ -4670,7 +4466,6 @@ async fn inspect_file_history_page(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn inspect_file_history_parents(
     repo_id: String,
     oid: String,
@@ -4687,7 +4482,6 @@ async fn inspect_file_history_parents(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn inspect_blame_navigation(
     repo_id: String,
     oid: String,
@@ -4706,7 +4500,6 @@ async fn inspect_blame_navigation(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn inspect_history_commit(
     repo_id: String,
     oid: String,
@@ -4723,7 +4516,6 @@ async fn inspect_history_commit(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn compare_history_revisions(
     repo_id: String,
     base: String,
@@ -4742,7 +4534,6 @@ async fn compare_history_revisions(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn inspect_file_blame(
     repo_id: String,
     revision: String,
@@ -4756,7 +4547,6 @@ async fn inspect_file_blame(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn inspect_file_blame_page(
     repo_id: String,
     revision: String,
@@ -4771,7 +4561,6 @@ async fn inspect_file_blame_page(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn restore_files_from_commit(
     repo_id: String,
     oid: String,
@@ -4784,7 +4573,6 @@ fn restore_files_from_commit(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn inspect_conflict(
     repo_id: String,
     path: String,
@@ -4796,7 +4584,6 @@ fn inspect_conflict(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn inspect_conflict_reuse_settings(
     repo_id: String,
     app: AppHandle,
@@ -4805,7 +4592,6 @@ async fn inspect_conflict_reuse_settings(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn review_conflict_reuse_change(
     repo_id: String,
     change: git_khronos_git_core::ConflictReuseChange,
@@ -4818,7 +4604,6 @@ async fn review_conflict_reuse_change(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn apply_conflict_reuse_change(
     repo_id: String,
     review: git_khronos_git_core::ConflictReuseReview,
@@ -4831,7 +4616,6 @@ async fn apply_conflict_reuse_change(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn resolve_conflict(
     repo_id: String,
     path: String,
@@ -4852,7 +4636,6 @@ fn resolve_conflict(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn apply_working_tree_hunk(
     repo_id: String,
     path: String,
@@ -4903,7 +4686,6 @@ async fn apply_working_tree_hunk(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 #[allow(clippy::too_many_arguments)]
 async fn apply_working_tree_lines(
     repo_id: String,
@@ -4958,7 +4740,6 @@ async fn apply_working_tree_lines(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn undo_discard(repo_id: String, app: AppHandle) -> Result<RepositorySnapshot, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
@@ -4969,7 +4750,6 @@ async fn undo_discard(repo_id: String, app: AppHandle) -> Result<RepositorySnaps
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn redo_discard(repo_id: String, app: AppHandle) -> Result<RepositorySnapshot, AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
@@ -5574,7 +5354,6 @@ fn stop_terminal_child(child: &mut (dyn Child + Send + Sync)) -> Result<(), AppE
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn open_terminal(
     binary: Option<bool>,
     repo_id: String,
@@ -5845,7 +5624,6 @@ fn open_terminal_pty(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn write_terminal(
     session_id: String,
     data: Vec<u8>,
@@ -5884,7 +5662,6 @@ async fn write_terminal_data(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 fn resize_terminal(
     session_id: String,
     rows: u16,
@@ -5909,7 +5686,6 @@ fn resize_terminal(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 async fn close_terminal(session_id: String, app: tauri::AppHandle) -> Result<(), AppError> {
     tauri::async_runtime::spawn_blocking(move || {
         app.state::<AppState>()
@@ -6163,7 +5939,7 @@ pub fn run_with_context(
                     }
                 }
             }
-            bindings.mount_events(app);
+            bindings.mount_events(app)?;
             application_updates::start(app.handle().clone());
             app.state::<gitlab_commands::GitLabAccounts>()
                 .start_cleanup();

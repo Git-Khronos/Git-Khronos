@@ -87,7 +87,6 @@ pub(super) fn expire(app: AppHandle, id: String) {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub(crate) async fn read_terminal_output(
     session_id: String,
     request_id: Option<String>,

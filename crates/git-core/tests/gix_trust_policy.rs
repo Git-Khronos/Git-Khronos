@@ -68,7 +68,7 @@ impl Fixture {
     }
 
     fn open(&self, trust: gix::sec::Trust) -> gix::Repository {
-        gix::open_opts(&self.0, gix::open::Options::isolated().with(trust)).unwrap()
+        gix::open_opts(&self.0, gix::open::Options::isolated().with_trust(trust)).unwrap()
     }
 }
 

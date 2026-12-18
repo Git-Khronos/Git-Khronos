@@ -94,30 +94,27 @@ for changed package identity, lock integrity, source hashes, unpinned URLs,
 newly published notice files or missing dual-license terms. It is not a generic
 template fallback or overall distribution approval.
 
-## Exact upstream notice for the published tauri-specta crate
+## Tauri Specta workspace notices
 
-The `tauri-specta 2.0.0-rc.21` registry package declares MIT but does not ship
-a license/notice file. Its `.cargo_vcs_info.json` identifies upstream revision
-`5cd56fe8a8d681ba5b649dc7fd4e2e2b001e4e57` in the canonical manifest repository
-<https://github.com/oscartbeaumont/tauri-specta>.
+`tauri-specta 2.0.0-rc.30` ships its MIT license. Its `tauri-specta-macros`
+and `tauri-specta-pin` companion archives omit it. The
+[workspace license](https://github.com/specta-rs/tauri-specta/blob/5b60f00167204723d4b46a62efcd58eab0aa68b2/LICENSE)
+matches the retained `packaging/licenses/tauri-specta-2.0.0-rc.30-LICENSE`
+byte for byte.
 
-The upstream `LICENSE` at that revision is MIT, copyright 2022 Oscar Beaumont:
-<https://github.com/oscartbeaumont/tauri-specta/blob/5cd56fe8a8d681ba5b649dc7fd4e2e2b001e4e57/LICENSE>.
-Its Git blob is `6d135f35f014e78278507b868d6617018e16b488`.
+## File watcher hashing
 
-The complete unmodified license is retained as
-`packaging/licenses/tauri-specta-2.0.0-rc.21-LICENSE`. No implementation source
-was copied and no dependency was added. A notice collector must bind any
-exception to this exact package/version, license declaration and reviewed
-source/hash; missing terms must not silently receive a generic MIT template.
+`notify 9.0.0` uses [xxhash-rust 0.8.21](https://github.com/DoumanAsh/xxhash-rust).
+Its Boost Software License 1.0 permits redistribution and modification.
+The notice collector retains the complete published license even for
+machine-executable distributions. No implementation source was copied.
 
 ## Additional retained upstream workspace notices
 
 `packaging/licenses/reviewed-rust-notices.json` is the authoritative index of
 reviewed package/version, registry, declared repository/license, published VCS
-revision/path, canonical upstream file URL and both file hashes. Fourteen
-package exceptions are now retained, including the tauri-specta exception above.
-The added verbatim notices cover Specta, dlopen2, defmt, alloc-stdlib, Inflector,
+revision/path, canonical upstream file URL and both file hashes.
+The retained workspace notices cover Specta, dlopen2, alloc-stdlib,
 tauri-plugin and libappindicator-sys. No dependency or implementation source was
 added. Copyright holders and all upstream terms remain unmodified.
 
@@ -127,11 +124,9 @@ added. Copyright holders and all upstream terms remain unmodified.
   also preserved. It does not establish an SBOM for this application's binary.
 - The libappindicator registry metadata omits its repository. Read-only exact
   commit search found one upstream match, `tauri-apps/libappindicator-rs` at
-  `eafd1e3682a1247f595410266091e9684021cb6f`; `sys/Cargo.toml` there confirms
-  `libappindicator-sys 0.9.0` and the declared dual license. The missing metadata
+  `d9cfa26a20f9f1f91869d0253acd7d5adeda9999`; `sys/Cargo.toml` there confirms
+  `libappindicator-sys 0.10.0` and the declared dual license. The missing metadata
   remains null in the exception; the reviewed upstream repository is explicit.
-- Old Inflector VCS metadata omits `path_in_vcs`. Absence can match only a
-  reviewed root path, not an inferred subdirectory.
 - Git-blob and SHA-256 checks verify the copied bytes, including two upstream
   files without final newlines. The narrow `.gitattributes` rule preserves
   retained `*LICENSE*` files; project source and policy JSON remain subject to
@@ -143,13 +138,13 @@ redistribution compliance.
 
 ## Project-authored selectors source-availability notice
 
-The published `selectors 0.38.0` crate declares MPL-2.0 and carries its license
+The published `selectors 0.41.0` crate declares MPL-2.0 and carries its license
 headers in source files but omits a standalone license document. The recorded
-Stylo revision is `572ecba2d1600e7c3d490586692a209faf703baa`, path `selectors`.
+Stylo revision is `34d25f741765a0bdb894f8271852e633299352d8`, path `selectors`.
 The reviewed `lib.rs` Git blob is
 `e60fe5be257f03091569b56a149e7c95ab186bfb`, also matching the published source.
 
-`packaging/licenses/selectors-0.38.0-SOURCE-NOTICE.txt` is original project text
+`packaging/licenses/selectors-0.41.0-SOURCE-NOTICE.txt` is original project text
 identifying the exact public source archive and Mozilla's license terms. It is
 not represented as an upstream license file or as copied third-party terms.
 The explicit `mpl-source-availability` policy verifies its hash, source/header
@@ -189,13 +184,13 @@ acceptance remain separate gates.
 
 ## Directory-relative LFS cleanup
 
-Dependency: `rustix 1.1.5`, already present transitively in Cargo.lock and now
+Dependency: `rustix 1.1.6`, already present transitively in Cargo.lock and now
 also used directly by git-core on Unix with its `fs` feature.
 
 Source: <https://github.com/bytecodealliance/rustix>
 
 License: `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT`, verified in the
-locally cached 1.1.5 manifest and upstream COPYRIGHT/LICENSE-MIT files. The MIT
+locally cached 1.1.6 manifest and upstream COPYRIGHT/LICENSE-MIT files. The MIT
 option is selected and is compatible with this project's GPL-3.0-only license.
 The contributor notice and MIT terms are retained in THIRD_PARTY_NOTICES.md.
 Compatibility reference: <https://www.gnu.org/licenses/license-list.html#Expat>.
@@ -207,19 +202,19 @@ against the documented public API; no rustix implementation code is copied.
 
 ## Cached Git attribute resolution
 
-The existing `gix 0.90.0` dependency enables its `attributes` and `sha256` features
+The existing `gix 0.91.0` dependency enables its `attributes` and `sha256` features
 for typed, cached worktree/index attribute matching in both repository formats.
 Attribute values remain distinct from
 the set/unset states, including drivers literally named `set` or `unset`.
 
 The feature adds these locked transitive packages:
 
-- `gix-submodule 0.36.1`: MIT OR Apache-2.0,
+- `gix-submodule 0.37.0`: MIT OR Apache-2.0,
   <https://github.com/GitoxideLabs/gitoxide>
 - `dashmap 6.2.1`: MIT, <https://github.com/xacrimon/dashmap>
 - `hashbrown 0.14.5`: MIT OR Apache-2.0, <https://github.com/rust-lang/hashbrown>
-- SHA-256 support: `sha2 0.11.1`, `digest 0.11.3`, `crypto-common 0.2.2`,
-  `block-buffer 0.12.1`, `cpufeatures 0.3.1`, and `hybrid-array 0.4.15`, all
+- SHA-256 support: `sha2 0.11.3`, `digest 0.11.3`, `crypto-common 0.2.2`,
+  `block-buffer 0.12.3`, `cpufeatures 0.3.2`, and `hybrid-array 0.4.16`, all
   MIT OR Apache-2.0, from the RustCrypto `hashes`, `traits`, `utils`, and
   `hybrid-array` repositories linked in the third-party notices.
 
@@ -233,14 +228,14 @@ No gitoxide implementation source was copied or adapted.
 
 Sources:
 
-- <https://github.com/specta-rs/tauri-specta/tree/v2.0.0-rc.21>
+- <https://github.com/specta-rs/tauri-specta/tree/5b60f00167204723d4b46a62efcd58eab0aa68b2>
 - <https://github.com/specta-rs/specta>
 
 Pinned crates and licenses:
 
-- `tauri-specta 2.0.0-rc.21`: MIT
-- `specta 2.0.0-rc.22`: MIT
-- `specta-typescript 0.0.9`: MIT
+- `tauri-specta 2.0.0-rc.30`: MIT
+- `specta 2.0.0-rc.29`: MIT
+- `specta-typescript 0.0.16`: MIT
 
 The license identifiers and canonical repositories were verified in the
 published crate metadata. These unmodified build dependencies derive Tauri
@@ -538,7 +533,7 @@ copy tool implementations. The Khronos repository license remains GPL-3.0.
   License: MIT, Copyright (c) 2017 Maiddog. Its published `LICENSE` and manifest
   were reviewed. Only BMP/GIF/ICO/JPEG/PNG/WebP metadata features are enabled;
   it has no runtime dependencies. Cargo.lock pins the registry checksum.
-- `base64` 0.22.1: https://github.com/marshallpierce/rust-base64.
+- `base64` 0.23.1: https://github.com/marshallpierce/rust-base64.
   License: MIT OR Apache-2.0. This was already a locked transitive dependency;
   it is now a pinned direct dependency for selected raster response encoding.
 
@@ -775,13 +770,12 @@ selected comment lines, including line endings, not the entire module.
 
 | Registry input | Module | Supplemental material |
 | --- | --- | --- |
-| [tao 0.37.1](https://static.crates.io/crates/tao/tao-0.37.1.crate) | src/keyboard.rs | W3C UI Events origins, modifications, license and short notice for keyboard types |
+| [tao 0.38.0](https://static.crates.io/crates/tao/tao-0.38.0.crate) | src/keyboard.rs | W3C UI Events origins, modifications, license and short notice for keyboard types |
 | [futures-channel 0.3.34](https://static.crates.io/crates/futures-channel/futures-channel-0.3.34.crate) | src/mpsc/queue.rs | Dmitry Vyukov's two-clause redistribution terms and disclaimer |
-| [tauri 2.12.7](https://static.crates.io/crates/tauri/tauri-2.12.7.crate) | src/resources/mod.rs | Deno MIT credit and modification reference |
-| [tauri-plugin-fs 2.7.1](https://static.crates.io/crates/tauri-plugin-fs/tauri-plugin-fs-2.7.1.crate) | src/commands.rs | Deno and Tauri credits |
+| [tauri 2.13.1](https://static.crates.io/crates/tauri/tauri-2.13.1.crate) | src/resources/mod.rs | Deno MIT credit and modification reference |
+| [tauri-plugin-fs 2.8.0](https://static.crates.io/crates/tauri-plugin-fs/tauri-plugin-fs-2.8.0.crate) | src/commands.rs | Deno and Tauri credits |
 | [urlpattern 0.6.0](https://static.crates.io/crates/urlpattern/urlpattern-0.6.0.crate) | src/canonicalize_and_process.rs | Deno MIT credit |
 | [memoffset 0.9.1](https://static.crates.io/crates/memoffset/memoffset-0.9.1.crate) | src/raw_field.rs | Additional MIT credit for Gilad Naaman and Ralf Jung |
-| [schemars 0.9.0](https://static.crates.io/crates/schemars/schemars-0.9.0.crate) and [1.2.2](https://static.crates.io/crates/schemars/schemars-1.2.2.crate) | src/_private/regex_syntax.rs | Embedded regex helper origin and MIT notice |
 | [schemars_derive 0.8.22](https://static.crates.io/crates/schemars_derive/schemars_derive-0.8.22.crate) | src/regex_syntax.rs | Embedded regex helper origin and MIT notice |
 
 See also the [W3C Software and Document license](https://www.w3.org/copyright/software-license-2015/).

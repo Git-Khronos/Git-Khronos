@@ -2549,8 +2549,8 @@ does not imply that another CI service or a write operation is supported.
 
 `crates/git-hex` is Git Khronos source under the workspace license. It
 provides the small interface required by the locked
-[gix-hash 0.28.1](https://crates.io/crates/gix-hash/0.28.1) and
-[gix-packetline 0.24.1](https://crates.io/crates/gix-packetline/0.24.1)
+[gix-hash 0.29.0](https://crates.io/crates/gix-hash/0.29.0) and
+[gix-packetline 0.24.2](https://crates.io/crates/gix-packetline/0.24.2)
 callers (gitoxide, MIT OR Apache-2.0). Both callers remain unmodified.
 The requirements are lowercase hex for object IDs, abbreviated prefixes
 and two-byte packet lengths, case-insensitive ASCII hex input, exact buffer

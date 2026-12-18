@@ -163,7 +163,6 @@ fn main_window(window: &tauri::WebviewWindow) -> Result<(), AppError> {
     main_label(window.label())
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn prepare_file_tool_launch(
     request: PrepareFileToolLaunchRequest,
     window: tauri::WebviewWindow,
@@ -181,7 +180,6 @@ pub async fn prepare_file_tool_launch(
     }
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn launch_reviewed_file_tool(
     request: ExecuteFileToolReviewRequest,
     window: tauri::WebviewWindow,
@@ -199,7 +197,6 @@ pub async fn launch_reviewed_file_tool(
     }
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn list_file_tool_sessions(
     window: tauri::WebviewWindow,
     app: AppHandle,
@@ -216,7 +213,6 @@ pub async fn list_file_tool_sessions(
     }
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn stop_file_tool_command(
     session_id: String,
     window: tauri::WebviewWindow,
@@ -234,7 +230,6 @@ pub async fn stop_file_tool_command(
     }
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn review_file_tool_result(
     request: FileToolReviewRequest,
     window: tauri::WebviewWindow,
@@ -252,7 +247,6 @@ pub async fn review_file_tool_result(
     }
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn save_reviewed_file_tool_result(
     request: SaveFileToolResultRequest,
     window: tauri::WebviewWindow,
@@ -270,7 +264,6 @@ pub async fn save_reviewed_file_tool_result(
     }
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn review_file_tool_staging(
     request: FileToolReviewRequest,
     window: tauri::WebviewWindow,
@@ -288,7 +281,6 @@ pub async fn review_file_tool_staging(
     }
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn stage_reviewed_file_tool_result(
     request: ExecuteFileToolReviewRequest,
     window: tauri::WebviewWindow,
@@ -306,7 +298,6 @@ pub async fn stage_reviewed_file_tool_result(
     }
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn review_file_tool_cleanup(
     request: FileToolReviewRequest,
     window: tauri::WebviewWindow,
@@ -324,7 +315,6 @@ pub async fn review_file_tool_cleanup(
     }
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn discard_reviewed_file_tool_session(
     request: DiscardFileToolSessionRequest,
     window: tauri::WebviewWindow,
@@ -342,7 +332,6 @@ pub async fn discard_reviewed_file_tool_session(
     }
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn discard_file_tool_review(
     request: DiscardFileToolReviewRequest,
     window: tauri::WebviewWindow,

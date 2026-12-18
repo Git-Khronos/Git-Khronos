@@ -9,7 +9,7 @@ const SUPPLEMENTAL_FILENAMES = new Set([
 ]);
 const REVIEWED_LICENSES = new Set([
   'MIT', 'MIT-0', 'Apache-2.0', 'MPL-2.0', 'Unlicense', 'Zlib', 'Unicode-3.0',
-  '0BSD', 'ISC', 'CC0-1.0', 'BSD-2-Clause', 'BSD-3-Clause', 'GPL-3.0-only',
+  '0BSD', 'ISC', 'CC0-1.0', 'BSD-2-Clause', 'BSD-3-Clause', 'BSL-1.0', 'GPL-3.0-only',
 ]);
 const REVIEWED_EXCEPTIONS = new Set(['LLVM-exception']);
 const CRATES_IO = new Set([

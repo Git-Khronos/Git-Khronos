@@ -1,6 +1,6 @@
 [package]
 name = "faster-hex"
-version = "0.10.1+git-khronos.1"
+version = "2.1.0+git-khronos.1"
 description = "Git Khronos internal hex adapter for gix; not the registry crate"
 publish = false
 license.workspace = true

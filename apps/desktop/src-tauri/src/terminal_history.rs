@@ -74,7 +74,6 @@ async fn dispatch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn read_terminal_history(
     repo_id: String,
     pin_id: String,
@@ -84,7 +83,6 @@ pub async fn read_terminal_history(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn enable_terminal_history(
     repo_id: String,
     pin_id: String,
@@ -96,7 +94,6 @@ pub async fn enable_terminal_history(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn write_terminal_history(
     repo_id: String,
     pin_id: String,
@@ -109,7 +106,6 @@ pub async fn write_terminal_history(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn clear_terminal_history(
     repo_id: String,
     pin_id: Option<String>,

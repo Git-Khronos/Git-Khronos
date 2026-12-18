@@ -134,7 +134,6 @@ fn operation_lock<'a>(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn prepare_hosted_fork_remote(
     repo_id: String,
     context_id: String,
@@ -165,7 +164,6 @@ pub async fn prepare_hosted_fork_remote(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn execute_hosted_fork_remote(
     repo_id: String,
     context_id: String,
@@ -193,7 +191,6 @@ pub async fn execute_hosted_fork_remote(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub fn discard_hosted_fork_remote(
     repo_id: String,
     context_id: String,
@@ -212,7 +209,6 @@ pub struct PreparedGitLabForkRemote {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn prepare_gitlab_fork_remote(
     repo_id: String,
     context_id: String,
@@ -269,7 +265,6 @@ pub async fn prepare_gitlab_fork_remote(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn execute_gitlab_fork_remote(
     repo_id: String,
     context_id: String,
@@ -315,7 +310,6 @@ pub async fn execute_gitlab_fork_remote(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub fn discard_gitlab_fork_remote(
     repo_id: String,
     context_id: String,

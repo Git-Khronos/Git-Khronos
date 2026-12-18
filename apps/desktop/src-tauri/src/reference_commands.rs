@@ -11,7 +11,6 @@ pub struct ReferenceTransport {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 #[allow(clippy::too_many_arguments)]
 pub async fn configure_remote(
     repo_id: String,
@@ -42,7 +41,6 @@ pub async fn configure_remote(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn manage_reference(
     repo_id: String,
     action: String,
@@ -82,7 +80,6 @@ pub async fn manage_reference(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn transport_reference(
     repo_id: String,
     request: ReferenceTransport,
@@ -123,7 +120,6 @@ pub struct ReferenceRename {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn rename_reference(
     repo_id: String,
     request: ReferenceRename,
@@ -180,7 +176,6 @@ fn invalid_rename(message: &str) -> AppError {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn preview_remote_tag(
     repo_id: String,
     remote: String,

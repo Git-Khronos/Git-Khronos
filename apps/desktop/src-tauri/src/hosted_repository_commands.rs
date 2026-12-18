@@ -53,7 +53,6 @@ fn take_plan(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn load_hosted_repositories(
     query: core::HostedRepositoryQuery,
     operation_id: String,
@@ -68,7 +67,6 @@ pub async fn load_hosted_repositories(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn inspect_hosted_repository(
     full_name: String,
     repository_id: String,
@@ -85,7 +83,6 @@ pub async fn inspect_hosted_repository(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn prepare_hosted_clone(
     context_id: String,
     request: core::HostedCloneRequest,
@@ -134,7 +131,6 @@ pub async fn prepare_hosted_clone(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn execute_hosted_clone(
     context_id: String,
     token: String,
@@ -160,7 +156,6 @@ pub async fn execute_hosted_clone(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub fn discard_hosted_clone_plan(
     context_id: String,
     token: String,

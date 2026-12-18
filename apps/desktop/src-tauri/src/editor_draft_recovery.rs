@@ -307,7 +307,6 @@ fn ensure_context(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn snapshot_editor_draft(
     editor_id: String,
     revision: String,
@@ -351,7 +350,6 @@ pub async fn snapshot_editor_draft(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn inspect_editor_drafts(
     window: tauri::WebviewWindow,
     app: AppHandle,
@@ -373,7 +371,6 @@ pub async fn inspect_editor_drafts(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn load_editor_draft_entry(
     id: String,
     kind: RecoveryDraftEntryKind,
@@ -420,7 +417,6 @@ pub struct EditorDraftReviewRequest {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn review_editor_draft(
     request: EditorDraftReviewRequest,
     window: tauri::WebviewWindow,
@@ -522,7 +518,6 @@ fn discard_owned(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn discard_editor_draft(
     editor_id: String,
     revision: String,
@@ -582,7 +577,6 @@ fn active_draft(state: &EditorState, id: &str) -> Result<bool, AppError> {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn discard_editor_draft_entry(
     id: String,
     kind: RecoveryDraftEntryKind,

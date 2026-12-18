@@ -60,7 +60,6 @@ async fn read<T: Send + 'static>(
     .map_err(background_task_error)?
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn load_gitlab_namespaces(
     request: GitLabNamespacesRequest,
     window: tauri::WebviewWindow,
@@ -84,7 +83,6 @@ pub async fn load_gitlab_namespaces(
     .await
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn inspect_gitlab_namespace(
     request: GitLabInspectNamespaceRequest,
     window: tauri::WebviewWindow,
@@ -108,7 +106,6 @@ pub async fn inspect_gitlab_namespace(
     .await
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn load_gitlab_forks(
     request: GitLabForksRequest,
     window: tauri::WebviewWindow,
@@ -132,7 +129,6 @@ pub async fn load_gitlab_forks(
     .await
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn inspect_gitlab_fork(
     request: GitLabInspectForkRequest,
     window: tauri::WebviewWindow,

@@ -33,7 +33,6 @@ fn file_mutation_result(repo_id: String, session: &RepositorySession) -> Reposit
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub(crate) async fn review_repository_file_move(
     repo_id: String,
     source: String,
@@ -54,7 +53,6 @@ pub(crate) async fn review_repository_file_move(
     .await
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub(crate) async fn move_repository_file(
     repo_id: String,
     review: git_khronos_git_core::file_move::FileMoveReview,
@@ -72,7 +70,6 @@ pub(crate) async fn move_repository_file(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub(crate) async fn list_repository_files(
     repo_id: String,
     query: String,
@@ -89,7 +86,6 @@ pub(crate) async fn list_repository_files(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub(crate) async fn create_repository_file(
     repo_id: String,
     path: String,
@@ -107,7 +103,6 @@ pub(crate) async fn create_repository_file(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub(crate) async fn delete_repository_file(
     repo_id: String,
     path: String,
@@ -132,7 +127,6 @@ pub(crate) async fn delete_repository_file(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub(crate) async fn delete_untracked_repository_file(
     repo_id: String,
     path: String,
@@ -171,7 +165,6 @@ pub(super) fn delete_reviewed_untracked(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub(crate) async fn read_repository_file_text(
     repo_id: String,
     path: String,

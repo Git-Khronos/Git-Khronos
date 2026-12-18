@@ -228,7 +228,6 @@ fn retire(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn list_gitlab_fork_records(
     request: ForkRecordListRequest,
     window: tauri::WebviewWindow,
@@ -256,7 +255,6 @@ pub async fn list_gitlab_fork_records(
     .map_err(background_task_error)?
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn reconcile_gitlab_fork_record(
     request: ReconcileForkRequest,
     window: tauri::WebviewWindow,
@@ -286,7 +284,6 @@ pub async fn reconcile_gitlab_fork_record(
     .map_err(background_task_error)?
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn retire_gitlab_fork_record(
     request: RetireForkRequest,
     window: tauri::WebviewWindow,

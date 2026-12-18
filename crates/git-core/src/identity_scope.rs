@@ -522,7 +522,7 @@ pub fn apply_identity_scope_review(
                     &destination,
                     gix::lock::acquire::Fail::Immediately,
                     None,
-                    0,
+                    Default::default(),
                 )
                 .map_err(|_| scope_refused("Git configuration is locked or cannot be written."))?;
                 let current = prepare_identity_scope_review(

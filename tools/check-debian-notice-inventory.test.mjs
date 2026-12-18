@@ -21,7 +21,7 @@ const toolchain = { release: '1.2.3', commit: 'a'.repeat(40),
 
 const pins = {
   registrySourcesSha256: sha256('reviewed catalog'),
-  adapter: { name: 'faster-hex', version: '0.10.1+git-khronos.1', license: 'GPL-3.0-only',
+  adapter: { name: 'faster-hex', version: '2.1.0+git-khronos.1', license: 'GPL-3.0-only',
     files: [{ file: 'crates/git-hex/Cargo.toml', sha256: sha256('manifest') },
       { file: 'crates/git-hex/lib.rs', sha256: sha256('adapter') }] },
   registrySha256: sha256(JSON.stringify(['sample', '1.0.0+build', 'MIT',

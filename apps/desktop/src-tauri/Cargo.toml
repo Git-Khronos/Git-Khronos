@@ -41,23 +41,23 @@ git-khronos-git-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 specta.workspace = true
-tauri-specta = { version = "=2.0.0-rc.21", features = ["derive"] }
-tauri = { version = "=2.12.7", features = [] }
-tauri-plugin-dialog = "=2.8.4"
+tauri-specta = { version = "=2.0.0-rc.30", features = ["derive"] }
+tauri = { version = "=2.13.1", features = [] }
+tauri-plugin-dialog = "=2.9.0"
 portable-pty = "0.9.0"
-notify = "8.2.0"
-getrandom = "=0.3.4"
-tokio = { version = "=1.53.3", default-features = false, features = ["process", "rt", "time", "sync"] }
+notify = "9.0.0"
+getrandom = "=0.4.4"
+tokio = { version = "=1.54.2", default-features = false, features = ["process", "rt", "time", "sync"] }
 
 [target.'cfg(unix)'.dependencies]
-libc = "=0.2.190"
+libc = "=0.2.191"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_System_Com", "Win32_UI_Shell_Common", "Win32_Security_Cryptography", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "=0.101.0", features = ["Win32_System_Com", "Win32_UI_Shell_Common", "Win32_Security_Cryptography", "Win32_Storage_FileSystem"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-gtk = "0.18.2"
-webkit2gtk = { version = "2.0.2", features = ["v2_20"] }
+gtk = "0.19.0"
+webkit2gtk = { version = "3.1.0", features = ["v2_20"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
 tauri-plugin-deep-link = "=2.6.3"
@@ -68,10 +68,10 @@ semver = "=1.0.28"
 tempfile = "=3.27.0"
 
 [dev-dependencies]
-specta-typescript = "=0.0.9"
-tauri = { version = "=2.12.7", features = ["test"] }
+specta-typescript = "=0.0.16"
+tauri = { version = "=2.13.1", features = ["test"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-base64 = "=0.22.1"
-minisign-verify = "=0.3.0"
-sha2 = "=0.10.9"
+base64 = "=0.23.1"
+minisign-verify = "=0.3.2"
+sha2 = "=0.11.3"

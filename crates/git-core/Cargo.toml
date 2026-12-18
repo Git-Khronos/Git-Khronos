@@ -15,17 +15,17 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 specta.workspace = true
-getrandom = "0.3"
+getrandom = "0.4"
 imagesize = { version = "=0.15.0", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "webp"] }
 quick-xml = "=0.42.0"
-base64 = "=0.22.1"
-url = "=2.5.8"
-encoding_rs = "=0.8.42"
+base64 = "=0.23.1"
+url = "=2.5.9"
+encoding_rs = "=0.8.44"
 reqwest = { version = "=0.13.5", default-features = false, features = ["native-tls"] }
-tokio = { version = "=1.53.3", default-features = false, features = ["rt", "time", "net"] }
+tokio = { version = "=1.54.2", default-features = false, features = ["rt", "time", "net"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.5", features = ["event", "fs"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_Security", "Win32_Storage_FileSystem", "Wdk_Storage_FileSystem", "Win32_System_IO"] }
+windows-sys = { version = "=0.101.0", features = ["Win32_Security", "Win32_Storage_FileSystem", "Wdk_Storage_FileSystem", "Win32_System_IO"] }

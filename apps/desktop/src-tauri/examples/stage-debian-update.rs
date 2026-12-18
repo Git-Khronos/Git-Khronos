@@ -55,6 +55,16 @@ mod linux {
     };
 
     type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+    pub(super) fn digest_hex(digest: sha2::digest::Output<Sha256>) -> String {
+        use std::fmt::Write;
+        let mut hex = String::with_capacity(64);
+        for byte in digest {
+            write!(hex, "{byte:02x}").expect("writing to a string cannot fail");
+        }
+        hex
+    }
+
     const MAX_PACKAGE: u64 = 512 * 1024 * 1024;
     const MAX_MANIFEST: u64 = 256 * 1024;
     const MAX_INVENTORY: u64 = 64 * 1024 * 1024;
@@ -156,7 +166,7 @@ mod linux {
             verifier.update(bytes);
             sink.write_all(bytes)?;
         }
-        if source.limit() == 0 || format!("{:x}", digest.finalize()) != expected_hash {
+        if source.limit() == 0 || digest_hex(digest.finalize()) != expected_hash {
             return Err("package differs from the qualified artifact".into());
         }
         verifier.finalize()?;
@@ -206,10 +216,10 @@ mod linux {
         }))?;
         manifest.push(b'\n');
         fs::write(staging.path().join("latest.json"), &manifest)?;
-        let manifest_hash = Sha256::digest(manifest);
+        let manifest_hash = digest_hex(Sha256::digest(manifest));
         fs::write(
             staging.path().join("update-assets.sha256"),
-            format!("{expected_hash}  {asset}\n{manifest_hash:x}  latest.json\n"),
+            format!("{expected_hash}  {asset}\n{manifest_hash}  latest.json\n"),
         )?;
         Ok(staging.keep())
     }
@@ -255,10 +265,7 @@ mod linux {
 
         let mut expected = BTreeMap::from([
             (asset.as_str(), expected_hash.to_owned()),
-            (
-                "latest.json",
-                format!("{:x}", Sha256::digest(manifest_bytes)),
-            ),
+            ("latest.json", digest_hex(Sha256::digest(manifest_bytes))),
         ]);
         // Older published releases embed the signature only. If a public
         // sidecar is present, it must be the exact canonical manifest string.
@@ -271,7 +278,7 @@ mod linux {
                         "Debian signature sidecar differs from the manifest signature".into(),
                     );
                 }
-                expected.insert(sidecar.as_str(), format!("{:x}", Sha256::digest(bytes)));
+                expected.insert(sidecar.as_str(), digest_hex(Sha256::digest(bytes)));
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
@@ -289,7 +296,7 @@ mod linux {
             {
                 return Err(format!("invalid CycloneDX inventory: {name}").into());
             }
-            expected.insert(name, format!("{:x}", Sha256::digest(bytes)));
+            expected.insert(name, digest_hex(Sha256::digest(bytes)));
         }
         let checksums = String::from_utf8(read_bounded(&directory.join("SHA256SUMS"), 4096)?)?;
         for entry in checksums.lines() {
@@ -312,7 +319,7 @@ mod linux {
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use super::linux::{read_bounded, stage, verify_release};
+    use super::linux::{digest_hex, read_bounded, stage, verify_release};
     use sha2::{Digest, Sha256};
     use std::{env, fs, path::PathBuf};
     use tauri_plugin_updater::{Updater, UpdaterExt};
@@ -374,7 +381,7 @@ mod tests {
         verify_release(&dir, &key_path, &format!("v{version}"), &digest).unwrap();
         let asset = format!("Git-Khronos_{version}_amd64.deb");
         let mut bytes = read_bounded(&dir.join(&asset), 512 * 1024 * 1024).unwrap();
-        assert_eq!(format!("{:x}", Sha256::digest(&bytes)), digest);
+        assert_eq!(digest_hex(Sha256::digest(&bytes)), digest);
         let key = String::from_utf8(read_bounded(&key_path, 4096).unwrap()).unwrap();
         let target = "linux-x86_64-deb";
         let (_app, updater) = manifest_consumer(&baseline, key.trim(), target);
@@ -403,7 +410,7 @@ mod tests {
             let package = area.path().join(&name);
             let bytes = fs::read(fixture(&format!("matching-{arch}.deb"))).unwrap();
             fs::write(&package, &bytes).unwrap();
-            let digest = format!("{:x}", Sha256::digest(&bytes));
+            let digest = digest_hex(Sha256::digest(&bytes));
             let signature = fixture(&format!("matching-{arch}.deb.sig"));
             let staged = stage(
                 &package,
@@ -447,8 +454,8 @@ mod tests {
             assert_eq!(
                 fs::read_to_string(staged.join("update-assets.sha256")).unwrap(),
                 format!(
-                    "{digest}  {name}\n{:x}  latest.json\n",
-                    Sha256::digest(manifest_bytes)
+                    "{digest}  {name}\n{}  latest.json\n",
+                    digest_hex(Sha256::digest(manifest_bytes))
                 )
             );
         }
@@ -468,7 +475,7 @@ mod tests {
             let bytes = fs::read(fixture(&format!("{deb}.deb"))).unwrap();
             fs::write(&package, &bytes).unwrap();
             let digest = if right_digest {
-                format!("{:x}", Sha256::digest(bytes))
+                digest_hex(Sha256::digest(bytes))
             } else {
                 "0".repeat(64)
             };
@@ -492,7 +499,7 @@ mod tests {
             &fixture("wrong-version.deb.sig"),
             &fixture("public.key"),
             area.path(),
-            &format!("{:x}", Sha256::digest(bytes)),
+            &digest_hex(Sha256::digest(bytes)),
         )
         .unwrap_err();
         assert!(
@@ -511,7 +518,7 @@ mod tests {
         let package = area.path().join(package_name);
         let payload = fs::read(fixture("matching-amd64.deb")).unwrap();
         fs::write(&package, &payload).unwrap();
-        let digest = format!("{:x}", Sha256::digest(&payload));
+        let digest = digest_hex(Sha256::digest(&payload));
         let key = fixture("public.key");
         let staged = stage(
             &package,
@@ -537,7 +544,7 @@ mod tests {
             .iter()
             .map(|name| {
                 let bytes = fs::read(staged.join(name)).unwrap();
-                format!("{:x}  {name}\n", Sha256::digest(bytes))
+                format!("{}  {name}\n", digest_hex(Sha256::digest(bytes)))
             })
             .collect::<String>();
             fs::write(staged.join("SHA256SUMS"), &sums).unwrap();
@@ -566,8 +573,8 @@ mod tests {
             fs::write(
                 staged.join("SHA256SUMS"),
                 format!(
-                    "{original_sums}{:x}  {sidecar_name}\n",
-                    Sha256::digest(bytes)
+                    "{original_sums}{}  {sidecar_name}\n",
+                    digest_hex(Sha256::digest(bytes))
                 ),
             )
             .unwrap();

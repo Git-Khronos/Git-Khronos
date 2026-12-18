@@ -133,7 +133,7 @@ test('supplemental notice pins still identify locked registry releases', t => {
   const lock = readFileSync(new URL('../Cargo.lock', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
   const releases = new Set(Array.from(lock.matchAll(/^\[\[package\]\]\nname = "([^"]+)"\nversion = "([^"]+)"\nsource = "registry\+https:\/\/github\.com\/rust-lang\/crates\.io-index"$/gm),
     ([, name, version]) => `${name}@${version}`));
-  assert.equal(pins.length, 24, 'Review supplemental notice inventory changes');
+  assert.equal(pins.length, 22, 'Review supplemental notice inventory changes');
   for (const { name, version } of pins) {
     assert.ok(releases.has(`${name}@${version}`), `Revisit supplemental notices for ${name}@${version}`);
   }

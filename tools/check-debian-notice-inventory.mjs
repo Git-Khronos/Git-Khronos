@@ -29,16 +29,16 @@ function verifyTexts(notices) {
 // Keep the reference independent of both the archive and its build receipt.
 // Offline review must not use the reviewer's currently active Rust installation.
 export const releasePins = {
-  registrySourcesSha256: 'ee70038efcb5ae30b5ad670b2b0f88117b752fc6c73d3fd1f8aabda1a69661d5',
+  registrySourcesSha256: '4980d26adfe6241b7ddc3d0186358bce42ec3f86a316c094bc175863e09cab0f',
   adapter: {
-    name: 'faster-hex', version: '0.10.1+git-khronos.1', license: 'GPL-3.0-only',
+    name: 'faster-hex', version: '2.1.0+git-khronos.1', license: 'GPL-3.0-only',
     files: [
-      { file: 'crates/git-hex/Cargo.toml', sha256: 'f0b3aea0d55ecff3cc65a91184d561c2b770ee44f022f33aed11cd83852a7f0d' },
+      { file: 'crates/git-hex/Cargo.toml', sha256: '90ee4d0e1b9f9dc309597100b276990196974834e3fcf1fd48a23a057b6f0b20' },
       { file: 'crates/git-hex/lib.rs', sha256: 'fbb66791e76f97e4c7308350ea8e07d05affa2641f17b2abc660d2480134922d' },
     ],
   },
   // Reviewed Cargo rows, not a hash of the generated gzip or of the receipt.
-  registrySha256: 'a9bba67b0a0c4a5554126a346af3ddad42c855a0b1c7c970809f950f43763424',
+  registrySha256: 'c529ca5c881d0f4695a0bac9fc3830342cd3543cbc2a5074e1a74f2ddfad12af',
   toolchain: JSON.parse(readFileSync(new URL('./rust-toolchain-notice-pins.json', import.meta.url), 'utf8')),
   startup: JSON.parse(readFileSync(new URL('./jammy-startup-pins.json', import.meta.url), 'utf8')),
   frontend: JSON.parse(readFileSync(new URL('./frontend-notice-pins.json', import.meta.url), 'utf8')),

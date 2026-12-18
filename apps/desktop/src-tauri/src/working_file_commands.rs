@@ -287,7 +287,6 @@ fn snapshot(id: &str, revision: &str, edit: &WorkingFileEdit) -> EditorSnapshot 
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn open_working_file_editor(
     repo_id: String,
     path: String,
@@ -338,7 +337,6 @@ pub async fn open_working_file_editor(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn save_working_file_editor(
     editor_id: String,
     revision: String,
@@ -352,7 +350,6 @@ pub async fn save_working_file_editor(
     write(editor_id, revision, Some(text), stage, operation_id, app).await
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn stage_saved_working_file_editor(
     editor_id: String,
     revision: String,
@@ -365,7 +362,6 @@ pub async fn stage_saved_working_file_editor(
     write(editor_id, revision, None, true, operation_id, app).await
 }
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub fn close_working_file_editor(
     editor_id: String,
     window: tauri::WebviewWindow,

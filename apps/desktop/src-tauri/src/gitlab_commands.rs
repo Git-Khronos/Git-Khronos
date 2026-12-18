@@ -522,7 +522,6 @@ fn projects(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn connect_gitlab_account(
     request: GitLabConnectRequest,
     window: tauri::WebviewWindow,
@@ -545,7 +544,6 @@ pub async fn connect_gitlab_account(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn connect_gitlab_fork_account(
     request: GitLabConnectRequest,
     window: tauri::WebviewWindow,
@@ -582,7 +580,6 @@ pub async fn connect_gitlab_fork_account(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub fn gitlab_connections(
     window: tauri::WebviewWindow,
     app: AppHandle,
@@ -592,7 +589,6 @@ pub fn gitlab_connections(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn load_gitlab_projects(
     request: GitLabProjectsRequest,
     window: tauri::WebviewWindow,
@@ -660,7 +656,6 @@ fn merge_request_read<T>(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn load_gitlab_merge_requests(
     scope: GitLabMergeRequestScope,
     page: u32,
@@ -692,7 +687,6 @@ pub async fn load_gitlab_merge_requests(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn workspace_gitlab_reviews(
     repo_id: String,
     remote: core::WorkspaceReviewRemote,
@@ -744,7 +738,6 @@ pub async fn workspace_gitlab_reviews(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn load_gitlab_merge_request_details(
     scope: GitLabMergeRequestScope,
     iid: String,
@@ -776,7 +769,6 @@ pub async fn load_gitlab_merge_request_details(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub fn disconnect_gitlab_account(
     connection_id: String,
     window: tauri::WebviewWindow,

@@ -336,7 +336,7 @@ fn execute_inner(path: &Path, r: &FileMoveReview) -> Result<(), AppError> {
         &index,
         gix::lock::acquire::Fail::Immediately,
         None,
-        0,
+        Default::default(),
     )
     .map_err(|_| {
         refused("Cannot acquire the Git index lock. Wait for other Git operations and retry.")

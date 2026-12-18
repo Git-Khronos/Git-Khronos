@@ -41,7 +41,6 @@ fn auth_error() -> AppError {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub fn answer_authentication(
     request_id: String,
     answer: Option<String>,
@@ -61,7 +60,6 @@ pub fn answer_authentication(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn pending_authentication(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, AuthenticationState>,

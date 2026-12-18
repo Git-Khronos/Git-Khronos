@@ -149,7 +149,6 @@ where
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn load_branch_workflow(
     repo_id: String,
     operation_id: String,
@@ -166,7 +165,6 @@ pub async fn load_branch_workflow(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn prepare_branch_workflow(
     repo_id: String,
     request: BranchWorkflowRequest,
@@ -236,7 +234,6 @@ pub async fn prepare_branch_workflow(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn execute_branch_workflow(
     repo_id: String,
     token: String,
@@ -266,7 +263,6 @@ pub async fn execute_branch_workflow(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub fn discard_branch_workflow_plan(
     repo_id: String,
     token: String,
@@ -285,7 +281,6 @@ pub fn discard_branch_workflow_plan(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn control_branch_workflow_finish(
     repo_id: String,
     id: String,

@@ -2958,7 +2958,7 @@ export class GitKhronosService implements OnDestroy {
     const repository = this.repository();
     if (!repository || !repositoryOperationState(repository.status).bisectInProgress || repository.status.bisectResult) return null;
     return repository.status.bisectCandidate ?? (this.browserPreview() && repository.headOid
-      ? { oid: repository.headOid, noCheckout: false } : null);
+      ? { oid: repository.headOid, noCheckout: false, firstParent: false } : null);
   });
 
   readonly bisectResult = computed<BisectResult | null>(() => {
@@ -3756,7 +3756,7 @@ export class GitKhronosService implements OnDestroy {
     const fetchRecovery = command === 'fetch_repository'
       ? this.captureFetchRecovery(repo, 'remote' in extra && typeof extra.remote === 'string' ? extra.remote : null, false)
       : command === 'fetch_branches' && 'options' in extra && (extra.options as FetchOptions).branch == null
-        ? this.captureFetchRecovery(repo, (extra.options as FetchOptions).remote, true)
+        ? this.captureFetchRecovery(repo, (extra.options as FetchOptions).remote ?? null, true)
         : null;
     const finishHistoryBarrier = this.beginHistoryBarrier();
     const workspaceId = this.activeWorkspaceId();

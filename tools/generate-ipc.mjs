@@ -42,17 +42,21 @@ export function adaptBindingFiles(source) {
     ? [...statement.declarationList.declarations] : [])
     .find(declaration => declaration.name.getText(file) === 'commands');
   if (!declaration || !ts.isObjectLiteralExpression(declaration.initializer)) throw new Error('Missing generated commands');
-  const entries = declaration.initializer.properties.map(method => {
-    if (!ts.isMethodDeclaration(method) || !method.type) throw new Error('Unexpected generated command');
-    let command;
-    function visit(node) {
-      if (ts.isCallExpression(node) && node.expression.getText(file) === 'TAURI_INVOKE'
-        && ts.isStringLiteral(node.arguments[0])) command = node.arguments[0].text;
-      ts.forEachChild(node, visit);
+  const entries = declaration.initializer.properties.map(property => {
+    if (!ts.isPropertyAssignment(property) || !ts.isArrowFunction(property.initializer)) {
+      throw new Error('Unexpected generated command');
     }
-    visit(method.body);
-    if (!command) throw new Error(`Missing native command for ${method.name.getText(file)}`);
-    const fields = method.parameters.map(parameter => {
+    const { body, parameters } = property.initializer;
+    // The exporter appends transport options, named _options if the command has its own options.
+    const transport = parameters.at(-1);
+    if (!ts.isCallExpression(body) || body.expression.getText(file) !== '__TAURI_INVOKE'
+        || !ts.isStringLiteral(body.arguments[0]) || body.typeArguments?.length !== 1
+        || !transport?.questionToken || transport.type?.getText(file) !== 'InvokeOptions'
+        || body.arguments[2]?.getText(file) !== transport.name.getText(file)) {
+      throw new Error(`Missing native command for ${property.name.getText(file)}`);
+    }
+    const command = body.arguments[0].text;
+    const fields = parameters.slice(0, -1).map(parameter => {
       const name = parameter.name.getText(file), type = parameter.type.getText(file);
       // Tauri accepts absent top-level Option arguments as null.
       const nullable = ts.isUnionTypeNode(parameter.type)
@@ -65,17 +69,16 @@ export function adaptBindingFiles(source) {
       : '{}';
     const optional = fields.every(field => field.nullable);
     const bind = optional ? '__bindOptionalCommand__' : '__bindCommand__';
-    const signature = `(args${optional ? '?' : ''}: ${args}) => ${method.type.getText(file)}`;
+    const signature = `(args${optional ? '?' : ''}: ${args}) => Promise<${body.typeArguments[0].getText(file)}>`;
     return { command, signature, bind };
   });
   const statement = file.statements.find(statement => ts.isVariableStatement(statement)
     && statement.declarationList.declarations.includes(declaration));
   const payloadsAndEvents = source.slice(0, statement.getStart(file)) + source.slice(statement.end);
-  const transport = payloadsAndEvents.replace(/import\s*\{([^}]*\binvoke\s+as\s+TAURI_INVOKE[^}]*)\}\s*from\s*["']@tauri-apps\/api\/core["'];?/, (_, specifiers) => {
-    const remaining = specifiers.replace(/\binvoke\s+as\s+TAURI_INVOKE\s*,?/, '').trim();
-    return (remaining ? `import { ${remaining} } from "@tauri-apps/api/core";\n` : '')
-      + "import { safeInvoke as TAURI_INVOKE } from './safe-json';";
-  });
+  const transport = payloadsAndEvents.replace(
+    'import { invoke as __TAURI_INVOKE } from "@tauri-apps/api/core";',
+    "import { safeInvoke as TAURI_INVOKE } from './safe-json';",
+  ).replace('import type { InvokeOptions } from "@tauri-apps/api/core";\n', '');
   if (transport === payloadsAndEvents) throw new Error('Missing generated Tauri transport import');
   // Factories share implementation, keep each export independently tree-shakable
   // and retain the previous distinction between required and default-empty calls.
@@ -105,8 +108,14 @@ function __bindOptionalCommand__<Args extends Record<string, unknown>, R>(comman
     + binders
     + deferred.map(entry => emit(entry, `DeferredHostingCommandMap[${JSON.stringify(entry.command)}]`)).join('\n')
     + '\n';
-  // Exported documentation can leave spaces before line breaks.
-  return { main: main.replace(/^export type BinaryBody = .*$/m, 'export type BinaryBody = ArrayBuffer;').replace(/[ \t]+$/gm, ''), hosted };
+  // Renderer models describe native output. Commands still use the exporter's
+  // explicit _Deserialize inputs, where serde can accept omitted fields.
+  return {
+    main: main.replace(/^export type (\w+) = \1_Serialize \| \1_Deserialize;$/gm, 'export type $1 = $1_Serialize;')
+      .replace(/^export type BinaryBody = .*$/m, 'export type BinaryBody = ArrayBuffer;')
+      .replace(/[ \t]+$/gm, ''),
+    hosted,
+  };
 
 }
 

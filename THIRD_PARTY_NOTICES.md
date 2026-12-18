@@ -71,7 +71,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## rustix 1.1.5
+## rustix 1.1.6
 
 Source: <https://github.com/bytecodealliance/rustix>
 
@@ -233,11 +233,11 @@ SOFTWARE.
 ## Cached Git attribute resolution dependencies
 
 Enabling gitoxide attribute resolution also uses the unmodified crates
-`gix-submodule 0.36.1` (MIT OR Apache-2.0), `dashmap 6.2.1` (MIT), and
+`gix-submodule 0.37.0` (MIT OR Apache-2.0), `dashmap 6.2.1` (MIT), and
 `hashbrown 0.14.5` (MIT OR Apache-2.0). The MIT option is used here.
-SHA-256 support additionally uses `sha2 0.11.1`, `digest 0.11.3`,
-`crypto-common 0.2.2`, `block-buffer 0.12.1`, `cpufeatures 0.3.1`, and
-`hybrid-array 0.4.15`, all MIT OR Apache-2.0, using the MIT option.
+SHA-256 support additionally uses `sha2 0.11.3`, `digest 0.11.3`,
+`crypto-common 0.2.2`, `block-buffer 0.12.3`, `cpufeatures 0.3.2`, and
+`hybrid-array 0.4.16`, all MIT OR Apache-2.0, using the MIT option.
 
 Sources:
 

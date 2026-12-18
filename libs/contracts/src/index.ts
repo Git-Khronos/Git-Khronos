@@ -3,6 +3,7 @@ export * from './native';
 export * as ipc from './native';
 export * from './dispatch';
 export { assertSafeIntegers, checked } from './safe-json';
+export type { FetchOptions_Deserialize as FetchOptions, HostedWriteRequest_Deserialize as HostedWriteRequest } from './native';
 import type { CommitComparison as NativeCommitComparison } from './native';
 /** Renderer-only comparison presentation state, not a native payload field. */
 export type CommitComparison = NativeCommitComparison & { comparisonMode?: 'direct' | 'mergeBase' };

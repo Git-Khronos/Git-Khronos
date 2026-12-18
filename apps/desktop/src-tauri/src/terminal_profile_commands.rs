@@ -15,14 +15,12 @@ fn main_window(window: &WebviewWindow) -> Result<(), AppError> {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub fn validate_tool_profile(profile: ToolProfile, window: WebviewWindow) -> Result<(), AppError> {
     main_window(&window)?;
     profile.validate()
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 #[allow(clippy::too_many_arguments)]
 pub async fn open_configured_terminal(
     binary: Option<bool>,

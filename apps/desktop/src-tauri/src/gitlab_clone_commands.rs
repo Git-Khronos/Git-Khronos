@@ -200,7 +200,6 @@ impl GitLabClonePlans {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn inspect_gitlab_project(
     request: GitLabInspectRequest,
     window: tauri::WebviewWindow,
@@ -230,7 +229,6 @@ pub async fn inspect_gitlab_project(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn prepare_gitlab_clone(
     request: GitLabPrepareCloneRequest,
     window: tauri::WebviewWindow,
@@ -270,7 +268,6 @@ pub async fn prepare_gitlab_clone(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn execute_gitlab_clone(
     request: GitLabExecuteCloneRequest,
     window: tauri::WebviewWindow,
@@ -309,7 +306,6 @@ pub async fn execute_gitlab_clone(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub fn discard_gitlab_clone_plan(
     context_id: String,
     token: String,

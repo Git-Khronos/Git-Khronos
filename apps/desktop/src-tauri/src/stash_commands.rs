@@ -2,7 +2,6 @@ use super::*;
 use git_khronos_git_core::{StashOptions, StashOverlapReview};
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn review_stash_overlap(
     repo_id: String,
     reference: String,
@@ -16,7 +15,6 @@ pub async fn review_stash_overlap(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn stash_selected(
     repo_id: String,
     options: StashOptions,
@@ -39,7 +37,6 @@ pub async fn stash_selected(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn stash_hunk(
     repo_id: String,
     path: String,
@@ -120,7 +117,6 @@ fn group_mixed_stash_hunks(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn stash_hunks(
     repo_id: String,
     selections: Vec<StashHunkBatchEntry>,
@@ -182,7 +178,6 @@ pub async fn stash_hunks(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn apply_stash_options(
     repo_id: String,
     reference: String,
@@ -206,7 +201,6 @@ pub async fn apply_stash_options(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn apply_stashed_file(
     repo_id: String,
     reference: String,
@@ -232,7 +226,6 @@ pub async fn apply_stashed_file(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn branch_from_stash(
     repo_id: String,
     reference: String,
@@ -251,7 +244,6 @@ pub async fn branch_from_stash(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn stash_checkout(
     repo_id: String,
     name: String,

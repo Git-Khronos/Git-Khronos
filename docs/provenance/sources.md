@@ -318,7 +318,7 @@ provenance are in `packaging/licenses/reviewed-frontend-notices.json`.
 Sources:
 
 - https://v2.tauri.app/develop/tests/webdriver/manual-setup/
-- https://github.com/specta-rs/tauri-specta/tree/v2.0.0-rc.21
+- https://github.com/specta-rs/tauri-specta/tree/5b60f00167204723d4b46a62efcd58eab0aa68b2
 - https://github.com/specta-rs/specta
 
 Used for the public WebDriver setup and the supported Tauri command/event type
@@ -1743,7 +1743,7 @@ No third-party implementation or additional asset was copied by this audit.
 The project-authored selectors source-availability notice also uses Mozilla's
 [MPL 2.0 terms](https://www.mozilla.org/en-US/MPL/2.0/) (sections 3.1–3.4),
 the published crate's recorded VCS metadata and MPL headers, and the exact
-[upstream source revision](https://github.com/servo/stylo/tree/572ecba2d1600e7c3d490586692a209faf703baa/selectors).
+[upstream source revision](https://github.com/servo/stylo/tree/34d25f741765a0bdb894f8271852e633299352d8/selectors).
 These define the source retrieval information, not an overall legal opinion.
 No implementation was copied into the notice or collector output.
 

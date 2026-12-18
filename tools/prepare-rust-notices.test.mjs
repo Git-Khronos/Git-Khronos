@@ -20,10 +20,10 @@ function fixture(t) {
   const path = join(root, 'crates/git-hex');
   mkdirSync(path, { recursive: true });
   for (const file of ['Cargo.toml', 'lib.rs']) writeFileSync(join(path, file), file);
-  const id = 'path+' + pathToFileURL(path).href + '#faster-hex@0.10.1+git-khronos.1';
-  const adapter = { id, name: 'faster-hex', version: '0.10.1+git-khronos.1', license: 'GPL-3.0-only',
+  const id = 'path+' + pathToFileURL(path).href + '#faster-hex@2.1.0+git-khronos.1';
+  const adapter = { id, name: 'faster-hex', version: '2.1.0+git-khronos.1', license: 'GPL-3.0-only',
     source: null, publish: [], manifest_path: join(path, 'Cargo.toml'), targets: [{ src_path: join(path, 'lib.rs') }] };
-  const callers = ['gix-hash@0.28.1', 'gix-packetline@0.24.1'].map(caller => ({
+  const callers = ['gix-hash@0.29.0', 'gix-packetline@0.24.2'].map(caller => ({
     id: 'registry+https://github.com/rust-lang/crates.io-index#' + caller, deps: [{ pkg: id }],
   }));
   const metadata = {

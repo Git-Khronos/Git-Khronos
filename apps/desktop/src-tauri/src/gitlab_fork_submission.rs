@@ -311,7 +311,6 @@ fn dispatch(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn prepare_gitlab_fork(
     request: PrepareForkRequest,
     window: tauri::WebviewWindow,
@@ -333,7 +332,6 @@ pub async fn prepare_gitlab_fork(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub fn discard_gitlab_fork(
     context: String,
     token: String,
@@ -347,7 +345,6 @@ pub fn discard_gitlab_fork(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn execute_gitlab_fork(
     request: SubmitForkRequest,
     window: tauri::WebviewWindow,

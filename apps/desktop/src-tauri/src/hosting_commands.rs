@@ -42,7 +42,6 @@ fn take_plan<T>(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn load_hosted_filtered_pull_page(
     repo_id: String,
     remote: String,
@@ -67,7 +66,6 @@ pub async fn load_hosted_filtered_pull_page(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn load_hosted_pull_templates(
     repo_id: String,
     remote: String,
@@ -92,7 +90,6 @@ pub async fn load_hosted_pull_templates(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn prepare_hosted_write(
     repo_id: String,
     remote: String,
@@ -133,7 +130,6 @@ pub async fn prepare_hosted_write(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn execute_hosted_write(
     repo_id: String,
     token: String,
@@ -169,7 +165,6 @@ pub async fn execute_hosted_write(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub fn discard_hosted_write_plan(
     repo_id: String,
     token: String,
@@ -197,7 +192,6 @@ pub struct PreparedIssueEdit {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn prepare_issue_edit(
     repo_id: String,
     remote: String,
@@ -228,7 +222,6 @@ pub async fn prepare_issue_edit(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn submit_issue_edit(
     repo_id: String,
     token: String,
@@ -248,7 +241,6 @@ pub async fn submit_issue_edit(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub fn discard_issue_edit(
     repo_id: String,
     token: String,
@@ -280,7 +272,6 @@ fn suggestion_unavailable() -> AppError {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn prepare_local_hosted_suggestion(
     repo_id: String,
     remote: String,
@@ -316,7 +307,6 @@ pub async fn prepare_local_hosted_suggestion(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn apply_local_hosted_suggestion(
     repo_id: String,
     token: String,
@@ -351,7 +341,6 @@ pub async fn apply_local_hosted_suggestion(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub fn discard_local_hosted_suggestion(
     repo_id: String,
     token: String,

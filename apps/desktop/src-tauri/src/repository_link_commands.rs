@@ -57,13 +57,11 @@ fn validate_paths(paths: &[String]) -> Result<(), AppError> {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub(super) fn parse_repository_link(raw_link: String) -> Result<RepositoryLink, AppError> {
     git_khronos_git_core::parse_repository_link(&raw_link)
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub(super) fn create_repository_link(
     remote: String,
     target: RepositoryLinkTarget,
@@ -72,7 +70,6 @@ pub(super) fn create_repository_link(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub(super) async fn discover_repository_link(
     raw_link: String,
     known_paths: Vec<String>,
@@ -124,7 +121,6 @@ fn same_selection(left: &RepositoryLinkInspection, right: &RepositoryLinkInspect
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub(super) async fn open_repository_link(
     raw_link: String,
     path: String,
@@ -183,7 +179,6 @@ pub(super) struct RepositoryLinkReadPolicy {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub(super) fn repository_link_read_policy(
     repo_id: String,
     state: tauri::State<'_, AppState>,
@@ -198,7 +193,6 @@ pub(super) fn repository_link_read_policy(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub(super) fn resume_repository_link_auto_fetch(
     repo_id: String,
     state: tauri::State<'_, AppState>,
@@ -215,7 +209,6 @@ pub(super) fn resume_repository_link_auto_fetch(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub(super) fn repository_link_read_policies(
     state: tauri::State<'_, AppState>,
 ) -> Result<HashMap<String, RepositoryLinkReadPolicy>, AppError> {

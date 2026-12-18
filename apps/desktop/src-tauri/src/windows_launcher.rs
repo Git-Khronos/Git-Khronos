@@ -1072,7 +1072,6 @@ fn blocking_failure() -> AppError {
 
 /// Reads the Git Khronos shortcuts WSLg created on Windows. Changes nothing.
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn inspect_windows_launcher(
     window: tauri::WebviewWindow,
 ) -> Result<WindowsLauncherInspection, AppError> {
@@ -1084,7 +1083,6 @@ pub async fn inspect_windows_launcher(
 
 /// Applies one reviewed repair plan to one shortcut.
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn repair_windows_shortcut(
     path: String,
     fingerprint: String,

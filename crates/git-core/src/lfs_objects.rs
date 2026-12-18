@@ -14,6 +14,7 @@ pub struct LfsObjectFile {
     pub oid: String,
     pub version: String,
     #[serde(default, deserialize_with = "ignore_working_state")]
+    #[specta(type = String)]
     pub working_state: String,
 }
 
@@ -29,6 +30,7 @@ fn ignore_working_state<'de, D: serde::Deserializer<'de>>(
 #[derive(Debug, Deserialize, Serialize, specta::Type)]
 pub struct LfsObjects {
     #[serde(deserialize_with = "deserialize_files")]
+    #[specta(type = Vec<LfsObjectFile>)]
     pub files: Vec<LfsObjectFile>,
 }
 

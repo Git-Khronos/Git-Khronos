@@ -1,17 +1,17 @@
-selectors 0.38.0
+selectors 0.41.0
 
 The published selectors crate declares the Mozilla Public License 2.0
 (MPL-2.0), and its source files carry MPL-2.0 license headers.
 
 The unmodified source distribution, including its upstream license notices,
 is available from the versioned public crate archive:
-https://static.crates.io/crates/selectors/selectors-0.38.0.crate
+https://static.crates.io/crates/selectors/selectors-0.41.0.crate
 
 The license terms are available from Mozilla:
 https://www.mozilla.org/en-US/MPL/2.0/
 
 The published crate records this upstream source revision:
-https://github.com/servo/stylo/tree/572ecba2d1600e7c3d490586692a209faf703baa/selectors
+https://github.com/servo/stylo/tree/34d25f741765a0bdb894f8271852e633299352d8/selectors
 
 This source-availability notice was written for Git Khronos. It is not an
 upstream LICENSE file and does not replace or alter the upstream source

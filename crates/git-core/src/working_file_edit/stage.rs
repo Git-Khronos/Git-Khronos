@@ -86,7 +86,7 @@ pub(super) fn stage(
         &index,
         gix::lock::acquire::Fail::Immediately,
         None,
-        0,
+        Default::default(),
     )
     .map_err(|_| {
         refused(

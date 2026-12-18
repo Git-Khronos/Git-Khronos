@@ -34,7 +34,6 @@ fn root(window: &WebviewWindow, repo_id: &str) -> Result<PathBuf, AppError> {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn live_terminal_state(
     repo_id: String,
     pin_id: String,
@@ -51,7 +50,6 @@ pub async fn live_terminal_state(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn end_live_terminal(
     repo_id: String,
     pin_id: String,
@@ -66,7 +64,6 @@ pub async fn end_live_terminal(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn set_live_terminal_pinned(
     repo_id: String,
     pin_id: String,
@@ -82,7 +79,6 @@ pub async fn set_live_terminal_pinned(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 #[allow(clippy::too_many_arguments)]
 pub async fn open_live_terminal(
     binary: Option<bool>,

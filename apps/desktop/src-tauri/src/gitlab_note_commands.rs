@@ -21,7 +21,6 @@ pub struct GitLabNotePreview {
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn connect_gitlab_note_account(
     request: GitLabConnectRequest,
     window: tauri::WebviewWindow,
@@ -55,7 +54,6 @@ pub async fn connect_gitlab_note_account(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn prepare_gitlab_note(
     scope: GitLabMergeRequestScope,
     iid: String,
@@ -109,7 +107,6 @@ pub async fn prepare_gitlab_note(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub fn discard_gitlab_note(
     connection_id: String,
     token: String,
@@ -135,7 +132,6 @@ pub fn discard_gitlab_note(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn submit_gitlab_note(
     connection_id: String,
     token: String,

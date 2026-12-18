@@ -186,7 +186,6 @@ pub(super) fn install_listener(_app: &AppHandle) -> Result<(), Box<dyn std::erro
 }
 
 #[tauri::command]
-#[specta::specta]
 pub(super) fn incoming_repository_links(
     state: tauri::State<'_, AppState>,
 ) -> Result<IncomingRepositoryLinkState, AppError> {
@@ -194,7 +193,6 @@ pub(super) fn incoming_repository_links(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub(super) fn acknowledge_incoming_repository_link(
     request_id: String,
     app: AppHandle,
@@ -206,7 +204,6 @@ pub(super) fn acknowledge_incoming_repository_link(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub(super) fn dismiss_incoming_repository_link_overflow(
     app: AppHandle,
 ) -> Result<IncomingRepositoryLinkState, AppError> {

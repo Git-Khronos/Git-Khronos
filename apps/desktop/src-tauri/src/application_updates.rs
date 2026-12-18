@@ -384,13 +384,11 @@ fn log_update_stage(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn application_update_status(app: AppHandle) -> Result<ApplicationUpdateStatus, AppError> {
     snapshot(&app)
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub fn set_automatic_application_updates(
     enabled: bool,
     app: AppHandle,
@@ -551,7 +549,6 @@ fn begin_check(app: AppHandle, origin: Origin) -> Result<ApplicationUpdateStatus
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn check_application_update(app: AppHandle) -> Result<ApplicationUpdateStatus, AppError> {
     begin_check(app, Origin::Manual)
 }
@@ -682,7 +679,6 @@ fn settle_download(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub fn download_application_update(
     offer_id: String,
     app: AppHandle,
@@ -934,7 +930,6 @@ async fn install_owned(
 }
 
 #[tauri::command(rename_all = "camelCase")]
-#[specta::specta]
 pub async fn install_application_update(
     offer_id: String,
     app: AppHandle,
@@ -991,7 +986,6 @@ fn record_installation_observation(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn inspect_application_update(
     app: AppHandle,
 ) -> Result<ApplicationUpdateStatus, AppError> {

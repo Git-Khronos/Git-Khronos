@@ -498,7 +498,7 @@ pub(super) fn execute(
         &live_index,
         gix::lock::acquire::Fail::Immediately,
         None,
-        0,
+        Default::default(),
     )
     .map_err(|_| {
         AppError::new(
