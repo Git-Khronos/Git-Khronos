@@ -430,6 +430,51 @@ class AbstractDisplayTests(unittest.TestCase):
             self.assertIn('1600x2000x24', launch.call_args.args[0])
             self.assertTrue(launch.call_args.kwargs['start_new_session'])
 
+    def test_skips_occupied_numbers_without_spending_server_attempts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixtures = SimpleNamespace(root=root, env={})
+            occupied = {Path(f"/tmp/.X{n}-lock") for n in range(100, 200)}
+            occupied.add(root / "X200")
+            server = MagicMock(stdout=BytesIO(b'201\n'))
+            server.poll.return_value = None
+            children = []
+            with patch('native_acceptance.shutil.which', return_value='/usr/bin/xauth'), \
+                    patch('native_acceptance.Path.exists', autospec=True, side_effect=occupied.__contains__), \
+                    patch('native_acceptance.select.select', return_value=([server.stdout], [], [])), \
+                    patch('native_acceptance.subprocess.run') as xauth, \
+                    patch('native_acceptance.subprocess.Popen', return_value=server) as launch:
+                number, owned, _ = start_abstract_xvfb(fixtures, children, None, root, '1920x1080x24')
+            self.assertEqual((number, owned, children), ('201', server, [server]))
+            launch.assert_called_once()
+            self.assertEqual(launch.call_args.args[0][1], ':201')
+            xauth.assert_called_once()
+            self.assertIn('add :201 ', xauth.call_args.kwargs['input'])
+
+    def test_reports_exhausted_private_range_without_starting_or_reclaiming_a_server(self):
+        with patch('native_acceptance.shutil.which', return_value='/usr/bin/xauth'), \
+                patch('native_acceptance.Path.exists', return_value=True), \
+                patch('native_acceptance.Path.unlink') as unlink, \
+                patch('native_acceptance.subprocess.Popen') as launch:
+            with self.assertRaisesRegex(RuntimeError, 'lock or socket'):
+                start_abstract_xvfb(MagicMock(), [], None, Path('/tmp/.X11-unix'), '1920x1080x24')
+            launch.assert_not_called()
+            unlink.assert_not_called()
+
+    def test_extending_the_display_range_does_not_increase_the_server_start_budget(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixtures = SimpleNamespace(root=Path(directory), env={})
+            server = MagicMock(stdout=BytesIO())
+            server.wait.return_value = 1
+            with patch('native_acceptance.shutil.which', return_value='/usr/bin/xauth'), \
+                    patch('native_acceptance.Path.exists', return_value=False), \
+                    patch('native_acceptance.select.select', return_value=([server.stdout], [], [])), \
+                    patch('native_acceptance.subprocess.run'), \
+                    patch('native_acceptance.subprocess.Popen', return_value=server) as launch:
+                with self.assertRaisesRegex(RuntimeError, 'could not allocate'):
+                    start_abstract_xvfb(fixtures, [], None, fixtures.root, '1920x1080x24')
+            self.assertEqual(launch.call_count, 100)
+
     def test_reaps_failed_child_after_readiness_eof_and_tries_next_display(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

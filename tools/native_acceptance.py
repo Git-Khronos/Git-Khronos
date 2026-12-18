@@ -234,9 +234,15 @@ def start_abstract_xvfb(fixtures, children, log, socket_directory, screen_geomet
         raise RuntimeError("Headless Xvfb on a read-only X11 socket mount requires xauth")
     authority = fixtures.root / "xvfb-authority"
     display = None
-    for candidate in range(100, 200):
+    # Interrupted runs can leave whole blocks of display locks behind.
+    # Skip them without reclaiming them or increasing the server-start budget.
+    attempts = 0
+    for candidate in range(100, 1000):
         if Path(f"/tmp/.X{candidate}-lock").exists() or (socket_directory / f"X{candidate}").exists():
             continue
+        if attempts >= 100:
+            break
+        attempts += 1
         authority.unlink(missing_ok=True)
         authority.touch(mode=0o600)
         cookie = secrets.token_hex(16)
@@ -269,6 +275,8 @@ def start_abstract_xvfb(fixtures, children, log, socket_directory, screen_geomet
             break
         if attempt.poll() is None:
             raise RuntimeError("Xvfb reported an unexpected private display")
+    if not attempts:
+        raise RuntimeError("Every private Xvfb display from :100 to :999 has an existing lock or socket")
     if display is None:
         raise RuntimeError("Xvfb could not allocate a private abstract display; see driver.log")
     return str(candidate), display, str(authority)
