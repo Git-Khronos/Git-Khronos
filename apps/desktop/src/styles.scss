@@ -778,8 +778,8 @@ code, kbd { font-family: var(--font-mono); }
 .search-result-count { flex: 0 0 auto; color: #aaa8ba; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .search-result-count.no-results { color: #e18478; }
 .commit-row.search-dimmed { opacity: .38; }
-.commit-row.search-match { --row-surface: #25243a; background: #25243a; }
-.commit-row.search-active { --row-surface: #38334d; z-index: 1; background: #38334d; box-shadow: inset 3px 0 #f0a55a, inset 0 0 0 1px #725d51; opacity: 1; }
+.commit-row.search-match { background: #25243a; @include graph-row.surface(#25243a); }
+.commit-row.search-active { z-index: 1; background: #38334d; box-shadow: inset 3px 0 #f0a55a, inset 0 0 0 1px #725d51; opacity: 1; @include graph-row.surface(#38334d); }
 .commit-row.search-active .subject { color: #fff3e5; }
 .commit-row mark { margin: 0 -1px; padding: 0 1px; border-radius: 2px; background: #d59b4a4d; color: #ffe5b8; font-weight: inherit; box-shadow: inset 0 -1px #e6aa58; }
 .commit-row.search-active mark { background: #f0a55a; color: #21160c; box-shadow: none; }

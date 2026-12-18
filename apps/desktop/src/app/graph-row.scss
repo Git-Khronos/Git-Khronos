@@ -8,16 +8,23 @@
 /* Each recycled row is its own compositing layer: scrolling and rebinding a row then repaints only
    that row instead of the whole list, which keeps WebKitGTK near one frame per display refresh. */
 .virtual-commit-rows .commit-row { position: absolute; left: 0; will-change: transform; }
-.commit-row { --row-surface: var(--history-surface); position: relative; width: 100%; min-width: 100%; height: 40px; min-height: 40px; align-items: center; padding: 0 24px 0 6px; border-bottom: 1px solid var(--graph-row-divider); background: transparent; color: var(--text); text-align: left; cursor: pointer; transition: opacity .1s ease, background-color .1s ease, filter .1s ease; }
-.commit-row:hover { background: var(--row-hover); --row-surface: var(--row-hover); }
+// Changing an inherited property on every related row restyles the whole graph.
+// Keep the surface color on the nodes and drop rings that actually paint it.
+@mixin surface($color) {
+  & :where(.node, .branch-drop-target) { --row-surface: #{$color}; }
+}
+
+.commit-row :where(.node, .branch-drop-target) { --row-surface: var(--history-surface); }
+.commit-row { position: relative; width: 100%; min-width: 100%; height: 40px; min-height: 40px; align-items: center; padding: 0 24px 0 6px; border-bottom: 1px solid var(--graph-row-divider); background: transparent; color: var(--text); text-align: left; cursor: pointer; transition: opacity .1s ease, background-color .1s ease, filter .1s ease; }
+.commit-row:hover { background: var(--row-hover); @include surface(var(--row-hover)); }
 .commit-row:focus-visible { z-index: 2; outline: 2px solid var(--graph-row-focus); outline-offset: -2px; }
-.commit-row.selected { background: var(--row-selected); --row-surface: var(--row-selected); box-shadow: inset 3px 0 var(--purple), inset 0 0 0 1px color-mix(in srgb, var(--purple) 28%, transparent); }
+.commit-row.selected { background: var(--row-selected); box-shadow: inset 3px 0 var(--purple), inset 0 0 0 1px color-mix(in srgb, var(--purple) 28%, transparent); @include surface(var(--row-selected)); }
 .commit-row.selected .commit-description { color: var(--nav-text); }
-.commit-row.range-selected { background: var(--row-range-selected); --row-surface: var(--row-range-selected); box-shadow: inset 2px 0 #8578e8; }
+.commit-row.range-selected { background: var(--row-range-selected); box-shadow: inset 2px 0 #8578e8; @include surface(var(--row-range-selected)); }
 .commit-row.range-selected + .commit-row.range-selected { border-top-color: #4a466c; }
-.commit-row.branch-highlighted { background: var(--row-branch-highlighted); --row-surface: var(--row-branch-highlighted); }
+.commit-row.branch-highlighted { background: var(--row-branch-highlighted); @include surface(var(--row-branch-highlighted)); }
 .commit-row.branch-highlighted .author-node { box-shadow: 0 0 0 2px var(--row-surface), 0 0 8px #54d6ad66; }
-.commit-row.branch-dimmed { background: var(--row-branch-dimmed); --row-surface: var(--row-branch-dimmed); }
+.commit-row.branch-dimmed { background: var(--row-branch-dimmed); @include surface(var(--row-branch-dimmed)); }
 /* Keep lane colors distinguishable without repainting these subtrees through a filter on hover. */
 .commit-row.branch-dimmed .branch-column { opacity: .62; }
 .commit-row.branch-dimmed .graph-cell { opacity: .38; }
@@ -28,14 +35,14 @@
 .commit-row.branch-dimmed > code { opacity: .86; }
 .commit-row.branch-dimmed .row-date small,
 .commit-row.branch-dimmed > code { color: #9a99ad; }
-.commit-row.branch-highlighted.selected { background: var(--row-branch-highlighted-selected); --row-surface: var(--row-branch-highlighted-selected); box-shadow: inset 3px 0 #a59aff, inset 0 0 0 1px #5a557d; }
-.commit-row.branch-dimmed.selected { background: var(--row-branch-dimmed-selected); --row-surface: var(--row-branch-dimmed-selected); box-shadow: inset 3px 0 #8f84ed; opacity: 1; filter: none; }
+.commit-row.branch-highlighted.selected { background: var(--row-branch-highlighted-selected); box-shadow: inset 3px 0 #a59aff, inset 0 0 0 1px #5a557d; @include surface(var(--row-branch-highlighted-selected)); }
+.commit-row.branch-dimmed.selected { background: var(--row-branch-dimmed-selected); box-shadow: inset 3px 0 #8f84ed; opacity: 1; filter: none; @include surface(var(--row-branch-dimmed-selected)); }
 .commit-row.branch-dimmed.selected > * { opacity: 1; filter: none; }
 .commit-row.branch-highlighted .graph-edges path, .commit-row.branch-highlighted .graph-merge-arrow { filter: brightness(1.2); }
-.wip-row { --row-surface: var(--row-wip); height: 44px; min-height: 44px; background: var(--row-wip); }
+.wip-row { height: 44px; min-height: 44px; background: var(--row-wip); @include surface(var(--row-wip)); }
 .wip-row { cursor: pointer; }
-.wip-row.linked-worktree { background: var(--row-wip-linked); --row-surface: var(--row-wip-linked); }
-.wip-row.linked-worktree:hover { background: var(--row-wip-linked-hover); --row-surface: var(--row-wip-linked-hover); }
+.wip-row.linked-worktree { background: var(--row-wip-linked); @include surface(var(--row-wip-linked)); }
+.wip-row.linked-worktree:hover { background: var(--row-wip-linked-hover); @include surface(var(--row-wip-linked-hover)); }
 .wip-worktree-label { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px 2px 5px; border: 1px solid #42656b; border-radius: 4px; background: #293b40; color: #c2e3e6; }
 .wip-worktree-label gk-icon { flex: none; color: #69c6c4; }
 .wip-worktree-label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -105,8 +112,6 @@
 .commit-row > code { padding-right: 5px; color: var(--muted); font-size: var(--font-size-caption); text-align: right; }
 .row-menu { order: 99; }
 // The last column's cell spans the actions lane, so row actions sit inside its right end.
-// --row-surface mirrors the row's opaque state background; the cell's box-shadow extends it under the
-// actions track so scrolled content never shows through.
 /* The trailing cell spans its own track and the actions lane; the row action button overlays the lane. */
 .commit-row > .trailing-cell { grid-column: -3 / -1; grid-row: 1; align-self: stretch; align-content: center; padding-right: 33px; }
 .commit-row > .trailing-cell ~ .row-menu { position: relative; z-index: 1; grid-column: -2 / -1; grid-row: 1; }

@@ -8408,6 +8408,13 @@ test('keeps the selected commit distinct while previewing branch ancestry', asyn
   const parent = page.locator('[data-commit-oid="83e6d15fb82672899688b93f59251dfc669888a3"]');
   const otherBranch = page.locator('[data-commit-oid="7c17b9d37d6a36dc9477e611109136f86477041a"]');
 
+  // The ring masks the lane behind the node, including after the row color transitions.
+  const expectMatchingRing = async (row: typeof selected) => {
+    await expect.poll(() => row.locator('.author-node').evaluate((node) =>
+      getComputedStyle(node).boxShadow.includes(getComputedStyle(node.closest('.commit-row')!).backgroundColor),
+    )).toBe(true);
+  };
+
   await selected.click();
   await selected.hover();
   await expect(selected).toHaveClass(/selected/);
@@ -8418,9 +8425,12 @@ test('keeps the selected commit distinct while previewing branch ancestry', asyn
   ]);
   expect(selectedBackground).not.toBe(parentBackground);
   await expect(selected).toHaveCSS('box-shadow', /rgb\(165, 154, 255\)/);
+  await expectMatchingRing(selected);
+  await expectMatchingRing(parent);
 
   await otherBranch.hover();
   await expect(selected).toHaveClass(/branch-dimmed/);
+  await expectMatchingRing(selected);
   await expect(selected).toHaveCSS('opacity', '1');
   await expect(selected).toHaveCSS('filter', 'none');
   await expect(selected.locator('.branch-column')).toHaveCSS('opacity', '1');
