@@ -191,7 +191,11 @@ test('requires confirmation and deletes only the reviewed checkpoint', async ({ 
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Close commit panel' })).toBeFocused();
   await page.setViewportSize({ width: 1440, height: 900 });
+  // At compact widths the commit panel makes history inert. Wait for
+  // the responsive layout to restore keyboard access before focusing.
+  await expect(page.locator('.history-panel')).not.toHaveAttribute('inert', '');
   await checkpoint.focus();
+  await expect(checkpoint).toBeFocused();
   await checkpoint.press('Shift+F10');
   menu = page.locator('.context-menu[role="menu"]');
   await menu.getByRole('menuitem', { name: 'Delete checkpoint reference…' }).evaluate((item) => {
