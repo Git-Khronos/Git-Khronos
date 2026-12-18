@@ -194,7 +194,12 @@ test -d "$HOME"
 test "$HOME" = "$PWD"
 test "$HOME" != "$CALLER_HOME"
 test "$XAUTHORITY" = "$CALLER_HOME/.Xauthority"
-for name in AT_SPI_BUS_ADDRESS XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME; do
+test "$XDG_RUNTIME_DIR" -ef "$HOME/../runtime"
+test "$(stat -c '%u:%a' "$XDG_RUNTIME_DIR")" = "$(id -u):700"
+test "$WAYLAND_DISPLAY" = "$EXPECTED_DISPLAY"
+mkdir "$XDG_RUNTIME_DIR/at-spi"
+touch "$XDG_RUNTIME_DIR/at-spi/bus"
+for name in AT_SPI_BUS_ADDRESS DBUS_STARTER_ADDRESS DBUS_STARTER_BUS_TYPE XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME; do
   ! [[ -v $name ]] || exit 91
 done
 test -n "$DBUS_SESSION_BUS_ADDRESS"
@@ -211,6 +216,8 @@ exit 17
     cwd: repositoryRoot, encoding: 'utf8', timeout: 10000,
     env: { ...env, HOME: caller, TMPDIR: temporary, DISPLAY: ':999', CALLER_HOME: caller,
       CALLER_BUS: 'unix:path=/unusable-caller-bus',
+      DBUS_STARTER_ADDRESS: 'inherited', DBUS_STARTER_BUS_TYPE: 'session',
+      XDG_RUNTIME_DIR: caller, WAYLAND_DISPLAY: 'wayland-7', EXPECTED_DISPLAY: join(caller, 'wayland-7'),
       DBUS_SESSION_BUS_ADDRESS: 'unix:path=/unusable-caller-bus', AT_SPI_BUS_ADDRESS: 'inherited',
       XDG_CONFIG_HOME: caller, XDG_DATA_HOME: caller, XDG_STATE_HOME: caller, XDG_CACHE_HOME: caller },
   };
@@ -233,6 +240,9 @@ exit 17
   const opened = spawnSync('task', ['--exit-code', 'install:linux:preview', '--', archive, sha], options);
   assert.equal(opened.status, 17, opened.stderr);
   assert.match(opened.stdout, /fixture executable ran/);
+  options.env.WAYLAND_DISPLAY = options.env.EXPECTED_DISPLAY = join(root, 'absolute-display');
+  const absolute = call(sha);
+  assert.equal(absolute.status, 17, absolute.stderr);
   assert.deepEqual(await readdir(temporary), []);
   assert.deepEqual(await readdir(caller), ['.Xauthority']);
 });

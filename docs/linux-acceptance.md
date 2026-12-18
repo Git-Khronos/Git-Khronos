@@ -893,9 +893,11 @@ to its absolute path and `reviewed_sha256` to the qualified digest above:
 bash tools/preview-linux-package.sh "$archive" "$reviewed_sha256"
 ```
 
-The preview needs the runtime libraries already on your system. It opens a
-temporary app profile, but it does not isolate Git repositories; use a
-disposable checkout. To test the actual system installation instead:
+The preview needs the runtime libraries already on your system. It shares
+your display but uses a temporary profile, session bus and runtime directory.
+A separate bus alone would let services such as AT-SPI reuse desktop socket
+paths. Git repositories are not isolated; use a disposable checkout.
+To test the actual system installation instead:
 
 ```sh
 sha256sum "$archive"

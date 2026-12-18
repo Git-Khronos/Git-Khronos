@@ -23,7 +23,7 @@ session=$(cd -- "$session" && pwd -P)
 trap 'rm -rf -- "$session"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-mkdir -m 700 -- "$session/home" "$session/payload"
+mkdir -m 700 -- "$session/home" "$session/payload" "$session/runtime"
 archive="$session/archive.deb"
 cp -- "$1" "$archive"
 if [[ $(sha256sum -- "$archive" | cut -d ' ' -f 1) != "${2,,}" ]]; then
@@ -44,8 +44,18 @@ app="$session/payload/usr/bin/git-khronos"
 if [[ -n ${DISPLAY:-} && ! -v XAUTHORITY && -f ${HOME:-}/.Xauthority ]]; then
   export XAUTHORITY="$HOME/.Xauthority"
 fi
+# A private session bus can still activate services that bind sockets under
+# XDG_RUNTIME_DIR (notably AT-SPI). Preserve only the display endpoint.
+if [[ ${XDG_RUNTIME_DIR:-} == /* ]]; then
+  if [[ -n ${WAYLAND_DISPLAY:-} && $WAYLAND_DISPLAY != /* ]]; then
+    export WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+  elif [[ ! -v WAYLAND_DISPLAY && -S $XDG_RUNTIME_DIR/wayland-0 ]]; then
+    export WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/wayland-0"
+  fi
+fi
 cd "$session/home"
 printf 'Opening the verified package with a temporary profile. Nothing is installed.\n'
 printf 'Only open disposable Git repositories: repository changes are not isolated.\n'
-env -u AT_SPI_BUS_ADDRESS -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME \
-  HOME="$session/home" dbus-run-session -- "$app"
+env -u AT_SPI_BUS_ADDRESS -u DBUS_SESSION_BUS_ADDRESS -u DBUS_STARTER_ADDRESS -u DBUS_STARTER_BUS_TYPE \
+  -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME \
+  HOME="$session/home" XDG_RUNTIME_DIR="$session/runtime" dbus-run-session -- "$app"
