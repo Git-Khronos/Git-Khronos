@@ -340,7 +340,11 @@ test('reorders columns by dragging headings in both directions and persists the 
     await page.mouse.move(sourceX, y);
     await page.mouse.down();
     await page.mouse.move(sourceX + 10, y, { steps: 2 });
-    await page.mouse.move(targetX, y, { steps: 10 });
+    await expect(heading(source)).toHaveClass(/\bdragging\b/);
+    // A long step can enter a narrow heading on the final move. Give it
+    // a dragover inside the target as well as a dragenter before release.
+    await page.mouse.move(targetX - Math.sign(targetX - sourceX), y, { steps: 10 });
+    await page.mouse.move(targetX, y);
     await page.mouse.up();
     await expectLayout(page, order, `after dragging ${source} onto ${target}`);
     await exerciseSeparators(page, order, `dragged ${source} onto ${target}`, false);
