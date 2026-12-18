@@ -340,8 +340,13 @@ fn install_window_chrome_scale(percent: u32) {
 fn install_window_chrome_colors(colors: ChromeColors) {
     use gtk::prelude::GtkSettingsExt;
 
-    if let Some(settings) = gtk::Settings::default() {
-        settings.set_gtk_application_prefer_dark_theme(colors.is_dark());
+    // GTK reloads the theme even on an identical write. The renderer often
+    // confirms the saved preference, but its title-bar colors can still differ.
+    let dark = colors.is_dark();
+    if let Some(settings) = gtk::Settings::default()
+        && settings.is_gtk_application_prefer_dark_theme() != dark
+    {
+        settings.set_gtk_application_prefer_dark_theme(dark);
     }
     CHROME.with(|state| state.borrow_mut().colors = Some(colors));
     reload_chrome_style();
