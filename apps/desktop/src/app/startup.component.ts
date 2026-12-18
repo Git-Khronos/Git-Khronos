@@ -21,12 +21,11 @@ import { STARTUP_SHELL_MESSAGES } from './messages/startup-shell.messages';
   template: `
     @if (frameStatus(); as status) {
       <div class="startup-frame">
-        <div class="startup-toolbar">
+        <main [attr.aria-busy]="!failed()">
           @if (failed()) {
             <button type="button" (click)="retry()">{{ messages.retry }}</button>
           }
-        </div>
-        <main class="startup-panes" [attr.aria-busy]="!failed()"></main>
+        </main>
         <footer>
           @if (failed()) {
             <span role="alert">{{ messages.workspaceUnavailable }}</span>
@@ -40,22 +39,13 @@ import { STARTUP_SHELL_MESSAGES } from './messages/startup-shell.messages';
   `,
   styles: [`
     :host { display: block; min-height: 100vh; background: var(--bg); }
-    .startup-frame { position: fixed; inset: 0; z-index: 1; display: grid; grid-template-rows: 92px 1fr var(--statusbar-height); background: var(--bg); }
-    .startup-toolbar { display: flex; align-items: center; padding: 0 12px; border-top: 39px solid var(--tabbar); border-bottom: 1px solid var(--chrome-edge); background: var(--panel); }
-    .startup-panes { display: grid; grid-template-columns: 250px 1fr 355px; }
-    .startup-panes::before, .startup-panes::after { content: ''; background: var(--panel); }
-    .startup-panes::before { border-right: 1px solid var(--pane-edge); }
-    .startup-panes::after { grid-column: 3; border-left: 1px solid var(--pane-edge); }
+    .startup-frame { position: fixed; inset: 0; z-index: 1; display: grid; grid-template-rows: 1fr var(--statusbar-height); background: var(--bg); }
+    main { display: grid; place-items: center; }
     footer { display: flex; align-items: center; gap: 8px; padding: 0 10px; border-top: 1px solid var(--status-border); background: var(--status-surface); color: var(--status-text); font-size: 12px; }
     footer span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     [role=status]::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: var(--accent); }
     button { min-height: 36px; padding: 0 12px; border: 1px solid var(--accent); border-radius: 4px; background: var(--panel); color: var(--text); }
     button:hover { background: var(--surface-hover); }
-    @media (max-width: 1100px) { .startup-panes { grid-template-columns: 205px 1fr 310px; } }
-    @media (max-width: 1050px) {
-      .startup-panes { display: block; }
-      .startup-panes::before, .startup-panes::after { display: none; }
-    }
   `],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

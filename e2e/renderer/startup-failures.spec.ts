@@ -236,7 +236,7 @@ test('restores a saved repository without mounting the welcome launcher', { tag:
       Object.assign(window, { initialStatus: status, initialMessage: status.textContent, frameChanges: changes });
       observer.disconnect();
       // Text updates are expected. Catch even briefly mounted controls and
-      // replaced pane elements that a final visibility assertion would miss.
+      // replaced elements that a final visibility assertion would miss.
       new MutationObserver(records => {
         for (const record of records) {
           for (const node of [...record.addedNodes, ...record.removedNodes]) {
@@ -251,6 +251,11 @@ test('restores a saved repository without mounting the welcome launcher', { tag:
   const startup = page.locator('.startup-frame');
   await expect(startup.getByRole('status')).toHaveText('Opening startup-project…');
   await expect(startup.getByRole('main')).toHaveAttribute('aria-busy', 'true');
+  expect(await startup.getByRole('main').evaluate(main => ({
+    top: main.getBoundingClientRect().top,
+    leftPane: getComputedStyle(main, '::before').content,
+    rightPane: getComputedStyle(main, '::after').content,
+  }))).toEqual({ top: 0, leftPane: 'none', rightPane: 'none' });
   await expect(startup.locator('h1, img, button, .startup-mark')).toHaveCount(0);
   expect(await startup.getByRole('status').evaluate(element => ({
     message: (window as any).initialMessage,
