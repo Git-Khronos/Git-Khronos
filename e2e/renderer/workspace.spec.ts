@@ -4256,7 +4256,7 @@ test('reveals the complete active worktree tab and its close control at compact 
   await expect(feature).toHaveAttribute('aria-selected', 'true');
   const activeTab = page.locator('.repo-tab.active');
 
-  await expect.poll(async () => {
+  const expectRevealed = () => expect.poll(async () => {
     const [viewport, tab, close] = await Promise.all([
       tablist.boundingBox(),
       activeTab.boundingBox(),
@@ -4267,6 +4267,16 @@ test('reveals the complete active worktree tab and its close control at compact 
       && tab.x + tab.width <= viewport.x + viewport.width + 1
       && close.x + close.width <= viewport.x + viewport.width + 1;
   }).toBe(true);
+  await expectRevealed();
+
+  // Inserting the two overflow controls takes space away from the tab strip.
+  // Keep the selected tab visible after their render, without another keypress.
+  const forward = page.getByRole('button', { name: 'Scroll repository tabs right' });
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await expect(forward).toHaveCount(0);
+  await page.setViewportSize({ width: 550, height: 700 });
+  await expect(forward).toBeVisible();
+  await expectRevealed();
 });
 
 test('prioritizes the repository name over the workspace name in the compact tab bar', async ({ page }) => {

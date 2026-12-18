@@ -2869,7 +2869,6 @@ export class AppComponent implements OnInit, OnDestroy {
     this.applyAppTheme(this.appTheme());
     afterNextRender(() => {
       this.measureGraphHeadingTitles();
-      this.updateRepositoryTabOverflow();
       void document.fonts?.ready.then(() => this.measureGraphHeadingTitles());
     });
     effect(() => {
@@ -8044,7 +8043,6 @@ export class AppComponent implements OnInit, OnDestroy {
     }
     const activeRepositoryId = this.git.activeRepositoryId();
     if (activeRepositoryId) this.revealRepositoryTab(activeRepositoryId);
-    requestAnimationFrame(() => this.updateRepositoryTabOverflow());
     const responsive = window.innerWidth <= RESPONSIVE_SIDEBAR_BREAKPOINT;
     if (responsive === this.responsiveSidebarMode) return;
     this.responsiveSidebarMode = responsive;
@@ -12384,34 +12382,48 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   private revealRepositoryTab(repoId: string): void {
-    queueMicrotask(() => requestAnimationFrame(() => {
-      const container = this.repositoryTabs()?.nativeElement;
-      const tabButton = container?.querySelector<HTMLElement>(`[data-repository-tab-id="${CSS.escape(repoId)}"]`);
-      const tab = tabButton?.closest<HTMLElement>('.repo-tab') ?? tabButton;
-      if (!container || !tab) return;
-      const containerBounds = container.getBoundingClientRect();
-      const tabBounds = tab.getBoundingClientRect();
-      const target = repositoryTabScrollPosition({
-        containerStart: containerBounds.left,
-        containerEnd: containerBounds.right,
-        tabStart: tabBounds.left,
-        tabEnd: tabBounds.right,
-        scrollPosition: container.scrollLeft,
-        maximumScrollPosition: container.scrollWidth - container.clientWidth,
-      });
-      if (target !== null) container.scrollTo({ left: target });
-      this.updateRepositoryTabOverflow();
-    }));
+    queueMicrotask(() => requestAnimationFrame(() => this.scrollRepositoryTabIntoView(repoId)));
+  }
+
+  private scrollRepositoryTabIntoView(repoId: string): void {
+    const container = this.repositoryTabs()?.nativeElement;
+    const tabButton = container?.querySelector<HTMLElement>(`[data-repository-tab-id="${CSS.escape(repoId)}"]`);
+    const tab = tabButton?.closest<HTMLElement>('.repo-tab') ?? tabButton;
+    if (!container || !tab) return;
+    const containerBounds = container.getBoundingClientRect();
+    const tabBounds = tab.getBoundingClientRect();
+    const target = repositoryTabScrollPosition({
+      containerStart: containerBounds.left,
+      containerEnd: containerBounds.right,
+      tabStart: tabBounds.left,
+      tabEnd: tabBounds.right,
+      scrollPosition: container.scrollLeft,
+      maximumScrollPosition: container.scrollWidth - container.clientWidth,
+    });
+    if (target !== null) container.scrollTo({ left: target });
+    this.updateRepositoryTabOverflow();
   }
 
   protected updateRepositoryTabOverflow(): void {
     const container = this.repositoryTabs()?.nativeElement;
     if (!container) return;
-    this.repositoryTabOverflow.set(repositoryTabOverflowState({
+    const previous = this.repositoryTabOverflow();
+    const next = repositoryTabOverflowState({
       scrollPosition: container.scrollLeft,
       viewportWidth: container.clientWidth,
       contentWidth: container.scrollWidth,
-    }));
+    });
+    if (previous.overflowing === next.overflowing && previous.canScrollBack === next.canScrollBack
+      && previous.canScrollForward === next.canScrollForward) return;
+    this.repositoryTabOverflow.set(next);
+    // Inserting both scroll buttons shrinks the viewport. An activation in
+    // the same render may have revealed the tab against the wider strip.
+    if (!previous.overflowing && next.overflowing) {
+      afterNextRender(() => {
+        const active = this.git.activeRepositoryId();
+        if (active && this.repositoryTabs()?.nativeElement === container) this.scrollRepositoryTabIntoView(active);
+      }, { injector: this.injector });
+    }
   }
 
   protected scrollRepositoryTabs(direction: -1 | 1): void {
