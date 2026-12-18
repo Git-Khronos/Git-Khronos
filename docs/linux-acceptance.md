@@ -1,5 +1,28 @@
 # Linux packaged acceptance
 
+## Recovering an existing window
+
+If an installed Git Khronos window disappears after reconnecting to WSLg,
+launch it again. On an inactive WSLg Wayland window this also remaps the
+existing surface. For an explicit remap on Linux use
+`git-khronos --recover-window`. This keeps the WebView and editor alive and
+gives an open modal dialog priority. It requires a responsive original
+process and display connection; it cannot repair a dead compositor.
+
+If the running `/usr/bin/git-khronos` has been replaced, an ordinary second
+launch offers to reopen the new installation. Use `git-khronos --restart`
+to request the same choice manually. **Reopen after close** does not close
+anything. Save edits, finish terminal work and close normally. To disarm,
+repeat the command and select **Stay closed on exit**. The replacement
+receives no original arguments. Neither flag is combined with a repository
+link. With no existing instance, both commands simply launch the app.
+
+A missing AT-SPI socket warning is a separate accessibility issue, not proof
+of a launch failure. Check `systemctl --user status at-spi-dbus-bus.service`
+on a systemd user session. Restarting that service can interrupt assistive
+tools; the app never restarts it automatically. For private display tests
+isolate the runtime directory **before** starting a private session bus.
+
 ## Exact renderer test caches
 
 Trusted pushes and manual runs on the official `dev` branch can reuse a

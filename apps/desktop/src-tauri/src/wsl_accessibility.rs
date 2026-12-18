@@ -82,8 +82,54 @@ fn session_accessibility_address() -> Option<String> {
         .flatten()
 }
 
+// Diagnose a missing socket without changing the caller's bus or starting a
+// service. An absent AT-SPI directory is normal on non-accessible desktops.
+fn missing_socket(address: Option<&str>, runtime: Option<&str>) -> bool {
+    use std::path::Path;
+    let path = match address {
+        Some(value) => {
+            let Some(path) = value
+                .strip_prefix("unix:path=")
+                .and_then(|v| v.split(',').next())
+            else {
+                return false;
+            };
+            if !local_bus_address(value) || path.contains('%') || !Path::new(path).is_absolute() {
+                return false;
+            }
+            Path::new(path).to_owned()
+        }
+        None => {
+            let Some(root) = runtime.filter(|root| Path::new(root).is_absolute()) else {
+                return false;
+            };
+            let folder = Path::new(root).join("at-spi");
+            if !folder.is_dir() {
+                return false;
+            }
+            folder.join("bus")
+        }
+    };
+    matches!(path.try_exists(), Ok(false))
+}
+
+fn advise_recovery() {
+    eprintln!(
+        "Git Khronos: the accessibility socket is missing. Check systemctl --user status at-spi-dbus-bus.service. If needed, run systemctl --user restart at-spi-dbus-bus.service (interrupts assistive tools). For a missing window, try git-khronos --recover-window."
+    );
+}
+
 pub(crate) fn route_before_gtk(wsl: bool) {
     let variable = |name| std::env::var(name).ok();
+    if wsl
+        && std::env::var_os("NO_AT_BRIDGE").is_none()
+        && missing_socket(
+            variable(ADDRESS_VARIABLE).as_deref(),
+            variable("XDG_RUNTIME_DIR").as_deref(),
+        )
+    {
+        advise_recovery();
+    }
     if !use_session_address(
         wsl,
         std::env::var_os(ADDRESS_VARIABLE).is_some(),
@@ -119,6 +165,23 @@ pub(crate) fn route_before_gtk(wsl: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distinguishes_missing_socket_from_absent_service_or_custom_endpoint() {
+        let temp = tempfile::tempdir().unwrap();
+        let runtime = temp.path().to_str();
+        assert!(!missing_socket(None, runtime));
+        let folder = temp.path().join("at-spi");
+        std::fs::create_dir(&folder).unwrap();
+        assert!(missing_socket(None, runtime));
+        assert!(!missing_socket(Some("unix:abstract=private"), runtime));
+        let socket = folder.join("bus");
+        let address = format!("unix:path={},guid=abc", socket.display());
+        assert!(missing_socket(Some(&address), None));
+        let _listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
+        assert!(!missing_socket(None, runtime));
+        assert!(!missing_socket(Some(&address), None));
+    }
 
     #[test]
     fn only_implicit_accessibility_on_local_wsl_x11_is_routed() {

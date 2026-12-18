@@ -148,6 +148,8 @@ mod repository_link_commands;
 mod repository_watcher;
 mod startup_window;
 mod terminal_profile_commands;
+#[cfg(target_os = "linux")]
+mod window_recovery;
 mod windows_launcher;
 mod working_file_commands;
 mod workspace_review_commands;
@@ -6046,15 +6048,20 @@ pub fn run_with_context(
         }
     }
     let builder = tauri::Builder::default();
+    #[cfg(target_os = "linux")]
+    let builder = builder.manage(window_recovery::Recovery::new());
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     let builder = builder
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            #[cfg(target_os = "linux")]
+            window_recovery::activate(app, &args);
             // Windows/Linux deliver raw URI arguments. macOS uses the SDK's
             // native URL event below; using one route avoids duplicate delivery.
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             incoming_repository_links::receive_arguments(app, args);
             #[cfg(target_os = "macos")]
             let _ = args;
+            #[cfg(not(target_os = "linux"))]
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.show();
@@ -6102,7 +6109,7 @@ pub fn run_with_context(
     } else {
         builder
     };
-    builder
+    let app = builder
         .manage(application_updates::ApplicationUpdates::new(
             publisher_key,
             build_input_id,
@@ -6138,8 +6145,12 @@ pub fn run_with_context(
             startup_window::show_main_window(app.handle())?;
             Ok(())
         })
-        .run(context())
+        .build(context())
         .expect("Git Khronos could not start");
+    #[cfg(target_os = "linux")]
+    window_recovery::run(app);
+    #[cfg(not(target_os = "linux"))]
+    app.run(|_, _| {});
 }
 
 /// Selects WebKit's non-composited path by default under WSL, where cold-start
