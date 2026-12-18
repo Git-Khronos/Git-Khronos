@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Worktree } from '@git-khronos/contracts';
-import { branchCheckoutOwner, repositoryLocationLabel } from './repository-location';
+import { branchCheckoutOwner, occupiedBranchNames, repositoryLocationLabel } from './repository-location';
 
 const worktree = (path: string, branch: string | null, current = false, prunable = false): Worktree => ({
   path, branch, current, prunable, oid: 'a'.repeat(40), locked: false, lockReason: null,
@@ -23,6 +23,17 @@ describe('branch checkout occupancy', () => {
   });
   it('never treats the source path as another checkout even with stale current flags', () => {
     expect(branchCheckoutOwner({ path: '/main', worktrees: [worktree('/main', 'main')] }, 'main')).toBeNull();
+  });
+  it('keeps graph hints consistent with checkout ownership, including missing registrations', () => {
+    expect(occupiedBranchNames(null).size).toBe(0);
+    const snapshot = { ...repository, worktrees: [
+      ...repository.worktrees, worktree('/main', 'stale'), worktree('/other', 'topic'),
+    ] };
+    const occupied = occupiedBranchNames(snapshot);
+    expect(occupied).toEqual(new Set(['topic', 'old']));
+    for (const name of ['main', 'topic', 'old', 'stale', 'Topic', 'new']) {
+      expect(occupied.has(name)).toBe(branchCheckoutOwner(snapshot, name) !== null);
+    }
   });
 });
 

@@ -1,12 +1,29 @@
 import type { RepositorySnapshot, Worktree } from '@git-khronos/contracts';
 
+function isOtherCheckout(worktree: Worktree, sourcePath: string): boolean {
+  return !worktree.current && worktree.path !== sourcePath;
+}
+
+/** Graph hints need occupancy, not the current checkout's status counters. */
+export function occupiedBranchNames(
+  repository: Pick<RepositorySnapshot, 'path' | 'worktrees'> | null,
+): ReadonlySet<string> {
+  const names = new Set<string>();
+  if (repository) {
+    for (const tree of repository.worktrees) {
+      if (tree.branch !== null && isOtherCheckout(tree, repository.path)) names.add(tree.branch);
+    }
+  }
+  return names;
+}
+
 /** Advisory only: native Git remains authoritative if occupancy changes. */
 export function branchCheckoutOwner(
   repository: Pick<RepositorySnapshot, 'path' | 'worktrees'>,
   branch: string,
 ): Worktree | null {
   return repository.worktrees.find(worktree => worktree.branch === branch
-    && !worktree.current && worktree.path !== repository.path) ?? null;
+    && isOtherCheckout(worktree, repository.path)) ?? null;
 }
 
 /** Use the shortest distinguishing path suffix when visible repository names collide. */

@@ -92,8 +92,11 @@ async function loseCachedOwner(page: Page, failureKind: string, failRefresh = fa
 
 test('graph double click recovers when another checkout took the branch after the last read', { tag: '@daily-driver-smoke' }, async ({ page }) => {
   const fixture = await setup(page);
+  const pill = page.locator('.commit-row .branch-column .ref-pill.local', { hasText: fixture.branch });
+  await expect(pill).toHaveAttribute('title', /review the existing checkout/);
   await loseCachedOwner(page, 'branchInAnotherWorktree');
-  await page.locator('.commit-row .branch-column .ref-pill.local', { hasText: fixture.branch }).dblclick();
+  await expect(pill).toHaveAttribute('title', /Shift\+Enter to check out ·/);
+  await pill.dblclick();
   const dialog = page.getByRole('dialog', { name: 'Branch is open in another checkout' });
   await expect(dialog).toContainText(fixture.ownerPath);
   await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();

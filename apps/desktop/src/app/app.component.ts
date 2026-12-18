@@ -91,7 +91,7 @@ import { sameBisectCandidate } from './bisect-candidate';
 import { GitKhronosService, type OpenRepositoryResult, type RepositoryWorkspace, type SavedRepositoryReplacement } from './git-khronos.service';
 import { OverlayController } from './overlay-controller';
 import { repositoryOperationState } from './repository-operation';
-import { branchCheckoutOwner, repositoryLocationLabel } from './repository-location';
+import { branchCheckoutOwner, occupiedBranchNames, repositoryLocationLabel } from './repository-location';
 import { TagCreationDialogComponent, BranchUpstreamDialogComponent } from './reference-edit-dialogs.component';
 import { CheckoutWorktreeDialogComponent, type CheckoutWorktreeRequest } from './checkout-worktree-dialog.component';
 import { WorktreeListComponent } from './worktree-list.component';
@@ -1034,6 +1034,10 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly graphStashes = computed(
     () => this.git.repository()?.stashes ?? [],
     { equal: Object.is },
+  );
+  private readonly occupiedBranches = computed(
+    () => occupiedBranchNames(this.git.repository()),
+    { equal: (a, b) => a.size === b.size && [...a].every(name => b.has(name)) },
   );
   protected readonly hostedReviewRequests = computed(() =>
     hostedReviewRequestsForRemotes(this.graphRemotes()),
@@ -9065,7 +9069,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   protected visibleDecorations(commit: CommitSummary): string[] {
-    if (!this.git.repository()) return commit.decorations;
+    if (!this.graphBranches().length) return commit.decorations;
     return commit.decorations.filter((decoration) => {
       const branch = this.branchForRawDecoration(decoration.replace(/^HEAD ->\s*/, ''));
       return !branch || this.isBranchGraphVisible(branch.fullName);
@@ -9124,8 +9128,7 @@ export class AppComponent implements OnInit, OnDestroy {
     const branch = this.branchForReferenceGroup(group);
     if (branch) {
       if (branch.current) return 'Current branch.';
-      const repository = this.git.repository();
-      if (repository && branchCheckoutOwner(repository, branch.name)) {
+      if (this.occupiedBranches().has(branch.name)) {
         return `Double-click to review the existing checkout of ${branch.name}.`;
       }
       return `Double-click to check out ${branch.name}.`;
@@ -9138,8 +9141,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   protected localBranchCheckoutHint(branch: Branch): string {
     if (branch.current) return 'Current branch';
-    const repository = this.git.repository();
-    return repository && branchCheckoutOwner(repository, branch.name)
+    return this.occupiedBranches().has(branch.name)
       ? 'Double-click or press Shift+Enter to review the existing checkout'
       : 'Double-click or press Shift+Enter to check out';
   }
@@ -14053,7 +14055,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   protected stashForOid(oid: string): StashEntry | null {
-    return this.git.repository()?.stashes.find((stash) => stash.oid === oid) ?? null;
+    return this.graphStashes().find((stash) => stash.oid === oid) ?? null;
   }
 
   protected isStashHidden(oid: string): boolean {
