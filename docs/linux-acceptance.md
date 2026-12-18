@@ -5236,7 +5236,7 @@ broad signed-release evidence gate still requires its complete environment suite
 - `openssl` for the owned GitLab HTTPS test fixture;
 - `fakeroot` for the package regression suite's private dpkg ownership checks
   (not required for normal application use or installation);
-- `tauri-driver 2.0.6`, `WebKitWebDriver`, and Xvfb plus `libXtst` for headless
+- `tauri-driver 2.2.0`, `WebKitWebDriver`, and Xvfb plus `libXtst` for headless
   right-click scenarios;
 - `dbus-daemon` and `dbus-send` for the owned private session bus and restart checks;
 - `desktop-file-utils` (`desktop-file-validate`, `update-desktop-database`) and

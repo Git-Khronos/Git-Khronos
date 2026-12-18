@@ -30,7 +30,7 @@ jobs:
           persist-credentials: false
       - uses: pnpm/action-setup@v6
         with:
-          version: 12.23.0
+          version: 12.30.1
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
@@ -49,7 +49,7 @@ jobs:
           persist-credentials: false
       - uses: pnpm/action-setup@v6
         with:
-          version: 12.23.0
+          version: 12.30.1
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc

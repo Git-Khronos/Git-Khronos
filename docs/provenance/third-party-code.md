@@ -253,7 +253,7 @@ signatures. No upstream source was copied or adapted.
 
 Source: <https://github.com/tauri-apps/tauri/tree/dev/crates/tauri-driver>
 
-Version: `2.0.6`, pinned for native CI.
+Version: `2.2.0`, pinned for native CI.
 
 License: Apache-2.0 OR MIT.
 

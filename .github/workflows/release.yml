@@ -80,7 +80,7 @@ jobs:
       - uses: ./.github/actions/jammy-python
       - uses: pnpm/action-setup@v6
         with:
-          version: 12.23.0
+          version: 12.30.1
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
@@ -93,6 +93,8 @@ jobs:
         with:
           toolchain: 1.100.1
       - uses: go-task/setup-task@v2
+        with:
+          version: 3.55.0
       - name: Check release tag matches installer and runtime versions
         run: bash tools/check-debian-release-version.sh "$RELEASE_TAG"
       - name: Install Linux build prerequisites

@@ -71,7 +71,7 @@ through your system package manager.
 
 ## Build and develop
 
-Requirements: Node.js 26.13.1, pnpm 12.23.0, Rust 1.100.1, Git 2.39+, Task,
+Requirements: Node.js 26.15.1, pnpm 12.30.1, Rust 1.100.1, Git 2.39+, Task 3.55.0,
 and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for
 your platform. Versions are pinned in `.nvmrc`, `package.json`, and
 `rust-toolchain.toml`.

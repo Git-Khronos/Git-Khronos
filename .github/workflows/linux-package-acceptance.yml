@@ -159,7 +159,7 @@ jobs:
             exit 1
           fi
           if [[ "${USE_SHARED_WEBDRIVER:-false}" != true ]]; then
-            cargo install tauri-driver --locked --version 2.0.6
+            cargo install tauri-driver --locked --version 2.2.0
             if [[ "$UBUNTU_RELEASE" == 22.04 ]]; then
               install -m 0755 "$(command -v tauri-driver)" /usr/local/bin/tauri-driver
             fi
@@ -427,7 +427,7 @@ jobs:
             for tool in cargo rustup; do
               command -v "$tool"
             done
-            cargo install tauri-driver --locked --version 2.0.6
+            cargo install tauri-driver --locked --version 2.2.0
           fi
       - uses: actions/download-artifact@v7
         if: env.USE_SHARED_WEBDRIVER == 'true'
