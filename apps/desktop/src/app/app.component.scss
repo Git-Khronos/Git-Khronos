@@ -138,7 +138,7 @@
 .submodule-manager > gk-icon:first-child { color: var(--accent); }
 .submodule-manager span { display: grid; min-width: 0; gap: 1px; }
 .submodule-manager strong, .submodule-manager small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.submodule-manager strong { font-size: var(--font-size-body); font-weight: 650; }
+.submodule-manager strong { font-size: var(--font-size-body); font-weight: var(--compat-strong-weight, 650); }
 .submodule-manager small { color: var(--muted); font-size: var(--font-size-caption); }
 .submodule-manager:hover small, .submodule-manager:focus-visible small { color: #aaa8bd; }
 .submodule-empty { display: grid; gap: 7px; padding: 5px 12px 10px 23px; color: #77768a; font-size: 12px; }

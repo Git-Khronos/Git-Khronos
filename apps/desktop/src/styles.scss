@@ -201,6 +201,20 @@
   // Share the standard bold face on the initial WebKitGTK workspace rather
   // than matching a separate font for every semibold and heavy weight.
   --compat-strong-weight: 700;
+
+  // These controls contain fixed-size SVGs or empty drag handles. Inherit
+  // the existing face rather than resolving extra sizes and italic variants.
+  :is(.new-tab, .chrome-icon, .tool-button > span) { font-size: inherit; }
+  .column-resizer { font-style: normal; }
+
+  // Keep the heading weight on nested bold elements instead of stepping
+  // from bold to black. The working-tree form has its own title treatment.
+  .sidebar-heading b, .panel-title:not(.wip-panel-title) > strong {
+    font-weight: var(--compat-strong-weight);
+  }
+  .toolbar-nav-button small { font-weight: 400; }
+  .status-version { font-family: var(--font-mono); }
+  .zoom-control .zoom-select { font-family: var(--font-ui); }
 }
 
 /* The graph-settings popover shell is global so the large workspace component stays within its

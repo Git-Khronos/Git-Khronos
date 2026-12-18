@@ -8,6 +8,10 @@ for (const family of ['Arial', 'DejaVu Sans', 'Liberation Sans', 'Linux compatib
       await page.evaluate(() => document.documentElement.classList.add('linux-compatibility-fonts'));
       await expect(page.locator('.commit-row .subject').first()).toHaveCSS('font-weight', '700');
       await expect(page.locator('.commit-row .commit-description').first()).toHaveCSS('font-weight', '400');
+      await expect(page.locator('.sidebar-heading b').first()).toHaveCSS('font-weight', '700');
+      await expect(page.locator('.toolbar-nav-button small').first()).toHaveCSS('font-weight', '400');
+      await expect(page.locator('.status-version')).toHaveCSS('font-family', 'monospace');
+      await expect(page.getByRole('combobox', { name: 'Interface zoom', exact: true })).toHaveCSS('font-family', 'sans-serif');
     } else {
       await page.addStyleTag({ content: `:root { --font-ui: "${family}", sans-serif; }` });
     }
