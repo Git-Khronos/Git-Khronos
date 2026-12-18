@@ -56,6 +56,43 @@ async function loadManyReferences(page: Page): Promise<void> {
   }, REFERENCE_COUNT);
 }
 
+for (const savedHeight of [null, 420]) {
+  test(`fills the ${savedHeight ?? 'default'} local pane before the first size observation`, async ({ page }) => {
+    await page.addInitScript((height) => {
+      if (height !== null) localStorage.setItem('git-khronos.sidebar.section.local.height', String(height));
+      const NativeObserver = window.ResizeObserver;
+      window.ResizeObserver = class extends NativeObserver {
+        override observe(target: Element, options?: ResizeObserverOptions): void {
+          if (target.matches('#reference-section-local .branch-list')) {
+            window.addEventListener('measure-local', () => super.observe(target, options), { once: true });
+          } else {
+            super.observe(target, options);
+          }
+        }
+      };
+    }, savedHeight);
+    await loadManyReferences(page);
+    const list = page.locator('#reference-section-local .branch-list');
+    const rows = list.locator('[data-reference-index]');
+    await expect(rows.nth(6)).toBeAttached();
+    const before = await list.evaluate(element => ({
+      height: element.clientHeight,
+      row: element.querySelector<HTMLElement>('[data-reference-index]')!.offsetHeight,
+      count: element.querySelectorAll('[data-reference-index]').length,
+    }));
+    const visible = Math.ceil(before.height / before.row);
+    if (savedHeight === null) {
+      expect(before.height).toBe(200);
+      expect(before.count).toBe(visible + 5);
+    } else {
+      expect(before.height).toBeGreaterThan(200);
+      expect(before.count).toBeGreaterThanOrEqual(visible + 5);
+    }
+    await page.evaluate(() => window.dispatchEvent(new Event('measure-local')));
+    await expect(rows).toHaveCount(visible + 5);
+  });
+}
+
 test('virtualizes reference lists while retaining filtering, collapse, scrolling, and tab navigation', async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await loadManyReferences(page);

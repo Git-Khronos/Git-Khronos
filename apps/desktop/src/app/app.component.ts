@@ -750,6 +750,8 @@ const PANEL_WIDTH_LIMITS: Record<ResizablePanel, { minimum: number; maximum: num
 const REFERENCE_SECTION_MIN_HEIGHT = 70;
 const REFERENCE_SECTION_MAX_HEIGHT = 420;
 const REFERENCE_SECTION_FALLBACK_HEIGHT = 120;
+// The initial content cap of an unresized .reference-content in app.component.scss.
+const REFERENCE_CONTENT_MAX_HEIGHT = 200;
 const REFERENCE_LIST_ROW_HEIGHT = 30;
 const REFERENCE_LIST_OVERSCAN_ROWS = 5;
 const WORKING_TREE_FILE_LIST_MIN_HEIGHT = 80;
@@ -1843,10 +1845,10 @@ export class AppComponent implements OnInit, OnDestroy {
     stashes: signal(0),
   };
   private readonly referenceListViewportHeight = {
-    local: signal(REFERENCE_SECTION_MAX_HEIGHT),
-    remote: signal(REFERENCE_SECTION_MAX_HEIGHT),
-    tags: signal(REFERENCE_SECTION_MAX_HEIGHT),
-    stashes: signal(REFERENCE_SECTION_MAX_HEIGHT),
+    local: signal<number | null>(null),
+    remote: signal<number | null>(null),
+    tags: signal<number | null>(null),
+    stashes: signal<number | null>(null),
   };
   protected readonly fileFilterQuery = computed(() => this.fileFilter().trim().toLocaleLowerCase());
   protected readonly workingTreeSortAscending = signal(this.readUiPreference('working-tree-sort-ascending', true));
@@ -9290,10 +9292,14 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   private virtualReferenceWindow<T>(list: VirtualReferenceList, items: readonly T[]): VirtualWindow<T> {
+    // Build the first window for the actual pane, not the tallest resizer
+    // setting. Measured height wins as soon as the observer reports it.
+    const height = this.referenceListViewportHeight[list]() ?? (this.maximizedReferenceSection() === list
+      ? REFERENCE_SECTION_MAX_HEIGHT : this.referenceSectionHeights()[list] ?? REFERENCE_CONTENT_MAX_HEIGHT);
     return calculateVirtualWindow(
       items,
       this.referenceListScrollTop[list](),
-      this.referenceListViewportHeight[list](),
+      height,
       REFERENCE_LIST_ROW_HEIGHT,
       0,
       REFERENCE_LIST_OVERSCAN_ROWS,
