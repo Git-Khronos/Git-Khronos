@@ -6076,8 +6076,14 @@ pub fn run_with_context(
     let builder = if compatibility_fonts {
         builder.plugin(
             tauri::plugin::Builder::<tauri::Wry, ()>::new("compatibility-fonts")
+                // Choose the final font stack before WebKit resolves the initial
+                // stylesheet. Fall back to the renderer if the root isn't ready.
                 .js_init_script(
-                    "Object.defineProperty(window, '__gkCompatibilityFonts', { value: true });",
+                    "if (document.documentElement) {
+                        document.documentElement.classList.add('linux-compatibility-fonts');
+                    } else {
+                        Object.defineProperty(window, '__gkCompatibilityFonts', { value: true });
+                    }",
                 )
                 .build(),
         )
